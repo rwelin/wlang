@@ -1,0 +1,307 @@
+# Layout (spec §5, §14.2, §14.11): sizes, alignments, offsets, niches,
+# zeroability, union tags.  `w dump-types` output.
+
+=== types layout_prims
+A :: size_of(i8) + size_of(u16) * 10 + size_of(i32) * 100 + size_of(u64) * 1000
+B :: size_of(f32) + size_of(f64) * 100
+C :: size_of(bool) + size_of(rune) * 10 + size_of(Error) * 100
+D :: size_of(string) + size_of(any) * 100 + size_of(rawptr) * 10000
+E :: size_of(*int) + size_of([]u8) * 100 + size_of(fn(x: int) -> int) * 10000
+AL :: align_of(string) * 100 + align_of(*u8) * 10 + align_of(Error)
+---
+module main
+  A : i64 = 8421
+  B : i64 = 804
+  C : i64 = 441
+  D : i64 = 82424
+  E : i64 = 82416
+  AL : i64 = 884
+types
+
+=== types layout_optional_niche
+P :: ?*int
+S :: ?[]u8
+T :: ?string
+Y :: ?any
+F :: ?fn()
+I :: ?i32
+B :: ?bool
+U :: ?u8
+D :: distinct *int
+OD :: ?D
+Z0 :: is_zeroable([0]*int)
+---
+module main
+  P : type = ?*i64 size 16 align 8 zeroable
+  S : type = ?[]u8 size 24 align 8 zeroable
+  T : type = ?string size 24 align 8 zeroable
+  Y : type = ?any size 24 align 8 zeroable
+  F : type = ?fn() size 8 align 8 zeroable
+  I : type = ?i32 size 8 align 4 zeroable
+  B : type = ?bool size 2 align 1 zeroable
+  U : type = ?u8 size 2 align 1 zeroable
+  D : type = main.D size 16 align 8 nonzeroable
+  OD : type = ?main.D size 16 align 8 zeroable
+  Z0 : bool = true
+types
+  main.D distinct *i64 size 16 align 8 nonzeroable
+
+=== types layout_struct_c
+S :: struct {
+    a: u8
+    b: i64
+    c: u16
+    d: [3]u8
+    e: f32
+}
+E :: struct {}
+N :: struct { x: S; y: u8 }
+---
+module main
+  S : type = main.S size 32 align 8 zeroable
+  E : type = main.E size 0 align 1 zeroable
+  N : type = main.N size 40 align 8 zeroable
+types
+  main.S struct size 32 align 8 zeroable
+    a: u8 @0
+    b: i64 @8
+    c: u16 @16
+    d: [3]u8 @18
+    e: f32 @24
+  main.E struct size 0 align 1 zeroable
+  main.N struct size 40 align 8 zeroable
+    x: main.S @0
+    y: u8 @32
+
+=== types layout_enum
+A :: enum { x; y; z }
+B :: enum u8 { x = 1; y; z = 10 }
+C :: enum i16 { m = -3; n; o }
+---
+module main
+  A : type = main.A size 4 align 4 zeroable
+  B : type = main.B size 1 align 1 nonzeroable
+  C : type = main.C size 2 align 2 nonzeroable
+types
+  main.A enum u32 size 4 align 4 zeroable
+    x = 0
+    y = 1
+    z = 2
+  main.B enum u8 size 1 align 1 nonzeroable
+    x = 1
+    y = 2
+    z = 10
+  main.C enum i16 size 2 align 2 nonzeroable
+    m = -3
+    n = -2
+    o = -1
+
+=== types layout_union
+U :: union {
+    a: u8
+    b: i64
+    c
+}
+V :: union { a; b; c }
+W :: union { s: string; n: i32 }
+Big :: union { a: [3]u16 }
+---
+module main
+  U : type = main.U size 16 align 8 zeroable
+  V : type = main.V size 1 align 1 zeroable
+  W : type = main.W size 32 align 8 zeroable
+  Big : type = main.Big size 8 align 2 zeroable
+types
+  main.U union size 16 align 8 zeroable tag u8 payload @8
+    a: u8
+    b: i64
+    c
+  main.V union size 1 align 1 zeroable tag u8 payload @1
+    a
+    b
+    c
+  main.W union size 32 align 8 zeroable tag u8 payload @8
+    s: string
+    n: i32
+  main.Big union size 8 align 2 zeroable tag u8 payload @2
+    a: [3]u16
+
+=== types layout_array
+A :: [4]i32
+B :: [0]i64
+C :: [2][3]u16
+D :: [2]string
+---
+module main
+  A : type = [4]i32 size 16 align 4 zeroable
+  B : type = [0]i64 size 0 align 8 zeroable
+  C : type = [2][3]u16 size 12 align 2 zeroable
+  D : type = [2]string size 48 align 8 zeroable
+types
+
+=== types layout_zeroability
+P :: struct { p: *int }
+Q :: struct { p: ?*int }
+R :: [2]P
+F :: struct { f: fn() }
+A :: struct { a: any }
+U :: union { p: *int }
+V :: union { a; p: *int }
+---
+module main
+  P : type = main.P size 16 align 8 nonzeroable
+  Q : type = main.Q size 16 align 8 zeroable
+  R : type = [2]main.P size 32 align 8 nonzeroable
+  F : type = main.F size 8 align 8 nonzeroable
+  A : type = main.A size 24 align 8 nonzeroable
+  U : type = main.U size 24 align 8 nonzeroable
+  V : type = main.V size 24 align 8 zeroable
+types
+  main.P struct size 16 align 8 nonzeroable
+    p: *i64 @0
+  main.Q struct size 16 align 8 zeroable
+    p: ?*i64 @0
+  main.F struct size 8 align 8 nonzeroable
+    f: fn() @0
+  main.A struct size 24 align 8 nonzeroable
+    a: any @0
+  main.U union size 24 align 8 nonzeroable tag u8 payload @8
+    p: *i64
+  main.V union size 24 align 8 zeroable tag u8 payload @8
+    a
+    p: *i64
+
+=== types layout_recursive_through_pointer
+List :: struct { next: ?*List; v: int }
+Tree :: struct { kids: []Tree; v: u8 }
+Mut1 :: struct { b: *Mut2 }
+Mut2 :: struct { a: ?*Mut1; n: u32 }
+---
+module main
+  List : type = main.List size 24 align 8 zeroable
+  Tree : type = main.Tree size 32 align 8 zeroable
+  Mut1 : type = main.Mut1 size 16 align 8 nonzeroable
+  Mut2 : type = main.Mut2 size 24 align 8 zeroable
+types
+  main.List struct size 24 align 8 zeroable
+    next: ?*main.List @0
+    v: i64 @16
+  main.Tree struct size 32 align 8 zeroable
+    kids: []main.Tree @0
+    v: u8 @24
+  main.Mut1 struct size 16 align 8 nonzeroable
+    b: *main.Mut2 @0
+  main.Mut2 struct size 24 align 8 zeroable
+    a: ?*main.Mut1 @0
+    n: u32 @16
+
+=== types layout_distinct
+Meters :: distinct f64
+Id :: distinct u32
+Ids :: [3]Id
+Ptr :: distinct *u8
+---
+module main
+  Meters : type = main.Meters size 8 align 8 zeroable
+  Id : type = main.Id size 4 align 4 zeroable
+  Ids : type = [3]main.Id size 12 align 4 zeroable
+  Ptr : type = main.Ptr size 16 align 8 nonzeroable
+types
+  main.Meters distinct f64 size 8 align 8 zeroable
+  main.Id distinct u32 size 4 align 4 zeroable
+  main.Ptr distinct *u8 size 16 align 8 nonzeroable
+
+=== types layout_c_compat
+A :: struct { x: i32; y: f64 }
+B :: struct { s: string }
+C :: struct { a: A; e: E }
+E :: enum u16 { a; b }
+CA :: is_c_compatible(A)
+CB :: is_c_compatible(B)
+CC :: is_c_compatible(C)
+CF :: is_c_compatible(unsafe fn(x: i32) -> f64)
+CG :: is_c_compatible(fn(x: i32) -> f64)
+CR :: is_c_compatible(rawptr)
+CBool :: is_c_compatible(bool)
+CArr :: is_c_compatible([4]A)
+COpt :: is_c_compatible(?i32)
+---
+module main
+  A : type = main.A size 16 align 8 zeroable
+  B : type = main.B size 24 align 8 zeroable
+  C : type = main.C size 24 align 8 zeroable
+  E : type = main.E size 2 align 2 zeroable
+  CA : bool = true
+  CB : bool = false
+  CC : bool = true
+  CF : bool = true
+  CG : bool = false
+  CR : bool = true
+  CBool : bool = true
+  CArr : bool = true
+  COpt : bool = false
+types
+  main.A struct size 16 align 8 zeroable
+    x: i32 @0
+    y: f64 @8
+  main.B struct size 24 align 8 zeroable
+    s: string @0
+  main.C struct size 24 align 8 zeroable
+    a: main.A @0
+    e: main.E @16
+  main.E enum u16 size 2 align 2 zeroable
+    a = 0
+    b = 1
+
+=== types layout_typekind
+K1 :: type_kind(int)
+K2 :: type_kind(*int)
+K3 :: type_kind([]int)
+K4 :: type_kind(string)
+K5 :: type_kind(S)
+K6 :: type_kind(?int)
+S :: struct { x: int }
+Z1 :: is_zeroable(S)
+Z2 :: is_zeroable(*S)
+N :: type_name([]?*S)
+---
+module main
+  K1 : TypeKind = .integer
+  K2 : TypeKind = .pointer
+  K3 : TypeKind = .slice
+  K4 : TypeKind = .string
+  K5 : TypeKind = .record
+  K6 : TypeKind = .optional
+  S : type = main.S size 8 align 8 zeroable
+  Z1 : bool = true
+  Z2 : bool = false
+  N : string = "[]?*main.S"
+types
+  main.S struct size 8 align 8 zeroable
+    x: i64 @0
+
+=== cerr layout_self_by_value
+S :: struct { s: S }
+---
+a.w:1:1: error: type 'main.S' contains itself by value (use a pointer, slice or optional pointer)
+
+=== cerr layout_mutual_by_value
+A :: struct { b: B }
+B :: struct { a: [2]A }
+---
+a.w:1:1: error: type 'main.A' contains itself by value (use a pointer, slice or optional pointer)
+
+=== cerr layout_union_by_value
+U :: union { a: U; b }
+---
+a.w:1:1: error: type 'main.U' contains itself by value (use a pointer, slice or optional pointer)
+
+=== cerr layout_optional_by_value
+S :: struct { o: ?S }
+---
+a.w:1:1: error: type 'main.S' contains itself by value (use a pointer, slice or optional pointer)
+
+=== cerr layout_double_optional
+OI :: ??int
+---
+a.w:1:7: error: an optional of an optional ('??T') is not allowed

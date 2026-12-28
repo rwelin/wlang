@@ -1,0 +1,40 @@
+module main
+  io : module std/io
+  fmt : module std/fmt
+  lexer : module lexer
+  eval : module eval
+  main : fn(*std/core.System) -> i64
+  test "eval"
+module eval
+  lexer : module lexer
+  pub Syntax : Error = eval.Syntax
+  Parser : type = eval.Parser size 32 align 8 zeroable
+  valid_pos : fn(*eval.Parser) -> bool
+  next_is : fn(*eval.Parser, lexer.Kind) -> bool
+  number : fn(*eval.Parser) -> (i64, Error)
+  term : fn(*eval.Parser) -> (i64, Error)
+  pub run : fn([]lexer.Token) -> (i64, Error)
+module lexer
+  pub BadChar : Error = lexer.BadChar
+  pub TooMany : Error = lexer.TooMany
+  is_digit : fn(u8) -> bool
+  pub tokenize : fn(string, []lexer.Token) -> (i64, Error)
+  pub Kind : type = lexer.Kind size 1 align 1 zeroable
+  pub Token : type = lexer.Token size 16 align 8 zeroable
+types
+  lexer.Kind enum u8 size 1 align 1 zeroable
+    number = 0
+    plus = 1
+    minus = 2
+    star = 3
+  lexer.Token struct size 16 align 8 zeroable
+    pub kind: lexer.Kind @0
+    pub value: i64 @8
+  eval.Parser struct size 32 align 8 zeroable
+    toks: []lexer.Token @0
+    pos: i64 @24
+errors
+  1 eval.Syntax "syntax error"
+  2 lexer.BadChar "unexpected character"
+  3 lexer.TooMany "too many tokens"
+exit 0

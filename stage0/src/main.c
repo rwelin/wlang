@@ -6,6 +6,19 @@
  *                         1 otherwise (diagnostics on stderr).  --stats
  *                         prints sizes and lex/parse throughput.
  *   w dump-ast <file.w>   print the AST as an s-expression
+ *   w check [options] <file-or-dir>
+ *                         load, parse and typecheck the program whose root
+ *                         module is the directory (or the single file)
+ *   w dump-types [options] [--all] <file-or-dir>
+ *                         check, then print every declaration's type and
+ *                         value and the layout of every named type (std
+ *                         modules only with --all)
+ *   options: --std DIR    the standard library root (default: $W_STD, else
+ *                         <dir of w>/../../std)
+ *            --root DIR   the project root for imports (default: the
+ *                         directory of the root module)
+ *            --lib        do not require 'main' (library / test-only)
+ *            --stats      print timing (check)
  *
  * Exit status: 0 success, 1 compile error, 2 usage or I/O error.
  */
@@ -17,13 +30,101 @@
 #include "lexer.h"
 #include "parser.h"
 #include "diag.h"
+#include "check.h"
+
+extern double load_seconds;
+extern unsigned long load_lines;
 
 static void usage(void)
 {
     fputs("usage: w lex <file.w>\n"
           "       w parse [--stats] <file.w>\n"
-          "       w dump-ast <file.w>\n", stderr);
+          "       w dump-ast <file.w>\n"
+          "       w check [--std DIR] [--root DIR] [--lib] [--stats] <file-or-dir>\n"
+          "       w dump-types [--std DIR] [--root DIR] [--all] <file-or-dir>\n", stderr);
     exit(2);
+}
+
+static void write_buf(Buf *b);
+static double secs(clock_t a, clock_t b);
+
+static char *default_std(const char *argv0)
+{
+    const char *env = getenv("W_STD"), *slash;
+    char *r;
+    size_t n;
+    if (env && env[0]) {
+        r = (char *)xmalloc(strlen(env) + 1);
+        strcpy(r, env);
+        return r;
+    }
+    slash = strrchr(argv0, '/');
+    n = slash ? (size_t)(slash - argv0) : 1;
+    r = (char *)xmalloc(n + 16);
+    if (slash)
+        memcpy(r, argv0, n);
+    else
+        r[0] = '.';
+    strcpy(r + n, "/../../std");
+    return r;
+}
+
+static int run_check(int argc, char **argv, int dump)
+{
+    CheckOptions opt;
+    const char *std = 0;
+    char *defstd = 0;
+    int i, all = 0, stats = 0, ok;
+    clock_t t0, t1;
+    memset(&opt, 0, sizeof opt);
+    opt.require_main = !dump;
+    for (i = 2; i < argc; i++) {
+        if (strcmp(argv[i], "--std") == 0 && i + 1 < argc)
+            std = argv[++i];
+        else if (strcmp(argv[i], "--root") == 0 && i + 1 < argc)
+            opt.proj_root = argv[++i];
+        else if (strcmp(argv[i], "--lib") == 0)
+            opt.require_main = 0;
+        else if (strcmp(argv[i], "--all") == 0 && dump)
+            all = 1;
+        else if (strcmp(argv[i], "--stats") == 0)
+            stats = 1;
+        else if (argv[i][0] == '-' && argv[i][1])
+            usage();
+        else if (!opt.path)
+            opt.path = argv[i];
+        else
+            usage();
+    }
+    if (!opt.path)
+        usage();
+    if (!std)
+        std = defstd = default_std(argv[0]);
+    opt.std_root = std;
+    t0 = clock();
+    diag_buffer_begin();
+    ok = check_program(&opt);
+    diag_buffer_flush();
+    t1 = clock();
+    if (ok && dump) {
+        Buf out;
+        out.p = 0;
+        out.n = out.cap = 0;
+        dump_types(&out, all);
+        write_buf(&out);
+        buf_free(&out);
+    }
+    if (stats) {
+        double tt = secs(t0, t1), tl = load_seconds;
+        printf("lines   %lu\n", load_lines);
+        printf("files   %lu\n", (unsigned long)prog.nfiles - 1);
+        printf("load    %.3f s  (read + lex + parse)\n", tl);
+        printf("check   %.3f s\n", tt - tl);
+        printf("total   %.3f s  (%.2f Mlines/s)\n", tt, tt > 0 ? load_lines / tt / 1e6 : 0.0);
+    }
+    check_free();
+    free(defstd);
+    return ok ? 0 : 1;
 }
 
 static void put_token(Ctx *ctx, File *f, U32 i, Buf *out)
@@ -118,6 +219,8 @@ int main(int argc, char **argv)
     if (argc < 3)
         usage();
     cmd = argv[1];
+    if (strcmp(cmd, "check") == 0 || strcmp(cmd, "dump-types") == 0)
+        return run_check(argc, argv, strcmp(cmd, "dump-types") == 0);
     for (i = 2; i < argc; i++) {
         if (strcmp(argv[i], "--stats") == 0)
             stats = 1;

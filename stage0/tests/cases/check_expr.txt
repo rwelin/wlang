@@ -1,0 +1,527 @@
+# Expressions (spec §7): literals and expected types, operators, selection,
+# indexing, slicing, composite literals, places, conversions.
+
+=== check expr_literal_contexts
+f :: fn() {
+    a : u8 = 255
+    b : f32 = 1
+    c : rune = 'x'
+    d : i8 = -128
+    e : ?int = 3
+    g : ?int = none
+    h := 1 + 2 * 3
+    i : u16 = 1 + 2
+    j := 2.5 * 2
+    k : u8 = 'a'
+    l : f64 = 1 + 3
+    _ = a; _ = b; _ = c; _ = d; _ = e; _ = g; _ = h; _ = i; _ = j; _ = k; _ = l
+}
+---
+
+
+=== cerr expr_mixed_types
+f :: fn(a: i32, b: i64) -> i64 { return a + b }
+---
+a.w:1:41: error: mismatched types 'i32' and 'i64' for '+'
+
+=== cerr expr_literal_does_not_fit
+f :: fn() {
+    x : u8 = 256
+}
+---
+a.w:2:14: error: integer literal 256 does not fit in 'u8'
+
+=== cerr expr_float_literal_to_int
+f :: fn() {
+    x : int = 2.5
+}
+---
+a.w:2:15: error: cannot use a value of type 'f64' as 'i64' in the initialiser
+
+=== cerr expr_rune_literal_to_string
+f :: fn() {
+    s : string = 'a'
+}
+---
+a.w:2:18: error: cannot use a value of type 'rune' as 'string' in the initialiser
+
+=== cerr expr_none_without_context
+f :: fn() {
+    x := none
+}
+---
+a.w:2:10: error: 'none' needs an optional type from the context
+
+=== cerr expr_mod_float
+f :: fn(a: f64) -> f64 { return a % 2.0 }
+---
+a.w:1:33: error: operator '%' is not defined on 'f64' (use math.fmod)
+
+=== cerr expr_wrap_op_float
+f :: fn(a: f64) -> f64 { return a +% 1 }
+---
+a.w:1:33: error: operator '+%' is not defined on 'f64'
+
+=== cerr expr_bitand_bool
+f :: fn(a: bool, b: bool) -> bool { return a & b }
+---
+a.w:1:44: error: operator '&' is not defined on 'bool'
+
+=== cerr expr_neg_unsigned
+f :: fn(a: u32) -> u32 { return -a }
+---
+a.w:1:33: error: unary '-' needs a signed integer or float operand, not 'u32'
+
+=== cerr expr_not_int
+f :: fn(a: int) -> bool { return !a }
+---
+a.w:1:34: error: operator '!' needs a 'bool' operand, not 'i64'
+
+=== cerr expr_compare_order_bool
+f :: fn(a: bool, b: bool) -> bool { return a < b }
+---
+a.w:1:44: error: operator '<' is not defined on 'bool'
+
+=== cerr expr_compare_struct
+S :: struct { x: int }
+f :: fn(a: S, b: S) -> bool { return a == b }
+---
+a.w:2:38: error: operator '==' is not defined on 'main.S'
+
+=== check expr_compare_ok
+E :: enum { a; b }
+f :: fn(p: *int, q: *int, s: string, e: E, o: ?int, x: any, y: any, g: fn(), h: fn()) -> bool {
+    return p == q && s == "x" && e == .a && o == none && none != o && x == y && g == h
+}
+---
+
+
+=== cerr expr_logical_non_bool
+f :: fn(a: int) -> bool { return a && true }
+---
+a.w:1:34: error: operator '&&' needs 'bool' operands, not 'i64'
+
+=== cerr expr_shift_signed_count_type
+f :: fn(a: int, b: f64) -> int { return a << b }
+---
+a.w:1:46: error: shift count must be an integer, not 'f64'
+
+=== check expr_shift_types
+f :: fn(a: u8, b: int) -> u8 { return a << b }
+---
+
+
+=== cerr expr_undefined
+f :: fn() -> int { return nope }
+---
+a.w:1:27: error: undefined name 'nope'
+
+=== cerr expr_no_field
+S :: struct { x: int }
+f :: fn(s: S) -> int { return s.y }
+---
+a.w:2:33: error: 'main.S' has no field named 'y'
+
+=== check expr_auto_deref_field
+S :: struct { x: int; t: T }
+T :: struct { y: int }
+f :: fn(s: *S) -> int { return s.x + s.t.y + s.*.x }
+---
+
+
+=== cerr expr_field_of_ptr_ptr
+S :: struct { x: int }
+f :: fn(s: **S) -> int { return s.x }
+---
+a.w:2:35: error: cannot select 'x' through two levels of pointers (dereference with '.*' first)
+
+=== check expr_index_and_slice
+f :: fn(a: [4]int, s: []u8, str: string, p: *[4]int) -> int {
+    x := a[1] + p[2] + cast(int, s[0]) + cast(int, str[0])
+    t := s[1..]
+    u := str[..2]
+    arr := a
+    v := arr[1..3]
+    w := p[..]
+    return x + len(t) + len(u) + len(v) + len(w)
+}
+---
+
+
+=== cerr expr_slice_array_value
+f :: fn() -> []int { return [2]int.{1, 2}[0..1] }
+---
+a.w:1:29: error: cannot slice an array that is not a place (store it in a variable first)
+
+=== cerr expr_index_const_bounds
+f :: fn(a: [4]int) -> int { return a[4] }
+---
+a.w:1:38: error: index 4 is out of range for '[4]i64'
+
+=== cerr expr_index_negative
+f :: fn(a: []int) -> int { return a[-1] }
+---
+a.w:1:37: error: index -1 is out of range
+
+=== cerr expr_index_non_integer
+f :: fn(a: []int) -> int { return a[1.5] }
+---
+a.w:1:37: error: index must be an integer, not 'f64'
+
+=== cerr expr_index_wrong_type
+f :: fn(a: int) -> int { return a[0] }
+---
+a.w:1:33: error: cannot index a value of type 'i64'
+
+=== check expr_composite_literals
+P :: struct { x: int; y: int; name: string }
+f :: fn() -> int {
+    a := P.{ x = 1, y = 2 }
+    b : P = .{ name = "b" }
+    c := [3]int.{1, 2, 3}
+    d := [_]u8.{1, 2}
+    e : [4]int = .{}
+    g := []int.{}
+    h : ?P = .{ x = 3 }
+    return a.x + b.y + c[0] + cast(int, d[1]) + e[0] + len(g)
+}
+---
+
+
+=== cerr expr_literal_missing_nonzeroable
+S :: struct { p: *int; n: int }
+f :: fn() -> S { return S.{ n = 1 } }
+---
+a.w:2:25: error: field 'p' of 'main.S' must be given a value (its type '*i64' has no zero value)
+
+=== cerr expr_literal_zero_nonzeroable
+S :: struct { p: *int }
+f :: fn() -> S { return .{} }
+---
+a.w:2:25: error: 'main.S' has no zero value, so 'main.S.{}' is not allowed
+
+=== cerr expr_literal_unknown_field
+S :: struct { a: int }
+f :: fn() -> S { return .{ b = 1 } }
+---
+a.w:2:28: error: 'main.S' has no field named 'b'
+
+=== cerr expr_literal_dup_field
+S :: struct { a: int }
+f :: fn() -> S { return .{ a = 1, a = 2 } }
+---
+a.w:2:35: error: field 'a' is given twice
+
+=== cerr expr_array_literal_count
+f :: fn() -> [3]int { return .{1, 2} }
+---
+a.w:1:30: error: an array literal of '[3]i64' needs 3 elements (or none), found 2
+
+=== cerr expr_literal_no_context
+f :: fn() {
+    x := .{ a = 1 }
+}
+---
+a.w:2:10: error: a composite literal without a type needs an expected type (write 'T.{...}')
+
+=== cerr expr_positional_struct
+S :: struct { a: int }
+f :: fn() -> S { return .{1} }
+---
+a.w:2:27: error: struct literal elements must be written 'field = value'
+
+=== check expr_casts
+E :: enum u8 { a; b }
+D :: distinct int
+f :: fn(x: int, y: f64, e: E, r: rune, b: bool, d: D) -> int {
+    a := cast(u8, x) + cast(u8, e)
+    c := cast(f32, x) + cast(f32, y)
+    g := cast(E, 1)
+    h := cast(rune, 65)
+    _ = h < r
+    i := cast(int, b) + cast(int, d) + cast(int, h)
+    j := cast(D, x)
+    k := bitcast(u64, y)
+    l := truncate(u8, x)
+    _ = g; _ = j; _ = k
+    return cast(int, a) + cast(int, c) + i + cast(int, l)
+}
+---
+
+
+=== cerr expr_cast_string
+f :: fn(x: int) -> string { return cast(string, x) }
+---
+a.w:1:36: error: cannot cast a value of type 'i64' to 'string'
+
+=== cerr expr_cast_bool
+f :: fn(x: int) -> bool { return cast(bool, x) }
+---
+a.w:1:34: error: cannot cast a value of type 'i64' to 'bool'
+
+=== cerr expr_cast_enum_value
+E :: enum { a = 1; b = 3 }
+f :: fn() -> E { return cast(E, 2) }
+---
+a.w:2:33: error: constant value 2 is not a member of enum 'main.E'
+
+=== cerr expr_cast_rawptr_safe
+f :: fn(p: rawptr) -> uint { return cast(uint, p) }
+---
+a.w:1:37: error: a cast between 'rawptr' and 'uint' requires an unsafe context
+
+=== check expr_cast_rawptr_unsafe
+f :: fn(p: rawptr) -> uint {
+    unsafe {
+        return cast(uint, p)
+    }
+}
+---
+
+
+=== cerr expr_truncate_widen
+f :: fn(x: u8) -> u16 { return truncate(u16, x) }
+---
+a.w:1:32: error: 'truncate' cannot widen 'u8' to 'u16' (use cast)
+
+=== cerr expr_bitcast_size
+f :: fn(x: f32) -> u64 { return bitcast(u64, x) }
+---
+a.w:1:33: error: 'bitcast' converts between f32/i32/u32 or f64/i64/u64, not from 'f32' to 'u64'
+
+=== cerr expr_call_type
+f :: fn(x: int) -> u8 { return u8(x) }
+---
+a.w:1:32: error: a type cannot be called; conversions are written 'cast(T, x)'
+
+=== check expr_implicit_selectors
+E :: enum { red; green }
+U :: union { n: int; none_v }
+f :: fn(e: E) -> U {
+    if e == .red { return .n(1) }
+    x : E = .green
+    _ = x
+    return .none_v
+}
+---
+
+
+=== cerr expr_implicit_no_context
+f :: fn() {
+    x := .red
+}
+---
+a.w:2:10: error: '.red' needs an enum or union type from the context
+
+=== cerr expr_variant_payload_missing
+U :: union { n: int; e }
+f :: fn() -> U { return .n }
+---
+a.w:2:25: error: variant 'n' of 'main.U' has a payload: write '.n(value)'
+
+=== cerr expr_variant_payload_extra
+U :: union { n: int; e }
+f :: fn() -> U { return .e(1) }
+---
+a.w:2:25: error: variant 'e' of 'main.U' has no payload: write it without parentheses
+
+=== check expr_union_payload_select
+U :: union { n: int; s: string }
+f :: fn(u: U) -> int {
+    if v := u.n { return v }
+    return 0
+}
+---
+
+
+=== cerr expr_addr_of_param
+f :: fn(x: int) -> *int { return &x }
+---
+a.w:1:35: error: cannot take the address of parameter 'x' or a part of it (parameters are immutable; copy it into a local variable)
+
+=== cerr expr_addr_of_const
+K :: 3
+f :: fn() -> *int { return &K }
+---
+a.w:2:29: error: cannot take the address of constant 'K' or a part of it
+
+=== cerr expr_addr_of_string_byte
+f :: fn(s: string) -> *u8 {
+    t := s
+    return &t[0]
+}
+---
+a.w:3:13: error: cannot take the address of a byte of a string (strings are immutable)
+
+=== cerr expr_addr_of_union_payload
+U :: union { n: int }
+f :: fn() {
+    u := U.n(1)
+    p := &u.n
+}
+---
+a.w:4:11: error: cannot take the address of a union payload (copy it out, change the copy and assign the whole union)
+
+=== cerr expr_assign_param
+f :: fn(x: int) { x = 3 }
+---
+a.w:1:19: error: cannot assign to parameter 'x' or a part of it (parameters are immutable; copy it into a local variable)
+
+=== cerr expr_assign_binding
+f :: fn(o: ?int) {
+    if v := o { v = 1 }
+}
+---
+a.w:2:17: error: cannot assign to binding 'v' or a part of it (bindings are immutable)
+
+=== cerr expr_assign_string_byte
+f :: fn() {
+    s := "abc"
+    s[0] = 'x'
+}
+---
+a.w:3:5: error: cannot assign to a byte of a string (strings are immutable)
+
+=== cerr expr_assign_call_result
+g :: fn() -> int { return 1 }
+f :: fn() { g() = 1 }
+---
+a.w:2:13: error: cannot assign to this expression (it is not a place)
+
+=== check expr_places
+S :: struct { a: [3]int; p: *int }
+f :: fn(s: *S, xs: []int) {
+    s.a[0] = 1
+    s.p.* = 2
+    xs[1] = 3
+    local := [2]int.{0, 0}
+    local[1] = 4
+    q := &local[0]
+    q.* = 5
+}
+---
+
+
+=== check expr_type_values
+T :: int
+S :: struct { x: T }
+f :: fn() -> int {
+    s := S.{ x = 3 }
+    if type_of(s.x) == int { return size_of(type_of(s)) }
+    return 0
+}
+---
+
+
+=== cerr expr_type_at_runtime
+f :: fn() {
+    t := int
+}
+---
+a.w:2:10: error: variable 't' cannot have type 'type' (types exist only at compile time; use a constant)
+
+=== check expr_any_builtins
+f :: fn(x: *int) -> int {
+    a := to_any(x)
+    if any_is(a, int) {
+        p := from_any(int, a)
+        return p.* + cast(int, any_id(a)) + len(any_type_name(a))
+    }
+    return cast(int, type_id(int))
+}
+---
+
+
+=== check expr_error_builtins
+E :: error "something failed"
+N :: error_name(E)
+M :: error_message(E)
+f :: fn(e: Error) -> string { return error_name(e) }
+---
+
+
+=== check expr_checked_arith
+f :: fn(a: int, b: int) -> int {
+    s, o := add_checked(a, b)
+    if o { return 0 }
+    return s
+}
+---
+
+
+=== cerr expr_unwrap_non_optional
+f :: fn(x: int) -> int { return unwrap(x) }
+---
+a.w:1:40: error: 'unwrap' needs an optional, not 'i64'
+
+=== check expr_unwrap
+f :: fn(x: ?int) -> int { return unwrap(x) }
+---
+
+
+=== cerr expr_len_int
+f :: fn(x: int) -> int { return len(x) }
+---
+a.w:1:37: error: 'len' needs an array, a pointer to an array, a slice or a string, not 'i64'
+
+=== cerr expr_builtin_arity
+f :: fn(x: []int) -> int { return len(x, x) }
+---
+a.w:1:35: error: builtin 'len' takes 1 argument, found 2
+
+=== cerr expr_type_info_later
+f :: fn() { _ = type_info(int) }
+---
+a.w:1:17: error: builtin 'type_info' is not supported in v0
+
+=== cerr expr_old_outside_ensures
+f :: fn(x: int) -> int { return old(x) }
+---
+a.w:1:33: error: 'old' can only be used in an 'ensures' clause
+
+=== cerr expr_string_plus
+f :: fn(a: string, b: string) -> string { return a + b }
+---
+a.w:1:50: error: operator '+' is not defined on 'string'
+
+=== cerr expr_slice_literal_elements
+f :: fn() -> []int { return []int.{1, 2} }
+---
+a.w:1:29: error: a literal of type '[]i64' must be empty ('[]i64.{}')
+
+=== cerr expr_rune_arith
+f :: fn(r: rune) -> rune { return r + 1 }
+---
+a.w:1:35: error: operator '+' is not defined on 'rune'
+
+=== cerr expr_shift_float_literal_context
+f :: fn() {
+    l : f64 = 1 << 3
+}
+---
+a.w:2:15: error: operator '<<' is not defined on 'f64'
+
+=== cerr expr_addr_of_literal
+S :: struct { a: int }
+f :: fn() -> *S { return &S.{ a = 1 } }
+---
+a.w:2:26: error: cannot take the address of a composite literal (allocate it, or store it in a variable first)
+
+=== cerr expr_multi_result_in_expr
+g :: fn() -> (int, int) { return 1, 2 }
+f :: fn() -> int { return g() + 1 }
+---
+a.w:2:27: error: a call with 2 results cannot be used as a single value
+
+=== cerr expr_multi_result_as_arg
+g :: fn() -> (int, int) { return 1, 2 }
+h :: fn(a: int, b: int) -> int { return a }
+f :: fn() -> int { return h(g()) }
+---
+a.w:3:29: error: a call with 2 results cannot be used as a single value
+
+=== cerr expr_void_call_value
+g :: fn() {}
+f :: fn() { x := g() }
+---
+a.w:2:18: error: this call does not produce a value

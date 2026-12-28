@@ -1,0 +1,273 @@
+# Modules (spec §11): files, imports, visibility, cycles.  Each case is a
+# program directory; "@@@ PATH" starts another file.
+
+=== check mod_two_files
+x :: Y + 1
+f :: fn() -> int { return helper() + x }
+@@@ b.w
+helper :: fn() -> int { return 1 }
+Y :: 2
+---
+
+
+=== cerr mod_duplicate_across_files
+A :: 1
+@@@ b.w
+A :: 2
+---
+b.w:1:1: error: 'A' is already declared in this module (at a.w:1:1)
+
+=== types mod_import_pub
+u :: import "util"
+X :: u.K + 1
+P :: u.Point
+f :: fn() -> int {
+    p := u.Point.{ x = 1, y = 2 }
+    return p.x + u.add(p.x, p.y)
+}
+@@@ util/u.w
+pub K :: 41
+pub Point :: struct { pub x: int; pub y: int }
+pub add :: fn(a: int, b: int) -> int { return a + b }
+---
+module main
+  u : module util
+  X : i64 = 42
+  P : type = util.Point size 16 align 8 zeroable
+  f : fn() -> i64
+module util
+  pub K : i64 = 41
+  pub Point : type = util.Point size 16 align 8 zeroable
+  pub add : fn(i64, i64) -> i64
+types
+  util.Point struct size 16 align 8 zeroable
+    pub x: i64 @0
+    pub y: i64 @8
+
+=== cerr mod_internal_decl
+u :: import "util"
+X :: u.secret
+@@@ util/u.w
+secret :: 1
+---
+a.w:2:8: error: 'secret' is internal to module 'util' (it is not declared 'pub')
+
+=== cerr mod_internal_field_read
+u :: import "util"
+f :: fn(b: u.Box) -> int { return b.n }
+@@@ util/u.w
+pub Box :: struct { n: int }
+---
+a.w:2:37: error: field 'n' of 'util.Box' is internal to module 'util'
+
+=== cerr mod_internal_field_write
+u :: import "util"
+f :: fn() {
+    b : u.Box
+    b.n = 1
+}
+@@@ util/u.w
+pub Box :: struct { n: int }
+---
+a.w:4:7: error: field 'n' of 'util.Box' is internal to module 'util'
+
+=== cerr mod_internal_field_literal
+u :: import "util"
+f :: fn() -> u.Box { return u.Box.{ n = 1 } }
+@@@ util/u.w
+pub Box :: struct { n: int; pub m: int }
+---
+a.w:2:29: error: cannot build a literal of 'util.Box' outside module 'util' because field 'n' is internal (only 'util.Box.{}' is allowed)
+
+=== cerr mod_internal_field_literal_pub_only
+u :: import "util"
+f :: fn() -> u.Box { return u.Box.{ m = 1 } }
+@@@ util/u.w
+pub Box :: struct { n: int; pub m: int }
+---
+a.w:2:29: error: cannot build a literal of 'util.Box' outside module 'util' because field 'n' is internal (only 'util.Box.{}' is allowed)
+
+=== check mod_opaque_zero_and_copy
+u :: import "util"
+f :: fn() -> int {
+    b : u.Box
+    c := u.Box.{}
+    d := c
+    e := u.make(3)
+    _ = b; _ = d
+    return u.get(&e)
+}
+@@@ util/u.w
+pub Box :: struct { n: int }
+pub make :: fn(n: int) -> Box { return Box.{ n = n } }
+pub get :: fn(b: *Box) -> int { return b.n }
+---
+
+
+=== check mod_internal_type_in_pub_signature
+u :: import "util"
+f :: fn() -> int {
+    h := u.handle()
+    return u.use(h)
+}
+@@@ util/u.w
+Hidden :: struct { v: int }
+pub handle :: fn() -> Hidden { return Hidden.{ v = 1 } }
+pub use :: fn(h: Hidden) -> int { return h.v }
+---
+
+
+=== check mod_enum_union_members_visible
+u :: import "util"
+f :: fn(c: u.Color, s: u.Shape) -> int {
+    if c == .red { return 1 }
+    if c == u.Color.blue { return 2 }
+    switch s {
+    case .dot: return 3
+    case .circle(r): return r
+    }
+}
+@@@ util/u.w
+pub Color :: enum { red; blue }
+pub Shape :: union { dot; circle: int }
+---
+
+
+=== check mod_import_cycle
+a :: import "a"
+X :: a.Y + 1
+pub Z :: 5
+@@@ a/a.w
+b :: import "b"
+pub Y :: b.W * 2
+pub Node :: struct { t: b.T; n: int }
+@@@ b/b.w
+a :: import "a"
+pub W :: 3
+pub T :: struct { next: ?*a.Node }
+---
+
+
+=== cerr mod_cross_module_value_cycle
+a :: import "a"
+X :: 1
+@@@ a/a.w
+b :: import "b"
+pub Y :: b.W
+@@@ b/b.w
+a :: import "a"
+pub W :: a.Y
+---
+a/a.w:2:5: error: cycle in the definitions of constants or types: 'Y' -> 'W' -> 'Y'
+
+=== check mod_reexport
+u :: import "util"
+X :: u.inner.V
+@@@ util/u.w
+pub inner :: import "util/inner"
+@@@ util/inner/i.w
+pub V :: 7
+---
+
+
+=== cerr mod_not_reexported
+u :: import "util"
+X :: u.inner.V
+@@@ util/u.w
+inner :: import "util/inner"
+@@@ util/inner/i.w
+pub V :: 7
+---
+a.w:2:8: error: 'inner' is internal to module 'util' (it is not declared 'pub')
+
+=== cerr mod_missing
+m :: import "nope"
+---
+a.w:1:6: error: cannot import "nope": nope is not a directory containing .w files
+
+=== cerr mod_bad_path
+m :: import "Bad/Path"
+---
+a.w:1:6: error: invalid import path "Bad/Path" (segments of [a-z0-9_] separated by '/')
+
+=== cerr mod_self_import
+me :: import "sub"
+X :: me.Y
+@@@ sub/s.w
+me :: import "sub"
+pub Y :: 1
+---
+sub/s.w:1:7: error: module "sub" imports itself
+
+=== cerr mod_value_use
+u :: import "util"
+f :: fn() { x := u }
+@@@ util/u.w
+pub V :: 1
+---
+a.w:2:18: error: module 'u' can only be used to select a declaration ('u.name')
+
+=== cerr mod_value_compare
+u :: import "util"
+B :: u == u
+@@@ util/u.w
+pub V :: 1
+---
+a.w:2:6: error: module 'u' can only be used to select a declaration ('u.name')
+
+=== cerr mod_no_member
+u :: import "util"
+X :: u.missing
+@@@ util/u.w
+pub V :: 1
+---
+a.w:2:8: error: module 'util' has no declaration named 'missing'
+
+=== cerr mod_pub_local
+f :: fn() {
+    pub x := 1
+}
+---
+a.w:2:5: error: expected statement, found keyword 'pub'
+
+=== check mod_std_imports
+io :: import "std/io"
+fs :: import "std/fs"
+mem :: import "std/mem"
+str :: import "std/str"
+fmt :: import "std/fmt"
+diag :: import "std/diag"
+c :: import "std/c"
+raw :: import "std/raw"
+time :: import "std/time"
+proc :: import "std/proc"
+thread :: import "std/thread"
+core :: import "std/core"
+f :: fn(sys: *System) -> Error {
+    err := fmt.print(sys.stdout, "% and %\n", 1, "two")
+    if err != ok { return err }
+    if fs.NotFound == core.NotFound && mem.OutOfMemory == core.OutOfMemory { }
+    _ = str.compare("a", "b")
+    _ = time.monotonic_ns(sys.clock)
+    _ = proc.env(sys.process, "HOME")
+    n : c.int = 3
+    _ = n
+    return io.write_str(sys.stderr, "x")
+}
+---
+
+
+=== check mod_system_alias
+core :: import "std/core"
+f :: fn(a: *System, b: *core.System, c: *Allocator) -> bool { return a == b && c == a.alloc }
+---
+
+
+=== cerr mod_opaque_std_builder
+str :: import "std/str"
+f :: fn(sys: *System) -> int {
+    b := str.builder(sys.alloc)
+    return b.n
+}
+---
+a.w:4:14: error: field 'n' of 'std/str.Builder' is internal to module 'std/str'

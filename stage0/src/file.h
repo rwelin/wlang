@@ -37,6 +37,13 @@ typedef struct File {
     Arena arena;      /* per-file allocations (decoded strings) */
 
     Ast ast;
+
+    /* Checker annotations, parallel to ast.nodes (see check.h); allocated
+     * by the checker, 0 before. */
+    U32 *ann_type, *ann_val, *ann_ref;
+    U8 *ann_kind, *ann_conv;
+    int broken;       /* lexing or parsing failed */
+    U32 id;           /* position in the program's file list (sorts diagnostics) */
 } File;
 
 void ctx_init(Ctx *ctx);

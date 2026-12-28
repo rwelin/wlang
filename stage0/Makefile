@@ -14,7 +14,11 @@ CFLAGS  ?= -O2
 BUILD    = build
 
 SRCS = src/base.c src/arena.c src/intern.c src/u64.c src/token.c src/file.c \
-       src/diag.c src/lexer.c src/ast.c src/parser.c src/main.c
+       src/diag.c src/lexer.c src/ast.c src/parser.c src/osdir.c src/types.c \
+       src/value.c src/load.c src/check.c src/check_type.c src/check_expr.c \
+       src/check_call.c src/check_stmt.c src/check_decl.c src/purity.c \
+       src/dump.c src/main.c
+LIBS = -lm
 HDRS = $(wildcard src/*.h)
 
 all: $(BUILD)/w
@@ -23,13 +27,13 @@ $(BUILD):
 	mkdir -p $(BUILD)
 
 $(BUILD)/w: $(SRCS) $(HDRS) | $(BUILD)
-	$(CC) $(STRICT) $(CFLAGS) -o $@ $(SRCS)
+	$(CC) $(STRICT) $(CFLAGS) -o $@ $(SRCS) $(LIBS)
 
 $(BUILD)/w-debug: $(SRCS) $(HDRS) | $(BUILD)
-	$(CC) $(STRICT) -O0 -g -o $@ $(SRCS)
+	$(CC) $(STRICT) -O0 -g -o $@ $(SRCS) $(LIBS)
 
 $(BUILD)/w-asan: $(SRCS) $(HDRS) | $(BUILD)
-	$(CC) $(STRICT) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -o $@ $(SRCS)
+	$(CC) $(STRICT) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -o $@ $(SRCS) $(LIBS)
 
 $(BUILD)/u64_test: tests/u64_test.c src/u64.c src/u64.h | $(BUILD)
 	$(CC) $(STRICT) -O2 -o $@ tests/u64_test.c src/u64.c
@@ -37,7 +41,7 @@ $(BUILD)/u64_test: tests/u64_test.c src/u64.c src/u64.h | $(BUILD)
 $(BUILD)/runner: tests/runner.c | $(BUILD)
 	$(CC) $(STRICT) -O2 -o $@ tests/runner.c
 
-TESTS = tests/cases/*.txt tests/examples/*.w
+TESTS = tests/cases/*.txt tests/examples/*.w $(wildcard tests/programs/*/)
 
 debug: $(BUILD)/w-debug
 asan: $(BUILD)/w-asan

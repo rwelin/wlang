@@ -1,0 +1,7 @@
+tests/examples/22_8_parallel.w:8:5: error: 'parallel for' is not supported in v0
+        parallel(pool) for i in 0..len(a) reduce(+) total {
+        ^
+tests/examples/22_8_parallel.w:17:5: error: 'parallel for' is not supported in v0
+        parallel(pool) for i in 0..len(xs) {
+        ^
+exit 1

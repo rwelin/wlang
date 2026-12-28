@@ -1,0 +1,68 @@
+// std/core — capability types and the core errors (spec §18.2, §18.3).
+// STAGE-0 STUB: declarations are normative, there is no implementation.
+raw :: import "std/raw"
+
+pub System :: struct {
+    pub args:    []string       // program arguments; args[0] is the program path
+    pub alloc:   *Allocator     // general-purpose heap
+    pub stdin:   *Reader
+    pub stdout:  *Writer
+    pub stderr:  *Writer
+    pub fs:      *Fs
+    pub clock:   *Clock
+    pub process: *Process
+    // [later] random, threads, net, ui
+}
+
+pub Allocator :: struct {
+    pub data:  any
+    pub alloc: unsafe fn(data: any, size: int, align: int) -> (raw.Block, Error)
+    pub free:  unsafe fn(data: any, block: raw.Block)
+}
+
+pub Reader :: struct {
+    pub data: any
+    pub read: fn(data: any, buf: []u8) -> (n: int, err: Error)
+}
+
+pub Writer :: struct {
+    pub data:      any
+    pub write:     fn(data: any, bytes: []u8) -> Error
+    pub write_str: fn(data: any, s: string) -> Error
+}
+
+pub File     :: struct { pub handle: u64 }
+pub OpenMode :: enum { read; write_create; append }
+
+pub Fs :: struct {
+    pub data:     any
+    pub open:     fn(data: any, path: string, mode: OpenMode) -> (File, Error)
+    pub close:    fn(data: any, f: File) -> Error
+    pub read:     fn(data: any, f: File, buf: []u8) -> (n: int, err: Error)
+    pub write:    fn(data: any, f: File, bytes: []u8) -> Error
+    pub size:     fn(data: any, f: File) -> (n: int, err: Error)
+    pub remove:   fn(data: any, path: string) -> Error
+    pub list_dir: fn(data: any, a: *Allocator, path: string) -> ([]string, Error)
+}
+
+pub Clock :: struct {
+    pub data:      any
+    pub monotonic: fn(data: any) -> i64
+    pub wall:      fn(data: any) -> i64
+}
+
+pub Process :: struct {
+    pub data: any
+    pub env:  fn(data: any, name: string) -> ?string
+}
+
+pub OutOfMemory      :: error "out of memory"
+pub NotFound         :: error "not found"
+pub AlreadyExists    :: error "already exists"
+pub PermissionDenied :: error "permission denied"
+pub IsDirectory      :: error "is a directory"
+pub NotDirectory     :: error "not a directory"
+pub InvalidArgument  :: error "invalid argument"
+pub InvalidUtf8      :: error "invalid UTF-8"
+pub IoFailure        :: error "input/output failure"
+pub Unsupported      :: error "operation not supported"

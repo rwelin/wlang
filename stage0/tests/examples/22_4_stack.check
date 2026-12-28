@@ -1,0 +1,4 @@
+tests/examples/22_4_stack.w:56:15: error: calling generic function 'init' requires compile-time execution (not yet implemented)
+        s, err := init(int, sys.alloc, 4)
+                  ^
+exit 1

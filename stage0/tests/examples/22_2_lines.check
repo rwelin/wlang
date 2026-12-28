@@ -1,0 +1,4 @@
+tests/examples/22_2_lines.w:30:11: error: calling generic function 'free_slice' requires compile-time execution (not yet implemented)
+        defer mem.free_slice(sys.alloc, data)
+              ^
+exit 1

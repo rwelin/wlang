@@ -1,0 +1,234 @@
+/* check.h - the whole program: modules, symbols, functions, the checked AST.
+ *
+ * This is the interface between the checker (stage 2) and the later stages
+ * (IR lowering + interpreter, C emitter).  Everything is a flat global
+ * table indexed by 32-bit ids; id 0 is "none" in every table.
+ *
+ * Program structure
+ *   prog.files[i]    every loaded source file (File, see file.h); file ids
+ *                    are indices.  Files of one module are contiguous.
+ *   prog.mods[m]     modules (one directory each, spec 11).  mods[0] is the
+ *                    root module (canonical path "", shown as "main").
+ *   prog.syms[s]     symbols: module-scope declarations, imports, locals,
+ *                    parameters, bindings, universe names, tests.
+ *   prog.funcs[f]    every function literal that has a body (module-level,
+ *                    local and nested), plus each test block.
+ *
+ * Checked-AST annotations (per file, parallel to f->ast.nodes, allocated by
+ * the checker; see File.ann_*):
+ *   ann_type[n]  type of expression node n as it was checked (after untyped
+ *                literal typing, before the implicit conversion in
+ *                ann_conv).  Type expressions have type TID_TYPE.  Calls
+ *                without results: TID_VOID; with several results: a
+ *                TY_TUPLE.  0 for nodes that were not checked (generic
+ *                bodies, code after an error).
+ *   ann_val[n]   the comptime-known value of n (value.h), or 0.  Every
+ *                constant expression, type expression, enum member, ... is
+ *                folded here; stage 3 adds values that need execution.
+ *   ann_conv[n]  implicit conversion applied where n is used (spec 7.1.4):
+ *                CONV_WRAP (T -> ?T), CONV_ANY (argument of a ..any
+ *                parameter: boxed caller temporary), CONV_POISON (the
+ *                return placeholder `_`).
+ *   ann_kind[n] / ann_ref[n]   resolution, by node kind:
+ *     N_IDENT        ref = symbol (0 for `_`)
+ *     N_SELECT       kind RK_MODULE (ref = symbol), RK_FIELD / RK_FIELD_DEREF
+ *                    (ref = field index within the struct), RK_PAYLOAD /
+ *                    RK_PAYLOAD_DEREF (ref = variant index; value ?P),
+ *                    RK_MEMBER (enum member index), RK_VARIANT (payloadless
+ *                    variant value or constructor; ref = variant index)
+ *     N_IMPLICIT_SEL RK_MEMBER / RK_VARIANT as above
+ *     N_CALL         RK_CALL_DIRECT (ref = Func), RK_CALL_FOREIGN (ref =
+ *                    symbol of the #foreign constant), RK_CALL_VALUE (through
+ *                    a function value), RK_CALL_BUILTIN (ref = BI_*),
+ *                    RK_CALL_VARIANT (ref = variant index)
+ *     N_INDEX        RK_INDEX_ARRAY / _PTR_ARRAY / _SLICE / _STRING
+ *     N_SLICE        same kinds as N_INDEX
+ *     N_FN           ref = Func (literals with a body)
+ *     N_FOR          RK_FOR_RANGE / _ARRAY / _PTR_ARRAY / _SLICE / _STRING;
+ *                    ref = symbol of the first binding (the second binding,
+ *                    if any, is ref + 1; `_` bindings still get symbols)
+ *     N_VAR, N_CONST (local), N_PARAM, N_COND_BIND   ref = the declared symbol
+ *     N_DEFINE       each left N_IDENT carries its symbol; ann_kind[lhs] is
+ *                    RK_DECLARE for a new variable, 0 for an assignment
+ *     N_SWITCH       RK_SWITCH_VALUE / _UNION / _UNION_PTR / _ANY
+ *     N_CASE         (union / any cases) the binding N_IDENT carries its
+ *                    symbol; for an `any` case, ann_val of the type
+ *                    expression is the type
+ *     N_BREAK, N_CONTINUE   ref = the target loop node
+ *     N_WHILE, N_FOR ann_kind RK_LOOP_BROKEN if some break targets it
+ *     N_UNARY &      the root local of the place is marked SF_BOXED
+ *   A local variable whose address is taken anywhere is SF_BOXED (spec
+ *   14.6).
+ *
+ * Functions: Func.sym is the constant naming it (0 for anonymous literals),
+ * Func.node its N_FN (or N_TEST), Func.type its function type.  Generic and
+ * type functions (with $ parameters or a `type` result) are not checked and
+ * have no Func: their symbols carry SF_GENERIC / SF_TYPEFN (stage 3
+ * instantiates them).  Calls that need compile-time execution go through the
+ * hook in checkint.h (ct_hook_*).
+ */
+#ifndef W_CHECK_H
+#define W_CHECK_H
+
+#include "file.h"
+#include "types.h"
+#include "value.h"
+
+enum SymKind {
+    SK_NONE,
+    SK_CONST,       /* constant (module or local); val = its value */
+    SK_IMPORT,      /* module-scope import; val = module index */
+    SK_VAR,         /* local variable */
+    SK_PARAM,       /* function parameter (immutable) */
+    SK_BIND,        /* for / if / while / case binding (immutable) */
+    SK_RESULT,      /* named result, visible only in ensures */
+    SK_BUILTIN,     /* universe builtin function; val = BI_* */
+    SK_TEST         /* a test block (not in any scope); node = N_TEST */
+};
+
+enum SymState { SS_UNRESOLVED, SS_RUNNING, SS_WAITING, SS_DONE, SS_ERROR };
+
+/* Sym.flags */
+#define SF_PUB        0x0001
+#define SF_GLOBAL     0x0002   /* module scope */
+#define SF_READ       0x0004   /* local: read somewhere */
+#define SF_BOXED      0x0008   /* local: address taken (spec 14.6) */
+#define SF_PUBLISHED  0x0010   /* nominal type id known before completion */
+#define SF_GENERIC    0x0020   /* generic function (has $ parameters) */
+#define SF_TYPEFN     0x0040   /* type function (result `type`) */
+#define SF_UNIVERSE   0x0080
+#define SF_ALIAS      0x0100   /* universe alias of a std/core symbol (val) */
+#define SF_BLANK      0x0200   /* declared as `_` */
+
+typedef struct Sym {
+    U8 kind, state;
+    U16 flags;
+    U32 name;       /* interned id */
+    U32 module;
+    U32 file;       /* declaring file (0 for universe) */
+    U32 node;       /* declaring node */
+    U32 tok;        /* name token */
+    U32 type;
+    U32 val;        /* value (SK_CONST), module (SK_IMPORT), builtin id */
+    U32 func;       /* locals: the Func they belong to; 0 at module scope */
+    U32 job;        /* module-scope constants and tests: their job */
+} Sym;
+
+typedef struct Module {
+    char *path;     /* canonical path: "" (root), "std/core", "lib/x" */
+    char *dir;      /* directory on disk */
+    U32 first_file, nfiles;
+    int is_std;
+} Module;
+
+/* Func.flags */
+#define FN_F_UNSAFE        1   /* unsafe fn: body is an unsafe context */
+#define FN_F_LOCAL_IMPURE  2
+#define FN_F_IMPURE        4   /* after the purity fixpoint */
+#define FN_F_TEST          8
+#define FN_F_CHECKED      16   /* body checked without errors */
+
+enum ImpureReason {
+    IMP_NONE, IMP_UNSAFE_FN, IMP_UNSAFE_BLOCK, IMP_PARALLEL, IMP_WRITE,
+    IMP_FNVALUE, IMP_PANIC, IMP_CALLS
+};
+
+typedef struct Func {
+    U32 file, node;     /* the N_FN (or N_TEST) */
+    U32 sym;            /* naming constant, or 0 */
+    U32 type;
+    U32 module;
+    U32 parent;         /* enclosing Func for nested literals, else 0 */
+    U32 flags;
+    U32 reason;         /* ImpureReason (local, or IMP_CALLS) */
+    U32 rfile, roff;    /* where the local reason occurs */
+    U32 rname;          /* IMP_WRITE: the root name written through, or 0 */
+    U32 via;            /* IMP_CALLS: the callee that made it impure */
+    U32 contracts;      /* number of requires clauses (stage 3 hook) */
+} Func;
+
+/* Builtin functions (Appendix A). */
+enum Builtin {
+    BI_NONE, BI_LEN, BI_CAST, BI_TRUNCATE, BI_BITCAST, BI_TO_ANY, BI_FROM_ANY,
+    BI_ANY_IS, BI_ANY_ID, BI_ANY_TYPE_NAME, BI_IS_C_COMPATIBLE, BI_UNWRAP,
+    BI_MIN, BI_MAX, BI_ABS, BI_ADD_CHECKED, BI_SUB_CHECKED, BI_MUL_CHECKED,
+    BI_SIZE_OF, BI_ALIGN_OF, BI_TYPE_OF, BI_TYPE_NAME, BI_TYPE_ID,
+    BI_TYPE_KIND, BI_IS_ZEROABLE, BI_ERROR_NAME, BI_ERROR_MESSAGE, BI_PANIC,
+    BI_OLD, BI_TYPE_INFO, BI_OFFSET_OF,
+    BI_COUNT
+};
+
+/* ann_conv */
+enum { CONV_NONE, CONV_WRAP, CONV_ANY, CONV_POISON };
+
+/* ann_kind */
+enum {
+    RK_NONE, RK_MODULE, RK_FIELD, RK_FIELD_DEREF, RK_PAYLOAD,
+    RK_PAYLOAD_DEREF, RK_MEMBER, RK_VARIANT,
+    RK_CALL_DIRECT, RK_CALL_FOREIGN, RK_CALL_VALUE, RK_CALL_BUILTIN,
+    RK_CALL_VARIANT,
+    RK_INDEX_ARRAY, RK_INDEX_PTR_ARRAY, RK_INDEX_SLICE, RK_INDEX_STRING,
+    RK_FOR_RANGE, RK_FOR_ARRAY, RK_FOR_PTR_ARRAY, RK_FOR_SLICE, RK_FOR_STRING,
+    RK_DECLARE,
+    RK_SWITCH_VALUE, RK_SWITCH_UNION, RK_SWITCH_UNION_PTR, RK_SWITCH_ANY,
+    RK_LOOP_BROKEN
+};
+
+/* A call whose `requires` clauses might be decidable at compile time
+ * (spec 9.5 constant-argument clauses): recorded for stage 3. */
+typedef struct PendingCall {
+    U32 file, node;     /* the N_CALL */
+    U32 func;           /* callee */
+} PendingCall;
+
+typedef struct Prog {
+    Ctx ctx;
+    File **files;
+    U32 nfiles, capfiles;
+    U32 *file_module;
+    Module *mods;
+    U32 nmods, capmods;
+    Sym *syms;
+    U32 nsyms, capsyms;
+    Func *funcs;
+    U32 nfuncs, capfuncs;
+    PendingCall *pcalls;
+    U32 npcalls, cappcalls;
+    U32 *mtab;          /* module scope: (module, name) -> symbol */
+    U32 mtmask, mtcount;
+    U32 *univ;          /* universe: name id -> symbol (size univ_cap) */
+    U32 univ_cap;
+    U32 *tests;         /* test symbols */
+    U32 ntests, captests;
+    U32 core_module;    /* std/core */
+    U32 *error_syms;    /* error declarations sorted by canonical name;
+                         * error id = index + 1 (assigned after checking) */
+    U32 nerrors;
+    const char *std_root, *proj_root;
+} Prog;
+
+extern Prog prog;
+
+/* Options and entry points (driver). */
+typedef struct CheckOptions {
+    const char *path;       /* file or directory */
+    const char *std_root;
+    const char *proj_root;  /* 0: the directory of path */
+    int require_main;
+} CheckOptions;
+
+/* Loads, parses and checks the whole program; returns 1 if there were no
+ * errors.  Diagnostics go through diag.h. */
+int check_program(const CheckOptions *opt);
+/* The readable dump used by golden tests (w dump-types). */
+void dump_types(Buf *out, int all_modules);
+void check_free(void);
+
+/* Helpers usable by later stages. */
+U32 mod_lookup(U32 module, U32 name);
+const char *module_display(U32 m);  /* "main" for the root module */
+/* Canonical name of a module-scope symbol: "std/core.System", "main.f". */
+void sym_canonical(U32 s, Buf *out);
+U32 error_id(U32 error_sym);        /* 1.. after checking; 0 for ok */
+
+#endif

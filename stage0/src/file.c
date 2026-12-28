@@ -35,6 +35,13 @@ void file_free(File *f)
     free(f->strs);
     arena_free(&f->arena);
     ast_free(&f->ast);
+    free(f->ann_type);
+    free(f->ann_val);
+    free(f->ann_ref);
+    free(f->ann_kind);
+    free(f->ann_conv);
+    f->ann_type = f->ann_val = f->ann_ref = 0;
+    f->ann_kind = f->ann_conv = 0;
     f->lines = 0;
     f->toks = 0;
     f->ints = 0;

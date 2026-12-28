@@ -5,7 +5,14 @@
  * FILE is either
  *   - a case file (*.txt) holding many small cases, or
  *   - a W source file (*.w) whose `w dump-ast` output must equal the
- *     neighbouring *.ast file.
+ *     neighbouring *.ast file; if a *.check file exists too, the output of
+ *     `w check --lib` (stderr, then "exit N") must equal it;
+ *   - a directory (given with a trailing '/'), a multi-module program: the
+ *     directory is the root module and the project root; its file
+ *     `check.out` holds the expected output of `w check` (stderr, then
+ *     "exit N") and an optional `types.out` that of `w dump-types`.  An
+ *     optional file `args` holds extra options (e.g. --lib).  Paths in the
+ *     output are relative to the directory.
  *
  * Case file format:
  *
@@ -20,6 +27,15 @@
  *   err   `w parse` must fail; the first line of its diagnostics, without
  *         the leading "path:", must equal the expected line
  *         ("LINE:COL: error: message")
+ *   check `w check --lib` must succeed without output (expected: empty)
+ *   cerr  `w check --lib` must fail; its error lines ("FILE:LINE:COL: error:
+ *         message", caret lines dropped, FILE relative to the case
+ *         directory) must equal the expected lines
+ *   types `w dump-types` must succeed and print the expected output
+ * In the check modes the case is a program directory: the source is the
+ * file a.w, and a line "@@@ PATH" starts another file PATH (relative to
+ * the directory, e.g. "@@@ b.w" for the same module or "@@@ util/u.w" for
+ * module "util").  Flag `main` checks without --lib (requires main).
  * Flags: `nonl` drops the final newline of the source (to test end of file
  * handling); `esc` expands \xHH, \r, \n, \t and \\ in the source (to embed bytes
  * that cannot appear literally).  Lines before the first case and expected
@@ -141,6 +157,67 @@ static void unescape(Text *src)
     *src = out;
 }
 
+/* Writes the files of a check-mode case into directory dir. */
+static int write_case_dir(const char *dir, Text *src)
+{
+    char cmd[4400], path[2048];
+    char *p = src->p, *end = src->p + src->n, *start;
+    const char *cur = "a.w";
+    char curbuf[512];
+    sprintf(cmd, "rm -rf '%s' && mkdir -p '%s'", dir, dir);
+    if (system(cmd) != 0)
+        return 0;
+    start = p;
+    for (;;) {
+        char *line = p, *nl;
+        int at_end = p >= end;
+        if (!at_end) {
+            nl = memchr(p, '\n', (size_t)(end - p));
+            p = nl ? nl + 1 : end;
+        }
+        if (at_end || strncmp(line, "@@@ ", 4) == 0) {
+            char *slash;
+            sprintf(path, "%s/%s", dir, cur);
+            slash = strrchr(path, '/');
+            if (slash && strchr(cur, '/')) {
+                *slash = 0;
+                sprintf(cmd, "mkdir -p '%s'", path);
+                if (system(cmd) != 0)
+                    return 0;
+                *slash = '/';
+            }
+            if (!write_all(path, start, (size_t)(line - start)))
+                return 0;
+            if (at_end)
+                break;
+            {
+                size_t l = (size_t)(p - line) - 4;
+                while (l > 0 && (line[4 + l - 1] == '\n' || line[4 + l - 1] == '\r' || line[4 + l - 1] == ' '))
+                    l--;
+                if (l >= sizeof curbuf)
+                    l = sizeof curbuf - 1;
+                memcpy(curbuf, line + 4, l);
+                curbuf[l] = 0;
+                cur = curbuf;
+            }
+            start = p;
+        }
+    }
+    return 1;
+}
+
+/* Appends text to out with every occurrence of prefix removed. */
+static void strip_prefix_all(Text *out, const char *text, const char *prefix)
+{
+    size_t pl = strlen(prefix);
+    const char *s = text, *q;
+    while ((q = strstr(s, prefix)) != 0) {
+        t_putn(out, s, (size_t)(q - s));
+        s = q + pl;
+    }
+    t_puts(out, s);
+}
+
 /* Runs `w <cmd> <path>`; captures stdout and stderr; returns 1 if the
  * command exited with status 0. */
 static int run_w(const char *cmd, const char *path, Text *out, Text *err)
@@ -171,7 +248,7 @@ static void report_fail(const char *where, const char *name, const char *why,
 }
 
 /* Runs one case; returns the actual output (for --update) in `actual`. */
-static void run_case(const char *where, const char *mode, const char *name,
+static void run_case(const char *where, const char *mode, const char *name, const char *flags,
                      Text *src, const char *expected, Text *actual)
 {
     char path[1024];
@@ -179,6 +256,59 @@ static void run_case(const char *where, const char *mode, const char *name,
     int ok;
     out.p = err.p = 0;
     out.n = out.cap = err.n = err.cap = 0;
+    if (strcmp(mode, "check") == 0 || strcmp(mode, "cerr") == 0 || strcmp(mode, "types") == 0) {
+        char dir[1024], pre[1100];
+        const char *cmd = strcmp(mode, "types") == 0 ? "dump-types" : strstr(flags, "main") ? "check" : "check --lib";
+        Text tmp;
+        tmp.p = 0;
+        tmp.n = tmp.cap = 0;
+        t_putn(&tmp, "", 0);
+        sprintf(dir, "%s/%s", tmpdir, name);
+        sprintf(pre, "%s/", dir);
+        t_clear(actual);
+        t_putn(actual, "", 0);
+        if (!write_case_dir(dir, src)) {
+            report_fail(where, name, "cannot write temporary files", 0, 0);
+            return;
+        }
+        ok = run_w(cmd, dir, &out, &err);
+        if (strcmp(mode, "cerr") == 0) {
+            /* keep the error lines only */
+            char *s = err.p, *e;
+            strip_prefix_all(&tmp, err.p, pre);
+            s = tmp.p;
+            while (*s) {
+                e = strchr(s, '\n');
+                if (!e)
+                    e = s + strlen(s);
+                if (strstr(s, ": error: ") && strstr(s, ": error: ") < e) {
+                    t_putn(actual, s, (size_t)(e - s));
+                    t_puts(actual, "\n");
+                }
+                s = *e ? e + 1 : e;
+            }
+            trim_trailing_newlines(actual);
+            if (ok)
+                report_fail(where, name, "expected a check error, but checking succeeded", 0, 0);
+            else if (!update && strcmp(actual->p, expected) != 0)
+                report_fail(where, name, "wrong diagnostics", expected, actual->p);
+            else
+                npass++;
+        } else {
+            strip_prefix_all(actual, out.p, pre);
+            trim_trailing_newlines(actual);
+            if (!ok || err.n)
+                report_fail(where, name, "unexpected failure", "(success)", err.p);
+            else if (!update && strcmp(actual->p, expected) != 0)
+                report_fail(where, name, "wrong output", expected, actual->p);
+            else
+                npass++;
+        }
+        free(tmp.p);
+        free(out.p);
+        free(err.p);
+        return;
+    }
     sprintf(path, "%s/%s.w", tmpdir, name);
     if (!write_all(path, src->p, src->n)) {
         report_fail(where, name, "cannot write temporary file", 0, 0);
@@ -267,7 +397,7 @@ static void run_case_file(const char *path)
                     src.p[--src.n] = 0;
                 if (strstr(flags, "esc"))
                     unescape(&src);
-                run_case(path, mode, name, &src, exp.p, &actual);
+                run_case(path, mode, name, flags, &src, exp.p, &actual);
                 t_puts(&newf, "---\n");
                 if (update)
                     t_puts(&newf, actual.p);
@@ -359,9 +489,82 @@ static void run_golden(const char *path)
     } else {
         npass++;
     }
+    strcpy(golden + n - 2, ".check");
+    if (read_all(golden, &exp)) {
+        Text act;
+        char st[32];
+        act.p = 0;
+        act.n = act.cap = 0;
+        t_putn(&act, "", 0);
+        ok = run_w("check --lib", path, &out, &err);
+        t_puts(&act, err.p);
+        sprintf(st, "exit %d\n", ok ? 0 : 1);
+        t_puts(&act, st);
+        if (update) {
+            write_all(golden, act.p, act.n);
+            npass++;
+        } else if (strcmp(exp.p, act.p) != 0) {
+            report_fail(path, "check", "wrong output", exp.p, act.p);
+        } else {
+            npass++;
+        }
+        free(act.p);
+    }
     free(out.p);
     free(err.p);
     free(exp.p);
+}
+
+/* A program directory with check.out (and optionally types.out, args). */
+static void run_dir(const char *dir)
+{
+    char path[1024], cmd[1400], pre[1024], st[32];
+    Text out, err, exp, act, args;
+    int ok, k;
+    size_t n = strlen(dir);
+    out.p = err.p = exp.p = act.p = args.p = 0;
+    out.n = out.cap = err.n = err.cap = exp.n = exp.cap = act.n = act.cap = args.n = args.cap = 0;
+    if (n + 32 >= sizeof path) {
+        report_fail(dir, "-", "bad directory name", 0, 0);
+        return;
+    }
+    memcpy(pre, dir, n + 1);
+    if (n && pre[n - 1] != '/')
+        strcat(pre, "/");
+    sprintf(path, "%sargs", pre);
+    read_all(path, &args);
+    trim_trailing_newlines(&args);
+    for (k = 0; k < 2; k++) {
+        const char *golden = k == 0 ? "check.out" : "types.out";
+        sprintf(path, "%s%s", pre, golden);
+        if (!read_all(path, &exp)) {
+            if (k == 0)
+                report_fail(dir, golden, "missing golden file", 0, 0);
+            continue;
+        }
+        sprintf(cmd, "%s %s", k == 0 ? "check" : "dump-types", args.p);
+        ok = run_w(cmd, pre, &out, &err);
+        t_clear(&act);
+        t_putn(&act, "", 0);
+        if (k == 1)
+            strip_prefix_all(&act, out.p, pre);
+        strip_prefix_all(&act, err.p, pre);
+        sprintf(st, "exit %d\n", ok ? 0 : 1);
+        t_puts(&act, st);
+        if (update) {
+            write_all(path, act.p, act.n);
+            npass++;
+        } else if (strcmp(exp.p, act.p) != 0) {
+            report_fail(dir, golden, "wrong output", exp.p, act.p);
+        } else {
+            npass++;
+        }
+    }
+    free(out.p);
+    free(err.p);
+    free(exp.p);
+    free(act.p);
+    free(args.p);
 }
 
 int main(int argc, char **argv)
@@ -381,6 +584,8 @@ int main(int argc, char **argv)
         size_t n = strlen(argv[i]);
         if (n > 4 && strcmp(argv[i] + n - 4, ".txt") == 0)
             run_case_file(argv[i]);
+        else if (n > 0 && argv[i][n - 1] == '/')
+            run_dir(argv[i]);
         else
             run_golden(argv[i]);
     }

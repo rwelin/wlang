@@ -18,4 +18,11 @@ extern int diag_show_source;      /* print source line + caret (default 1) */
 void diag_error(File *f, U32 off, const char *fmt, ...);
 void diag_verror(File *f, U32 off, const char *fmt, va_list ap);
 
+/* Between diag_buffer_begin and diag_buffer_flush, diagnostics are kept
+ * (in a temporary file) and then printed sorted by (file id, offset), so
+ * that the order does not depend on the order in which declarations were
+ * checked. */
+void diag_buffer_begin(void);
+void diag_buffer_flush(void);
+
 #endif
