@@ -1,5 +1,6 @@
 // rules: conf.impl.accept
 // kind: run
+// example: 22_6.w
 // spec 22.6 Compile-time execution and generic types, with a main
 fib :: fn(n: int) -> int
     requires n >= 0

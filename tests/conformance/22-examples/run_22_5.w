@@ -1,5 +1,6 @@
 // rules: conf.impl.accept
 // kind: run
+// example: 22_5.w
 // spec 22.5 Tagged unions and exhaustive switch, with a main
 mem :: import "std/mem"
 

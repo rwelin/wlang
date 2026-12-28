@@ -1,5 +1,6 @@
 // rules: conf.impl.accept
 // kind: run
+// example: 22_2.w
 // args: run_22_2.w
 // spec 22.2 Reading a file, explicit errors (complete program)
 io  :: import "std/io"

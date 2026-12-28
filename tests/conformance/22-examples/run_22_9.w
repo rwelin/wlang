@@ -1,5 +1,6 @@
 // rules: conf.impl.accept
 // kind: run
+// example: 22_9.w
 // spec 22.9 Variadic functions and fmt.print in W, completed with the
 // write_* helpers the excerpt leaves out and a main
 io :: import "std/io"

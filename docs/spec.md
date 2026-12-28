@@ -1952,10 +1952,11 @@ v0 is what every conforming v0 implementation — first the C89 prototype compil
 **[later]:** parallel loops, task blocks, worker contexts, atomics and threads (§15); `#unchecked`; `#insert`; `#system` and the compile-time System; `type_info`, `offset_of`; error-return traces; `switch` on strings; flow-sensitive definite assignment; untagged unions, `#export`, C variadic functions, dynamic imports on native targets, threads in the `c` target; `raw.syscall`; the native aarch64/x86-64 backends; generic function values; property-based tests; cross-build caching; build programs; `random`/`threads`/`net`/`ui` capabilities and their libraries; function instrumentation, the sampling profiler, compiler profiling and the profiling allocator (§23.4–§23.8).
 ## 22. Examples
 
-This section is informative. Every example is valid W (the [later] ones once their features exist).
+This section is informative. Every example is valid W (the [later] ones once their features exist). Each code block is preceded by a comment `<!-- example: NAME -->`; `tools/extract_examples.sh` extracts the blocks to `tests/conformance/22-examples/spec/NAME`, and the conformance tests that name the example (`example:` key) begin with it verbatim.
 
 ### 22.1 Hello, world [v0]
 
+<!-- example: 22_1.w -->
 ```
 io :: import "std/io"
 
@@ -1970,6 +1971,7 @@ main :: fn(sys: *System) -> int {
 
 ### 22.2 Reading a file, explicit errors [v0]
 
+<!-- example: 22_2.w -->
 ```
 io  :: import "std/io"
 fs  :: import "std/fs"
@@ -2021,6 +2023,7 @@ main :: fn(sys: *System) -> int {
 
 ### 22.3 Rich error context through an explicit sink [v0]
 
+<!-- example: 22_3.w -->
 ```
 diag :: import "std/diag"
 
@@ -2062,6 +2065,7 @@ pub count_pairs :: fn(path: string, text: string, d: *diag.Sink) -> (pairs: int,
 
 ### 22.4 A generic container with contracts and a test [v0]
 
+<!-- example: 22_4.w -->
 ```
 mem :: import "std/mem"
 
@@ -2137,6 +2141,7 @@ test "push then pop" (sys: *System) {
 
 ### 22.5 Tagged unions and exhaustive switch [v0]
 
+<!-- example: 22_5.w -->
 ```
 mem :: import "std/mem"
 
@@ -2180,6 +2185,7 @@ pub sum :: fn(a: *Allocator, x: i64, y: i64) -> (*Expr, Error) {
 
 ### 22.6 Compile-time execution and generic types [v0]
 
+<!-- example: 22_6.w -->
 ```
 fib :: fn(n: int) -> int
     requires n >= 0
@@ -2220,6 +2226,7 @@ pub is_keyword :: fn(s: string) -> bool {
 
 ### 22.7 An allocator in unsafe code [v0]
 
+<!-- example: 22_7.w -->
 ```
 raw :: import "std/raw"
 mem :: import "std/mem"
@@ -2295,6 +2302,7 @@ test "reset invalidates" (sys: *System) {
 
 ### 22.8 Parallel loops and reductions [later]
 
+<!-- example: 22_8.w -->
 ```
 thread :: import "std/thread"
 
@@ -2350,6 +2358,7 @@ pub sort_parallel :: fn(pool: *thread.Pool, xs: []int) {
 
 ### 22.9 Variadic functions and `fmt.print` in W [v0]
 
+<!-- example: 22_9.w -->
 ```
 io :: import "std/io"
 
@@ -2433,6 +2442,7 @@ pub write_any :: fn(w: *Writer, a: any) -> Error {
 
 ### 22.10 Calling C [v0]
 
+<!-- example: 22_10.w -->
 ```
 c   :: import "std/c"
 mem :: import "std/mem"
@@ -2453,6 +2463,7 @@ pub c_length :: fn(a: *Allocator, s: string) -> (int, Error) {
 
 ### 22.11 Instrumentation [v0]
 
+<!-- example: 22_11.w -->
 ```
 fmt :: import "std/fmt"
 

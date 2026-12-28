@@ -1,5 +1,6 @@
 // rules: instr.out.summary instr.zone.tree instr.flag.instrument
 // kind: instr
+// example: 22_11.w
 fmt :: import "std/fmt"
 
 pub checksum :: fn(data: []u8) -> u64 {

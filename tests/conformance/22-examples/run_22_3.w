@@ -1,5 +1,6 @@
 // rules: conf.impl.accept
 // kind: run
+// example: 22_3.w
 diag :: import "std/diag"
 
 pub BadLine :: error "malformed key=value line"

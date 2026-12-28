@@ -1,5 +1,6 @@
 // rules: conf.impl.accept
 // kind: test
+// example: 22_4.w
 // spec 22.4 A generic container with contracts and a test, with a main
 mem :: import "std/mem"
 
