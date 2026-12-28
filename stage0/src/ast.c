@@ -27,6 +27,7 @@ const char *const node_kind_names[] = {
     "fn", "param", "result", "contract",
     "struct", "field", "enum", "member", "union", "variant",
     "block", "if", "bind", "while", "for", "parallel", "reduce",
+    "tasks", "worker",
     "switch", "case", "return", "break", "continue", "defer",
     "unsafe", "unchecked", "insert", "assert", "expr",
     "define", "assign", "op-assign", "const", "var",
@@ -270,11 +271,24 @@ static const char *collect(Dumper *d, const Item *it)
             add(d, IT_ATOM, 0, "..");
             add(d, IT_NODE, x[r + 3], 0);
         }
-        if (n->kind == N_PARALLEL)
+        if (n->kind == N_PARALLEL) {
             add_list_elems(d, x[r + 4]);
+            if (x[r + 5])
+                add(d, IT_NODE, x[r + 5], 0);
+        }
         add(d, IT_NODE, n->b, 0);
         return node_kind_names[n->kind];
     }
+    case N_TASKS:
+        add(d, IT_NODE, n->a, 0);
+        if (n->c)
+            add(d, IT_NODE, n->c, 0);
+        add(d, IT_NODE, n->b, 0);
+        return "tasks";
+    case N_WORKER:
+        add(d, IT_NAME, n->a, 0);
+        add(d, IT_NODE, n->b, 0);
+        return "worker";
     case N_REDUCE:
         if (n->op == T_IDENT)
             add(d, IT_NAME, n->a, 0);

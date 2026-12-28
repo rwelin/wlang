@@ -42,7 +42,7 @@ enum TokKind {
     T_ELSE, T_ENSURES, T_ENUM, T_ERROR, T_FALSE, T_FN, T_FOR,
     T_IF, T_IMPORT, T_IN, T_NONE, T_PARALLEL, T_PUB, T_REDUCE,
     T_REQUIRES, T_RETURN, T_STRUCT, T_SWITCH, T_TEST, T_TRUE, T_UNION,
-    T_UNSAFE, T_WHILE,
+    T_UNSAFE, T_WHILE, T_WORKER,
 
     /* directives */
     T_HASH_RUN, T_HASH_UNCHECKED, T_HASH_INSERT, T_HASH_SYSTEM,
@@ -52,7 +52,7 @@ enum TokKind {
 };
 
 #define T_KW_FIRST T_ASSERT
-#define T_KW_LAST T_WHILE
+#define T_KW_LAST T_WORKER
 #define NUM_KEYWORDS (T_KW_LAST - T_KW_FIRST + 1)
 
 /* Token.flags */

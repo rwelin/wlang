@@ -251,6 +251,41 @@ main :: fn() {
           (reduce min e)
           (block))))))
 
+=== ast parallel_worker_and_tasks
+main :: fn() {
+    parallel(pool) for i in 0..n worker(w, scratch) {}
+    parallel(pool) for x, i in xs reduce(+) total worker(w, sc.s) { f(w) }
+    parallel(pool) {
+        sort(lo)
+        sort(hi)
+    }
+    parallel(pool) worker(w, scratch) {
+        e1 = build(w, a)
+        e2 = build(w, b)
+    }
+    l: parallel(pool) for &x in xs worker(w, s) {}
+}
+---
+(file
+  (const main ::
+    (fn (params)
+      (block
+        (parallel pool i in 0 .. n (worker w scratch)
+          (block))
+        (parallel pool x i in xs (reduce + total) (worker w (sel sc s))
+          (block
+            (expr (call f w))))
+        (tasks pool
+          (block
+            (expr (call sort lo))
+            (expr (call sort hi))))
+        (tasks pool (worker w scratch)
+          (block
+            (assign (lhs e1) (rhs (call build w a)))
+            (assign (lhs e2) (rhs (call build w b)))))
+        (parallel l : pool & x in xs (worker w s)
+          (block))))))
+
 === ast switch_forms
 main :: fn() {
     switch e {

@@ -609,6 +609,21 @@ f :: fn() {
 ---
 a.w:2:5: error: 'parallel for' is not supported in v0
 
+=== cerr stmt_parallel_tasks_later
+f :: fn() {
+    parallel(p) { g() }
+}
+g :: fn() {}
+---
+a.w:2:5: error: 'parallel' task blocks are not supported in v0
+
+=== cerr stmt_parallel_worker_later
+f :: fn() {
+    parallel(p) for i in 0..3 worker(w, s) { }
+}
+---
+a.w:2:5: error: 'parallel for' is not supported in v0
+
 === cerr stmt_unchecked_later
 f :: fn() {
     #unchecked { }

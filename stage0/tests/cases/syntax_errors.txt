@@ -315,7 +315,49 @@ main :: fn() {
     parallel(p) while true {}
 }
 ---
-2:17: error: expected 'for' after 'parallel(...)', found keyword 'while'
+2:17: error: expected 'for', 'worker' or '{' after 'parallel(...)', found keyword 'while'
+
+=== err parallel_label_on_tasks
+main :: fn() {
+    l: parallel(p) { f() }
+}
+---
+2:5: error: a label is only allowed on a parallel loop ('parallel(...) for ...'), not on a task block
+
+=== err parallel_label_on_tasks_worker
+main :: fn() {
+    l: parallel(p) worker(w, s) { f() }
+}
+---
+2:5: error: a label is only allowed on a parallel loop ('parallel(...) for ...'), not on a task block
+
+=== err worker_missing_comma
+main :: fn() {
+    parallel(p) for i in 0..n worker(w s) {}
+}
+---
+2:40: error: expected ',' after the worker context name, found identifier 's'
+
+=== err worker_missing_name
+main :: fn() {
+    parallel(p) worker(1, s) {}
+}
+---
+2:24: error: expected worker context name, found integer literal
+
+=== err worker_after_block_start
+main :: fn() {
+    parallel(p) for i in 0..n worker(w, s) reduce(+) t {}
+}
+---
+2:44: error: expected '{', found keyword 'reduce'
+
+=== err worker_is_keyword
+main :: fn() {
+    worker := 1
+}
+---
+2:5: error: expected statement, found keyword 'worker'
 
 === err for_missing_in
 main :: fn() {

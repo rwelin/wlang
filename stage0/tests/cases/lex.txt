@@ -111,7 +111,7 @@ assert audit break case continue defer distinct
 else ensures enum error false fn for
 if import in none parallel pub reduce
 requires return struct switch test true union
-unsafe while
+unsafe while worker
 int string type any len ok _ _x x_ X9 Assert WHILE
 ---
 1:1 assert
@@ -144,6 +144,7 @@ int string type any len ok _ _x x_ X9 Assert WHILE
 4:41 union
 5:1 unsafe
 5:8 while
+5:14 worker
 6:1 ident int
 6:5 ident string
 6:12 ident type

@@ -83,7 +83,12 @@
  *                  flags FOR_REF ( for &x in ... )
  *   N_PARALLEL     tok = 'parallel', a = record: extra[a] = pool expr, then
  *                  extra[a+1..a+4] as for N_FOR, extra[a+5] = reduction list
- *                  (N_REDUCE); b = body, c = label tok or 0; flags FOR_REF
+ *                  (N_REDUCE), extra[a+6] = N_WORKER or 0; b = body,
+ *                  c = label tok or 0; flags FOR_REF  ( parallel(p) for ... )
+ *   N_TASKS        tok = 'parallel', a = pool expr, b = body block,
+ *                  c = N_WORKER or 0                ( parallel(p) { ... } )
+ *   N_WORKER       tok = 'worker', a = name tok, b = scratch expr
+ *                  ( worker(w, scratch) )
  *   N_REDUCE       tok = 'reduce', op = T_PLUS|T_STAR|T_AMP|T_PIPE|T_CARET|
  *                  T_IDENT, a = op name tok (for T_IDENT: min/max) or 0,
  *                  b = variable name tok
@@ -131,6 +136,7 @@ enum NodeKind {
     N_STRUCT, N_FIELD, N_ENUM, N_MEMBER, N_UNION, N_VARIANT,
     /* statements */
     N_BLOCK, N_IF, N_COND_BIND, N_WHILE, N_FOR, N_PARALLEL, N_REDUCE,
+    N_TASKS, N_WORKER,
     N_SWITCH, N_CASE, N_RETURN, N_BREAK, N_CONTINUE, N_DEFER,
     N_UNSAFE, N_UNCHECKED, N_INSERT, N_ASSERT, N_EXPR_STMT,
     N_DEFINE, N_ASSIGN, N_OP_ASSIGN, N_CONST, N_VAR,

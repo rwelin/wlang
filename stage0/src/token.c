@@ -19,7 +19,7 @@ const char *const tok_names[] = {
     "else", "ensures", "enum", "error", "false", "fn", "for",
     "if", "import", "in", "none", "parallel", "pub", "reduce",
     "requires", "return", "struct", "switch", "test", "true", "union",
-    "unsafe", "while",
+    "unsafe", "while", "worker",
     "#run", "#unchecked", "#insert", "#system",
     "#foreign", "#export"
 };
@@ -29,7 +29,7 @@ const char *const keyword_names[] = {
     "else", "ensures", "enum", "error", "false", "fn", "for",
     "if", "import", "in", "none", "parallel", "pub", "reduce",
     "requires", "return", "struct", "switch", "test", "true", "union",
-    "unsafe", "while"
+    "unsafe", "while", "worker"
 };
 
 /* Compile-time check that the tables match the enum. */

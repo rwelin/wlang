@@ -841,15 +841,43 @@ static int is_name(Parser *p, U32 tok, const char *s)
     return n.len == strlen(s) && memcmp(n.p, s, n.len) == 0;
 }
 
-/* ParallelStmt = "parallel" "(" Expr ")" "for" ForHead { Reduction } Block */
+/* WorkerClause = "worker" "(" IDENT "," Expr ")" */
+static U32 parse_worker(Parser *p)
+{
+    U32 t = advance(p), name, scratch;
+    expect(p, T_LPAREN, "'(' after 'worker'");
+    name = expect_ident(p, "worker context name");
+    expect(p, T_COMMA, "',' after the worker context name");
+    scratch = parse_expr(p, 0);
+    expect(p, T_RPAREN, "')'");
+    return mk(p, N_WORKER, t, name, scratch, 0);
+}
+
+/* ParallelStmt = "parallel" "(" Expr ")"
+ *                ( "for" ForHead { Reduction } [ WorkerClause ] Block
+ *                | [ WorkerClause ] Block ) .
+ * After ')': 'for' selects a parallel loop, 'worker' or '{' a task block
+ * (Appendix B note 12).  Only the loop form takes a label. */
 static U32 parse_parallel(Parser *p, U32 label)
 {
-    U32 t = advance(p), rec[6], mark, body, n;
+    U32 t = advance(p), rec[7], mark, body, n, pool;
     int flags;
     expect(p, T_LPAREN, "'(' after 'parallel'");
-    rec[0] = parse_expr(p, 0);
+    pool = parse_expr(p, 0);
     expect(p, T_RPAREN, "')'");
-    expect(p, T_FOR, "'for' after 'parallel(...)'");
+    if (CUR(p) == T_WORKER || CUR(p) == T_LBRACE) {
+        U32 w = 0;
+        if (label)
+            perr(p, label, "a label is only allowed on a parallel loop ('parallel(...) for ...'), not on a task block");
+        if (CUR(p) == T_WORKER)
+            w = parse_worker(p);
+        body = parse_block(p);
+        return mk(p, N_TASKS, t, pool, body, w);
+    }
+    rec[0] = pool;
+    if (CUR(p) != T_FOR)
+        expected(p, "'for', 'worker' or '{' after 'parallel(...)'");
+    advance(p);
     flags = parse_for_head(p, rec + 1);
     mark = p->nscratch;
     while (CUR(p) == T_REDUCE) {
@@ -873,8 +901,9 @@ static U32 parse_parallel(Parser *p, U32 label)
         push(p, r);
     }
     rec[5] = finish_list(p, mark);
+    rec[6] = CUR(p) == T_WORKER ? parse_worker(p) : 0;
     body = parse_block(p);
-    n = mk(p, N_PARALLEL, t, record(p, rec, 6), body, label);
+    n = mk(p, N_PARALLEL, t, record(p, rec, 7), body, label);
     NODE(p, n).flags = (U8)flags;
     return n;
 }

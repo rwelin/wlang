@@ -850,6 +850,9 @@ static int stmt(U32 n)
     case N_PARALLEL:
         cerr_node(n, "'parallel for' is not supported in v0");
         return 0;
+    case N_TASKS:
+        cerr_node(n, "'parallel' task blocks are not supported in v0");
+        return 0;
     case N_UNCHECKED:
         cerr_node(n, "'#unchecked' is not supported in v0");
         return 0;
