@@ -1,0 +1,4 @@
+untyped_unfit_type.w:5:35: E0445
+untyped_unfit_type.w:6:30: E0450
+untyped_unfit_type.w:7:34: E0445
+untyped_unfit_type.w:9:16: E0450

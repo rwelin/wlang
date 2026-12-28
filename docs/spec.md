@@ -656,7 +656,7 @@ v0 uses declaration-site rules only; no flow analysis.
 
 #### 7.1.3 Typing rule
 
-- [expr.untyped.default] An untyped literal expression takes the expected type if there is one, otherwise the default: `int` for INT, `f64` for FLOAT, `rune` for CHAR.
+- [expr.untyped.default] An untyped literal expression takes the expected type if there is one, otherwise the default: `int` for INT, `f64` for FLOAT, `rune` for CHAR. If the expected type is not one the literal may take by the rules below (e.g. `string` for an INT, `int` for a FLOAT, `?int` for either), the literal takes its default type instead, and the construct reports the mismatch as for any typed value: E0450 in an assignment position (`x : string = 1`), E0445 as an operand of a binary operator (`o + 1` with `o: ?int`).
 - [expr.untyped.int] An INT may take any integer type, float type, `rune`, or `distinct` of these, and must be exactly representable (E0440).
 - [expr.untyped.float] A FLOAT may take a float type (or a `distinct` of one) only (E0450).
 - [expr.untyped.char] A CHAR may take `rune` or any integer type in which its code point fits (so `s[i] == 'a'` compares `u8` with `u8`) (E0440).
