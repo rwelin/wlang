@@ -796,6 +796,11 @@ static void push_step(Place *p, U32 atype, U32 idx, U32 len, U32 elem, U32 site)
     p->off = 0;
 }
 
+/* stmt.assign.order: in a multiple assignment every place's operands are
+   evaluated before any store, so the registers they read are snapshots */
+static int place_copy;
+#define LXP(x) (place_copy ? lx_copy(x) : lx(x))
+
 static void lplace(U32 n, Place *p)
 {
     n = strip(n);
@@ -822,7 +827,7 @@ static void lplace(U32 n, Place *p)
     }
     case N_DEREF:
         p->kind = PL_MEM;
-        p->reg = lx(ND(n).a);
+        p->reg = LXP(ND(n).a);
         p->off = 0;
         p->type = TY(n);
         p->nogen = 0;
@@ -836,7 +841,7 @@ static void lplace(U32 n, Place *p)
             st = p->type;
         } else if (KIND(n) == RK_FIELD_DEREF) {
             p->kind = PL_MEM;
-            p->reg = lx(ND(n).a);
+            p->reg = LXP(ND(n).a);
             p->off = 0;
             p->nogen = 0;
             p->nsteps = 0;
@@ -859,7 +864,7 @@ static void lplace(U32 n, Place *p)
             at = type_base(p->type);
         } else if (KIND(n) == RK_INDEX_PTR_ARRAY) {
             p->kind = PL_MEM;
-            p->reg = lx(ND(n).a);
+            p->reg = LXP(ND(n).a);
             p->off = 0;
             p->nogen = 0;
             p->nsteps = 0;
@@ -867,7 +872,7 @@ static void lplace(U32 n, Place *p)
             at = type_base(TYPE(type_base(TY(ND(n).a)))->a);
         } else if (KIND(n) == RK_INDEX_SLICE) {
             p->kind = PL_MEM;
-            p->reg = lx(ND(n).a);
+            p->reg = LXP(ND(n).a);
             p->off = 0;
             p->nogen = 0;
             p->nsteps = 0;
@@ -877,7 +882,7 @@ static void lplace(U32 n, Place *p)
             lfatal(n, "index is not a place");
             return;
         }
-        idx = lx(ND(n).b);
+        idx = LXP(ND(n).b);
         b = TKIND(at) == TY_SLICE ? U32_MAX : (U32)u64_to_ul(TYPE(at)->len);
         if (!p->site)
             p->site = site_at(SITE_STALE, n);
@@ -1686,6 +1691,7 @@ static void lassign(U32 n)
     if (nl > 64)
         lfatal(n, "too many places");
     ps = nl <= 8 ? pbuf : (Place *)xmalloc(nl * sizeof(Place));
+    place_copy = nl > 1;
     for (i = 0; i < nl; i++) {
         U32 l = LAT(lhs, i);
         if (is_blank_node(l))
@@ -1693,6 +1699,7 @@ static void lassign(U32 n)
         else
             lplace(l, &ps[i]);
     }
+    place_copy = 0;
     if (LLEN(rhs) == 1 && nl > 1) {
         lcall(strip(LAT(rhs, 0)), vals, 64);
     } else {

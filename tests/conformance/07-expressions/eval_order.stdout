@@ -1,0 +1,3 @@
+a b c = 7
+callee arg1 arg2 = 3
+index value = 5

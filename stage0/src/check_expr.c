@@ -271,7 +271,12 @@ static U32 lit_eval(U32 n, U32 t)
                 cerr_node(n, 440, "%s does not fit in '%s'", lit_desc(n, buf), type_str(t));
             v = val_int(t, x);
         } else if (k == TY_FLOAT) {
-            v = val_float(t, round_float(t, u64_to_double(x, 0)));
+            /* expr.untyped.int: the value must be exactly representable */
+            double d = round_float(t, u64_to_double(x, 0));
+            U64 back;
+            if (!double_to_int(d, 64, 0, &back) || !u64_eq(back, x))
+                cerr_node(n, 440, "%s is not exactly representable in '%s'", lit_desc(n, buf), type_str(t));
+            v = val_float(t, d);
         } else {
             if (!is_scalar_value(x))
                 cerr_node(n, 440, "%s is not a Unicode scalar value", lit_desc(n, buf));
