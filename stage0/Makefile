@@ -88,6 +88,7 @@ update-golden: $(BUILD)/w $(BUILD)/runner
 bench: $(BUILD)/w
 	sh bench/run.sh $(BUILD)/w
 	sh bench/run_check.sh $(BUILD)/w
+	sh bench/run_generic.sh $(BUILD)/w
 
 clean:
 	rm -rf $(BUILD)

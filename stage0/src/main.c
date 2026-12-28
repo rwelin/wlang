@@ -181,6 +181,9 @@ static int run_check(int argc, char **argv, int mode)
         printf("files   %lu\n", (unsigned long)prog.nfiles - 1);
         printf("load    %.3f s  (read + lex + parse)\n", tl);
         printf("check   %.3f s\n", tt - tl);
+        if (prog.ninsts > 1)
+            printf("insts   %lu instantiations, %lu functions\n", (unsigned long)prog.ninsts - 1,
+                   (unsigned long)prog.nfuncs - 1);
         printf("total   %.3f s  (%.2f Mlines/s)\n", tt, tt > 0 ? load_lines / tt / 1e6 : 0.0);
     }
     check_free();

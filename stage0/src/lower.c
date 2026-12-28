@@ -1354,7 +1354,16 @@ static U32 lbuiltin(U32 n, U32 *res)
     U32 args = ND(n).b, a0 = LLEN(args) > 0 ? LAT(args, 0) : 0, a1 = LLEN(args) > 1 ? LAT(args, 1) : 0;
     U32 t = TY(n), r, x, y;
     switch (REF(n)) {
-    case BI_LEN:
+    case BI_LEN: {
+        U32 at = type_base(TY(a0));
+        if (TKIND(at) == TY_PTR)
+            at = type_base(TYPE(at)->a);
+        if (TKIND(at) == TY_ARRAY) {
+            /* (normally folded by the checker; reached when refolding) */
+            r = kint(TID_I64, u64_to_ul(TYPE(at)->len));
+            break;
+        }
+    }
         x = lx(a0);
         r = newreg(TID_I64);
         emit(IR_EXTRACT, TID_I64, r, x, REF_LEN, 0, 0);

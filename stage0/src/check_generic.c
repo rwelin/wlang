@@ -743,9 +743,13 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
                     buf_puts(&b, " = ");
                     dump_val(&b, bvals[j]);
                 }
-                buf_putc(&b, 0);
-                g_leave(&sv);
-                cerr_node(n, "the call to '%s' does not satisfy its requirement '%s' (with %s)", gname, text, b.p);
+                {
+                    static char with[400];
+                    sprintf(with, "%.*s", (int)(b.n > 390 ? 390 : b.n), b.p ? b.p : "");
+                    buf_free(&b);
+                    g_leave(&sv);
+                    cerr_node(n, "the call to '%s' does not satisfy its requirement '%s' (with %s)", gname, text, with);
+                }
             }
         }
         /* a new instantiation; bound the nesting (a generic body is checked
