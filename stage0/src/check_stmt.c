@@ -119,9 +119,25 @@ U32 check_fn_body(U32 func)
                 ck.in_ensures = 1;
             }
             ck.pure = PURE_CONTRACT;
+            if (!(ND(c).flags & (CONTRACT_ENSURES | CONTRACT_AUDIT))) {
+                ck.req_track = 1;
+                ck.req_mask = ck.req_var_refs = ck.req_var_len = 0;
+            }
             t = expr_value(ND(c).a, TID_BOOL);
             if (TKIND(type_base(t)) != TY_BOOL)
                 cerr_node(ND(c).a, "a contract must be a 'bool' expression, not '%s'", type_str(t));
+            if (ck.req_track) {
+                /* for the constant-argument pass (spec 9.5) */
+                if (ck.req_var_refs != ck.req_var_len)
+                    ck.req_mask |= REQ_VAR_OTHER;
+                ANN_REF(c) = ck.req_mask;
+                ANN_KIND(c) = 1;
+                ck.req_track = 0;
+                fu = &prog.funcs[func];
+                if (fu->nreq < 4)
+                    fu->reqm[fu->nreq] = ck.req_mask;
+                fu->nreq++;
+            }
             ck.pure = PURE_NONE;
             ck.in_ensures = 0;
             scope_pop(rmark);

@@ -390,6 +390,7 @@ static void run_job(U32 j)
     ck.job = j;
     ck.fn = 0;
     ck.pure = PURE_NONE;
+    ck.req_track = 0;
     ck.in_ensures = ck.in_old = 0;
     ck.const_ctx = 0;
     ck.inst = 0;
@@ -797,15 +798,15 @@ static int is_error_decl(U32 s)
 
 static void number_errors(void)
 {
-    U32 s, n = 0;
-    for (s = 1; s < prog.nsyms; s++)
-        if (is_error_decl(s))
-            n++;
-    prog.error_syms = (U32 *)xmalloc((n + 1) * sizeof(U32));
+    U32 s, cap = 0;
+    prog.error_syms = (U32 *)grow_array(0, &cap, 16, sizeof(U32));
     prog.nerrors = 0;
     for (s = 1; s < prog.nsyms; s++)
-        if (is_error_decl(s))
+        if (prog.syms[s].kind == SK_CONST && is_error_decl(s)) {
+            if (prog.nerrors == cap)
+                prog.error_syms = (U32 *)grow_array(prog.error_syms, &cap, prog.nerrors + 1, sizeof(U32));
             prog.error_syms[prog.nerrors++] = s;
+        }
     qsort(prog.error_syms, prog.nerrors, sizeof(U32), cmp_canon);
 }
 

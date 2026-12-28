@@ -22,6 +22,7 @@
 
 #include "base.h"
 #include "u64.h"
+#include "file.h"
 
 enum IrOp {
     IR_NOP,
@@ -251,6 +252,8 @@ U32 ir_thunk(U32 file, U32 ann, U32 node, U32 type);
  * parameter the clause does not use); a variadic parameter is bound to a
  * slice of length varlen whose elements are unavailable.  Returns bool. */
 U32 ir_clause_thunk(U32 func, U32 clause, const U32 *args, U32 varlen);
+/* Source text of the expression at node n of f (for messages). */
+void ir_expr_text(File *f, U32 n, const char **p, U32 *len);
 /* Lowers every checked function (root module only unless all_modules). */
 void ir_lower_all(int all_modules);
 /* Readable dump (w dump-ir). */

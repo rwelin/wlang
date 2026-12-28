@@ -120,6 +120,10 @@ typedef struct Checker {
     U32 *at, *av, *ar;
     U8 *ak, *ac;
     U32 inst;           /* Inst being checked (JOB_INST), or 0 */
+    /* checking a requires clause: which parameters it uses (spec 9.5,
+     * see REQ_* in check_ct.c) */
+    int req_track;
+    U32 req_mask, req_var_refs, req_var_len;
 
     /* generic context: names visible are gsyms[gbase .. ngs), then the
      * module scope and the universe (no locals) */
@@ -200,6 +204,9 @@ U32 ct_value(U32 n, U32 t);
 U32 ct_run(U32 irf, U32 t, U32 n, const char *what);
 void ct_need_func(U32 func, U32 node);  /* suspends (or reports) */
 void ct_requires_pass(void);            /* spec 9.5 constant-argument clauses */
+void req_note_param(U32 s);             /* a parameter use in a requires clause */
+#define REQ_VAR_OTHER 0x40000000UL      /* the variadic is used other than len() */
+#define REQ_UNKNOWN   0x80000000UL      /* cannot be evaluated from arguments */
 void ct_init(void);
 void ct_free(void);
 int val_equal(U32 a, U32 b);

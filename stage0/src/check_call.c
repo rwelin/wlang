@@ -271,6 +271,10 @@ U32 check_builtin(U32 n, U32 bi, U32 want)
     case BI_LEN:
         nargs_is(n, bi, 1);
         t = expr_value(a0, 0);
+        if (ck.req_track && ND(strip_paren(a0)).kind == N_IDENT && ANN_REF(strip_paren(a0)) &&
+            prog.syms[ANN_REF(strip_paren(a0))].kind == SK_PARAM &&
+            (ND(prog.syms[ANN_REF(strip_paren(a0))].node).flags & PARAM_VARIADIC))
+            ck.req_var_len++;
         x = type_base(t);
         if (TKIND(x) == TY_PTR && TKIND(type_base(TYPE(x)->a)) == TY_ARRAY)
             x = type_base(TYPE(x)->a);
@@ -784,6 +788,36 @@ U32 call_result_type(U32 ft)
     return type_tuple(&tt.lists[rl + 1], nr);
 }
 
+/* The runtime parameters of func with comptime-known arguments at call n
+ * (bit i = runtime parameter i; the variadic parameter's bit if the
+ * argument count is known), see check_ct.c. */
+static U32 const_arg_mask(U32 n, U32 func, U32 ft)
+{
+    Func *fu = &prog.funcs[func];
+    File *gf = prog.files[fu->file];
+    U32 args = ND(n).b, i, ri = 0, m = 0, np = LIST_LEN(TYPE(ft)->a);
+    U32 gparams = gf->ast.nodes[fu->node].a, gnp = gf->ast.extra[gparams];
+    int variadic = (TYPE(ft)->flags & TFL_VARIADIC) != 0, spread = 0;
+    U32 nfixed = variadic ? np - 1 : np;
+    for (i = 0; i < LLEN(args); i++) {
+        U32 a = LAT(args, i);
+        if ((fu->flags & FN_F_INST) &&
+            (gf->ast.nodes[gf->ast.extra[gparams + 1 + (i < gnp ? i : gnp - 1)]].flags & PARAM_POLY))
+            continue;
+        if (ri >= nfixed) {
+            if (ND(a).kind == N_SPREAD)
+                spread = 1;
+            continue;
+        }
+        if (ANN_VAL(a) && !VAL_IS_TYPE(ANN_VAL(a)) && ri < 30)
+            m |= (U32)1 << ri;
+        ri++;
+    }
+    if (variadic && !spread && nfixed < 30)
+        m |= (U32)1 << nfixed;
+    return m;
+}
+
 /* The bookkeeping of a direct call n of func (arguments checked). */
 U32 finish_direct_call(U32 n, U32 func, U32 ft)
 {
@@ -792,6 +826,10 @@ U32 finish_direct_call(U32 n, U32 func, U32 ft)
     check_pure_call(func, n);
     if (prog.funcs[func].contracts) {
         PendingCall *pc;
+        U32 cmask = const_arg_mask(n, func, ft);
+        /* (the callee's clauses may not be analysed yet: filtered later) */
+        if (!cmask)
+            goto done;
         if (prog.npcalls == prog.cappcalls)
             prog.pcalls = (PendingCall *)grow_array(prog.pcalls, &prog.cappcalls, prog.npcalls + 1, sizeof(PendingCall));
         pc = &prog.pcalls[prog.npcalls++];
@@ -799,7 +837,9 @@ U32 finish_direct_call(U32 n, U32 func, U32 ft)
         pc->node = n;
         pc->ann = ck.ann;
         pc->func = func;
+        pc->cmask = cmask;
     }
+done:
     ann_set(n, r, 0);
     return r;
 }

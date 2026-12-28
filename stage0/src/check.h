@@ -163,6 +163,10 @@ typedef struct Func {
     U32 ann;            /* annotation set of its body */
     U32 job;            /* checker job that checks the body (0: inline) */
     U32 inst;           /* FN_F_INST: the Inst */
+    /* the runtime parameters (bit i: parameter i) each of the first 4
+     * requires clauses uses, REQ_UNKNOWN if not evaluable from arguments
+     * (see check_ct.c); nreq = number of requires clauses */
+    U32 reqm[4], nreq;
 } Func;
 
 /* An annotation set: annotations of nodes lo .. lo+n-1 of a file. */
@@ -226,6 +230,8 @@ typedef struct PendingCall {
     U32 file, node;     /* the N_CALL */
     U32 ann;            /* annotation set of the call */
     U32 func;           /* callee */
+    U32 cmask;          /* runtime parameters with comptime-known arguments
+                         * (the variadic one: the argument count is known) */
 } PendingCall;
 
 typedef struct Prog {

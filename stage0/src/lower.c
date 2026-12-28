@@ -349,6 +349,28 @@ static U32 site_op(int kind, U32 n, int op)
 
 /* Source text of the expression starting at node n: up to the first ',',
  * ')', ']', '}', ';', '{', 'requires' or 'ensures' at nesting depth 0. */
+void ir_expr_text(File *f, U32 n, const char **p, U32 *len)
+{
+    U32 t = ast_first_tok(&f->ast, n), last = t;
+    int depth = 0;
+    Token *toks = f->toks;
+    for (;; t++) {
+        int k = toks[t].kind;
+        if (k == T_EOF)
+            break;
+        if (depth == 0 && (k == T_COMMA || k == T_RPAREN || k == T_RBRACK || k == T_RBRACE || k == T_SEMI ||
+                           k == T_LBRACE || k == T_REQUIRES || k == T_ENSURES))
+            break;
+        if (k == T_LPAREN || k == T_LBRACK || k == T_LBRACE || k == T_DOTBRACE)
+            depth++;
+        else if (k == T_RPAREN || k == T_RBRACK || k == T_RBRACE)
+            depth--;
+        last = t;
+    }
+    *p = (const char *)f->src + toks[ast_first_tok(&f->ast, n)].off;
+    *len = toks[last].off + toks[last].len - toks[ast_first_tok(&f->ast, n)].off;
+}
+
 static void cond_text(U32 s, U32 n)
 {
     U32 t = ast_first_tok(&L.f->ast, n), last = t;
@@ -2577,6 +2599,50 @@ U32 ir_thunk(U32 file, U32 ann, U32 node, U32 type)
     L.fnode = node;
     L.nres = 1;
     r = lxc(node, type);
+    L.res[0] = r;
+    emit(IR_FRAME_EXIT, 0, 0, 0, 0, 0, 0);
+    emit(IR_RET, 0, 0, mklist(&r, 1), 0, 0, 0);
+    finish_func();
+    return f;
+}
+
+U32 ir_clause_thunk(U32 func, U32 clause, const U32 *args, U32 varlen)
+{
+    Func *fu = &prog.funcs[func];
+    U32 f = ir_new_func(0, 0, "requires", 8), r, params, pl, i, np = 0;
+    intrin_setup();
+    irm.funcs[f].flags |= IRF_THUNK;
+    irm.funcs[f].nres = 1;
+    begin_func(f, func, fu->file, fu->ann);
+    L.fnode = fu->node;
+    L.ftype = fu->type;
+    L.nres = 1;
+    params = ND(fu->node).a;
+    pl = TYPE(fu->type)->a;
+    for (i = 0; i < LLEN(params); i++) {
+        U32 p = LAT(params, i), pt;
+        if (KIND(p) == RK_CTPARAM)
+            continue;
+        pt = LIST_AT(pl, np);
+        if (ND(p).flags & PARAM_VARIADIC) {
+            if (varlen != U32_MAX) {
+                /* a slice of varlen zero elements (only its length is used) */
+                U32 st = type_slice(pt), s = newreg(st);
+                if (varlen == 0) {
+                    s = lzero(st);
+                } else {
+                    U32 at = type_array(pt, u64_from_ul((unsigned long)varlen)), off = box_alloc(at);
+                    U32 ref = frameref(type_ptr(at), off);
+                    emit(IR_SUBSLICE, st, s, ref, kint(TID_I64, 0), kint(TID_I64, (unsigned long)varlen), 0);
+                }
+                bind(REF(p), s);
+            }
+        } else if (args[np]) {
+            bind(REF(p), lconst(pt, args[np]));
+        }
+        np++;
+    }
+    r = lx(ND(clause).a);
     L.res[0] = r;
     emit(IR_FRAME_EXIT, 0, 0, 0, 0, 0, 0);
     emit(IR_RET, 0, 0, mklist(&r, 1), 0, 0, 0);

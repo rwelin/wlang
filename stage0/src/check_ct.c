@@ -8,6 +8,7 @@
  * See checkint.h for the overall design.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "checkint.h"
 #include "interp.h"
@@ -191,8 +192,260 @@ U32 ct_value(U32 n, U32 t)
     return ct_run(irf, t, n, "this compile-time value cannot be used");
 }
 
-/* ---- spec 9.5: requires clauses with constant arguments ---- */
+/* ---- spec 9.5: requires clauses with constant arguments ----
+ *
+ * After checking, every direct call of a function with requires clauses
+ * (prog.pcalls) is examined: a clause whose referenced parameters all have
+ * comptime-known arguments at the call (a variadic parameter may be used
+ * only as len(xs), and the number of variadic arguments is known) is
+ * evaluated by the interpreter with the parameters bound to the argument
+ * values.  false is a compile error at the call site; exceeding the step
+ * limit leaves the check to run time.  Results are cached by (function,
+ * clause, argument values). */
+
+typedef struct ReqEnt {
+    U32 func, clause, varlen, args, nargs, hash, next;
+    int result;         /* 1 holds, 0 violated, 2 unknown */
+} ReqEnt;
+
+static ReqEnt *rents;
+static U32 nrents, caprents, *rtab, rmask, *rvals, nrvals, caprvals;
+
+static int req_lookup(U32 func, U32 clause, const U32 *vals, U32 n, U32 varlen, U32 h)
+{
+    U32 i, k;
+    if (!rtab)
+        return -1;
+    for (i = rtab[h & rmask]; i; i = rents[i].next) {
+        ReqEnt *e = &rents[i];
+        if (e->hash != h || e->func != func || e->clause != clause || e->varlen != varlen || e->nargs != n)
+            continue;
+        for (k = 0; k < n; k++)
+            if (rvals[e->args + k] != vals[k] && !val_equal(rvals[e->args + k], vals[k]))
+                break;
+        if (k == n)
+            return e->result;
+    }
+    return -1;
+}
+
+static void req_insert(U32 func, U32 clause, const U32 *vals, U32 n, U32 varlen, U32 h, int result)
+{
+    ReqEnt *e;
+    U32 k;
+    if (!rtab || nrents * 2 > rmask) {
+        free(rtab);
+        rmask = rmask ? rmask * 2 + 1 : 255;
+        rtab = (U32 *)xmalloc((rmask + 1) * sizeof(U32));
+        memset(rtab, 0, (rmask + 1) * sizeof(U32));
+        for (k = 1; k < nrents; k++) {
+            rents[k].next = rtab[rents[k].hash & rmask];
+            rtab[rents[k].hash & rmask] = k;
+        }
+    }
+    if (!nrents) {
+        rents = (ReqEnt *)grow_array(rents, &caprents, 64, sizeof(ReqEnt));
+        nrents = 1;
+    }
+    if (nrents == caprents)
+        rents = (ReqEnt *)grow_array(rents, &caprents, nrents + 1, sizeof(ReqEnt));
+    if (nrvals + n > caprvals)
+        rvals = (U32 *)grow_array(rvals, &caprvals, nrvals + n, sizeof(U32));
+    e = &rents[nrents];
+    e->func = func;
+    e->clause = clause;
+    e->varlen = varlen;
+    e->args = nrvals;
+    e->nargs = n;
+    e->hash = h;
+    e->result = result;
+    for (k = 0; k < n; k++)
+        rvals[nrvals++] = vals[k];
+    e->next = rtab[h & rmask];
+    rtab[h & rmask] = nrents++;
+}
+
+void req_note_param(U32 s)
+{
+    Sym *sy = &prog.syms[s];
+    Func *fu;
+    U32 params, i, ri = 0;
+    if (!ck.fn || sy->func != ck.fn->func)
+        return;
+    fu = &prog.funcs[ck.fn->func];
+    if (ND(fu->node).kind != N_FN)
+        return;
+    params = ND(fu->node).a;
+    for (i = 0; i < LLEN(params); i++) {
+        U32 p = LAT(params, i);
+        if (ANN_KIND(p) == RK_CTPARAM)
+            continue;
+        if (p == sy->node) {
+            if (ND(p).flags & PARAM_VARIADIC)
+                ck.req_var_refs++;
+            if (ri >= 30)
+                ck.req_mask |= REQ_UNKNOWN;
+            else
+                ck.req_mask |= (U32)1 << ri;
+            return;
+        }
+        ri++;
+    }
+}
+
+/* Can some requires clause of fu be evaluated with the comptime-known
+ * arguments cmask (see PendingCall)? */
+static int req_possible(Func *fu, U32 cmask)
+{
+    U32 i;
+    if (fu->nreq > 4)
+        return 1;
+    for (i = 0; i < fu->nreq; i++)
+        if (!(fu->reqm[i] & REQ_UNKNOWN) && (fu->reqm[i] & ~cmask & ~REQ_VAR_OTHER) == 0)
+            return 1;
+    return 0;
+}
 
 void ct_requires_pass(void)
 {
+    U32 pi, *vals = 0, capvals = 0, *kvbuf = 0, capkv = 0;
+    Interp *I = ck.interp;
+    for (pi = 0; pi < prog.npcalls; pi++) {
+        PendingCall *pc = &prog.pcalls[pi];
+        Func *fu = &prog.funcs[pc->func];
+        File *cf = prog.files[pc->file], *gf;
+        AnnSet *cas = &prog.anns[pc->ann];
+        U32 cargs, ncargs, gparams, gnp, ft, pl, nrt, nfixed, i;
+        int variadic;
+        if (!(fu->flags & FN_F_CHECKED) || (fu->flags & FN_F_DEAD) || !req_possible(fu, pc->cmask))
+            continue;
+        gf = prog.files[fu->file];
+        ft = fu->type;
+        pl = TYPE(ft)->a;
+        nrt = LIST_LEN(pl);
+        variadic = (TYPE(ft)->flags & TFL_VARIADIC) != 0;
+        nfixed = variadic ? nrt - 1 : nrt;
+        gparams = gf->ast.nodes[fu->node].a;
+        gnp = gf->ast.extra[gparams];
+        cargs = cf->ast.nodes[pc->node].b;
+        ncargs = cf->ast.extra[cargs];
+        if (nrt + 1 > capvals)
+            vals = (U32 *)grow_array(vals, &capvals, nrt + 1, sizeof(U32));
+        /* argument values by runtime parameter index */
+        memset(vals, 0, (nrt + 1) * sizeof(U32));
+        {
+            U32 ri = 0, varlen = 0;
+            for (i = 0; i < ncargs; i++) {
+                U32 a = cf->ast.extra[cargs + 1 + i], p, v;
+                p = gf->ast.extra[gparams + 1 + (i < gnp ? i : gnp - 1)];
+                if ((fu->flags & FN_F_INST) && (gf->ast.nodes[p].flags & PARAM_POLY))
+                    continue;
+                if (ri >= nfixed) {
+                    if (cf->ast.nodes[a].kind == N_SPREAD)
+                        varlen = U32_MAX;
+                    else if (varlen != U32_MAX)
+                        varlen++;
+                    continue;
+                }
+                v = cas->val[a - cas->lo];
+                if (v && cas->conv[a - cas->lo]) {
+                    if (cas->conv[a - cas->lo] == CONV_WRAP)
+                        v = val_simple(VK_SOME, LIST_AT(pl, ri), v, 0);
+                    else
+                        v = 0;
+                }
+                vals[ri++] = v;
+            }
+            /* the clauses */
+            {
+            U32 cl = gf->ast.extra[gf->ast.nodes[fu->node].c], ck2;
+            AnnSet *fas = &prog.anns[fu->ann];
+            for (ck2 = 0; ck2 < gf->ast.extra[cl]; ck2++) {
+                U32 c = gf->ast.extra[cl + 1 + ck2], h, irf, v = 0, j, n, vl = U32_MAX, mask;
+                int r, rc;
+                if (!fas->kind[c - fas->lo])
+                    continue;   /* ensures, audit, or not analysed */
+                mask = fas->ref[c - fas->lo];
+                if (mask & REQ_UNKNOWN)
+                    continue;
+                for (j = 0; j < nfixed; j++)
+                    if (((mask >> j) & 1) && !vals[j])
+                        break;
+                if (j < nfixed)
+                    continue;
+                if (variadic && ((mask >> nfixed) & 1)) {
+                    if ((mask & REQ_VAR_OTHER) || varlen == U32_MAX)
+                        continue;
+                    vl = varlen;
+                }
+                /* key: the used argument values */
+                n = 0;
+                h = mix(mix(mix(2166136261UL, pc->func), c), vl);
+                for (j = 0; j < nfixed; j++) {
+                    U32 x = ((mask >> j) & 1) ? vals[j] : 0;
+                    h = mix(h, val_hash(x));
+                }
+                {
+                    U32 *kv;
+                    if (nfixed + 1 > capkv)
+                        kvbuf = (U32 *)grow_array(kvbuf, &capkv, nfixed + 1, sizeof(U32));
+                    kv = kvbuf;
+                    for (j = 0; j < nfixed; j++)
+                        kv[j] = ((mask >> j) & 1) ? vals[j] : 0;
+                    n = nfixed;
+                    r = req_lookup(pc->func, c, kv, n, vl, h);
+                    if (r < 0) {
+                        U32 len;
+                        const char *rep;
+                        irf = ir_clause_thunk(pc->func, c, kv, vl);
+                        interp_set_step_limit(I, REQ_STEPS);
+                        rc = interp_eval(I, irf, TID_BOOL, &v);
+                        if (rc == 1)
+                            r = !u64_is_zero(VAL(v)->u.i);
+                        else {
+                            r = 2;
+                            rep = interp_report(I, &len);
+                            if (rc == 0 && !(len > 16 && memcmp(rep, "trap: step limit", 16) == 0)) {
+                                /* the clause itself traps: the runtime check would too */
+                                while (len && rep[len - 1] == '\n')
+                                    len--;
+                                diag_error(cf, cf->toks[cf->ast.nodes[pc->node].tok].off,
+                                           "evaluating a requirement of this call at compile time trapped:\n%.*s",
+                                           (int)len, rep);
+                            }
+                        }
+                        req_insert(pc->func, c, kv, n, vl, h, r);
+                    }
+                }
+                if (r == 0) {
+                    const char *tp;
+                    U32 tl;
+                    Buf b;
+                    b.p = 0;
+                    b.n = b.cap = 0;
+                    if (fu->flags & FN_F_INST)
+                        inst_name(fu->inst, &b);
+                    else if (fu->sym)
+                        buf_puts(&b, nm(prog.syms[fu->sym].name));
+                    else
+                        buf_puts(&b, "the function");
+                    buf_putc(&b, 0);
+                    ir_expr_text(gf, gf->ast.nodes[c].a, &tp, &tl);
+                    diag_error(cf, cf->toks[ast_first_tok(&cf->ast, pc->node)].off,
+                               "this call to '%s' violates its requirement '%.*s' (spec 9.5: the arguments are known at compile time)",
+                               b.p, (int)tl, tp);
+                    buf_free(&b);
+                }
+            }
+            }
+        }
+    }
+    free(vals);
+    free(kvbuf);
+    free(rents);
+    free(rtab);
+    free(rvals);
+    rents = 0;
+    rtab = rvals = 0;
+    nrents = caprents = rmask = nrvals = caprvals = 0;
 }

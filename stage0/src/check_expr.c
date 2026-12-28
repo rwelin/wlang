@@ -483,6 +483,8 @@ static U32 sym_ref(U32 n, U32 s)
             cerr_node(n, "'%s' is a %s, not a compile-time constant", nm(sy->name), sym_what(sy));
         if (sy->kind == SK_RESULT && ck.in_old)
             cerr_node(n, "'old' cannot refer to the result '%s'", nm(sy->name));
+        if (ck.req_track && sy->kind == SK_PARAM)
+            req_note_param(s);
         sy->flags |= SF_READ;
         ann_set(n, sy->type, 0);
         return sy->type;
