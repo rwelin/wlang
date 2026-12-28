@@ -225,9 +225,20 @@ A call of an instantiation of a generic function (spec §12) is an
 ordinary `call` of that instantiation's IR function: compile-time (`$`)
 arguments are not passed, only the runtime ones, in parameter order.
 
-### 4.8 Instrumentation (proposed, not yet implemented)
+### 4.8 Instrumentation
 
-Spec §23: with `--instrument=zones`, `#zone N B` lowers to `zone_begin a` (a = data offset and length of the name, as for `str`) at the entry of `B` and `zone_end` on every exit path of `B` (emitted like a defer registered first in `B`); `#count N, v` lowers to `count a, b` (b = the `int` register of the amount). Without instrumentation nothing is emitted. These instructions are not observable effects and do not trap; an optimiser may move them across any instruction except other instrumentation instructions of the same thread.
+Spec §23. Emitted only with `--instrument=zones`; without it `#zone N B` lowers exactly as the block `B` and `#count` produces no instructions (its amount is not evaluated), so disabled instrumentation costs nothing.
+
+| Op | Meaning |
+|---|---|
+| `zone_begin a, b` | a zone named by the bytes `data[a .. a+b)` (the comptime-known name, stored like `str`) begins on the current thread |
+| `zone_end` | the innermost open zone of the current thread ends |
+| `count a, b, c` | counter `data[a .. a+b)` of the current thread += `int` register `c` (`c` = 0: the amount 1); records an event with the new total |
+
+- `#zone N B` lowers to `zone_begin` at the entry of `B`, then `B` with a `zone_end` registered as the *first* defer of `B`'s scope, so it is emitted on every exit path (fall-through, `break`, `continue`, `return`) after `B`'s own defers (`instr.zone.scope`). On `return`, the result values are computed before the defers and the `zone_end`.
+- `#count N, v` lowers `v` (converted to `int`) and then `count`.
+- None of these instructions traps, reads or writes program memory, or is an observable effect; an optimiser may move them across any instruction except other instrumentation instructions of the same thread and calls (whose zones must stay nested).
+- The recorder belongs to the runtime (stage 0: `instr.c`). The interpreter ignores the instructions during compile-time evaluation (`instr.ct`). A trap closes every open zone (marked `"args": {"trap": true}` in the trace) before the outputs are written after the trap report.
 
 ### 4.9 Frames and control flow
 

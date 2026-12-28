@@ -1,0 +1,2 @@
+defer f 1
+defer f 2

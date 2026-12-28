@@ -1,0 +1,7 @@
+test "one" ... ok
+test "two" ... FAIL
+trap: assert: assertion failed
+  at instr_test.w:12:9 in test "two"
+  condition: sq(2) == 5
+test "three" ... ok
+2 passed, 1 failed

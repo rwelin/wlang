@@ -1,0 +1,3 @@
+count checksum.bytes 10000
+zone checksum 1000
+zone round 1000

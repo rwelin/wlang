@@ -35,7 +35,8 @@
  *         error ("FILE:LINE:COL: CODE" lines, spec 0.4) must equal the
  *         expected lines
  *   types `w dump-types` must succeed and print the expected output
- *   ir    `w dump-ir` (flag `release`: `w dump-ir --release`) must succeed
+ *   ir    `w dump-ir` (flag `release`: `w dump-ir --release`; flag `instr`:
+ *         `w dump-ir --instrument=zones`) must succeed
  *         and print the expected IR of the root module
  * In the check, types and ir modes the case is a program directory: the source is the
  * file a.w, and a line "@@@ PATH" starts another file PATH (relative to
@@ -265,7 +266,8 @@ static void run_case(const char *where, const char *mode, const char *name, cons
         strcmp(mode, "ir") == 0 || strcmp(mode, "codes") == 0) {
         char dir[1024], pre[1100];
         const char *cmd = strcmp(mode, "types") == 0 ? "dump-types"
-                        : strcmp(mode, "ir") == 0 ? (strstr(flags, "release") ? "dump-ir --release" : "dump-ir")
+                        : strcmp(mode, "ir") == 0 ? (strstr(flags, "release") ? "dump-ir --release"
+                                                     : strstr(flags, "instr") ? "dump-ir --instrument=zones" : "dump-ir")
                         : strcmp(mode, "codes") == 0 ? (strstr(flags, "main") ? "check --diag-format=codes"
                                                                               : "check --lib --diag-format=codes")
                         : strstr(flags, "main") ? "check" : "check --lib";

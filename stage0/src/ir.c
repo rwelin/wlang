@@ -20,6 +20,7 @@ const char *const ir_op_names[] = {
     "chkbounds", "chkslice", "chkstrb", "chk", "chktid", "trap",
     "call", "calli", "callf", "intrin",
     "frame_enter", "frame_exit",
+    "zone_begin", "zone_end", "count",
     "jmp", "br", "switch", "ret", "unreachable"
 };
 
@@ -743,6 +744,7 @@ static void dump_ins(Buf *out, U32 f, IrIns *in)
     switch (op) {
     case IR_STORE: case IR_CHKGEN: case IR_CHKBOUNDS: case IR_CHKSLICE: case IR_CHKSTRB:
     case IR_CHK: case IR_CHKTID: case IR_TRAP: case IR_FRAME_ENTER: case IR_FRAME_EXIT:
+    case IR_ZONE_BEGIN: case IR_ZONE_END: case IR_COUNT:
     case IR_JMP: case IR_BR: case IR_SWITCH: case IR_RET: case IR_UNREACHABLE: case IR_INSERT:
     case IR_INSERTI: case IR_CALL: case IR_CALLI: case IR_CALLF: case IR_INTRIN:
         break;
@@ -806,7 +808,20 @@ static void dump_ins(Buf *out, U32 f, IrIns *in)
         buf_putc(out, ' ');
         buf_putn(out, (const char *)irm.data + irm.funcs[in->a].name, irm.funcs[in->a].name_len);
         break;
-    case IR_ZERO: case IR_FRAME_EXIT: case IR_UNREACHABLE:
+    case IR_ZERO: case IR_FRAME_EXIT: case IR_UNREACHABLE: case IR_ZONE_END:
+        break;
+    case IR_ZONE_BEGIN:
+        buf_putc(out, ' ');
+        put_data_str(out, in->a, in->b);
+        break;
+    case IR_COUNT:
+        buf_putc(out, ' ');
+        put_data_str(out, in->a, in->b);
+        buf_puts(out, ", ");
+        if (in->c)
+            put_reg(out, in->c);
+        else
+            buf_puts(out, "1");
         break;
     case IR_MOV: case IR_NEG: case IR_NOT: case IR_LNOT: case IR_ABS: case IR_CAST:
     case IR_TRUNC: case IR_BITCAST: case IR_CHK: case IR_CHKGEN:

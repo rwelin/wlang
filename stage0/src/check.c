@@ -1078,6 +1078,7 @@ void check_free(void)
     for (i = 1; i < prog.nfiles; i++) {
         File *f = prog.files[i];
         free((void *)f->path);
+        free((void *)f->dpath);
         if (f->src)
             free((void *)f->src);
         file_free(f);

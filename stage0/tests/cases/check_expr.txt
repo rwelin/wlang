@@ -166,13 +166,13 @@ f :: fn(s: []int, x: int) -> int {
 }
 ---
 
+
 === cerr expr_index_const_runtime_array
 f :: fn(a: [4]int) -> int {
     return a[3] + a[4]
 }
 ---
 a.w:2:19: error[E0442]: index 4 out of range for length 4 ('[4]i64')
-
 
 === cerr expr_index_negative
 S :: "abc"

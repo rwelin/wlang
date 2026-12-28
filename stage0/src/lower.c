@@ -15,6 +15,7 @@
 #include "check.h"
 #include "parser.h"
 #include "diag.h"
+#include "interp.h"
 
 U32 ir_new_func(U32 func, U32 type, const char *name, U32 nlen);
 U32 ir_val_blob(U32 t, U32 v);
@@ -1607,7 +1608,10 @@ static void emit_defers(U32 level)
         sc--;
         for (d = top; d > base; d--) {
             U32 saved = L.ndefers, node = L.defers[d - 1];
-            lstmt(ND(node).a);
+            if (ND(node).kind == N_ZONE)
+                emit(IR_ZONE_END, 0, 0, 0, 0, 0, 0);    /* instr.zone.scope */
+            else
+                lstmt(ND(node).a);
             L.ndefers = saved;
         }
     }
@@ -2101,6 +2105,45 @@ static void lassert(U32 n)
     }
 }
 
+/* The comptime-known name of a #zone / #count (instr.zone.name). */
+static U32 instr_name(U32 e, U32 *len)
+{
+    Str s = vt.strs[VAL(VALN(e))->u.r.a];
+    *len = s.len;
+    return ir_data_str(s.p, s.len);
+}
+
+/* #zone N B: zone_begin, then B with a zone_end registered first among
+ * B's defers, so it runs on every exit after them (instr.zone.scope).
+ * Without instrumentation exactly the block B (instr.off.nothing). */
+static void lzone(U32 n)
+{
+    U32 b = ND(n).b, a, len;
+    if (!instr_opts.enabled) {
+        lblock(b);
+        return;
+    }
+    a = instr_name(ND(n).a, &len);
+    emit(IR_ZONE_BEGIN, 0, 0, a, len, 0, 0);
+    scope_open();
+    GROW(L.defers, L.capdefers, L.ndefers + 1, U32);
+    L.defers[L.ndefers++] = n;
+    lstmts(ND(b).a);
+    scope_close();
+}
+
+/* #count N[, v]: nothing (v not evaluated) unless instrumentation is on. */
+static void lcount(U32 n)
+{
+    U32 a, len, v = 0;
+    if (!instr_opts.enabled)
+        return;
+    a = instr_name(ND(n).a, &len);
+    if (ND(n).b)
+        v = lxc(ND(n).b, TID_I64);
+    emit(IR_COUNT, 0, 0, a, len, v, 0);
+}
+
 static void lstmt(U32 n)
 {
     switch (ND(n).kind) {
@@ -2153,6 +2196,12 @@ static void lstmt(U32 n)
         break;
     case N_ASSERT:
         lassert(n);
+        break;
+    case N_ZONE:
+        lzone(n);
+        break;
+    case N_COUNTER:
+        lcount(n);
         break;
     default:
         lfatal(n, "unexpected statement");

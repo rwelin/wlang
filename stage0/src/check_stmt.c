@@ -632,6 +632,36 @@ static void check_assert(U32 n)
     ck.pure = PURE_NONE;
 }
 
+/* instr.zone.name, instr.count.name: a comptime-known non-empty string */
+static void check_instr_name(U32 e)
+{
+    U32 t = expr_value(e, TID_STRING), v;
+    if (TKIND(type_base(t)) != TY_STRING)
+        cerr_node(e, 450, "the name of a zone or counter must be a 'string', not '%s'", type_str(t));
+    v = ANN_VAL(e);
+    if (!v || VAL_IS_TYPE(v) || VAL(v)->kind != VK_STRING)
+        cerr_node(e, 530, "the name of a zone or counter must be known at compile time");
+    if (vt.strs[VAL(v)->u.r.a].len == 0)
+        cerr_node(e, 531, "the name of a zone or counter cannot be empty");
+}
+
+static int check_zone(U32 n)
+{
+    check_instr_name(ND(n).a);
+    return check_block(ND(n).b);
+}
+
+static void check_counter(U32 n)
+{
+    check_instr_name(ND(n).a);
+    if (ND(n).b) {
+        /* instr.count.value: an 'int', pure (like an assert condition) */
+        ck.pure = PURE_ASSERT;
+        expr_to(ND(n).b, TID_I64, "the amount of '#count'");
+        ck.pure = PURE_NONE;
+    }
+}
+
 static int check_expr_stmt(U32 n)
 {
     U32 call = ND(n).a, t = expr(call, 0);
@@ -870,6 +900,11 @@ static int stmt(U32 n)
     }
     case N_ASSERT:
         check_assert(n);
+        return 0;
+    case N_ZONE:
+        return check_zone(n);
+    case N_COUNTER:
+        check_counter(n);
         return 0;
     case N_PARALLEL:
         cerr_node(n, 1, "'parallel for' is not supported in v0");

@@ -1,0 +1,5 @@
+trap: division: division by zero
+  at instr_trap.w:7:20 in main.work
+count work.calls 3
+zone main 1
+zone work 3

@@ -83,6 +83,10 @@ enum IrOp {
     /* frame region (spec 14.6) */
     IR_FRAME_ENTER, /* a = box bytes; first instruction when present       */
     IR_FRAME_EXIT,  /* before every RET of a function with FRAME_ENTER     */
+    /* instrumentation (spec 23; only with --instrument=zones) */
+    IR_ZONE_BEGIN,  /* zone named by data[a], length b begins              */
+    IR_ZONE_END,    /* the innermost open zone ends                        */
+    IR_COUNT,       /* counter data[a], length b += int register c (0: 1)  */
     /* terminators */
     IR_JMP,         /* a = block                                           */
     IR_BR,          /* a = bool, b = block if true, c = block if false     */

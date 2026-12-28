@@ -16,6 +16,7 @@
 #include "interpint.h"
 #include "interp.h"
 #include "fltfmt.h"
+#include "instr.h"
 #include "check.h"
 #include "types.h"
 #include "value.h"
@@ -617,6 +618,8 @@ void itrap(Interp *I, const char *kind, U32 site, const char *fmt, ...)
     IrSite *s = &irm.sites[site];
     I->trap_kind = kind;
     I->trap_site = site;
+    if (!I->ct)
+        instr_trap_close();     /* instr.zone.trap */
     I->trap_call_site = I->nframes ? I->frames[I->nframes - 1].call_site : 0;
     va_start(ap, fmt);
     vsprintf(I->trap_msg, fmt, ap);
@@ -863,7 +866,7 @@ enum XOp {
     X_REFOFF, X_REFIDX, X_SUBSLICE, X_FRAMEREF, X_MKANY,
     X_CHKB, X_CHKS, X_CHKSTRB, X_CHK, X_CHKTID, X_TRAP,
     X_CALL, X_CALLI, X_CALLF, X_INTRIN,
-    X_FENTER, X_FEXIT, X_JMP, X_BR, X_SWITCH, X_RET, X_UNREACH
+    X_FENTER, X_FEXIT, X_ZONEB, X_ZONEE, X_COUNT, X_JMP, X_BR, X_SWITCH, X_RET, X_UNREACH
 };
 
 static U32 xlist(XFunc *f, U32 n)
@@ -1342,6 +1345,21 @@ static void prepare(Interp *I, XFunc *f)
             break;
         case IR_FRAME_EXIT:
             x->op = X_FEXIT;
+            break;
+        case IR_ZONE_BEGIN:
+            x->op = X_ZONEB;
+            x->a = in->a;
+            x->b = in->b;
+            break;
+        case IR_ZONE_END:
+            x->op = X_ZONEE;
+            break;
+        case IR_COUNT:
+            x->op = X_COUNT;
+            x->a = in->a;
+            x->b = in->b;
+            x->d = in->c ? 1 : 0;
+            x->c = in->c ? ro[in->c] : 0;
             break;
         case IR_JMP:
             x->op = X_JMP;
@@ -2353,6 +2371,19 @@ static void exec(Interp *I, U32 stop)
         case X_FEXIT:
             frame_exit(I, fr);
             break;
+        /* instr.ct: compile-time evaluation records nothing */
+        case X_ZONEB:
+            if (!I->ct)
+                instr_zone_begin((const char *)irm.data + in->a, in->b);
+            break;
+        case X_ZONEE:
+            if (!I->ct)
+                instr_zone_end();
+            break;
+        case X_COUNT:
+            if (!I->ct)
+                instr_count((const char *)irm.data + in->a, in->b, in->d ? w_to_u64(RW(in->c)) : U64_ONE);
+            break;
         case X_JMP:
             if (I->max_steps && ++I->steps > I->max_steps)
                 step_limit(I, 0);
@@ -2852,6 +2883,7 @@ static int fail_run(Interp *I)
     fflush(stdout);
     fwrite(I->report.p, 1, I->report.n, stderr);
     fflush(stderr);
+    instr_write();              /* trap.path.report: after the report */
     host_close_files(I);
     interp_free(I);
     return 134;
@@ -2869,6 +2901,7 @@ int interp_main(int argc, char **argv)
         fatal("no main function");
     irf = ir_func_of(func);
     I = interp_new();
+    instr_begin();
     if (!protected_system(I, argc, argv, 0, sys))
         return fail_run(I);
     args[0] = sys;
@@ -2882,6 +2915,8 @@ int interp_main(int argc, char **argv)
     }
     rc = (int)w_lo(v);
     fflush(stdout);
+    fflush(stderr);
+    instr_write();              /* entry.main.exit_flush */
     host_close_files(I);
     interp_free(I);
     return rc;
@@ -2962,6 +2997,7 @@ int interp_tests(int all)
         order[t] = t;
     if (all)
         qsort(order, prog.ntests, sizeof(U32), cmp_test_order);
+    instr_begin();
     for (t = 0; t < prog.ntests; t++) {
         U32 sym = prog.tests[order[t]], func = test_func(sym), irf, owner;
         int ok, leaked = 0;
@@ -3005,6 +3041,8 @@ int interp_tests(int all)
         out.n = 0;
     }
     printf("%lu passed, %lu failed\n", (unsigned long)pass, (unsigned long)fail);
+    fflush(stdout);
+    instr_write();              /* instr.out.when: after all tests */
     free(order);
     buf_free(&out);
     interp_free(I);

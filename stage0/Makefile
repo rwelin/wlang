@@ -21,7 +21,7 @@ SRCS = src/base.c src/arena.c src/intern.c src/u64.c src/token.c src/file.c \
        src/value.c src/load.c src/check.c src/check_type.c src/check_expr.c \
        src/check_call.c src/check_stmt.c src/check_decl.c src/check_ct.c \
        src/check_generic.c src/purity.c \
-       src/fltfmt.c src/dump.c src/ir.c src/lower.c src/interp.c src/host.c src/main.c
+       src/fltfmt.c src/instr.c src/dump.c src/ir.c src/lower.c src/interp.c src/host.c src/main.c
 LIBS = -lm
 HDRS = $(wildcard src/*.h)
 
@@ -51,6 +51,9 @@ $(BUILD)/fltfmt_test: tests/fltfmt_test.c src/fltfmt.c src/fltfmt.h | $(BUILD)
 $(BUILD)/fltfmt_test_san: tests/fltfmt_test.c src/fltfmt.c src/fltfmt.h | $(BUILD)
 	$(CC) $(STRICT) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -o $@ tests/fltfmt_test.c src/fltfmt.c -lm
 
+$(BUILD)/trace_check: tests/trace_check.c | $(BUILD)
+	$(CC) $(STRICT) -O2 -o $@ tests/trace_check.c
+
 $(BUILD)/runner: tests/runner.c | $(BUILD)
 	$(CC) $(STRICT) -O2 -o $@ tests/runner.c
 
@@ -66,26 +69,29 @@ endef
 debug: $(BUILD)/w-debug
 asan: $(BUILD)/w-asan
 
-test: $(BUILD)/w $(BUILD)/u64_test $(BUILD)/fltfmt_test $(BUILD)/runner
+test: $(BUILD)/w $(BUILD)/u64_test $(BUILD)/fltfmt_test $(BUILD)/runner $(BUILD)/trace_check
 	$(BUILD)/u64_test
 	$(BUILD)/fltfmt_test
 	mkdir -p $(BUILD)/tests
 	$(BUILD)/runner $(BUILD)/w $(BUILD)/tests $(TESTS)
 	$(RUNTESTS) $(BUILD)/w
+	sh tests/instr_check.sh $(BUILD)/w $(BUILD)/trace_check $(CURDIR)/$(BUILD)/instr
 	$(call run_std_tests,$(BUILD)/w)
 
-test-asan: $(BUILD)/w-asan $(BUILD)/u64_test $(BUILD)/fltfmt_test_san $(BUILD)/runner
+test-asan: $(BUILD)/w-asan $(BUILD)/u64_test $(BUILD)/fltfmt_test_san $(BUILD)/runner $(BUILD)/trace_check
 	$(BUILD)/u64_test
 	$(BUILD)/fltfmt_test_san
 	mkdir -p $(BUILD)/tests
 	$(BUILD)/runner $(BUILD)/w-asan $(BUILD)/tests $(TESTS)
 	$(RUNTESTS) $(BUILD)/w-asan
+	sh tests/instr_check.sh $(BUILD)/w-asan $(BUILD)/trace_check $(CURDIR)/$(BUILD)/instr
 	$(call run_std_tests,$(BUILD)/w-asan)
 
-test-emul: $(BUILD)/w-emul $(BUILD)/runner
+test-emul: $(BUILD)/w-emul $(BUILD)/runner $(BUILD)/trace_check
 	mkdir -p $(BUILD)/tests
 	$(BUILD)/runner $(BUILD)/w-emul $(BUILD)/tests $(TESTS)
 	$(RUNTESTS) $(BUILD)/w-emul
+	sh tests/instr_check.sh $(BUILD)/w-emul $(BUILD)/trace_check $(CURDIR)/$(BUILD)/instr
 	$(call run_std_tests,$(BUILD)/w-emul)
 
 # Rewrites expected outputs from the current compiler.  Review the diff!

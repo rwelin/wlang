@@ -1,0 +1,6 @@
+count iters 8
+count small 10
+count sq 16
+zone loop 12
+zone outer 2
+zone sq 1
