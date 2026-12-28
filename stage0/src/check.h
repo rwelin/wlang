@@ -55,7 +55,7 @@
  *                    symbol; for an `any` case, ann_val of the type
  *                    expression is the type
  *     N_BREAK, N_CONTINUE   ref = the target loop node
- *     N_WHILE, N_FOR ann_kind RK_LOOP_BROKEN if some break targets it
+ *     N_WHILE, N_FOR ann_conv = LOOP_BROKEN if some break targets the loop
  *     N_UNARY &      the root local of the place is marked SF_BOXED
  *   A local variable whose address is taken anywhere is SF_BOXED (spec
  *   14.6).
@@ -160,6 +160,8 @@ enum Builtin {
 
 /* ann_conv */
 enum { CONV_NONE, CONV_WRAP, CONV_ANY, CONV_POISON };
+/* ann_conv of an N_WHILE / N_FOR node */
+#define LOOP_BROKEN 1
 
 /* ann_kind */
 enum {
@@ -170,8 +172,7 @@ enum {
     RK_INDEX_ARRAY, RK_INDEX_PTR_ARRAY, RK_INDEX_SLICE, RK_INDEX_STRING,
     RK_FOR_RANGE, RK_FOR_ARRAY, RK_FOR_PTR_ARRAY, RK_FOR_SLICE, RK_FOR_STRING,
     RK_DECLARE,
-    RK_SWITCH_VALUE, RK_SWITCH_UNION, RK_SWITCH_UNION_PTR, RK_SWITCH_ANY,
-    RK_LOOP_BROKEN
+    RK_SWITCH_VALUE, RK_SWITCH_UNION, RK_SWITCH_UNION_PTR, RK_SWITCH_ANY
 };
 
 /* A call whose `requires` clauses might be decidable at compile time

@@ -791,12 +791,6 @@ static U32 check_binary(U32 n, U32 want)
             cerr_node(a, "operator '%s' needs an integer left operand, not '%s'", op_name(op), type_str(ta));
         if (!type_is_integer(tb))
             cerr_node(b, "shift count must be an integer, not '%s'", type_str(tb));
-        if (ANN_VAL(b)) {
-            U64 c = VAL(ANN_VAL(b))->u.i;
-            if ((type_is_signed(tb) && i64_is_neg(c)) || !u64_fits_bits(c, 7) ||
-                u64_to_ul(c) >= (unsigned long)type_int_bits(ta))
-                cerr_node(b, "shift count is out of range for '%s'", type_str(ta));
-        }
         v = fold_arith(op, ta, ANN_VAL(a), ANN_VAL(b), tb, n);
         ann_set(n, ta, v);
         return ta;
@@ -972,12 +966,14 @@ static U32 check_select(U32 n)
     return 0;
 }
 
-static void const_index_check(U32 idx, U32 ti, U64 len, int have_len, U32 t)
+static void const_index_check(U32 idx, U32 ti, U64 len, int have_len, U32 t, int folding)
 {
     U32 v = ANN_VAL(idx);
     U64 x;
     char num[32];
-    if (!v || VAL_IS_TYPE(v))
+    /* only when the whole indexing is folded: a constant index into a
+     * run-time value is checked (and traps) at run time (spec 7.4) */
+    if (!v || VAL_IS_TYPE(v) || !folding)
         return;
     x = VAL(v)->u.i;
     if (type_is_signed(ti) && i64_is_neg(x)) {
@@ -1032,7 +1028,7 @@ static U32 check_index(U32 n)
     ti = expr_value(nd->b, 0);
     if (!type_is_integer(ti))
         cerr_node(nd->b, "index must be an integer, not '%s'", type_str(ti));
-    const_index_check(nd->b, ti, len, have_len, ta);
+    const_index_check(nd->b, ti, len, have_len, ta, av && !VAL_IS_TYPE(av));
     ANN_KIND(n) = (U8)kind;
     if (av && !VAL_IS_TYPE(av) && ANN_VAL(nd->b)) {
         U32 i = (U32)u64_to_ul(VAL(ANN_VAL(nd->b))->u.i);

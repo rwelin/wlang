@@ -131,7 +131,7 @@ static void put_val(Buf *out, U32 v)
         }
         return;
     case VK_ZERO:
-        buf_puts(out, "{}");
+        buf_puts(out, TKIND(b) == TY_OPT ? "none" : "{}");
         return;
     default:
         buf_puts(out, "?");

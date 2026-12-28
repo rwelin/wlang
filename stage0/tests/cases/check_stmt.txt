@@ -637,13 +637,14 @@ f :: fn() {
 ---
 a.w:3:5: error: operator '%=' is not defined on 'f64'
 
-=== cerr stmt_op_assign_div_zero
+=== check stmt_op_assign_div_zero_traps_at_run_time
 f :: fn() {
     a := 1
     a /= 0
+    a <<= 64
 }
 ---
-a.w:3:10: error: division by zero
+
 
 === check stmt_assign_multi
 g :: fn() -> (int, string) { return 1, "a" }

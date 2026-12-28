@@ -6,7 +6,8 @@
 #   make test       build and run all tests
 #   make test-asan  run all tests against the sanitizer build
 #   make update-golden  rewrite expected test outputs (review the diff)
-#   make bench      generate a large file and report lex+parse throughput
+#   make bench      generate large files and report lex+parse and
+#                   lex+parse+check throughput
 
 CC       = gcc
 STRICT   = -std=c89 -pedantic-errors -Wall -Wextra -Werror
@@ -63,6 +64,7 @@ update-golden: $(BUILD)/w $(BUILD)/runner
 
 bench: $(BUILD)/w
 	sh bench/run.sh $(BUILD)/w
+	sh bench/run_check.sh $(BUILD)/w
 
 clean:
 	rm -rf $(BUILD)

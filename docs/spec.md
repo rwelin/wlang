@@ -496,7 +496,7 @@ From outermost: the **universe** (predeclared identifiers, Appendix A) → the *
 
 ### 6.4 Shadowing and uniqueness
 
-- Within one module scope, a name may be declared once. A module-scope declaration may not use the name of a universe identifier.
+- Within one module scope, a name may be declared once. A module-scope declaration may not use the name of a universe identifier (exceptions: `std/core` declares `System` and `Allocator`, which the universe aliases, §18.2, and `std/c` declares its C type aliases `int`, `uint`, `float`, …, §14.12).
 - A block-scope declaration, parameter, or binding **may not** use a name already declared in an enclosing block scope or the function scope of the same function. It **may** shadow module-scope and universe names.
 - `_` declares nothing and never conflicts.
 
@@ -580,6 +580,7 @@ A module name may appear only as the left operand of `.`. Type names may appear 
 - **Struct:** elements must all be `field = value` (each field at most once). Omitted fields are zero (they must be zeroable). Outside the declaring module, a literal of a struct with any non-`pub` field is an error, except the empty literal `T.{}`.
 - **Array:** elements are positional; exactly `N` of them, or none. `[_]T.{…}` takes `N` from the element count.
 - **Empty literal** `T.{}` is the zero value of any zeroable `T` (including slices, strings, optionals, enums with a zero member).
+- **Expected optional:** with an expected type `?T`, `.{}` is the zero value of `?T` (`none`), and a non-empty `.{ … }` is a literal of `T`, which is then wrapped (§7.1.4).
 - **Unions** are built with variant constructors (§5.13), not literals.
 - Literals are values (not places); `&T.{…}` is an error.
 
@@ -712,7 +713,7 @@ else: stmts
 
 ### 8.10 Terminating statements and missing returns
 
-A function with results must not be able to reach the end of its body. A statement **terminates** if it is: `return`; a call to `panic`; a block whose last non-empty statement terminates; an `if` with an `else` where both branches terminate; a `while true` loop containing no `break` that targets it; a `switch` that is exhaustive (or has `else`) and every clause body terminates. Otherwise reaching the end is an error.
+A function with results must not be able to reach the end of its body. A statement **terminates** if it is: `return`; a call to `panic`; a block (including an `unsafe` block) whose last non-empty statement terminates; an `if` with an `else` where both branches terminate; a `while true` loop containing no `break` that targets it; a `switch` that is exhaustive (or has `else`) and every clause body terminates. Otherwise reaching the end is an error.
 
 ### 8.11 `unsafe` and `#unchecked` blocks
 
@@ -1417,6 +1418,7 @@ pub write_any :: fn(w: *Writer, a: any) -> Error                       // one va
 pub write_int   :: fn(w: *Writer, x: i64) -> Error
 pub write_uint  :: fn(w: *Writer, x: u64) -> Error
 pub write_float :: fn(w: *Writer, x: f64) -> Error
+pub write_rune  :: fn(w: *Writer, r: rune) -> Error              // used by write_any (§22.9)
 
 // std/time
 pub monotonic_ns :: fn(c: *Clock) -> i64

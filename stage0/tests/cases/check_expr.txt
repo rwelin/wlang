@@ -154,14 +154,24 @@ f :: fn() -> []int { return [2]int.{1, 2}[0..1] }
 a.w:1:29: error: cannot slice an array that is not a place (store it in a variable first)
 
 === cerr expr_index_const_bounds
-f :: fn(a: [4]int) -> int { return a[4] }
+A :: [4]int.{1, 2, 3, 4}
+B :: A[4]
 ---
-a.w:1:38: error: index 4 is out of range for '[4]i64'
+a.w:2:8: error: index 4 is out of range for '[4]i64'
+
+=== check expr_index_const_runtime_traps
+f :: fn(a: [4]int, s: []int, x: int) -> int {
+    t := s[2..1]
+    return a[4] + a[-1] + x / 0 + (x << 64)
+}
+---
+
 
 === cerr expr_index_negative
-f :: fn(a: []int) -> int { return a[-1] }
+S :: "abc"
+B :: S[-1]
 ---
-a.w:1:37: error: index -1 is out of range
+a.w:2:8: error: index -1 is out of range
 
 === cerr expr_index_non_integer
 f :: fn(a: []int) -> int { return a[1.5] }
@@ -525,3 +535,22 @@ g :: fn() {}
 f :: fn() { x := g() }
 ---
 a.w:2:18: error: this call does not produce a value
+
+=== types expr_optional_literals
+S :: struct { a: int }
+X : ?S : .{}
+Y : ?S : .{ a = 1 }
+Z : ?S : S.{}
+N : ?int : none
+W : ?int : 3
+---
+module main
+  S : type = main.S size 8 align 8 zeroable
+  X : ?main.S = none
+  Y : ?main.S = {a = 1}
+  Z : ?main.S = {}
+  N : ?i64 = none
+  W : ?i64 = 3
+types
+  main.S struct size 8 align 8 zeroable
+    a: i64 @0

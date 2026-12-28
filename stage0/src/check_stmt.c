@@ -336,12 +336,6 @@ static void check_op_assign(U32 n)
             cerr_node(n, "operator '%s' is not defined on '%s'", tok_names[op], type_str(lt));
         if (!type_is_integer(rt))
             cerr_node(ND(n).b, "shift count must be an integer, not '%s'", type_str(rt));
-        if (ANN_VAL(ND(n).b)) {
-            U64 c = VAL(ANN_VAL(ND(n).b))->u.i;
-            if ((type_is_signed(rt) && i64_is_neg(c)) || !u64_fits_bits(c, 7) ||
-                u64_to_ul(c) >= (unsigned long)type_int_bits(lt))
-                cerr_node(ND(n).b, "shift count is out of range for '%s'", type_str(lt));
-        }
         return;
     }
     expr_to(ND(n).b, lt, "compound assignment");
@@ -351,9 +345,6 @@ static void check_op_assign(U32 n)
     } else if (k != TY_INT) {
         cerr_node(n, "operator '%s' is not defined on '%s'", tok_names[op], type_str(lt));
     }
-    if ((bop == T_SLASH || bop == T_PERCENT) && k == TY_INT && ANN_VAL(ND(n).b) &&
-        u64_is_zero(VAL(ANN_VAL(ND(n).b))->u.i))
-        cerr_node(ND(n).b, "division by zero");
 }
 
 static void check_var(U32 n)
@@ -435,7 +426,7 @@ static int check_while(U32 n)
     scope_pop(mark);
     broken = ck.loops[--ck.nloops].broken;
     if (broken)
-        ANN_KIND(n) = RK_LOOP_BROKEN;
+        ANN_CONV(n) = LOOP_BROKEN;
     c = strip_paren(cond);
     return ND(c).kind == N_TRUE && !broken;
 }
@@ -513,7 +504,7 @@ static int check_for(U32 n)
     push_loop(n, ND(n).c);
     check_block(ND(n).b);
     if (ck.loops[--ck.nloops].broken)
-        ANN_KIND(n) = RK_LOOP_BROKEN;
+        ANN_CONV(n) = LOOP_BROKEN;
     scope_pop(mark);
     return 0;
 }
