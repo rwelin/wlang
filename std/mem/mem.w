@@ -193,3 +193,69 @@ pub arena_release :: fn(ar: *Arena) {
     }
     ar.used = 0
 }
+
+// A leak-checking wrapper around another allocator: counts the blocks and
+// bytes allocated through it and not yet freed (spec §18.4, §19).
+pub Tracking :: struct {
+    parent: *Allocator
+    blocks: int
+    bytes:  int
+}
+
+pub tracking :: fn(parent: *Allocator) -> Tracking {
+    return Tracking.{ parent = parent }
+}
+
+tracking_alloc :: unsafe fn(data: any, size: int, align: int) -> (raw.Block, Error)
+    requires size >= 0 && align > 0
+{
+    t := from_any(Tracking, data)
+    b, err := t.parent.alloc(t.parent.data, size, align)
+    if err != ok { return _, err }
+    t.blocks += 1
+    t.bytes += b.size
+    return b, ok
+}
+
+tracking_free :: unsafe fn(data: any, block: raw.Block) {
+    t := from_any(Tracking, data)
+    t.parent.free(t.parent.data, block)
+    t.blocks -= 1
+    t.bytes -= block.size
+}
+
+pub tracking_allocator :: fn(t: *Tracking) -> Allocator {
+    return Allocator.{ data = to_any(t), alloc = tracking_alloc, free = tracking_free }
+}
+
+pub live_blocks :: fn(t: *Tracking) -> int { return t.blocks }
+pub live_bytes :: fn(t: *Tracking) -> int { return t.bytes }
+
+test "make, grow and free through a tracking allocator" (sys: *System) {
+    tr := tracking(sys.alloc)
+    a := tracking_allocator(&tr)
+    xs, err := make(int, &a, 4)
+    assert(err == ok && len(xs) == 4 && xs[3] == 0)
+    assert(live_blocks(&tr) == 1 && live_bytes(&tr) >= 32)
+    ys, e2 := grow(&a, xs, 6, 9)
+    assert(e2 == ok && len(ys) == 6 && ys[5] == 9 && live_blocks(&tr) == 1)
+    p, e3 := new(&a, 7)
+    assert(e3 == ok && p.* == 7 && live_blocks(&tr) == 2)
+    free(&a, p)
+    zs, e4 := make_fill(&a, 3, "z")
+    assert(e4 == ok && zs[2] == "z")
+    copy(ys, xs[..0])
+    free_slice(&a, zs)
+    free_slice(&a, ys)
+    assert(live_blocks(&tr) == 0 && live_bytes(&tr) == 0)
+}
+
+test "arena" (sys: *System) {
+    ar := arena(sys.alloc, 256)
+    a := arena_allocator(&ar)
+    for i in 0..100 {
+        p, err := new(&a, i)
+        assert(err == ok && p.* == i)
+    }
+    arena_release(&ar)
+}

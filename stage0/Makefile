@@ -51,6 +51,11 @@ $(BUILD)/runner: tests/runner.c | $(BUILD)
 TESTS = tests/cases/*.txt tests/examples/*.w $(wildcard tests/programs/*/)
 # the language-level corpus (tests/run/*.w, independent of stage0)
 RUNTESTS = sh ../tests/run.sh
+# std modules with test blocks, run by `w test`
+STDTESTS = mem list map pool
+define run_std_tests
+	@for m in $(STDTESTS); do $(1) test ../std/$$m > $(BUILD)/std_$$m.out 2>&1 || { cat $(BUILD)/std_$$m.out; exit 1; }; done; echo "std tests: $(STDTESTS) passed"
+endef
 
 debug: $(BUILD)/w-debug
 asan: $(BUILD)/w-asan
@@ -60,17 +65,20 @@ test: $(BUILD)/w $(BUILD)/u64_test $(BUILD)/runner
 	mkdir -p $(BUILD)/tests
 	$(BUILD)/runner $(BUILD)/w $(BUILD)/tests $(TESTS)
 	$(RUNTESTS) $(BUILD)/w
+	$(call run_std_tests,$(BUILD)/w)
 
 test-asan: $(BUILD)/w-asan $(BUILD)/u64_test $(BUILD)/runner
 	$(BUILD)/u64_test
 	mkdir -p $(BUILD)/tests
 	$(BUILD)/runner $(BUILD)/w-asan $(BUILD)/tests $(TESTS)
 	$(RUNTESTS) $(BUILD)/w-asan
+	$(call run_std_tests,$(BUILD)/w-asan)
 
 test-emul: $(BUILD)/w-emul $(BUILD)/runner
 	mkdir -p $(BUILD)/tests
 	$(BUILD)/runner $(BUILD)/w-emul $(BUILD)/tests $(TESTS)
 	$(RUNTESTS) $(BUILD)/w-emul
+	$(call run_std_tests,$(BUILD)/w-emul)
 
 # Rewrites expected outputs from the current compiler.  Review the diff!
 update-golden: $(BUILD)/w $(BUILD)/runner

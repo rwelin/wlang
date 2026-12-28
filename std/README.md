@@ -12,7 +12,40 @@ interpreter intrinsics.
 
 Stage-0 extensions beyond §18 (kept minimal): `diag.collector_free`.
 
-Generic functions (`mem.new`, `mem.free_slice`, ...) are declared with their
-spec signatures but still have placeholder bodies: stage 0 does not
-instantiate generics yet (stage 3b), and calls to them report "requires
-compile-time execution (not yet implemented)".
+Generic code is real W, instantiated by the checker (stage 3b): `mem`
+(`new`, `make`, `make_fill`, `grow`, `free`, `free_slice`, `copy`, and the
+leak-counting `Tracking` allocator), `pool` (§18.6), and two containers
+whose API is stage-0 specific (spec §18.7 lists them as [later]):
+
+```
+// std/list
+pub List      :: fn($T: type) -> type            // growable array
+pub init      :: fn($T: type, a: *Allocator) -> List(T)
+pub release   :: fn(l: *List($T))
+pub count     :: fn(l: *List($T)) -> int
+pub items     :: fn(l: *List($T)) -> []T         // stale once the list grows
+pub push      :: fn(l: *List($T), v: T) -> Error
+pub pop       :: fn(l: *List($T)) -> T                 requires l.count > 0
+pub get       :: fn(l: *List($T), i: int) -> T         requires 0 <= i < count
+pub set       :: fn(l: *List($T), i: int, v: T)        requires 0 <= i < count
+pub insert    :: fn(l: *List($T), i: int, v: T) -> Error  requires 0 <= i <= count
+pub remove_at :: fn(l: *List($T), i: int) -> T         requires 0 <= i < count
+pub clear     :: fn(l: *List($T))
+
+// std/map (open addressing; keys compared with ==)
+pub Map         :: fn($K: type, $V: type, $hash: fn(k: K) -> u64) -> type
+pub init        :: fn($K: type, $V: type, $hash: fn(k: K) -> u64, a: *Allocator) -> Map(K, V, hash)
+pub release     :: fn(m: *Map($K, $V, $hash))
+pub count       :: fn(m: *Map($K, $V, $hash)) -> int
+pub put         :: fn(m: *Map($K, $V, $hash), k: K, v: V) -> Error
+pub get         :: fn(m: *Map($K, $V, $hash), k: K) -> ?V      // pure
+pub has         :: fn(m: *Map($K, $V, $hash), k: K) -> bool    // pure
+pub remove      :: fn(m: *Map($K, $V, $hash), k: K) -> bool
+pub keys        :: fn(m: *Map($K, $V, $hash), a: *Allocator) -> ([]K, Error)
+pub hash_int    :: fn(k: int) -> u64
+pub hash_string :: fn(s: string) -> u64
+```
+
+The hash function is a compile-time parameter so that lookups are direct
+calls and stay pure (usable in contracts).  `mem`, `list`, `map` and `pool`
+have `test` blocks; `make test` runs them with `w test std/<module>`.
