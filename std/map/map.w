@@ -1,5 +1,5 @@
 // std/map: a hash map Map(K, V) with open addressing and linear probing
-// (stage-0 API, see std/README.md).  Keys are compared with ==; the hash
+// (spec §18.8).  Keys are compared with ==; the hash
 // function is a compile-time parameter of the type (hash_int and
 // hash_string are provided), so lookups stay pure.
 mem :: import "std/mem"

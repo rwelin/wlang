@@ -1,6 +1,6 @@
 # wlang — Language Design (draft)
 
-Status: draft, decisions recorded as they are made. Working name "W". The precise, implementable rules are in `spec.md`; this document holds goals, rationale and the decision log (§17). Where they disagree, `spec.md` wins.
+Status: draft, decisions recorded as they are made. Working name "W". The precise, implementable rules are in `spec.md`, which is purely normative (every rule carries a stable identifier and every compile error a diagnostic code); this document is informative: goals, rationale, implementation notes and advice moved out of the spec, and the decision log (§17). Where they disagree, `spec.md` wins.
 
 ## 1. Goals
 
@@ -85,6 +85,29 @@ Inspired by Fil-C (every reference carries a capability; no int→pointer forgin
 - `defer stmt` runs `stmt` when the enclosing **block** exits (Zig/Odin semantics, not Go's function scope). LIFO order. No runtime allocation: lowered statically to every exit path.
 - On `return`: return values are evaluated, then defers run, then `ensures` clauses are checked. Postconditions describe the state the caller observes.
 - Traps do not unwind; defers do not run on a trap.
+
+### 3.3 Implementation notes (moved from the spec)
+
+**Check sequence.** Dereferencing `p: *T` on aarch64 (pointer in `x0` = addr, `x1` = gen | hoff<<32):
+
+```
+    lsr  x2, x1, #32        // hoff
+    sub  x2, x0, x2         // header
+    ldr  w3, [x2]           // header.gen
+    cmp  w3, w1             // pointer gen (low 32 bits of x1)
+    b.ne .Ltrap_stale
+    ldr  …, [x0, #off]
+```
+
+Element access does `if (u64)i >= s.len: trap(bounds)` first, then the same generation check. Each trap site is compiled with a static descriptor (kind, location, condition text), so the success path carries no extra cost.
+
+**Frame region (recommended layout).** One contiguous reservation per thread: a header pool followed by a box stack, within 4 GiB in total so that every box is reachable by a 32-bit `hoff` from any header in the pool. A table `slot[d]` maps the boxed-frame depth `d` to a header in the pool. On entry: `d += 1`, the frame's header is `slot[d]`, its current `gen` is the frame's generation, and the frame's boxes are pushed on the box stack. On exit: pop the boxes, `slot[d].gen += 1`; if it reaches `0xFFFF_FFFF` the header is retired and `slot[d]` is replaced by a fresh header from the pool; `d -= 1`. Defaults: 64 MiB box stack, 1 MiB header pool (65 536 headers) — the minimums of spec `limit.rt.frames`.
+
+**Allocator patterns.** Heap and pool allocators place a header immediately before each object (`hoff = 16` for the base pointer), use fixed-size-class slots so header positions never move, and bump `gen` on free. Arenas share one header per chunk (spec `mem.alloc.arena`).
+
+**Purity computation.** Record for each function its local verdict and its list of direct callees while checking its body; then propagate impurity backwards along call edges with a worklist — linear in the size of the call graph (spec §9.8).
+
+**Constant-argument requires.** Evaluations are cached by (function, clause, argument values); `ir.md` §8 describes stage 0's thunks.
 
 ## 4. Integers
 
@@ -197,7 +220,7 @@ There are no struct invariants: without methods there is no boundary at which to
 - Every trap (assert, contract, bounds, generation, overflow, cast, unwrap, ...) goes through one runtime panic path. Full list: spec §17.
 - The panic path belongs to the runtime, not to `System`: it writes to fd 2 via raw syscall (C target: `fputs` to `stderr`) and aborts. Panicking must not depend on capabilities that may be broken.
 - `panic(fmt, args...)` traps explicitly.
-- The test runner runs tests in child processes so that a trapping test fails without killing the run.
+- A trapping test fails without stopping the run (spec `test.run.isolated`); native targets can do this with child processes, the stage-0 interpreter by resetting its call stack and frame region.
 
 ### 7.4 Tests
 
@@ -208,7 +231,7 @@ Built in: `test "name" { ... }` or `test "name" (sys: *System) { ... }` blocks, 
 - Types are values; generics are functions over compile-time parameters.
 - Constant initialisers, type positions and `$` arguments are evaluated at compile time; `#run expr` evaluates anything else at compile time; `#insert` (later) splices generated code.
 - Compile-time code runs in an IR interpreter inside the compiler, **always fully checked**.
-- Compile-time code can reach the outside world only through `#system` (later), a `System` provided by the compiler that restricts it (read-only fs inside the package roots; everything else fails with `PermissionDenied`) and records every input as a cache key. Each evaluation gets a fresh heap, so results do not depend on evaluation order. This gives hermetic, cacheable builds.
+- Compile-time code can reach the outside world only through `#system` (later), a `System` provided by the compiler that restricts it (read-only fs inside the package roots; everything else fails with `PermissionDenied`) and records every input as a cache key. No evaluation can observe another (spec `ct.isolated`), so results do not depend on evaluation order; an implementation may still reuse one heap, since addresses are unobservable at compile time. This gives hermetic, cacheable builds.
 - Values crossing into the program are materialised in read-only static data: numbers, enums, errors, strings, function values and aggregates of these. Pointers and slices cannot cross (no hidden mutable static data).
 - Target vs host: target properties (`size_of(*T)`, endianness) report the target, even though the code runs on the host.
 - The build itself is a program in the language, talking to a compiler API (later).
@@ -244,6 +267,8 @@ parallel(pool) {                         // task block
 - `unsafe` permits arbitrary sharing; atomics are provided in the standard library.
 - On Linux the runtime creates threads with `clone` and manages TLS itself (no libc); each worker has its own frame region.
 - Long-lived concurrency (threads outliving a statement, channels, messages) is an open question.
+
+**Why frozen shared data is sound (moved from spec §15.2).** Every write in a region goes to region-local storage (its own frame region and locals), to worker-allocated memory, to its own slot, or to a reduction partial; pure functions write only their own locals. So no 16- or 24-byte reference, string, `any` or union in shared memory is ever written while another thread reads it: **torn references cannot occur**. Freeing requires calling an allocator, which is a call through a function value and therefore impure; shared allocators can reach only pure code; and the worker allocator is an arena that frees nothing until the caller resets it after the statement. So no generation of a frozen header changes during the region: **generation checks never race with frees**. The main thread is blocked in the statement, and there are no global variables. Safe code therefore cannot cause a data race at all; only `unsafe` code may share mutable memory, at its own risk.
 
 ## 10. Immediate-mode UI
 
@@ -321,11 +346,42 @@ The stage0 prototype and C output built with a strict C89 compiler (emulated 64-
   - Known limitation: C stack exhaustion is not detected.
 - **Constraint on the compiler's own source**: no compile-time FFI. Compile-time code there is pure or uses only `#system.fs`.
 
+### 13.1 The `c` target: implementation notes (moved from spec §14.13)
+
+- **Types.** W integer types map to prelude typedefs `w_i8 … w_u64`, `bool` to `unsigned char`, floats to `float`/`double`, `rawptr` to `void *`, function values to C function pointers. Structs become C structs with the same field order; arrays become C arrays (wrapped in a struct so they can be assigned and returned); tagged unions become `struct { tag; union { … } payload; }`; flag-layout optionals become `struct { T value; unsigned char present; }`. Checked references become `struct { unsigned char *addr; w_u32 gen; w_u32 hoff; }` holding a real C pointer (plus `w_u64 len` for slices and strings, `w_u32 tid` for `any`). For every W struct the emitter writes a C89 compile-time check (`typedef char w_chk_N[sizeof(T) == SIZE ? 1 : -1];`) so that any layout disagreement fails the C build.
+- **64-bit integers.** The prelude selects one of two implementations of `w_i64`/`w_u64`, used through macros (`W_ADD_I64(r, a, b, site)`, `W_CMP_U64`, …): *native* — `long long` when `__STDC_VERSION__ >= 199901L`, `__GNUC__` (with `__extension__` so `-std=c89 -pedantic-errors` accepts it), or `_MSC_VER` (`__int64`), or `-DW_NATIVE_I64`; overflow checks use `__builtin_*_overflow` under `__GNUC__`, otherwise portable pre-checks — or *emulated* — a struct of two `w_u32` halves inside a union with `void *` (8-byte size and alignment), with out-of-line helpers; default on other compilers or with `-DW_EMULATE_I64`. Smaller exact-width types are chosen with `limits.h` tests (`#error` if none).
+- **Checks.** Header addresses (`addr − hoff`) always stay inside one C object because the header and the memory it covers come from the same allocation: heap chunks are obtained from `malloc` and never released (I4), the frame region is one `malloc` per thread, and all static data (string bytes plus the static and poison headers) is a single C array. Untyped memory accesses in the runtime and `std/raw` go through `memcpy`, so the output is correct under strict aliasing.
+- **Functions.** Each W function becomes a C function with a mangled name (`w_<module>_<name>`, instantiations suffixed with a hash of the arguments); multiple results are returned as a C struct. Traps call `w_trap(&site_descriptor)`, which does not return. Functions with `requires` clauses need the caller's call site for the report's mandatory `called from` line (spec `trap.report.called_from`): pass a site index as a hidden argument, or record it in a per-thread variable before each call to such a function.
+- **Runtime and System.** The prelude includes a small strict-C89 runtime: panic path (`fputs` to `stderr`, then `abort()`), frame regions, heap on `malloc`, System on `stdio.h` (`fopen`/`fread`/`fwrite`/`fclose`/`remove`, `getenv`, `clock`/`time`; directory listing through a platform hook, POSIX `opendir` by default, `-DW_NO_POSIX`), instrumentation buffers. The W standard library's lowest layer reaches it through `#foreign` declarations of runtime entry points.
+- **Startup checks.** Sizes, `limits.h` and `float.h` assumptions are checked at C compile time, byte order at program start.
+- **Panic path on native targets.** Write the report with a raw `write` syscall to fd 2, then `SIGABRT` via `tgkill`, falling back to `exit_group(134)`. Native targets recover the `requires` call site from the return address via the line table.
+
 ## 14. Standard library tiers
 
 - **Core**: allocators (heap, arena, pool, temp, leak-tracking), strings, containers (list, map), generational handles (`std/pool`: `Handle(T)` = 8-byte index + generation, the recommended way to build linked structures), formatting, fs, process, threads, atomics, time, diagnostics (`diag.Sink`).
 - **Standard**: JSON, TCP/UDP, HTTP/1.1, deflate, hashing, PNG, fonts, UI, testing.
 - **Deferred**: TLS and cryptography (security liability if done badly; conflicts with zero-dependency goal).
+
+## 14a. Conformance, rule IDs and diagnostics
+
+Requirement (*author*): the specification plus a set of regression data must be enough to rewrite the compiler — the self-hosted compiler will be written from `spec.md`, `ir.md` and the conformance suite, not from the stage-0 source. Consequences:
+
+- **The spec is purely normative.** Everything a second implementation must reproduce is in it, including what used to be "stage 0 behaviour": exact trap report lines and messages (§17.3), test-runner output (§19), canonical type names and function display names (§5.20, §9.9), the float format, the driver interface (§20.2), single-file root modules. Implementation advice moved here (§3.3, §13.1) or to `ir.md`.
+- **Stable rule IDs** (`[lex.semi.insert]`) let every conformance test say which rules it covers, and let coverage be measured mechanically (`tools/rule_ids.sh`). IDs need three components so that no code fragment in the spec (`xs[s.count]`) can be mistaken for one.
+- **Diagnostic codes, not messages.** Messages stay free to improve; codes and primary locations are what tests compare (`--diag-format=codes`). The reporting rule is "the first error of each checking unit, nothing for units that only fail because a dependency failed, only syntax errors if any file fails to parse" — exactly what a job-queue checker that aborts a job at its first error does naturally, and conformance tests are written with one error per unit so that "how far does the implementation continue" never matters.
+- **Implementation limits are minimums** with a specified diagnostic, so tests far below them are portable. Step-count limits are inherently IR-dependent; tests must stay far from them.
+- **Folding is semantic.** Which expressions are comptime-known (spec §13.2) decides whether a trap is a compile error even in dead code, so the set is specified precisely instead of being "whatever the folder folds".
+
+## 14b. Instrumentation and profiling
+
+Requirement (*author*): profiling and instrumentation must be easy and low overhead.
+
+- **A narrow exception to explicit injection.** Instrumentation writes to a per-thread buffer owned by the runtime, like the panic path; the program cannot read it, and recording is not an observable effect. So it needs no capability parameter (which would make every instrumented function's signature change), never makes a function impure, never constrains optimisation or trap motion, and can be used in pure code, parallel regions and compile-time code.
+- **Explicit zones and counters** (`#zone "name" { … }`, `#count "name", n`) are directives because they compile to nothing when instrumentation is off: no cost in normal builds, no conditional compilation needed. A zone closes on every exit path, like `defer`, so early returns cannot unbalance the trace. Names are compile-time strings (no formatting cost at run time; generic code can use `type_name(T)`).
+- **No-source-change profiling** comes from `--instrument=functions` (automatic zones per function) and a sampling profiler that walks frame pointers from a timer signal. Frame pointers are therefore an ABI requirement on native targets: they also give the trap backtraces and let `perf` work.
+- **Output** is Chrome trace-event JSON (Perfetto opens it directly) plus a deterministic text summary of zone and counter totals, which makes instrumentation testable by the conformance suite despite timings being unobservable.
+- **Allocation profiling** needs no language support at all: allocators are injected, so `mem.profiling` wraps one and records with `#count`.
+- **The compiler profiles itself** with the same machinery (`--profile-compiler`): phases, compile-time evaluations and instantiations become zones, and zones in compile-time code show up there.
 
 ## 15. Open questions
 
@@ -344,6 +400,10 @@ The stage0 prototype and C output built with a strict C89 compiler (emulated 64-
 - **Threads entering from C** (`#export` callbacks on foreign threads) need a runtime attach call.
 - Format-string type checking: only the argument count is checked at compile time; argument types are formatted dynamically.
 - Switch on strings and case ranges (`case 'a'..'z'`), useful for lexers.
+- **Local generics** may not see enclosing block-scope constants (spec `generic.local.scope`). Allowing it would need the enclosing constants as hidden compile-time arguments of the instantiation; revisit if local generics turn out to be useful.
+- **Instrumentation details:** a per-thread buffer that fills up (drop, flush to a file, or stop recording?); `#count` of non-integer values (gauges); zone arguments (`#zone "parse", path`) without run-time formatting cost.
+- **Sampling profile format:** Chrome JSON's `stackFrames`/`samples` versus pprof; decide when the sampling profiler is implemented.
+- **Trap message stability.** Trap messages are now normative (spec §17.3) so that reports compare exactly across backends; changing one is a spec change.
 
 ## 16. Roadmap
 
@@ -393,3 +453,16 @@ Decisions made while writing `spec.md` (author-directed decisions marked *author
 31. *author* **Task blocks** `parallel(pool) { … }`, with exclusive plain-data slice/pointer arguments checked disjoint at run time.
 32. New keyword `worker`.
 33. *author* **`std/pool`**: `Handle(T)` (u32 index + u32 generation) as the recommended link representation; `mem.tracking` leak-counting allocator; the test System's leak checker as built in stage 0 (sizes and user-code allocation sites).
+34. *author* **Normative spec, rewritable from spec + regression data.** `spec.md` holds only what every implementation must do; rationale, advice and stage-0 notes live here and in `ir.md`. A short conformance definition (spec §0.2).
+35. **Stable rule IDs** `[area.topic.rule]` (≥ 3 components, regex in spec §0.3) on every normative rule; `tools/rule_ids.sh` lists them.
+36. **Diagnostic codes** `E` + 4 digits by area (Appendix C), each with a primary location; messages are not normative. `--diag-format=codes` prints sorted, deduplicated `path:line:col: CODE` lines. Reporting: first error per checking unit; nothing for units that fail only because of an erroneous dependency; only syntax errors (first per file) if any file fails to parse.
+37. **Implementation limits** are stated as minimums with a code (spec §0.5): syntax and type nesting 256, instantiation nesting 100, compile-time steps ≥ 10⁹ by default, heap 1 GiB, constant-argument clauses 10⁵ steps, 10 000 nested calls, 64 MiB / 65 536 boxed frames; integer literals are at most 2⁶⁴ − 1.
+38. **Exact trap reports and test output** are normative (spec §17.2–17.3, §19): messages per kind, locations per kind, the float format; generation numbers and resource-trap messages are implementation-defined. The `called from` line of a `requires` report is mandatory on every backend (the `c` target passes the call site). A backtrace may follow under `  backtrace:` and is not observable.
+39. **Comptime-known is specified precisely** and every comptime-known expression is folded, so e.g. `cast(u8, 300)` or `A[5]` on a constant array is a compile error even in dead code; `assert`/`panic` are never folded.
+40. **Local generics** see only universe, module scope and their own names; referring to an enclosing block-scope name (even its own name) is an error rather than silently resolving to a module-scope name.
+41. **Compile-time heap**: the spec states only the observable property (`ct.isolated`), not "a fresh heap per evaluation".
+42. *author* **Instrumentation** (spec §23): `#zone`/`#count` [v0] write to runtime-owned per-thread buffers, not an observable effect, no impurity; `--instrument=off|zones|functions`, Chrome-trace output and a deterministic summary; sampling profiler with mandatory frame pointers on native targets, function instrumentation, compiler self-profiling and a profiling allocator [later].
+43. Canonical type names and function display names specified (spec §5.20, §9.9), including block-scope and anonymous types (`main.main.Node`, `main.<struct a.w:12:8>`) and literals (`main.f.fn@3:9`).
+44. Single-file programs: a `.w` file given to the driver is a root module of its own; display paths are relative to the project directory.
+45. `std/list` and `std/map` APIs are part of the spec (§18.7–18.8); `diag.collector_free` added to §18.4.
+46. Small gap fixes found while tagging: empty error messages, `distinct type`, constants of `rawptr` type, types of 2⁶² bytes or more, repeated loop labels, more than one `else` in a switch and `$` value parameters of non-materialisable types are errors; untyped literal arithmetic is evaluated in the target type (intermediate overflow is an error); string `==` generation-checks both operands when their lengths are equal and non-zero.

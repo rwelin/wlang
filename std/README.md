@@ -10,12 +10,12 @@ have real implementations in W, run by the stage-0 interpreter (`w run`,
 (`stage0/src/host.c`, see `docs/ir.md` §7.4); `std/raw` functions are
 interpreter intrinsics.
 
-Stage-0 extensions beyond §18 (kept minimal): `diag.collector_free`.
+`diag.collector_free` is part of spec §18.4.
 
 Generic code is real W, instantiated by the checker (stage 3b): `mem`
 (`new`, `make`, `make_fill`, `grow`, `free`, `free_slice`, `copy`, and the
-leak-counting `Tracking` allocator), `pool` (§18.6), and two containers
-whose API is stage-0 specific (spec §18.7 lists them as [later]):
+leak-counting `Tracking` allocator), `pool` (spec §18.6), `list` (§18.7)
+and `map` (§18.8). The spec is authoritative for these APIs; summary:
 
 ```
 // std/list
@@ -25,11 +25,11 @@ pub release   :: fn(l: *List($T))
 pub count     :: fn(l: *List($T)) -> int
 pub items     :: fn(l: *List($T)) -> []T         // stale once the list grows
 pub push      :: fn(l: *List($T), v: T) -> Error
-pub pop       :: fn(l: *List($T)) -> T                 requires l.count > 0
-pub get       :: fn(l: *List($T), i: int) -> T         requires 0 <= i < count
-pub set       :: fn(l: *List($T), i: int, v: T)        requires 0 <= i < count
-pub insert    :: fn(l: *List($T), i: int, v: T) -> Error  requires 0 <= i <= count
-pub remove_at :: fn(l: *List($T), i: int) -> T         requires 0 <= i < count
+pub pop       :: fn(l: *List($T)) -> T                 requires count(l) > 0
+pub get       :: fn(l: *List($T), i: int) -> T         requires 0 <= i && i < count(l)
+pub set       :: fn(l: *List($T), i: int, v: T)        requires 0 <= i && i < count(l)
+pub insert    :: fn(l: *List($T), i: int, v: T) -> Error  requires 0 <= i && i <= count(l)
+pub remove_at :: fn(l: *List($T), i: int) -> T         requires 0 <= i && i < count(l)
 pub clear     :: fn(l: *List($T))
 
 // std/map (open addressing; keys compared with ==)

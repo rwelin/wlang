@@ -216,7 +216,7 @@ Passing a register to a call is **by value**: the callee's parameter is a
 new register holding a copy of the argument (an aggregate register is
 copied as a whole), and the callee cannot observe later changes to the
 caller's register, nor the caller changes to the parameter (parameters are
-immutable, spec §9.1). Whether a backend passes a large aggregate as a
+immutable, spec §9.2). Whether a backend passes a large aggregate as a
 hidden reference to a caller-owned copy instead of in registers or on the
 stack is a backend decision that spec §7.13 permits because it cannot
 change the program's behaviour; the IR does not express it.
@@ -225,7 +225,11 @@ A call of an instantiation of a generic function (spec §12) is an
 ordinary `call` of that instantiation's IR function: compile-time (`$`)
 arguments are not passed, only the runtime ones, in parameter order.
 
-### 4.8 Frames and control flow
+### 4.8 Instrumentation (proposed, not yet implemented)
+
+Spec §23: with `--instrument=zones`, `#zone N B` lowers to `zone_begin a` (a = data offset and length of the name, as for `str`) at the entry of `B` and `zone_end` on every exit path of `B` (emitted like a defer registered first in `B`); `#count N, v` lowers to `count a, b` (b = the `int` register of the amount). Without instrumentation nothing is emitted. These instructions are not observable effects and do not trap; an optimiser may move them across any instruction except other instrumentation instructions of the same thread.
+
+### 4.9 Frames and control flow
 
 | Op | Meaning |
 |---|---|
@@ -339,8 +343,8 @@ Headers, generations and flags are exactly those of spec §14.3; `free`
 bumps the generation, releases the payload and keeps the 16-byte header
 readable forever (I1, I4), so a stale reference into freed memory always
 finds a header whose generation differs. The frame region follows the
-recommended layout of spec §14.6 (`slot[depth]` → header; a retired header
-is replaced from the pool).
+recommended layout of `design.md` §3.3 (`slot[depth]` → header; a retired header
+is replaced from the pool; `design.md` §3.3).
 
 ### 7.2 Prepared code
 

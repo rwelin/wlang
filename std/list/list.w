@@ -1,4 +1,4 @@
-// std/list: a growable array List(T) (stage-0 API, see std/README.md).
+// std/list: a growable array List(T) (spec §18.7).
 mem :: import "std/mem"
 
 pub List :: fn($T: type) -> type {
