@@ -169,8 +169,10 @@ static int contains_poly(File *f, U32 n)
         return contains_poly(f, nd->a);
     case N_ARRAY_TYPE:
         return contains_poly(f, nd->a) || contains_poly(f, nd->b);
-    case N_SELECT:
+    case N_SELECT: case N_UNARY:
         return contains_poly(f, nd->a);
+    case N_BINARY: case N_INDEX:
+        return contains_poly(f, nd->a) || contains_poly(f, nd->b);
     case N_CALL:
         if (contains_poly(f, nd->a))
             return 1;
@@ -210,11 +212,15 @@ static void check_fn_patterns(U32 n, U32 ptype)
         check_fn_patterns(nd->a, ptype);
         return;
     case N_ARRAY_TYPE:
+        if (ND(strip_paren(nd->a)).kind != N_POLY && contains_poly(ck.f, nd->a))
+            cerr_node(ptype, 803, "this parameter type cannot be inferred from an argument (patterns are $T, *P, ?P, []P, [N]P and type-function calls)");
         check_fn_patterns(nd->b, ptype);
         return;
     case N_CALL:
         for (i = 0; i < LLEN(nd->b); i++)
             check_fn_patterns(LAT(nd->b, i), ptype);
+        return;
+    case N_POLY:
         return;
     case N_FN:
         for (i = 0; i < LLEN(nd->a); i++) {
@@ -227,6 +233,9 @@ static void check_fn_patterns(U32 n, U32 ptype)
             cerr_node(ptype, 803, "this parameter type cannot be inferred from an argument (patterns are $T, *P, ?P, []P, [N]P and type-function calls)");
         return;
     default:
+        /* $ in any other form, e.g. as an operand of an operator */
+        if (contains_poly(ck.f, n))
+            cerr_node(ptype, 803, "this parameter type cannot be inferred from an argument (patterns are $T, *P, ?P, []P, [N]P and type-function calls)");
         return;
     }
 }

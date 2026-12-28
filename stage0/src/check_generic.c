@@ -740,8 +740,13 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
         cerr_node(gnode, 423, "too many results");
     for (i = 0; i < nr; i++)
         sig_types[i] = eval_type(ND(LAT(results, i)).b);
-    if (typefn && (nr != 1 || sig_types[0] != TID_TYPE))
-        cerr_node(gnode, 810, "a type function must have the single result 'type'");
+    if (typefn && (nr != 1 || sig_types[0] != TID_TYPE)) {
+        /* at the result list: the token after '->' */
+        U32 t = nr ? ast_first_tok(&ck.f->ast, LAT(results, 0)) : ND(gnode).tok;
+        while (t > 0 && ck.f->toks[t - 1].kind != T_ARROW)
+            t--;
+        cerr_tok(t, 810, "a type function must have the single result 'type'");
+    }
     for (i = 0; !typefn && i < nr; i++)
         if (sig_types[i] == TID_TYPE)
             cerr_node(ND(LAT(results, i)).b, 423, "only a type function can return 'type' (and then only that)");

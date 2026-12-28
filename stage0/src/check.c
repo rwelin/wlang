@@ -685,6 +685,32 @@ static int break_cycles(void)
                 }
                 x = ck.jobs[x].wait;
             } while (x != start);
+            if (!all_decl) {
+                /* ct.cycle: at the first token of the compile-time
+                   expression, i.e. the initialiser of the cycle's first
+                   constant in source order */
+                U32 best = 0, boff = 0, bfid = 0;
+                x = start;
+                do {
+                    if (ck.jobs[x].kind == JOB_DECL) {
+                        Sym *sy = &prog.syms[ck.jobs[x].sym];
+                        File *sf = prog.files[sy->file];
+                        if (sy->node && sf->ast.nodes[sy->node].kind == N_CONST && sf->ast.nodes[sy->node].c) {
+                            U32 xoff = sf->toks[ast_first_tok(&sf->ast, sf->ast.nodes[sy->node].c)].off;
+                            if (!best || sy->file < bfid || (sy->file == bfid && xoff < boff)) {
+                                best = 1;
+                                bfid = sy->file;
+                                boff = xoff;
+                            }
+                        }
+                    }
+                    x = ck.jobs[x].wait;
+                } while (x != start);
+                if (best) {
+                    fid = bfid;
+                    off = boff;
+                }
+            }
             diag_error(prog.files[fid], off, all_decl ? 309 : 907, all_decl ? "cycle in the definitions of constants or types: %s"
                                                       : "cycle in compile-time evaluation: %s", b.p);
             buf_free(&b);
