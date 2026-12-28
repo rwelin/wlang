@@ -742,6 +742,19 @@ static int is_none_lit(U32 n)
     return ND(strip_paren(n)).kind == N_NONE;
 }
 
+/* mem.unsafe.rawptr: operations on a rawptr other than storing, copying
+ * and ==/!= are errors in safe code (E0703). */
+static int is_rawptr(U32 t)
+{
+    return t && TKIND(type_base(t)) == TY_RAWPTR;
+}
+
+static void rawptr_op(U32 n, int op, U32 ta, U32 tb)
+{
+    if ((is_rawptr(ta) || is_rawptr(tb)) && !in_unsafe())
+        cerr_node(n, 703, "operator '%s' is not defined on 'rawptr' (use std/raw in unsafe code)", op_name(op));
+}
+
 static U32 check_binary(U32 n, U32 want)
 {
     Node *nd = &ND(n);
@@ -768,6 +781,8 @@ static U32 check_binary(U32 n, U32 want)
             ta = expr_value(a, 0);
             tb = expr_value(b, ta);
         }
+        if (op != T_EQ && op != T_NE)
+            rawptr_op(n, op, ta, tb);
         if (ta != tb)
             cerr_node(n, 445, "mismatched types '%s' and '%s' for '%s'", type_str(ta), type_str(tb), op_name(op));
         if (TKIND(ta) == TY_OPT) {
@@ -791,6 +806,7 @@ static U32 check_binary(U32 n, U32 want)
         U32 lw = want && type_is_integer(want) ? want : 0;
         ta = expr_value(a, lw);
         tb = expr_value(b, 0);
+        rawptr_op(n, op, ta, tb);
         if (!type_is_integer(ta))
             cerr_node(n, 446, "operator '%s' needs an integer left operand, not '%s'", op_name(op), type_str(ta));
         if (!type_is_integer(tb))
@@ -807,6 +823,7 @@ static U32 check_binary(U32 n, U32 want)
         ta = expr_value(a, 0);
         tb = expr_value(b, ta);
     }
+    rawptr_op(n, op, ta, tb);
     if (ta != tb)
         cerr_node(n, 445, "mismatched types '%s' and '%s' for '%s'", type_str(ta), type_str(tb), op_name(op));
     base = TKIND(type_base(ta));
@@ -835,7 +852,7 @@ static U32 check_unary(U32 n, U32 want)
         t = expr_value(a, want);
         k = TKIND(type_base(t));
         if (!(k == TY_FLOAT || (k == TY_INT && type_is_signed(t))))
-            cerr_node(n, 446, "unary '-' needs a signed integer or float operand, not '%s'", type_str(t));
+            cerr_node(n, is_rawptr(t) && !in_unsafe() ? 703 : 446, "unary '-' needs a signed integer or float operand, not '%s'", type_str(t));
         x = ANN_VAL(a);
         if (x && !VAL_IS_TYPE(x)) {
             if (k == TY_FLOAT) {
@@ -851,7 +868,7 @@ static U32 check_unary(U32 n, U32 want)
     case T_BANG:
         t = expr_value(a, TID_BOOL);
         if (TKIND(type_base(t)) != TY_BOOL)
-            cerr_node(n, 446, "operator '!' needs a 'bool' operand, not '%s'", type_str(t));
+            cerr_node(n, is_rawptr(t) && !in_unsafe() ? 703 : 446, "operator '!' needs a 'bool' operand, not '%s'", type_str(t));
         x = ANN_VAL(a);
         if (x)
             v = val_bool(u64_is_zero(VAL(x)->u.i));
@@ -859,7 +876,7 @@ static U32 check_unary(U32 n, U32 want)
     case T_TILDE:
         t = expr_value(a, want && type_is_integer(want) ? want : 0);
         if (!type_is_integer(t))
-            cerr_node(n, 446, "operator '~' needs an integer operand, not '%s'", type_str(t));
+            cerr_node(n, is_rawptr(t) && !in_unsafe() ? 703 : 446, "operator '~' needs an integer operand, not '%s'", type_str(t));
         x = ANN_VAL(a);
         if (x)
             v = val_int(t, vint_not(VAL(x)->u.i, type_int_bits(t), type_is_signed(t)));
@@ -1028,7 +1045,7 @@ static U32 check_index(U32 n)
         }
         /* fall through */
     default:
-        cerr_node(nd->a, 456, "cannot index a value of type '%s'", type_str(ta));
+        cerr_node(nd->a, is_rawptr(ta) && !in_unsafe() ? 703 : 456, "cannot index a value of type '%s'", type_str(ta));
         return 0;
     }
     ti = expr_value(nd->b, 0);
@@ -1115,7 +1132,7 @@ static U32 check_deref(U32 n)
 {
     U32 t = expr_value(ND(n).a, 0), b = type_base(t);
     if (TKIND(b) == TY_RAWPTR)
-        cerr_node(n, 446, "cannot dereference a 'rawptr' (use raw.load in unsafe code)");
+        cerr_node(n, in_unsafe() ? 446 : 703, "cannot dereference a 'rawptr' (use raw.load in unsafe code)");
     if (TKIND(b) != TY_PTR)
         cerr_node(n, 446, "cannot dereference a value of type '%s'", type_str(t));
     ann_set(n, TYPE(b)->a, 0);

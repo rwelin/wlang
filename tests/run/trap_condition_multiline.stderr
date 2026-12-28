@@ -1,0 +1,3 @@
+trap: assert: assertion failed
+  at trap_condition_multiline.w:3:5 in main.main
+  condition: x == 4

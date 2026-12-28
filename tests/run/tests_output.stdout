@@ -1,0 +1,24 @@
+test "pass" ... ok
+test "trap	x" ... FAIL
+trap: assert: x=0
+  at tests_output.w:13:5 in test "trap	x"
+  condition: x == 1
+--- output
+hello
+---
+test "leak" ... FAIL
+leak: 2 allocations were not freed
+  8 bytes allocated at tests_output.w:5:13 in main.mk
+  32 bytes allocated at tests_output.w:18:13 in test "leak"
+--- output
+err
+---
+test "leak1" ... FAIL
+leak: 1 allocation was not freed
+  32 bytes allocated at tests_output.w:25:13 in test "leak1"
+test "req" ... FAIL
+trap: requires: precondition failed
+  at tests_output.w:33:26 in main.g
+  condition: x > 0
+  called from tests_output.w:31:5
+1 passed, 4 failed

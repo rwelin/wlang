@@ -1,0 +1,2 @@
+trap: bounds: index 2 out of range for length 2
+  at trap_bounds_store.w:4:5 in main.main

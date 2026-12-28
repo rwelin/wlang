@@ -1,0 +1,2 @@
+trap: cast: 3000000000.0 is out of range for i32
+  at trap_cast_float32.w:3:10 in main.main

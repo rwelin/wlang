@@ -1,0 +1,2 @@
+trap: string boundary: index 4 is not on a code point boundary
+  at trap_string_boundary_hi.w:5:10 in main.main

@@ -1,0 +1,2 @@
+trap: stale: reference expects generation 1, heap header has generation 2
+  at trap_stale_for.w:6:14 in main.main
