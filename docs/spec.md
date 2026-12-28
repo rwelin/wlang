@@ -53,7 +53,7 @@ assert    audit     break     case      continue  defer     distinct
 else      ensures   enum      error     false     fn        for
 if        import    in        none      parallel  pub       reduce
 requires  return    struct    switch    test      true      union
-unsafe    while
+unsafe    while     worker
 ```
 
 Names such as `int`, `string`, `type`, `any`, `len`, `ok` are not keywords; they are predeclared identifiers in the universe scope (§6.1, Appendix A).
@@ -174,7 +174,10 @@ WhileStmt    = "while" Cond Block .
 Cond         = Expr [ ":=" Expr ] .
 ForStmt      = "for" ForHead Block .
 ForHead      = [ "&" ] IDENT [ "," IDENT ] "in" Expr [ ".." Expr ] .
-ParallelStmt = "parallel" "(" Expr ")" "for" ForHead { Reduction } Block .
+ParallelStmt = "parallel" "(" Expr ")"
+               ( "for" ForHead { Reduction } [ WorkerClause ] Block
+               | [ WorkerClause ] Block ) .
+WorkerClause = "worker" "(" IDENT "," Expr ")" .
 Reduction    = "reduce" "(" ReduceOp ")" IDENT .
 ReduceOp     = "+" | "*" | "&" | "|" | "^" | IDENT .
 SwitchStmt   = "switch" Expr "{" { CaseClause } "}" .
@@ -206,6 +209,8 @@ A `StmtList` inside a `CaseClause` ends at the next `case`, `else` or `}`.
 **`Cond`.** `if e {` tests a `bool`. `if x := e {` (left side must be an IDENT) unwraps an optional (§8.4). Same for `while`.
 
 **`ReduceOp`.** The IDENT alternative must be `min` or `max`.
+
+**`ParallelStmt`.** After the pool expression's `)`, the token `for` selects a parallel loop; `worker` or `{` selects a task block (§15.4). A label (`name: parallel …`) is valid only on a parallel loop.
 
 ### 3.3 Expressions
 
@@ -637,6 +642,24 @@ A **place** is a memory location that can be assigned and addressed:
 
 Assignment requires a place. `string` bytes, function results, literals and constants are not places.
 
+### 7.12 Observable behaviour [v0]
+
+- An **observable effect** is: a call through a function value (this includes every capability operation: output, input, file access, allocation, the clock), a call to a `#foreign` function, and the entry and exit of a parallel statement (§15).
+- The **observable behaviour** of an execution is (1) the sequence of observable effects it performs, each with its callee and the values of its arguments, including the contents of all memory reachable from the arguments at the moment of the call; and (2) how it ends: the exit status returned by `main`, or a trap together with its **trap report** — the kind, message, source location, condition text and call site of §17.2 (backtraces are not part of the report for this purpose).
+- Every conforming implementation — the interpreter, the `c` target and the native targets, at every optimisation tier — must produce the same observable behaviour for the same program and inputs (the values returned by effects). Timing, memory addresses, the amount of memory used, and backtraces are not observable. This is what makes cross-backend differential testing meaningful.
+
+### 7.13 Permitted optimisations [v0]
+
+The following transformations are always permitted because they cannot change observable behaviour. Anything else must be proven not to change it.
+
+1. **Hidden pass-by-reference.** An argument may be passed by a hidden reference to the caller's storage instead of by copy if the argument is a temporary, a parameter, or a local variable that is not boxed (§14.6) — such storage cannot be reached by any reference, so the callee cannot observe the difference — **or** the callee is pure (§9.8), since a pure function writes nothing through references. Otherwise (a boxed local, or a value read from memory through a reference, passed to an impure callee) the value is copied. (Parameters are immutable and not addressable, so the callee can never write to the storage either.)
+2. **Result location.** A call's results may be written directly into the caller's destination instead of through a temporary if the destination is a temporary or a non-boxed local and it is not also passed by hidden reference to the same call; otherwise the results go through a temporary and are then stored.
+3. **Inlining** is always permitted. There are no inlining attributes ([later] possibly `#inline` / `#noinline` hints). An inlined call must preserve the trap report — kind and source location; a `requires` violation still reports the clause and blames the call site, an `ensures` violation blames the callee — and the order of observable effects. The debug tier does not inline.
+4. **Trap motion.** Checks may be moved, merged, hoisted out of loops or removed when proven to pass, and a trap may be raised earlier or later than its source position, but never across an observable effect, and the report is always that of the trap source-order execution would raise first. Precisely: if executing the program in source order performs effects `e1 … en` and then traps with report `R`, the optimised program performs exactly `e1 … en` (with the same arguments) and then traps with report `R`; if source order does not trap, neither does the optimised program. So a value that would have trapped (an overflowed integer, an out-of-bounds index) can never reach an effect, and a hoisted check that fails must fall back to finding the exact first trap (e.g. by running an unoptimised version of the loop).
+5. **Asserts as facts.** After `assert(c)` (and an enabled `audit`, `requires` or `ensures`) the optimiser may assume `c` (§16). Disabled audits are never assumed.
+
+Free reordering of traps across effects is not permitted; see `design.md` §17 for why.
+
 ## 8. Statements [v0]
 
 ### 8.1 Declarations and assignment
@@ -738,7 +761,7 @@ A function is a constant whose value is a function literal. Functions may be dec
 
 - Each parameter has a name and a type. Names are unique. `$` marks compile-time parameters (§12).
 - Parameters are **immutable** and **cannot be addressed**. To mutate or take the address of a parameter's value, copy it into a local.
-- Arguments are passed **by value** (copied). Mutation through a callee is done by passing a pointer. The implementation may pass large values by hidden reference when that is unobservable.
+- Arguments are passed **by value** (copied). Mutation through a callee is done by passing a pointer. When the implementation may pass by hidden reference instead is defined in §7.13.
 
 ### 9.3 Results
 
@@ -784,7 +807,7 @@ Purity is **inferred**, never declared. It is computed once over the whole progr
 
 A function (or generic instantiation) is **locally impure** if any of these holds; otherwise it is *locally pure*:
 
-1. it is an `unsafe fn`, or its body contains an `unsafe` block (which also covers every `#foreign` call) or a `parallel for`;
+1. it is an `unsafe fn`, or its body contains an `unsafe` block (which also covers every `#foreign` call) or a `parallel` statement;
 2. its body writes to a place (assignment, compound assignment) that is not **local-rooted**: a place is local-rooted if it is a local variable of the function, or a field selection or array-index of a local-rooted array or struct place — reaching it involves no dereference (no `.*`, no auto-deref of a pointer, no slice or string indexing);
 3. its body calls a function value (a call whose callee is not a constant naming a function or builtin), or calls the builtin `panic`.
 
@@ -1154,39 +1177,79 @@ The `c` backend is a general-purpose backend: its output is portable **strict C8
 - **No C undefined behaviour from safe code.** Every implicit W check is emitted as C code *before* the operation it guards: signed `+ - *` are checked before being performed (so C signed overflow never happens), division by zero and `MIN / -1`, shift counts, float→integer range and NaN, bounds and generation checks. Unsigned wrapping uses unsigned C arithmetic. Header addresses (`addr − hoff`) always stay inside one C object because the header and the memory it covers come from the same allocation: heap chunks are obtained from `malloc` and never released (I4), the frame region is one `malloc` per thread, and all static data (string bytes plus the static and poison headers) is a single C array. Untyped memory accesses in the runtime and `std/raw` go through `memcpy`, so the output is correct under strict aliasing.
 - **Functions.** Each W function becomes a C function with a mangled name (`w_<module>_<name>`, instantiations suffixed with a hash of the arguments); multiple results are returned as a C struct. Traps call `w_trap(&site_descriptor)`, which does not return.
 - **Runtime and System.** The prelude includes a small runtime written in strict C89 (panic path, frame regions, heap on `malloc`, System on `stdio.h`: `fopen`/`fread`/`fwrite`/`fclose`/`remove`, `getenv`, `clock`/`time`; directory listing through a platform hook, POSIX `opendir` by default, selectable with `-DW_NO_POSIX`). The W standard library's lowest layer reaches it through `#foreign` declarations of runtime entry points.
-- **Threads:** the `c` target runs `parallel for` chunks in order on the calling thread (§15.1). [later] An optional pthreads/Win32 backend.
+- **Threads:** the `c` target runs parallel-loop chunks and tasks in order on the calling thread (§15). [later] An optional pthreads/Win32 backend.
 - **Known limitation:** C stack exhaustion is not detected (C offers no portable way); native targets detect it with a guard page.
 
 ## 15. Concurrency [later]
 
-### 15.1 `parallel for`
+There are two structured concurrency constructs, both fork-join and both executed by a thread pool capability: the **parallel loop** (§15.1) and the **task block** (§15.4). Each body or task is a **parallel region**. Long-lived concurrency (threads that outlive a statement, channels, messages) does not exist yet (`design.md` §15).
+
+### 15.1 Parallel loops
 
 ```
 parallel(pool) for i in 0..n { … }
 parallel(pool) for x, i in xs reduce(+) total reduce(max) biggest { … }
+parallel(pool) for i in 0..n worker(w, scratch) { … }
 ```
 
-- `pool` is a `*thread.Pool` capability (§18.2). The loop is fork-join: the statement completes when every iteration has completed. Iterations may run in any order and concurrently. `ForHead` forms are those of §8.6.
-- **Chunking (deterministic):** the iteration space of `n` iterations is split into chunks of `G = max(1, ceil(n / 256))` consecutive iterations (so at most 256 chunks). Chunks are scheduled on the pool with work stealing; iterations within a chunk run in order on one thread. Implementations without threads (the `c` target, compile time) run chunks in order on the current thread.
-- `break` and `return` in the body are errors; `continue` ends the iteration. A trap in any iteration terminates the program as usual.
+- `pool` is a `*thread.Pool` capability (§18.2). The statement completes when every iteration has completed. Iterations may run in any order and concurrently. `ForHead` forms are those of §8.6.
+- **Chunking (deterministic):** the iteration space of `n` iterations is split into chunks of `G = max(1, ceil(n / 256))` consecutive iterations (so at most 256 chunks). Chunks are scheduled on the pool with work stealing; iterations within a chunk run in order on one worker. Implementations without threads (the `c` target, compile time) run chunks in order on the current thread.
+- `break` and `return` in the body are errors; `continue` ends the iteration. A trap in any iteration terminates the program as usual (§17).
 
-### 15.2 Capture rules
+### 15.2 Frozen shared data
 
-Inside the body, a **captured** variable is a variable or parameter declared outside the body. An expression is **shared** if it is a captured variable, or a selection, index, slice or dereference of a shared expression. Then:
+Within a parallel region, a **captured** variable is a variable or parameter declared outside the region and referenced inside it (the pool and `scratch` expressions of the statement header are evaluated before the region and are not captures). **All memory reachable from captured variables is frozen for the duration of the statement**: nothing writes it and nothing frees it, except the own-slot writes and reductions below. The checker enforces this with these rules.
 
-1. Captured variables are read-only: no assignment, no `&`.
-2. A shared expression whose type contains a pointer, slice or `any` may only be used *in place*: selected (`.f`), indexed, sliced and dereferenced for reading, passed to `len`, or compared. It may not be passed to a call, returned, assigned or bound to any variable, captured in a struct literal, or iterated by a `for &x` loop — with the exceptions of rule 3 and 4. Shared values of other types (numbers, enums, `string`, function values, and structs/arrays of these) may be used freely: they are immutable copies.
-3. **Own-slot writes.** A captured slice `out` may be written as `out[k] = e`, `out[k] op= e`, or `out[k].f… = e` (field and array selections only), where `k` is the loop's index binding (`i` in `for i in a..b`, or `i` in `for x, i in out`) used unmodified — and the element type of `out` is **tear-free**: built only from integers, floats, `bool`, `rune`, enums, `Error`, function values, and arrays/structs/optionals of these. In such a loop `out` may be accessed only as `out[k]`.
-4. **Atomics.** A shared reference to an `Atomic(T)` may be passed to the atomic operations of §15.4.
-5. **Reductions.** A variable named in a `reduce` clause must be a local declared outside the loop. In the body it may appear only as `total op= e` (for `+ * & | ^`) or `total = min(total, e)` / `total = max(total, e)`. Each chunk accumulates into a private copy initialised to the identity (`0` for `+ | ^`, `1` for `*`, all ones for `&`, the type's maximum for `min`, minimum for `max`); after the loop, `total = total op p0 op p1 … op p_last` in chunk order. The result is therefore deterministic regardless of thread count and scheduling. Integer overflow in a partial or the combination traps. Permitted types: integers and floats (`& | ^` integers only).
+*Mutable-reference types* are types from which a `*T`, `[]T` or `any` is reachable through fields, elements, payloads and optionals (`string` and function values are not mutable references). An expression is **shared** if it is: a captured variable; a selection, index, slice or dereference of a shared expression; a `for` binding over a shared sequence; a call to a pure function (§9.8) with at least one shared argument, if the result type is a mutable-reference type; or a region-local variable of mutable-reference type to which a shared value is ever assigned (decided flow-insensitively per region: one pass to a fixed point over the region's locals).
 
-These rules guarantee that the only writes to shared memory are own-slot writes of tear-free values, so no reference, string, `any` or union can ever be read torn, and safe code cannot create undefined behaviour through concurrency. A race remains possible only when an own-slot slice is also reachable through another capture and read there at another index; such a read yields, for each scalar field independently, either the old or the new value (aligned scalar accesses of ≤ 8 bytes are single-copy atomic on every target), which is nondeterministic but defined. `unsafe` code may share arbitrarily, at its own risk.
+1. **Captured variables are read-only:** they cannot be assigned or addressed (except reduction variables, rule 5).
+2. **No writes through shared references:** an assignment or compound assignment whose target place is reached by dereferencing (explicitly, by auto-deref, or by slice indexing) a shared expression is an error, except own-slot writes (rule 3).
+3. **Own-slot writes.** A captured slice `out` may be written as `out[k] = e`, `out[k] op= e`, or `out[k].f… = e` (field and array selections only, no further dereference), where `k` is the loop's index binding (`i` in `for i in a..b`, or `i` in `for x, i in out`) used unmodified. Inside the loop `out` may be used only as `out[k]`. The element type `E` of `out` may be **any** type, provided no *other* captured variable's type can reach a `[]E` or `*E` through references (treating `any` as reaching every type) — this type-based check proves that `out`'s elements are reachable in the region only through `out[k]`, so iteration `k` has exclusive access to element `k`. If the check fails, `E` must be **tear-free** (built only from integers, floats, `bool`, `rune`, enums, `Error`, function values, and arrays/structs/optionals of these). Values stored into `out[k]` are no longer constrained after the statement.
+4. **Shared values flow only into pure code.** A shared value of mutable-reference type may be read in place, bound to a region local (which becomes shared), compared, passed to `len`, stored into an own slot, and passed as an argument to a **pure** function. It may not be passed to an impure function, stored anywhere else, or used as a `for &x` sequence. Shared values of other types (numbers, enums, strings, function values and aggregates of these) are immutable and may be used freely.
+5. **Reductions.** A variable named in a `reduce` clause must be a local declared outside the loop. In the body it may appear only as `total op= e` (for `+ * & | ^`) or `total = min(total, e)` / `total = max(total, e)`. Each chunk accumulates into a private copy initialised to the identity (`0` for `+ | ^`, `1` for `*`, all ones for `&`, the type's maximum for `min`, minimum for `max`); after the loop, `total = total op p0 op p1 … op p_last` in chunk order, deterministic regardless of thread count and scheduling. Integer overflow in a partial or the combination traps. Permitted types: integers and floats (`& | ^` integers only).
+6. **Atomics.** A shared reference to an `Atomic(T)` may be passed to the atomic operations of §15.6, which are the only shared writes permitted besides own slots.
+7. **The worker context** (§15.3) and values allocated through it are not shared.
 
-### 15.3 Threads on Linux
+**Why this is sound.** Every write in a region goes to region-local storage (its own frame region and locals), to worker-allocated memory (§15.3), to its own slot, or to a reduction partial; pure functions write only their own locals. So no 16- or 24-byte reference, string, `any` or union in shared memory is ever written while another thread reads it: **torn references cannot occur**. Freeing requires calling an allocator, which is a call through a function value and therefore impure; shared allocators can reach only pure code; and the worker allocator is an arena that frees nothing until the caller resets it after the statement. So no generation of a frozen header changes during the region: **generation checks never race with frees**. The main thread is blocked in the statement, and there are no global variables. Safe code therefore cannot cause a data race at all; only `unsafe` code may share mutable memory, at its own risk.
+
+### 15.3 Worker contexts
+
+```
+parallel(pool) for i in 0..len(items) worker(w, scratch) {
+    out[i] = summarise(w, items[i])       // summarise may allocate with w.alloc
+}
+```
+
+- `worker(w, scratch)` binds `w: *thread.Worker` in the region; `scratch` must be an expression of type `*thread.Scratch` (it is evaluated once, before the region, and is not captured). `thread.Worker` is `struct { pub index: int; pub alloc: *Allocator }`: `index` is the worker's number (`0 ≤ index < thread.count(pool)`), and `alloc` is that worker's arena in `scratch`.
+- `w` is per worker and is not shared: it may be passed to impure functions. Each worker arena is used by one worker at a time, so it needs no locking; when an arena needs a new chunk, the runtime serialises the call to `scratch`'s parent allocator.
+- **Lifetime:** memory allocated through `w.alloc` belongs to `scratch` and outlives the statement, so results built there may be stored in own slots (`out[i] = node`) and used afterwards. It is freed only when the caller calls `thread.scratch_reset(scratch)` (bumping the arena generations: every reference into it becomes stale) or `thread.scratch_release(scratch)`. Freeing an individual block of a worker arena is a no-op, as for every arena (§14.8).
+- `scratch` is created by the caller: `thread.scratch(parent: *Allocator, pool: *thread.Pool, chunk_size: int) -> (thread.Scratch, Error)`. A `Scratch` must not be used by two parallel statements at the same time (the second traps `scratch busy`).
+
+### 15.4 Task blocks
+
+```
+lo, hi := xs[..mid], xs[mid..]
+parallel(pool) {
+    sort(lo)
+    sort(hi)
+}
+e1, e2 := ok, ok
+parallel(pool) worker(w, scratch) {
+    e1 = build_index(w, a)
+    e2 = build_index(w, b)
+}
+```
+
+- Each statement of the block is a **task**; tasks run concurrently, and the block completes when all have completed. A task must be a call statement, or an assignment `x = f(…)` / `x, y = f(…)` / `_ = f(…)` whose targets are locals declared before the block; each such local is assigned by exactly one task and not otherwise mentioned in the block. Declarations, control flow and `defer` are not tasks (put them in a function).
+- Each task is a parallel region: its arguments are evaluated in the task, and §15.2 applies with "captured" meaning every variable declared outside the block. With a `worker` clause, `w` is that task's worker context.
+- **Exclusive arguments.** A task may additionally pass a captured slice or pointer to an impure function if (a) its element/pointee type is not a mutable-reference type, and (b) at run time, before any task starts, the memory ranges of all exclusive arguments of all tasks are pairwise disjoint (otherwise the block traps `overlap`), and (c) no non-exclusive argument of *another* task has a type that can reach a `[]E` or `*E` through references (the same type-based check as rule 3 of §15.2, `any` reaching every type). The callee then has exclusive access to that range: by (a) it cannot reach other memory through it, and by (b) and (c) no other task can reach the range. This is what makes `sort(lo); sort(hi)` safe.
+- Execution order of tasks is unspecified; results are deterministic because tasks cannot observe each other. Without threads, tasks run in order.
+
+### 15.5 Threads on Linux
 
 The native runtime creates worker threads with `clone`, manages thread-local storage itself (each worker has its own frame region, §14.6), and uses futexes for joining. No libc.
 
-### 15.4 Atomics
+### 15.6 Atomics
 
 `std/atomic` provides `Atomic($T: type) -> type` for integer types and `bool`, with `load`, `store`, `add`, `sub`, `and`, `or`, `xor`, `swap`, `compare_swap(p, expected, new) -> (T, bool)`, all sequentially consistent. They take `p: *Atomic(T)`.
 
@@ -1232,7 +1295,7 @@ audit(is_sorted(xs))
 
 ### 17.2 Trap behaviour [v0]
 
-- All traps go through one runtime panic path that belongs to the runtime, not to `System`: it writes the report to file descriptor 2 with a raw `write` syscall (`c` target: `fputs` to `stderr`), then terminates the process abnormally (native: `SIGABRT` via `tgkill`, falling back to `exit_group(134)`; `c`: `abort()`). Defers do not run. Nothing is unwound.
+- All traps go through one runtime panic path that belongs to the runtime, not to `System`. It first flushes output that the program has written to the runtime's own `stdout`/`stderr` writers but that is still buffered (buffers held in W data structures, such as a user-level buffered writer, are program data and are not flushed). It then writes the report to file descriptor 2 with a raw `write` syscall (`c` target: `fputs` to `stderr`), then terminates the process abnormally (native: `SIGABRT` via `tgkill`, falling back to `exit_group(134)`; `c`: `abort()`). Defers do not run. Nothing is unwound.
 - **Report format:**
 
   ```
@@ -1258,7 +1321,7 @@ main :: fn(sys: *System) -> int
 
 - The root module must declare `main` with exactly this signature (`pub` is not required).
 - The runtime constructs the `System` (§18.2), calls `main`, and exits with the returned status, which must be in `0…255` (otherwise trap `exit code`). Nothing runs before `main` (there are no module initialisers, since there are no module variables).
-- `sys` is valid for the whole run. All capabilities given to `main` are safe to use from the main thread; [later] which ones may be used from `parallel for` bodies is governed by §15.2.
+- `sys` is valid for the whole run. All capabilities given to `main` are safe to use from the main thread; [later] inside parallel regions, capabilities are frozen shared data (§15.2) and so can reach only pure code; a region allocates through its worker context (§15.3).
 
 ### 18.2 `System` [v0]
 
@@ -1368,6 +1431,24 @@ pub arena           :: fn(parent: *Allocator, chunk_size: int) -> Arena  require
 pub arena_allocator :: fn(ar: *Arena) -> Allocator
 pub arena_reset     :: fn(ar: *Arena)                 // invalidates every pointer into the arena
 pub arena_release   :: fn(ar: *Arena)                 // returns all chunks to the parent
+pub Tracking           :: struct { … }                // leak-checking wrapper, internal fields
+pub tracking           :: fn(parent: *Allocator) -> Tracking
+pub tracking_allocator :: fn(t: *Tracking) -> Allocator
+pub live_blocks        :: fn(t: *Tracking) -> int     // allocations not yet freed
+pub live_bytes         :: fn(t: *Tracking) -> int
+
+// std/pool — generational handles, the recommended way to build linked structures
+pub Handle  :: fn($T: type) -> type                   // struct { index: u32; gen: u32 } (8 bytes, internal fields)
+pub Pool    :: fn($T: type) -> type                   // internal fields: slots []T, gens []u32, free list
+pub init    :: fn($T: type, a: *Allocator) -> Pool(T)
+pub release :: fn(p: *Pool($T))
+pub add     :: fn(p: *Pool($T), v: T) -> (Handle(T), Error)
+pub valid   :: fn(p: *Pool($T), h: Handle(T)) -> bool                  // pure
+pub get     :: fn(p: *Pool($T), h: Handle(T)) -> *T  requires valid(p, h)
+pub try_get :: fn(p: *Pool($T), h: Handle(T)) -> ?*T
+pub remove  :: fn(p: *Pool($T), h: Handle(T))        requires valid(p, h)
+pub count   :: fn(p: *Pool($T)) -> int
+pub bits    :: fn(h: Handle($T)) -> u64              // for hashing and serialisation
 
 // std/str
 pub from_bytes   :: fn(a: *Allocator, b: []u8) -> (string, Error)       // InvalidUtf8
@@ -1483,9 +1564,18 @@ pub string_block :: unsafe fn(s: string) -> Block
 
 [later] `raw.syscall(n: int, a0 … a5: uint) -> int` on native Linux targets; foreign function declarations.
 
-### 18.6 [later] Other standard modules
+### 18.6 Generational handles (`std/pool`) [v0]
 
-`std/thread` (`Pool`), `std/atomic` (§15.4), `std/math`, `std/list`, `std/map`, `std/json`, `std/net`, `std/http`, `std/png`, `std/deflate`, `std/hash`, `std/font`, `std/ui` (`ui.begin(sys.ui, alloc)` … widgets … `ui.end()`, per-frame arena). See `design.md` §10 and §14.
+`std/pool` is the idiomatic way to build linked structures (trees, graphs, free lists): nodes refer to each other by `Handle(T)` instead of `*T`.
+
+- `Handle(T)` is 8 bytes `{index: u32, gen: u32}` with internal fields; its zero value is never valid. Handles are plain data: zeroable, tear-free, comparable via `pool.bits`, storable in files, and they stay valid when the pool grows.
+- A `Pool(T)` keeps `slots: []T`, `gens: []u32` and a free list. `add` returns a handle to a free or new slot (growing with `mem.grow`, using the added value as fill). `h` is **valid** iff `h.index < len(slots)` and `gens[h.index] == h.gen` and the slot is live. `remove` bumps the slot's generation (retiring the slot when it reaches `0xFFFF_FFFF`), so every outstanding handle to it becomes invalid.
+- `get(p, h)` requires `valid(p, h)` (a violation blames the caller) and returns a checked `*T` into `slots`; that pointer becomes stale (trapping) when the pool grows or is released, so hold handles, not pointers.
+- Compared with `*T`: handles are half the size, need no allocation header per node, survive reallocation, and make "use after remove" a contract violation at the `get` call site rather than a generation trap at a later dereference.
+
+### 18.7 [later] Other standard modules
+
+`std/thread` (`Pool`), `std/atomic` (§15.6), `std/math`, `std/list`, `std/map`, `std/json`, `std/net`, `std/http`, `std/png`, `std/deflate`, `std/hash`, `std/font`, `std/ui` (`ui.begin(sys.ui, alloc)` … widgets … `ui.end()`, per-frame arena). See `design.md` §10 and §14.
 
 ## 19. Tests [v0]
 
@@ -1500,7 +1590,7 @@ test "divmod" {
 ```
 
 - `test STRING [ "(" [ name: *System ] ")" ] Block` at module scope. The parameter, if present, must have type `*System`. Test names are unique within a module. Tests are not callable and not exported.
-- `w test <dir>` builds the module tree with tests enabled (test build mode, §20) and runs every test of the root module (or, with `--all`, of every project module). A test **passes** if it returns without trapping and, when it took `sys`, without leaking: the test `System`'s `alloc` is a leak-checking allocator, and any allocation not freed when the test returns fails the test, listing the allocation sites.
+- `w test <dir>` builds the module tree with tests enabled (test build mode, §20) and runs every test of the root module (or, with `--all`, of every project module). A test **passes** if it returns without trapping and, when it took `sys`, without leaking: the test `System`'s `alloc` is a leak-checking allocator, and any allocation made through it and not freed when the test returns fails the test, listing each block's size and the allocation site in user code (the innermost call site outside `std`). It also traps `bad free` on double, interior, static and frame frees. Output is `test "name" ... ok` or `... FAIL` per test, then `N passed, M failed`; the exit status is 1 if any test failed. (Programs can build the same kind of allocator themselves with `mem.tracking`, which counts live blocks and bytes but does not record sites.)
 - Native targets run each test in a child process, so a trapping test fails without stopping the run; the prototype compiler runs tests in its IR interpreter, which turns traps into failures. On the `c` target tests run in-process and the run stops at the first trap.
 - The test `System` has the real `fs`, `clock` and `process` (tests should use temporary paths), empty `args`, and `stdout`/`stderr` captured per test and printed on failure.
 - [later] `requires` clauses drive property-based testing (generated inputs filtered by preconditions; `ensures` as the oracle).
@@ -1536,9 +1626,9 @@ v0 is what the C89 prototype compiler (lexer, parser, typechecker, IR, IR interp
 - Compile-time execution (§13.1–13.3, 13.5): constants, type positions, `$` arguments, `#run`; fully checked interpreter with step/heap limits; materialisation rules; introspection builtins of §13.7 [v0].
 - Memory and safety (§14 except §14.10): reference and header layouts, all access checks, static and poison headers, boxed locals and the frame region, no interior variant references, allocator contract, `unsafe` and `std/raw`, LP64 layout (§14.11), `#foreign` functions and C-compatible types (§14.12), the `c` target (§14.13).
 - Asserts (§16) and traps (§17) except native-only items; test blocks (§19) run by the interpreter and on `c`; build modes debug/test (release may equal debug in v0).
-- Library: `std/core`, `std/mem` (runtime heap + arena), `std/str`, `std/io`, `std/fs`, `std/fmt`, `std/time`, `std/proc`, `std/diag`, `std/raw`, `std/c`, plus `std/list` and `std/map` written in plain v0 W.
+- Library: `std/core`, `std/mem` (runtime heap + arena), `std/str`, `std/io`, `std/fs`, `std/fmt`, `std/time`, `std/proc`, `std/diag`, `std/raw`, `std/c`, plus `std/list`, `std/map` and `std/pool` written in plain v0 W.
 
-**[later]:** `parallel for`, atomics and threads (§15); `#unchecked`; `#insert`; `#system` and the compile-time System; `type_info`, `offset_of`; error-return traces; `switch` on strings; flow-sensitive definite assignment; untagged unions, `#export`, C variadic functions, dynamic imports on native targets, threads in the `c` target; `raw.syscall`; the native aarch64/x86-64 backends with ELF writer, DWARF, guard pages and backtraces; the optimising tier; generic function values; property-based tests; cross-build caching; build programs; `random`/`threads`/`net`/`ui` capabilities and their libraries.
+**[later]:** parallel loops, task blocks, worker contexts, atomics and threads (§15); `#unchecked`; `#insert`; `#system` and the compile-time System; `type_info`, `offset_of`; error-return traces; `switch` on strings; flow-sensitive definite assignment; untagged unions, `#export`, C variadic functions, dynamic imports on native targets, threads in the `c` target; `raw.syscall`; the native aarch64/x86-64 backends with ELF writer, DWARF, guard pages and backtraces; the optimising tier; generic function values; property-based tests; cross-build caching; build programs; `random`/`threads`/`net`/`ui` capabilities and their libraries.
 
 ## 22. Examples
 
@@ -1900,10 +1990,41 @@ pub scale :: fn(pool: *thread.Pool, out: []f64, xs: []f64, k: f64)
     requires len(out) == len(xs)
 {
     parallel(pool) for i in 0..len(xs) {
-        out[i] = xs[i] * k           // own-slot write; f64 is tear-free
+        out[i] = xs[i] * k           // own-slot write
     }
 }
+
+pub Parsed :: struct { pub tree: ?*Tree; pub err: Error }
+
+// Each iteration allocates its tree in its worker's arena; the trees live in
+// scratch until the caller resets it.
+pub parse_all :: fn(pool: *thread.Pool, scratch: *thread.Scratch, texts: []string, out: []Parsed)
+    requires len(out) == len(texts)
+{
+    parallel(pool) for i in 0..len(texts) worker(w, scratch) {
+        tree, err := parse(w.alloc, texts[i])    // strings are immutable: usable freely
+        if err == ok {
+            out[i] = Parsed.{ tree = tree, err = ok }
+        } else {
+            out[i] = Parsed.{ err = err }
+        }
+    }
+}
+
+// Task block: the two halves are exclusive, disjoint []int ranges.
+pub sort_parallel :: fn(pool: *thread.Pool, xs: []int) {
+    mid := len(xs) / 2
+    lo := xs[..mid]
+    hi := xs[mid..]
+    parallel(pool) {
+        sort(lo)
+        sort(hi)
+    }
+    merge_halves(xs, mid)
+}
 ```
+
+`out`'s element type `Parsed` contains a reference, which rule 3 of §15.2 allows because no other capture (`texts: []string`) can reach a `Parsed`.
 
 ### 22.9 Variadic functions and `fmt.print` in W [v0]
 
@@ -2048,5 +2169,6 @@ The grammar is LL(1) with one token of lookahead and no symbol table, given thes
 9. **Switch clauses** end at `case`, `else` or `}`, none of which can start a statement. An `else` directly after the block of an `if` always belongs to that `if` (so in a case clause, `if c { … } else: …` on one line is a syntax error; end the `if` with a newline or `;` first).
 10. **Directives** are distinct tokens: `#run`, `#system`, `#foreign` and `#export` start an Operand, `#unchecked` and `#insert` start a statement (`#insert` also a top-level declaration). The operand of `#foreign STRING` is parsed in type context.
 11. **Spread arguments** start with `..`, which cannot start an `Expr`; a variadic parameter's `..` follows the `:` and cannot start a `TypeExpr`.
+12. **Parallel statements.** After `parallel ( Expr )`, `for` selects a loop and `worker` or `{` a task block; in a loop, the `ForHead` expression ends at `reduce`, `worker` or `{` (keywords, never part of an `Expr`).
 
 FIRST sets of the `Unary` alternatives are disjoint: PrefixOp `{- ! ~ &}`, TypeOp `{* ? [}`, Operand `{IDENT INT FLOAT CHAR STRING true false none ( . .{ $ fn unsafe struct enum union distinct import error #run #system #foreign #export}`. No statement-level construct starts with a token in FIRST(Expr) except `SimpleStmt`, and `unsafe` at statement start is always followed by `{` (`UnsafeStmt`), while `unsafe fn` occurs only inside expressions.

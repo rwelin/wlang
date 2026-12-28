@@ -7,7 +7,7 @@ Status: draft, decisions recorded as they are made. Working name "W". The precis
 - **Batteries included.** Standard library ships as source with the compiler; covers what most programs need, including UI.
 - **Compile-time execution of anything.** Types are values; arbitrary code (including I/O through an injected, sandboxed `System`) can run at compile time.
 - **Own backend.** No LLVM, no system linker. The compiler writes executables directly.
-- **Data-parallel threading.** `parallel for` as the primary concurrency construct.
+- **Data-parallel threading.** Structured fork-join `parallel` loops and task blocks as the concurrency constructs.
 - **Built-in immediate-mode UI.**
 - **Self-hosted**, bootstrappable from **strict C89**.
 - **Safe by default.** Memory errors, overflow and contract violations trap deterministically. No undefined behaviour in safe code.
@@ -113,6 +113,11 @@ Inspired by Fil-C (every reference carries a capability; no int→pointer forgin
 - Functions return any number of values: `fn(...) -> (int, Error)`.
 - Return values may be named (required for referring to them in `ensures`). Result names are not variables.
 - Parameters are immutable, passed by value, and cannot be addressed.
+- **Optimisation semantics (decided, spec §7.12–§7.13).** Observable behaviour is the sequence of observable effects (calls through function values — every capability call — `#foreign` calls, parallel-region boundaries) with their arguments, plus the exit status or trap report. Within that:
+  - an argument may be passed by hidden reference if it is a temporary, a parameter or a non-boxed local, or if the callee is pure; results may be written straight into a temporary or non-boxed destination not also passed by reference;
+  - inlining is always allowed (no attributes; hints later) and preserves trap reports and effect order; the debug tier does not inline;
+  - checks may move, but a trap never crosses an observable effect, and the reported trap is always the one source order would hit first;
+  - before a trap terminates the program, the runtime flushes its own buffered output.
 - Internal calling convention is ours: up to 8 return values in registers on aarch64. C ABI (AAPCS64) only at FFI boundaries.
 - **Variadic functions (decided):** the last parameter may be `xs: ..T`, received as `[]T`. Callers list arguments (stored in a caller-owned temporary, valid for the caller's invocation) or spread a slice (`f(a, ..s)`). Heterogeneous arguments use `..any`: each argument is copied into a caller temporary and passed as an `any`; the callee uses a type switch (`switch a { case i64(v): … }`). This is how `fmt.print(w, "x = %, y = %", x, y)` is written in plain W.
 - No closures: function literals cannot capture runtime locals.
@@ -209,24 +214,36 @@ Built in: `test "name" { ... }` or `test "name" (sys: *System) { ... }` blocks, 
 - The build itself is a program in the language, talking to a compiler API (later).
 - Compile-time FFI (calling native host code) is supported by the native compiler only (§13). `#foreign` functions cannot be called at compile time otherwise.
 
-## 9. Concurrency: `parallel for`
+## 9. Concurrency: structured, fork-join
 
 ```
 parallel(sys.threads) for i in 0..len(out) {
-    out[i] = f(input[i])
+    out[i] = f(input[i])                 // f must be pure if input holds references
 }
 
 total : f32 = 0
 parallel(sys.threads) for x in xs reduce(+) total {
     total += x
 }
+
+parallel(pool) for i in 0..len(texts) worker(w, scratch) {
+    out[i] = parse(w.alloc, texts[i])    // allocate in the worker's arena
+}
+
+parallel(pool) {                         // task block
+    sort(lo)
+    sort(hi)
+}
 ```
 
-- The thread pool is a capability, passed explicitly.
-- Fork-join with work stealing. The iteration space is split into at most 256 chunks determined by `n` alone, and reductions combine chunk results in chunk order, so results (including float sums) are deterministic regardless of thread count.
-- **Restricted captures** (spec §15.2): captured variables are read-only; shared values containing references may only be used in place (read), not passed to calls or stored; the only writes to shared memory are own-slot writes `out[i]` where `i` is the loop index and the element type is *tear-free* (no references or unions); reductions with `+ * & | ^ min max`; atomics. This makes torn 16/24-byte references impossible without a borrow checker.
+- The thread pool is a capability, passed explicitly. Fork-join with work stealing.
+- Loops are split into at most 256 chunks determined by `n` alone, and reductions combine chunk results in chunk order, so results (including float sums) are deterministic regardless of thread count.
+- **Frozen shared data (decided, spec §15.2):** everything reachable from the variables a region captures is read-only for the whole statement. Shared values may be read and passed to *inferred-pure* functions (which write only their own locals); they may not reach impure code. The only writes to shared memory are own-slot writes `out[i]` (any element type, when no other capture can reach that element type; otherwise tear-free types only), reductions and atomics. Since no writer and no free exists during the region, torn 16/24-byte references and races between generation checks and frees are impossible — without a borrow checker or `const`.
+- **Worker contexts:** `worker(w, scratch)` gives each worker `w.alloc`, an arena in a caller-owned `thread.Scratch`. Memory allocated there outlives the statement and is freed when the caller resets or releases the scratch (a generation bump, so stale use traps).
+- **Task blocks:** `parallel(pool) { a(...); b(...) }` runs each statement as a task under the same rules. A task may also get an *exclusive* slice or pointer of plain-data element type, checked disjoint at run time, so it can be mutated by impure code (`sort(lo); sort(hi)`).
 - `unsafe` permits arbitrary sharing; atomics are provided in the standard library.
 - On Linux the runtime creates threads with `clone` and manages TLS itself (no libc); each worker has its own frame region.
+- Long-lived concurrency (threads outliving a statement, channels, messages) is an open question.
 
 ## 10. Immediate-mode UI
 
@@ -300,20 +317,24 @@ The stage0 prototype and C output built with a strict C89 compiler (emulated 64-
   - No `assert.h` (`NDEBUG` would silently drop checks); asserts lower to `if` + runtime panic call.
   - The prelude checks its assumptions (8-bit bytes, two's complement, 64-bit pointers, IEEE floats) at C compile time and byte order at startup.
   - A small strict-C89 runtime in the prelude implements the panic path, frame regions, the heap on `malloc`, and `System` on `stdio.h` (plus a directory-listing hook, POSIX by default). The W standard library reaches it through `#foreign` declarations.
-  - `parallel for` runs sequentially (threads in the C backend later).
+  - parallel loops and task blocks run sequentially (threads in the C backend later).
   - Known limitation: C stack exhaustion is not detected.
 - **Constraint on the compiler's own source**: no compile-time FFI. Compile-time code there is pure or uses only `#system.fs`.
 
 ## 14. Standard library tiers
 
-- **Core**: allocators (heap, arena, pool, temp), strings, containers (list, map), formatting, fs, process, threads, atomics, time, diagnostics (`diag.Sink`).
+- **Core**: allocators (heap, arena, pool, temp, leak-tracking), strings, containers (list, map), generational handles (`std/pool`: `Handle(T)` = 8-byte index + generation, the recommended way to build linked structures), formatting, fs, process, threads, atomics, time, diagnostics (`diag.Sink`).
 - **Standard**: JSON, TCP/UDP, HTTP/1.1, deflate, hashing, PNG, fonts, UI, testing.
 - **Deferred**: TLS and cryptography (security liability if done badly; conflicts with zero-dependency goal).
 
 ## 15. Open questions
 
-- **`parallel for` usability without `const`.** No read-only references (decided), so a `parallel for` body cannot pass shared references to helper functions (spec §15.2). Inferred purity (§7.2) could later relax this: a shared reference could be passed to a function that is pure, since pure functions do not write through references. Worth evaluating when `parallel for` is implemented.
-- **Allocation inside `parallel for`.** Captured allocators cannot be used in the body. Options: per-worker allocators supplied by the pool, or a "thread-safe capability" marker exempt from the capture rules.
+- **Pointer size and header placement — decision point: after C-backend benchmarks on pointer-heavy workloads** (e.g. the self-hosted compiler, a tree/graph benchmark, a JSON DOM). Alternatives to today's 16-byte `{addr, gen, hoff}` with in-line headers:
+  - *8-byte checked references*: `addr` plus a generation found via a slab/page-derived header (object size class from the page, header at a computable address), with the generation either in the pointer's spare bits (48-bit addresses leave 16) or compared against a per-slot table. Halves pointer size and makes 8-byte pointer stores atomic, at the cost of a more complex allocator contract, arenas with per-page headers, and fewer generation bits (more frequent slot retirement).
+  - *Out-of-line header table*: headers live in a separate table indexed from the page, not next to the payload, so data pages of freed objects can be returned to the OS (today I4 keeps them mapped only for the header) and payloads keep their natural alignment.
+  Measure: memory footprint, cache misses, check cost, allocator throughput. Until then `std/pool` handles are the recommended space-efficient link representation.
+- **Long-lived concurrency.** Only fork-join statements exist. Channels, message passing, or threads that outlive a statement need a model for transferring ownership of data between threads.
+- **Thread-safe allocators in regions.** Bodies allocate through worker arenas only; whether a capability can be marked thread-safe (usable from impure code in a region) is open.
 - **4 GiB allocation limit** from the 32-bit `hoff`. Could be lifted by counting `hoff` in 8-byte units at the cost of one extra instruction per check.
 - **Frame-region cost.** Every invocation with a boxed local pays a header push/pop and the boxed locals live outside the machine stack. Measure; consider escape analysis to keep provably non-escaping `&local` on the stack.
 - **Error id stability** across programs (e.g. for persisted data or IPC): currently not stable by design.
@@ -332,7 +353,7 @@ The stage0 prototype and C output built with a strict C89 compiler (emulated 64-
 4. Rewrite the compiler in W; self-host via the C emitter; commit `bootstrap/w.c`.
 5. aarch64 backend + ELF writer.
 6. Core standard library on raw Linux syscalls.
-7. `parallel for`, threads, atomics.
+7. Parallel loops, task blocks, worker contexts, threads, atomics.
 8. UI (software renderer, Wayland).
 
 ## 17. Decision log
@@ -355,14 +376,20 @@ Decisions made while writing `spec.md` (author-directed decisions marked *author
 14. `assert` and `audit` are keywords; `panic(…)` is a terminating builtin.
 15. `ensures` of `Error`-returning functions apply only on success.
 16. ~~The C89 target uses a flat memory model.~~ Superseded by 23.
-17. `parallel for` capture rules tightened beyond the original sketch (shared references cannot flow into calls; own-slot writes require tear-free element types) so that no torn reference can be formed; deterministic chunking for reductions.
+17. (Revised by 29.) `parallel for` capture rules tightened beyond the original sketch (shared references cannot flow into calls; own-slot writes require tear-free element types) so that no torn reference can be formed; deterministic chunking for reductions.
 18. ~~Contract purity via capability-bearing types.~~ Superseded by 22.
 19. Writers have `write` (bytes) and `write_str` (string) entries; `str.bytes` was dropped (it would need a read-only slice type).
 20. Test blocks may take `(sys: *System)`; the test allocator checks for leaks.
-21. *author* **No `const` / read-only reference type**, final. The tight `parallel for` capture rules stay.
+21. *author* **No `const` / read-only reference type**, final.
 22. *author-directed* **Inferred purity** for contracts and asserts: purity is computed, never declared; impurity = writing through a reference, calling a function value or `panic`, `unsafe`, `parallel for`, or calling an impure function; cycles resolved optimistically (greatest fixed point); one linear pass over the call graph after typechecking. Contracts call only pure functions.
 23. *author* **General C backend** (`--target=c`) emitting strict C89 with real C memory, C-ABI layout (LP64), native 64-bit integers when available and emulation otherwise, all checks emitted as C. Replaces the flat memory model.
 24. *author* **Variadic functions [v0]:** `xs: ..T` → `[]T`, caller temporaries for listed arguments, `..s` spread; `..any` for heterogeneous arguments.
 25. **`*any` became the value type `any`** (reference + type id). One concept serves capabilities (`data: any`), heterogeneous variadics and the type switch `switch a { case i64(v): … }`. `from_any(T, a)` now takes the pointee type and returns `*T`.
 26. Constant-argument `requires` clauses are evaluated at compile time in v0 (cached, with a step cap after which the check stays at runtime), which gives compile-time checking of `fmt.print` argument counts for free.
 27. C interop: `#foreign "symbol" unsafe fn(...)` [v0] for external C functions; `#export "symbol" fn …` [later]; C-compatible structs need no layout annotation; `std/c` provides C type aliases.
+28. *author* **Optimisation semantics** (spec §7.12–§7.13): observable behaviour = observable effects (calls through function values, `#foreign` calls, parallel-region boundaries) with argument values, plus exit status or trap report. Hidden pass-by-reference and direct result locations are allowed only for temporaries, parameters and non-boxed locals (or pure callees); inlining is always allowed and preserves trap reports. **Traps may move but never across an observable effect, and the first trap in source order is the one reported.** Free reordering of traps across effects was explicitly **rejected**: it would make the backends disagree (breaking cross-backend differential testing) and let overflowed or out-of-bounds values reach output before the trap. The panic path flushes runtime-buffered output first.
+29. *author* **Frozen shared data** replaces "shared references cannot be passed to calls" (17): everything a parallel region captures is read-only for the statement, and may be read and passed to inferred-pure functions. Own-slot writes `out[i]` are allowed for any element type when a type-reachability check shows no other capture can reach that element type (otherwise tear-free only).
+30. *author* **Worker contexts** `worker(w, scratch)`: each worker allocates in its arena in a caller-owned `thread.Scratch`, which outlives the statement and is reset or released by the caller.
+31. *author* **Task blocks** `parallel(pool) { … }`, with exclusive plain-data slice/pointer arguments checked disjoint at run time.
+32. New keyword `worker`.
+33. *author* **`std/pool`**: `Handle(T)` (u32 index + u32 generation) as the recommended link representation; `mem.tracking` leak-counting allocator; the test System's leak checker as built in stage 0 (sizes and user-code allocation sites).
