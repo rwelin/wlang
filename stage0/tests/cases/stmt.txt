@@ -1,0 +1,437 @@
+Statements (spec 3.2) inside function bodies.
+
+=== ast simple_statements
+main :: fn() {
+    f()
+    m.g(1, 2)
+    x := 1
+    a, b := f()
+    a, b := 1, 2
+    _, err := f()
+    x = 2
+    a, b = b, a
+    p.x = 3
+    s[i] = 4
+    p.* = 5
+    _ = f()
+    x += 1
+    x -= 1
+    x *= 2
+    x /= 2
+    x %= 2
+    x +%= 1
+    x -%= 1
+    x *%= 1
+    x &= 1
+    x |= 1
+    x ^= 1
+    x <<= 1
+    x >>= 1
+    s[i].f += 1
+}
+---
+(file
+  (const main ::
+    (fn (params)
+      (block
+        (expr (call f))
+        (expr (call (sel m g) 1 2))
+        (define (lhs x) (rhs 1))
+        (define (lhs a b) (rhs (call f)))
+        (define (lhs a b) (rhs 1 2))
+        (define (lhs _ err) (rhs (call f)))
+        (assign (lhs x) (rhs 2))
+        (assign (lhs a b) (rhs b a))
+        (assign (lhs (sel p x)) (rhs 3))
+        (assign (lhs (index s i)) (rhs 4))
+        (assign (lhs (deref p)) (rhs 5))
+        (assign (lhs _) (rhs (call f)))
+        (+= x 1)
+        (-= x 1)
+        (*= x 2)
+        (/= x 2)
+        (%= x 2)
+        (+%= x 1)
+        (-%= x 1)
+        (*%= x 1)
+        (&= x 1)
+        (|= x 1)
+        (^= x 1)
+        (<<= x 1)
+        (>>= x 1)
+        (+= (sel (index s i) f) 1)))))
+
+=== ast local_declarations
+main :: fn() {
+    N :: 10
+    T :: struct { x: int }
+    m : Matrix(3, 3)
+    total: f64 = 0
+    K : int : 3
+    sq :: fn(x: int) -> int { return x * x }
+}
+---
+(file
+  (const main ::
+    (fn (params)
+      (block
+        (const N :: 10)
+        (const T :: (struct (field x int)))
+        (var m : (call Matrix 3 3))
+        (var total : f64 = 0)
+        (const K : int :: 3)
+        (const sq ::
+          (fn (params (param x int)) (results (result int))
+            (block
+              (return (* x x)))))))))
+
+=== ast trailing_commas
+main :: fn() {
+    // a ',' at the end of a line suppresses the automatic ';'
+    a, b, := 1, 2, ; f(x,
+        y,)
+    return 1, 2,
+}
+---
+(file
+  (const main ::
+    (fn (params)
+      (block
+        (define (lhs a b) (rhs 1 2))
+        (expr (call f x y))
+        (return 1 2)))))
+
+=== ast if_forms
+main :: fn() {
+    if x {}
+    if x { f() } else { g() }
+    if x {
+        f()
+    } else if y {
+        g()
+    } else {
+        h()
+    }
+    if v := peek(&s) { use(v) } else { other() }
+    if a == b && c {}
+    if x == T.{ a = 1 } {}
+}
+---
+(file
+  (const main ::
+    (fn (params)
+      (block
+        (if x
+          (block))
+        (if x
+          (block
+            (expr (call f)))
+          (block
+            (expr (call g))))
+        (if x
+          (block
+            (expr (call f)))
+          (if y
+            (block
+              (expr (call g)))
+            (block
+              (expr (call h)))))
+        (if (bind v (call peek (addr s)))
+          (block
+            (expr (call use v)))
+          (block
+            (expr (call other))))
+        (if (&& (== a b) c)
+          (block))
+        (if (== x (lit T (= a 1)))
+          (block))))))
+
+=== ast while_forms
+main :: fn() {
+    while true {}
+    while i < n { i += 1 }
+    while v := next(&it) { use(v) }
+}
+---
+(file
+  (const main ::
+    (fn (params)
+      (block
+        (while true
+          (block))
+        (while (< i n)
+          (block
+            (+= i 1)))
+        (while (bind v (call next (addr it)))
+          (block
+            (expr (call use v))))))))
+
+=== ast for_forms
+main :: fn() {
+    for x in xs {}
+    for x, i in xs {}
+    for &x in xs {}
+    for &x, i in xs {}
+    for i in 0..n {}
+    for i in a + 1..len(s) - 1 {}
+    for c, i in "text" {}
+    for _ in 0..3 {}
+}
+---
+(file
+  (const main ::
+    (fn (params)
+      (block
+        (for x in xs
+          (block))
+        (for x i in xs
+          (block))
+        (for & x in xs
+          (block))
+        (for & x i in xs
+          (block))
+        (for i in 0 .. n
+          (block))
+        (for i in (+ a 1) .. (- (call len s) 1)
+          (block))
+        (for c i in "text"
+          (block))
+        (for _ in 0 .. 3
+          (block))))))
+
+=== ast labels_break_continue
+main :: fn() {
+    outer: for i in 0..n {
+        inner: while true {
+            if i == 0 { continue outer }
+            if i == 1 { break inner }
+            break
+        }
+        continue
+    }
+    l: parallel(pool) for i in 0..n { }
+}
+---
+(file
+  (const main ::
+    (fn (params)
+      (block
+        (for outer : i in 0 .. n
+          (block
+            (while inner : true
+              (block
+                (if (== i 0)
+                  (block
+                    (continue outer)))
+                (if (== i 1)
+                  (block
+                    (break inner)))
+                (break)))
+            (continue)))
+        (parallel l : pool i in 0 .. n
+          (block))))))
+
+=== ast parallel_forms
+main :: fn() {
+    parallel(pool) for i in 0..n {}
+    parallel(sys.pool) for x, i in xs reduce(+) total reduce(max) biggest {}
+    parallel(p) for &x in xs reduce(*) a reduce(&) b reduce(|) c reduce(^) d reduce(min) e {}
+}
+---
+(file
+  (const main ::
+    (fn (params)
+      (block
+        (parallel pool i in 0 .. n
+          (block))
+        (parallel (sel sys pool) x i in xs (reduce + total) (reduce max biggest)
+          (block))
+        (parallel p & x in xs (reduce * a) (reduce & b) (reduce | c)
+          (reduce ^ d)
+          (reduce min e)
+          (block))))))
+
+=== ast switch_forms
+main :: fn() {
+    switch e {
+    case .num(v):
+        return v
+    case .neg(inner):
+        return -eval(inner)
+    case 1, 2, 3:
+    case .a, .b,:
+        f()
+        g()
+    else:
+        h()
+    }
+    switch x {}
+    switch x { case 1: f(); g() case 2: h() else: }
+    switch k {
+    case 1:
+        if a { f() } else { g() }
+    else:
+        if b { h() }
+    }
+}
+---
+(file
+  (const main ::
+    (fn (params)
+      (block
+        (switch e (case (call .num v) : (return v))
+          (case (call .neg inner) : (return (neg (call eval inner))))
+          (case 1 2 3 :)
+          (case .a .b : (expr (call f)) (expr (call g)))
+          (else : (expr (call h))))
+        (switch x)
+        (switch x (case 1 : (expr (call f)) (expr (call g)))
+          (case 2 : (expr (call h)))
+          (else :))
+        (switch k
+          (case 1 :
+            (if a
+              (block
+                (expr (call f)))
+              (block
+                (expr (call g)))))
+          (else :
+            (if b
+              (block
+                (expr (call h))))))))))
+
+=== ast return_forms
+f :: fn() {
+    return
+}
+g :: fn() -> int { return 1 }
+h :: fn() -> (int, Error) { return _, err }
+k :: fn() { if x { return } }
+---
+(file
+  (const f ::
+    (fn (params)
+      (block
+        (return))))
+  (const g ::
+    (fn (params) (results (result int))
+      (block
+        (return 1))))
+  (const h ::
+    (fn (params) (results (result int) (result Error))
+      (block
+        (return _ err))))
+  (const k ::
+    (fn (params)
+      (block
+        (if x
+          (block
+            (return)))))))
+
+=== ast defer_forms
+main :: fn() {
+    defer free(p)
+    defer { a(); b() }
+    defer x = 1
+    defer x += 1
+}
+---
+(file
+  (const main ::
+    (fn (params)
+      (block
+        (defer (expr (call free p)))
+        (defer
+          (block
+            (expr (call a))
+            (expr (call b))))
+        (defer (assign (lhs x) (rhs 1)))
+        (defer (+= x 1))))))
+
+=== ast unsafe_unchecked_insert
+main :: fn() {
+    unsafe {
+        p = raw.cast(q)
+    }
+    #unchecked {
+        a[i] = 0
+    }
+    #insert gen("x")
+}
+---
+(file
+  (const main ::
+    (fn (params)
+      (block
+        (unsafe
+          (block
+            (assign (lhs p) (rhs (call (sel raw cast) q)))))
+        (unchecked
+          (block
+            (assign (lhs (index a i)) (rhs 0))))
+        (insert (call gen "x"))))))
+
+=== ast assert_forms
+main :: fn() {
+    assert(x)
+    assert(x,)
+    assert(i < len(xs), "index % out of range", i)
+    assert(top == 20, "expected 20, got %", top,)
+    assert(ok, "msg")
+    audit(is_sorted(xs))
+    audit(n > 0, "n = %, m = %", n, m)
+}
+---
+(file
+  (const main ::
+    (fn (params)
+      (block
+        (assert x)
+        (assert x)
+        (assert (< i (call len xs)) "index % out of range" i)
+        (assert (== top 20) "expected 20, got %" top)
+        (assert ok "msg")
+        (audit (call is_sorted xs))
+        (audit (> n 0) "n = %, m = %" n m)))))
+
+=== ast nested_blocks_and_empty_statements
+main :: fn() {
+    ;;
+    {
+        {}
+        f(); ; g()
+    }
+}
+---
+(file
+  (const main ::
+    (fn (params)
+      (block
+        (block
+          (block)
+          (expr (call f))
+          (expr (call g)))))))
+
+=== ast statement_level_fn_and_literals
+main :: fn() {
+    v := Vec2.{ x = 1, y = 2 }
+    w := [3]int.{1, 2, 3}
+    f := fn(x: int) -> int { return x }
+    u := unsafe fn() {}
+}
+---
+(file
+  (const main ::
+    (fn (params)
+      (block
+        (define (lhs v) (rhs (lit Vec2 (= x 1) (= y 2))))
+        (define (lhs w) (rhs (lit (array 3 int) 1 2 3)))
+        (define (lhs f)
+          (rhs
+            (fn (params (param x int)) (results (result int))
+              (block
+                (return x)))))
+        (define (lhs u)
+          (rhs
+            (fn unsafe (params)
+              (block))))))))

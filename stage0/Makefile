@@ -1,0 +1,66 @@
+# stage0 - the C89 prototype compiler for W.
+#
+#   make            build build/w (optimised, -O2)
+#   make debug      build build/w-debug (-O0 -g)
+#   make asan       build build/w-asan (address + undefined sanitizers)
+#   make test       build and run all tests
+#   make test-asan  run all tests against the sanitizer build
+#   make update-golden  rewrite expected test outputs (review the diff)
+#   make bench      generate a large file and report lex+parse throughput
+
+CC       = gcc
+STRICT   = -std=c89 -pedantic-errors -Wall -Wextra -Werror
+CFLAGS  ?= -O2
+BUILD    = build
+
+SRCS = src/base.c src/arena.c src/intern.c src/u64.c src/token.c src/file.c \
+       src/diag.c src/lexer.c src/ast.c src/parser.c src/main.c
+HDRS = $(wildcard src/*.h)
+
+all: $(BUILD)/w
+
+$(BUILD):
+	mkdir -p $(BUILD)
+
+$(BUILD)/w: $(SRCS) $(HDRS) | $(BUILD)
+	$(CC) $(STRICT) $(CFLAGS) -o $@ $(SRCS)
+
+$(BUILD)/w-debug: $(SRCS) $(HDRS) | $(BUILD)
+	$(CC) $(STRICT) -O0 -g -o $@ $(SRCS)
+
+$(BUILD)/w-asan: $(SRCS) $(HDRS) | $(BUILD)
+	$(CC) $(STRICT) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -o $@ $(SRCS)
+
+$(BUILD)/u64_test: tests/u64_test.c src/u64.c src/u64.h | $(BUILD)
+	$(CC) $(STRICT) -O2 -o $@ tests/u64_test.c src/u64.c
+
+$(BUILD)/runner: tests/runner.c | $(BUILD)
+	$(CC) $(STRICT) -O2 -o $@ tests/runner.c
+
+TESTS = tests/cases/*.txt tests/examples/*.w
+
+debug: $(BUILD)/w-debug
+asan: $(BUILD)/w-asan
+
+test: $(BUILD)/w $(BUILD)/u64_test $(BUILD)/runner
+	$(BUILD)/u64_test
+	mkdir -p $(BUILD)/tests
+	$(BUILD)/runner $(BUILD)/w $(BUILD)/tests $(TESTS)
+
+test-asan: $(BUILD)/w-asan $(BUILD)/u64_test $(BUILD)/runner
+	$(BUILD)/u64_test
+	mkdir -p $(BUILD)/tests
+	$(BUILD)/runner $(BUILD)/w-asan $(BUILD)/tests $(TESTS)
+
+# Rewrites expected outputs from the current compiler.  Review the diff!
+update-golden: $(BUILD)/w $(BUILD)/runner
+	mkdir -p $(BUILD)/tests
+	$(BUILD)/runner --update $(BUILD)/w $(BUILD)/tests $(TESTS)
+
+bench: $(BUILD)/w
+	sh bench/run.sh $(BUILD)/w
+
+clean:
+	rm -rf $(BUILD)
+
+.PHONY: all debug asan test test-asan update-golden bench clean

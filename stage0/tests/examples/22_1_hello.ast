@@ -1,0 +1,11 @@
+(file
+  (const io :: (import "std/io"))
+  (const main ::
+    (fn (params (param sys (ptr System))) (results (result int))
+      (block
+        (define (lhs err)
+          (rhs (call (sel io write_str) (sel sys stdout) "hello, world\n")))
+        (if (!= err ok)
+          (block
+            (return 1)))
+        (return 0)))))

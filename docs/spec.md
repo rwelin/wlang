@@ -121,6 +121,7 @@ The lexer inserts a `;` token, marked *automatic*, at a line feed or at end of f
 - an identifier;
 - an INT, FLOAT, CHAR or STRING literal (for a raw string spanning lines, "the line" is the line containing its closing backtick);
 - one of the keywords `break` `continue` `return` `true` `false` `none`;
+- the directive `#system` (an operand, §13.4);
 - one of `)` `]` `}` `.*`.
 
 Nothing else inserts semicolons. Consequences (as in Go):
@@ -136,10 +137,12 @@ Nothing else inserts semicolons. Consequences (as in Go):
 ```
 File        = { [ TopDecl ] ";" } .
 TopDecl     = [ "pub" ] IDENT ConstRest
-            | TestDecl .
+            | TestDecl
+            | InsertDecl .
 ConstRest   = "::" Expr
             | ":" TypeExpr ":" Expr .
 TestDecl    = "test" STRING [ "(" [ Param ] ")" ] Block .
+InsertDecl  = "#insert" Expr .                       [later] (§13.8)
 ```
 
 There are no module-level variables: `x : T = e` at top level is a syntax error.
@@ -153,7 +156,7 @@ StmtList     = [ Stmt ] { ";" [ Stmt ] } .
 Stmt         = Block
              | IfStmt | WhileStmt | ForStmt | ParallelStmt | SwitchStmt
              | ReturnStmt | BreakStmt | ContinueStmt | DeferStmt
-             | UnsafeStmt | UncheckedStmt | AssertStmt
+             | UnsafeStmt | UncheckedStmt | InsertStmt | AssertStmt
              | SimpleStmt .
 
 SimpleStmt   = ExprList [ SimpleTail ] .
@@ -182,6 +185,7 @@ ContinueStmt = "continue" [ IDENT ] .
 DeferStmt    = "defer" ( Block | SimpleStmt ) .
 UnsafeStmt   = "unsafe" Block .
 UncheckedStmt = "#unchecked" Block .
+InsertStmt   = "#insert" Expr .                      [later] (§13.8)
 AssertStmt   = ( "assert" | "audit" ) "(" Expr [ "," STRING { "," Expr } ] [ "," ] ")" .
 ```
 
@@ -245,7 +249,8 @@ Operand     = IDENT | INT | FLOAT | CHAR | STRING
             | "distinct" Unary
             | "import" STRING
             | "error" STRING
-            | "#run" Unary .
+            | "#run" Unary
+            | "#system" .                            [later] (§13.4)
 ```
 
 Notes:
@@ -278,7 +283,7 @@ VariantList = [ Variant ] { ";" [ Variant ] } .
 Variant     = IDENT [ ":" TypeExpr ] .
 ```
 
-**Type context.** `TypeExpr` is an `Expr` parsed with a *type-context flag*. The flag has exactly one effect: an `FnExpr` parsed while it is set is a function **type** — it never takes contracts or a body. The flag is set for parameter types, result types, field and variant types, enum backing types, and the declared type in `x : T …` / `X : T : …`. It is inherited by nested sub-expressions except inside parentheses `( … )`, call arguments, index expressions and literal elements, which reset it. Thus in `make :: fn() -> fn(x: int) -> int { … }` the `{` belongs to `make`.
+**Type context.** `TypeExpr` is an `Expr` parsed with a *type-context flag*. The flag has exactly one effect: an `FnExpr` parsed while it is set is a function **type** — it never takes contracts or a body. The flag is set for parameter types, result types, field and variant types, enum backing types, and the declared type in `x : T …` / `X : T : …`. It is inherited by nested sub-expressions except inside parentheses `( … )`, call arguments, index expressions, array lengths `[ … ]T` and literal elements, which reset it. Thus in `make :: fn() -> fn(x: int) -> int { … }` the `{` belongs to `make`.
 
 **Function literal vs. function type (expression context).** After the signature, the parser applies this rule before each `Contract` and before the `Block`: *if the current token is an automatic `;` and the token after it is `requires`, `ensures` or `{`, skip the `;`*. Then: if the current token is `requires`/`ensures`, parse a contract and repeat; if it is `{`, parse the body. A signature followed by a body is a function literal; one followed by neither contracts nor body is a function type; contracts without a body are an error. Consequently a function type in expression context that is followed by a `{` (on the same or the next line) is taken to be a literal; parenthesize it, `(fn() -> int)`, if a block statement really follows.
 
@@ -1856,6 +1861,7 @@ The grammar is LL(1) with one token of lookahead and no symbol table, given thes
 6. **Prefix vs. infix.** `*`, `&`, `-` and `[` are prefix (type/address/negation/array-type) at the start of a `Unary` and infix/postfix after an operand; the position decides.
 7. **Selection vs. deref vs. literal** after an operand is decided by the token: `.` IDENT, `.*`, `.{`.
 8. **`enum` backing type** is present iff `enum` is not followed by `{`.
-9. **Switch clauses** end at `case`, `else` or `}`, none of which can start a statement.
+9. **Switch clauses** end at `case`, `else` or `}`, none of which can start a statement. An `else` directly after the block of an `if` always belongs to that `if` (so in a case clause, `if c { … } else: …` on one line is a syntax error; end the `if` with a newline or `;` first).
+10. **Directives** are distinct tokens: `#run` and `#system` start an Operand, `#unchecked` and `#insert` start a statement (`#insert` also a top-level declaration).
 
-FIRST sets of the `Unary` alternatives are disjoint: PrefixOp `{- ! ~ &}`, TypeOp `{* ? [}`, Operand `{IDENT INT FLOAT CHAR STRING true false none ( . .{ $ fn unsafe struct enum union distinct import error #run}`. No statement-level construct starts with a token in FIRST(Expr) except `SimpleStmt`, and `unsafe` at statement start is always followed by `{` (`UnsafeStmt`), while `unsafe fn` occurs only inside expressions.
+FIRST sets of the `Unary` alternatives are disjoint: PrefixOp `{- ! ~ &}`, TypeOp `{* ? [}`, Operand `{IDENT INT FLOAT CHAR STRING true false none ( . .{ $ fn unsafe struct enum union distinct import error #run #system}`. No statement-level construct starts with a token in FIRST(Expr) except `SimpleStmt`, and `unsafe` at statement start is always followed by `{` (`UnsafeStmt`), while `unsafe fn` occurs only inside expressions.

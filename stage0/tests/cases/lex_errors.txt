@@ -1,0 +1,343 @@
+Lexical errors (spec section 2).  Expected: the first diagnostic line.
+
+=== err bom esc
+\xEF\xBB\xBFx :: 1
+---
+1:1: error: byte-order mark is not permitted
+
+=== err nul_code esc
+x :: \x00
+---
+1:6: error: NUL byte in source
+
+=== err nul_comment esc
+x :: 1 // a\x00b
+---
+1:12: error: NUL byte in source
+
+=== err nul_string esc
+x :: "a\x00b"
+---
+1:8: error: NUL byte in source
+
+=== err nul_raw_string esc
+x :: `a\x00b`
+---
+1:8: error: NUL byte in source
+
+=== err nul_char esc
+x :: '\x00'
+---
+1:7: error: NUL byte in source
+
+=== err lone_cr esc
+x :: 1\ry :: 2
+---
+1:7: error: carriage return not followed by line feed
+
+=== err lone_cr_comment esc
+x :: 1 // a\rb
+---
+1:12: error: carriage return not followed by line feed
+
+=== err lone_cr_raw esc
+x :: `a\rb`
+---
+1:8: error: carriage return not followed by line feed
+
+=== err cr_in_string esc
+x :: "a\rb"
+---
+1:8: error: carriage return not followed by line feed
+
+=== err non_ascii_code
+x :: é
+---
+1:6: error: non-ASCII character outside a comment or literal
+
+=== err control_char esc
+x :: \x01
+---
+1:6: error: invalid control character 0x01 in source
+
+=== err del_char esc
+x :: 1 \x7f
+---
+1:8: error: invalid control character 0x7F in source
+
+=== err at_sign
+x :: @
+---
+1:6: error: unexpected character '@'
+
+=== err backslash
+x :: \
+---
+1:6: error: unexpected character '\'
+
+=== err bad_utf8_comment esc
+// \xFF
+---
+1:4: error: invalid UTF-8 sequence
+
+=== err overlong_utf8_string esc
+x :: "\xC0\x80"
+---
+1:7: error: invalid UTF-8 sequence
+
+=== err overlong3_utf8_string esc
+x :: "\xE0\x80\x80"
+---
+1:7: error: invalid UTF-8 sequence
+
+=== err surrogate_utf8 esc
+x :: "\xED\xA0\x80"
+---
+1:7: error: invalid UTF-8 sequence
+
+=== err too_big_utf8 esc
+x :: "\xF4\x90\x80\x80"
+---
+1:7: error: invalid UTF-8 sequence
+
+=== err truncated_utf8 esc nonl
+// \xE2\x82
+---
+1:4: error: invalid UTF-8 sequence
+
+=== err stray_continuation esc
+x :: "\x80"
+---
+1:7: error: invalid UTF-8 sequence
+
+=== err leading_zero
+x :: 012
+---
+1:6: error: decimal literal may not have a leading zero (use 0o for octal)
+
+=== err leading_zero_underscore
+x :: 0_1
+---
+1:6: error: decimal literal may not have a leading zero (use 0o for octal)
+
+=== err double_underscore
+x :: 1__2
+---
+1:7: error: '_' in a number literal must be between two digits
+
+=== err trailing_underscore
+x :: 1_
+---
+1:7: error: '_' in a number literal must be between two digits
+
+=== err underscore_before_dot
+x :: 1_.5
+---
+1:7: error: '_' in a number literal must be between two digits
+
+=== err hex_no_digits
+x :: 0x
+---
+1:8: error: expected a hex digit after '0x'
+
+=== err hex_underscore_prefix
+x :: 0x_1
+---
+1:8: error: expected a hex digit after '0x'
+
+=== err hex_bad_digit
+x :: 0x1g
+---
+1:9: error: invalid character in number literal
+
+=== err bin_bad_digit
+x :: 0b102
+---
+1:10: error: invalid character in number literal
+
+=== err oct_bad_digit
+x :: 0o8
+---
+1:8: error: expected an octal digit after '0o'
+
+=== err octal_bad_digit_later
+x :: 0o78
+---
+1:9: error: invalid character in number literal
+
+=== err ident_after_number
+x :: 123abc
+---
+1:9: error: invalid character in number literal
+
+=== err uppercase_prefix
+x :: 0X1F
+---
+1:7: error: invalid character in number literal
+
+=== err int_too_large
+x :: 18446744073709551616
+---
+1:6: error: integer literal too large (the maximum is 2^64-1)
+
+=== err hex_too_large
+x :: 0x1_0000_0000_0000_0000
+---
+1:6: error: integer literal too large (the maximum is 2^64-1)
+
+=== err bin_too_large
+x :: 0b1_0000000000000000000000000000000000000000000000000000000000000000
+---
+1:6: error: integer literal too large (the maximum is 2^64-1)
+
+=== err exponent_missing
+x :: 1e
+---
+1:8: error: expected a digit in the exponent of a float literal
+
+=== err exponent_sign_only
+x :: 1e+
+---
+1:9: error: expected a digit in the exponent of a float literal
+
+=== err float_exponent_missing
+x :: 1.5e
+---
+1:10: error: expected a digit in the exponent of a float literal
+
+=== err float_ident_after
+x :: 1.5x
+---
+1:9: error: invalid character in number literal
+
+=== err exponent_underscore
+x :: 1e_5
+---
+1:8: error: expected a digit in the exponent of a float literal
+
+=== err empty_char
+x :: ''
+---
+1:6: error: empty character literal
+
+=== err two_char
+x :: 'ab'
+---
+1:6: error: character literal must contain exactly one character
+
+=== err unterminated_char
+x :: 'a
+---
+1:6: error: unterminated character literal
+
+=== err unterminated_char_eof nonl
+x :: '
+---
+1:6: error: unterminated character literal
+
+=== err unknown_escape_char
+x :: '\q'
+---
+1:7: error: unknown escape sequence '\q'
+
+=== err x_escape_too_big
+x :: '\x80'
+---
+1:7: error: \x escape must be at most \x7F (use \u{...} for non-ASCII)
+
+=== err x_escape_short
+x :: '\x4'
+---
+1:7: error: \x escape needs exactly two hex digits
+
+=== err u_escape_surrogate
+x :: '\u{D800}'
+---
+1:7: error: \u{...} escape is not a Unicode scalar value
+
+=== err u_escape_too_big
+x :: '\u{110000}'
+---
+1:7: error: \u{...} escape is not a Unicode scalar value
+
+=== err u_escape_empty
+x :: '\u{}'
+---
+1:7: error: \u escape must have the form \u{XXXX} with 1 to 6 hex digits
+
+=== err u_escape_too_long
+x :: '\u{0000041}'
+---
+1:7: error: \u{...} escape has more than 6 hex digits
+
+=== err u_escape_no_brace
+x :: '\u41'
+---
+1:7: error: \u escape must have the form \u{XXXX}
+
+=== err u_escape_unclosed
+x :: "\u{41"
+---
+1:7: error: \u escape must have the form \u{XXXX} with 1 to 6 hex digits
+
+=== err unterminated_string
+x :: "abc
+---
+1:6: error: unterminated string literal (a string may not contain a newline; use \n or a raw string)
+
+=== err unterminated_string_eof nonl
+x :: "abc
+---
+1:6: error: unterminated string literal
+
+=== err string_escape_unknown
+x :: "a\qb"
+---
+1:8: error: unknown escape sequence '\q'
+
+=== err string_x_escape_non_ascii
+x :: "\xff"
+---
+1:7: error: \x escape must be at most \x7F (use \u{...} for non-ASCII)
+
+=== err string_escape_at_line_end
+x :: "abc\
+"
+---
+1:6: error: unterminated string literal
+
+=== err unterminated_raw
+x :: `abc
+def
+---
+1:6: error: unterminated raw string literal
+
+=== err unknown_directive
+x :: #foo
+---
+1:6: error: unknown directive '#foo'
+
+=== err empty_directive
+x :: # run
+---
+1:6: error: expected a directive name after '#'
+
+=== err directive_digit
+x :: #1
+---
+1:6: error: expected a directive name after '#'
+
+=== err dollar_space
+f :: fn($ T: type) {}
+---
+1:9: error: expected an identifier immediately after '$'
+
+=== err dollar_digit
+x :: $1
+---
+1:6: error: expected an identifier immediately after '$'
+
+=== err dollar_keyword
+f :: fn($fn: type) {}
+---
+1:10: error: expected an identifier after '$', found a keyword

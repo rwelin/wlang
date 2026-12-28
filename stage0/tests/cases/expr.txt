@@ -1,0 +1,259 @@
+Expression grammar (spec 3.3) and precedence (spec 4), shown via `w dump-ast`.
+
+=== ast operands
+a :: x
+b :: 42
+c :: 1.5
+d :: 'c'
+e :: "s"
+f :: true
+g :: false
+h :: none
+i :: (x)
+j :: .red
+k :: .{}
+l :: $T
+m :: import "std/io"
+n :: error "bad thing"
+o :: #run f()
+p :: distinct int
+q :: #system
+r :: `raw`
+---
+(file
+  (const a :: x)
+  (const b :: 42)
+  (const c :: 1.5)
+  (const d :: (char 99))
+  (const e :: "s")
+  (const f :: true)
+  (const g :: false)
+  (const h :: none)
+  (const i :: (paren x))
+  (const j :: .red)
+  (const k :: (lit -))
+  (const l :: $T)
+  (const m :: (import "std/io"))
+  (const n :: (error "bad thing"))
+  (const o :: (run (call f)))
+  (const p :: (distinct int))
+  (const q :: #system)
+  (const r :: "raw"))
+
+=== ast precedence_levels
+a :: x || y && z
+b :: x && y || z
+c :: x == y && y != z
+d :: a + b * c
+e :: a * b + c
+f :: a + b == c * d
+g :: a | b & c
+h :: a ^ b << c
+i :: a & b == c
+j :: a +% b *% c -% d
+k :: a - b - c
+l :: a / b / c % d
+m :: a < b || c >= d && e <= f || g > h
+n :: a >> b >> c
+---
+(file
+  (const a :: (|| x (&& y z)))
+  (const b :: (|| (&& x y) z))
+  (const c :: (&& (== x y) (!= y z)))
+  (const d :: (+ a (* b c)))
+  (const e :: (+ (* a b) c))
+  (const f :: (== (+ a b) (* c d)))
+  (const g :: (| a (& b c)))
+  (const h :: (^ a (<< b c)))
+  (const i :: (== (& a b) c))
+  (const j :: (-% (+% a (*% b c)) d))
+  (const k :: (- (- a b) c))
+  (const l :: (% (/ (/ a b) c) d))
+  (const m :: (|| (|| (< a b) (&& (>= c d) (<= e f))) (> g h)))
+  (const n :: (>> (>> a b) c)))
+
+=== ast precedence_unary
+a :: -x * y
+b :: !a && b
+c :: ~x | y
+d :: &x.y
+e :: -x.y.z
+f :: --x
+g :: !!b
+h :: -f(x)[i]
+i :: &a[i].b.*
+j :: - -1
+k :: (a + b) * c
+l :: -(a + b)
+---
+(file
+  (const a :: (* (neg x) y))
+  (const b :: (&& (not a) b))
+  (const c :: (| (bitnot x) y))
+  (const d :: (addr (sel x y)))
+  (const e :: (neg (sel (sel x y) z)))
+  (const f :: (neg (neg x)))
+  (const g :: (not (not b)))
+  (const h :: (neg (index (call f x) i)))
+  (const i :: (addr (deref (sel (index a i) b))))
+  (const j :: (neg (neg 1)))
+  (const k :: (* (paren (+ a b)) c))
+  (const l :: (neg (paren (+ a b)))))
+
+=== ast comparison_with_parens
+a :: (a < b) == c
+b :: a < (b < c)
+c :: (a == b) != (c == d)
+---
+(file
+  (const a :: (== (paren (< a b)) c))
+  (const b :: (< a (paren (< b c))))
+  (const c :: (!= (paren (== a b)) (paren (== c d)))))
+
+=== ast suffixes
+a :: f()
+b :: f(x)
+c :: f(x, y,)
+d :: f(x)(y)
+e :: a[i]
+f :: a[i][j]
+g :: a[i..j]
+h :: a[i..]
+i :: a[..j]
+j :: a[..]
+k :: a.b.c
+l :: p.*
+m :: p.*.x.*
+n :: f(x).y[z].*
+o :: m.f(x)
+---
+(file
+  (const a :: (call f))
+  (const b :: (call f x))
+  (const c :: (call f x y))
+  (const d :: (call (call f x) y))
+  (const e :: (index a i))
+  (const f :: (index (index a i) j))
+  (const g :: (slice a i j))
+  (const h :: (slice a i -))
+  (const i :: (slice a - j))
+  (const j :: (slice a - -))
+  (const k :: (sel (sel a b) c))
+  (const l :: (deref p))
+  (const m :: (deref (sel (deref p) x)))
+  (const n :: (deref (index (sel (call f x) y) z)))
+  (const o :: (call (sel m f) x)))
+
+=== ast type_prefixes
+a :: *T
+b :: ?T
+c :: []T
+d :: [4]T
+e :: [_]T
+f :: **T
+g :: ?*T
+h :: []?[]*T
+i :: *[N]T
+j :: [N * 2][M]u8
+k :: *Stack($T)
+l :: *Stack(int).Inner
+m :: []m.T
+n :: *p.*
+o :: ?(*T)
+---
+(file
+  (const a :: (ptr T))
+  (const b :: (opt T))
+  (const c :: (slice-of T))
+  (const d :: (array 4 T))
+  (const e :: (array _ T))
+  (const f :: (ptr (ptr T)))
+  (const g :: (opt (ptr T)))
+  (const h :: (slice-of (opt (slice-of (ptr T)))))
+  (const i :: (ptr (array N T)))
+  (const j :: (array (* N 2) (array M u8)))
+  (const k :: (ptr (call Stack $T)))
+  (const l :: (ptr (sel (call Stack int) Inner)))
+  (const m :: (slice-of (sel m T)))
+  (const n :: (ptr (deref p)))
+  (const o :: (opt (paren (ptr T)))))
+
+=== ast composite_literals
+a :: Vec2.{ x = 1, y = 2 }
+b :: [3]int.{1, 2, 3}
+c :: [_]string.{ "a", "b", }
+d :: .{ 1, 2 }
+e :: &Node.{ value = 1 }
+f :: []u8.{}
+g :: *T.{}
+h :: m.Point.{ x = 0 }
+i :: Stack(int).{ items = .{}, count = 0 }
+j :: [2][2]int.{ .{1, 2}, .{3, 4} }
+k :: T.{ a = b == c, d + 1 }
+l :: f(x).{}
+m :: [3]int.{1, 2, 3}[0]
+n :: .{
+    x = 1,
+    y = 2,
+}
+---
+(file
+  (const a :: (lit Vec2 (= x 1) (= y 2)))
+  (const b :: (lit (array 3 int) 1 2 3))
+  (const c :: (lit (array _ string) "a" "b"))
+  (const d :: (lit - 1 2))
+  (const e :: (addr (lit Node (= value 1))))
+  (const f :: (lit (slice-of u8)))
+  (const g :: (lit (ptr T)))
+  (const h :: (lit (sel m Point) (= x 0)))
+  (const i :: (lit (call Stack int) (= items (lit -)) (= count 0)))
+  (const j :: (lit (array 2 (array 2 int)) (lit - 1 2) (lit - 3 4)))
+  (const k :: (lit T (= a (== b c)) (+ d 1)))
+  (const l :: (lit (call f x)))
+  (const m :: (index (lit (array 3 int) 1 2 3) 0))
+  (const n :: (lit - (= x 1) (= y 2))))
+
+=== ast implicit_selectors
+a :: .num(3)
+b :: .red
+c :: f(.blue, .{})
+---
+(file
+  (const a :: (call .num 3))
+  (const b :: .red)
+  (const c :: (call f .blue (lit -))))
+
+=== ast prefix_operands
+a :: distinct [4]u8
+b :: #run fib(25) + 1
+c :: distinct *T.{}
+d :: -#run f()
+e :: #run #system
+f :: import "a".b
+---
+(file
+  (const a :: (distinct (array 4 u8)))
+  (const b :: (+ (run (call fib 25)) 1))
+  (const c :: (distinct (lit (ptr T))))
+  (const d :: (neg (run (call f))))
+  (const e :: (run #system))
+  (const f :: (sel (import "a") b)))
+
+=== ast multiline_expressions
+a :: x +
+    y *
+    z
+b :: f(
+    1,
+    2,
+)
+c :: a &&
+    b
+d :: a[
+    i]
+---
+(file
+  (const a :: (+ x (* y z)))
+  (const b :: (call f 1 2))
+  (const c :: (&& a b))
+  (const d :: (index a i)))

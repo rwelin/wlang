@@ -1,0 +1,57 @@
+(file
+  (const io :: (import "std/io"))
+  (const fs :: (import "std/fs"))
+  (const mem :: (import "std/mem"))
+  (const fmt :: (import "std/fmt"))
+  (const pub Usage :: (error "usage: lines <file>"))
+  (const count_lines ::
+    (fn (params (param data (slice-of u8))) (results (result n int))
+      (ensures (&& (>= n 0) (<= n (call len data))))
+      (block
+        (define (lhs count) (rhs 0))
+        (for b in data
+          (block
+            (if (== b (char 10))
+              (block
+                (+= count 1)))))
+        (return count))))
+  (const run ::
+    (fn (params (param sys (ptr System))) (results (result Error))
+      (block
+        (if (!= (call len (sel sys args)) 2)
+          (block
+            (return Usage)))
+        (define (lhs data err)
+          (rhs
+            (call (sel fs read_all) (sel sys fs) (sel sys alloc)
+              (index (sel sys args) 1))))
+        (if (!= err ok)
+          (block
+            (return err)))
+        (defer (expr (call (sel mem free_slice) (sel sys alloc) data)))
+        (assign (lhs err)
+          (rhs
+            (call (sel fmt write_int) (sel sys stdout) (call count_lines data))))
+        (if (!= err ok)
+          (block
+            (return err)))
+        (return (call (sel io write_str) (sel sys stdout) " lines\n")))))
+  (const main ::
+    (fn (params (param sys (ptr System))) (results (result int))
+      (block
+        (define (lhs err) (rhs (call run sys)))
+        (if (== err (sel fs NotFound))
+          (block
+            (assign (lhs _)
+              (rhs (call (sel io write_str) (sel sys stderr) "no such file\n")))
+            (return 2)))
+        (if (!= err ok)
+          (block
+            (assign (lhs _)
+              (rhs
+                (call (sel io write_str) (sel sys stderr)
+                  (call error_message err))))
+            (assign (lhs _)
+              (rhs (call (sel io write_str) (sel sys stderr) "\n")))
+            (return 1)))
+        (return 0)))))

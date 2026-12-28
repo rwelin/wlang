@@ -1,0 +1,24 @@
+(file
+  (const thread :: (import "std/thread"))
+  (const pub dot ::
+    (fn
+      (params (param pool (ptr (sel thread Pool))) (param a (slice-of f64))
+        (param b (slice-of f64)))
+      (results (result f64))
+      (requires (== (call len a) (call len b)))
+      (block
+        (var total : f64 = 0)
+        (parallel pool i in 0 .. (call len a) (reduce + total)
+          (block
+            (+= total (* (index a i) (index b i)))))
+        (return total))))
+  (const pub scale ::
+    (fn
+      (params (param pool (ptr (sel thread Pool))) (param out (slice-of f64))
+        (param xs (slice-of f64))
+        (param k f64))
+      (requires (== (call len out) (call len xs)))
+      (block
+        (parallel pool i in 0 .. (call len xs)
+          (block
+            (assign (lhs (index out i)) (rhs (* (index xs i) k)))))))))

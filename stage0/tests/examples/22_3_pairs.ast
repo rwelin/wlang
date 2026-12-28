@@ -1,0 +1,48 @@
+(file
+  (const diag :: (import "std/diag"))
+  (const pub BadLine :: (error "malformed key=value line"))
+  (const pub count_pairs ::
+    (fn
+      (params (param path string) (param text string)
+        (param d (ptr (sel diag Sink))))
+      (results (result pairs int) (result err Error))
+      (ensures (>= pairs 0))
+      (block
+        (define (lhs count) (rhs 0))
+        (define (lhs line) (rhs 1))
+        (define (lhs seen_eq) (rhs false))
+        (define (lhs empty) (rhs true))
+        (for c in text
+          (block
+            (if (== c (char 10))
+              (block
+                (if (&& (not empty) (not seen_eq))
+                  (block
+                    (expr
+                      (call (sel diag report) d BadLine
+                        (lit (sel diag Loc) (= file path) (= line line)
+                          (= col 1))
+                        "expected '='"))
+                    (return _ BadLine)))
+                (if seen_eq
+                  (block
+                    (+= count 1)))
+                (+= line 1)
+                (assign (lhs seen_eq) (rhs false))
+                (assign (lhs empty) (rhs true)))
+              (block
+                (assign (lhs empty) (rhs false))
+                (if (== c (char 61))
+                  (block
+                    (assign (lhs seen_eq) (rhs true))))))))
+        (if (not empty)
+          (block
+            (if (not seen_eq)
+              (block
+                (expr
+                  (call (sel diag report) d BadLine
+                    (lit (sel diag Loc) (= file path) (= line line) (= col 1))
+                    "expected '='"))
+                (return _ BadLine)))
+            (+= count 1)))
+        (return count ok)))))
