@@ -131,14 +131,29 @@ static U32 intern_last(U32 list_mark)
     return t;
 }
 
+/* v may point into tt.lists itself (e.g. a function's result list), so the
+ * old array is freed only after v has been copied. */
 static U32 make_list(const U32 *v, U32 n)
 {
     U32 l = tt.nlists, i;
-    if (tt.nlists + n + 1 > tt.caplists)
-        tt.lists = (U32 *)grow_array(tt.lists, &tt.caplists, tt.nlists + n + 1, sizeof(U32));
-    tt.lists[l] = n;
-    for (i = 0; i < n; i++)
-        tt.lists[l + 1 + i] = v[i];
+    if (tt.nlists + n + 1 > tt.caplists) {
+        U32 cap = tt.caplists ? tt.caplists : 64, *nl;
+        while (cap < tt.nlists + n + 1)
+            cap *= 2;
+        nl = (U32 *)xmalloc(cap * sizeof(U32));
+        if (tt.nlists)
+            memcpy(nl, tt.lists, tt.nlists * sizeof(U32));
+        nl[l] = n;
+        for (i = 0; i < n; i++)
+            nl[l + 1 + i] = v[i];
+        free(tt.lists);
+        tt.lists = nl;
+        tt.caplists = cap;
+    } else {
+        tt.lists[l] = n;
+        for (i = 0; i < n; i++)
+            tt.lists[l + 1 + i] = v[i];
+    }
     tt.nlists += n + 1;
     return l;
 }

@@ -32,7 +32,9 @@
  *         message", caret lines dropped, FILE relative to the case
  *         directory) must equal the expected lines
  *   types `w dump-types` must succeed and print the expected output
- * In the check modes the case is a program directory: the source is the
+ *   ir    `w dump-ir` (flag `release`: `w dump-ir --release`) must succeed
+ *         and print the expected IR of the root module
+ * In the check, types and ir modes the case is a program directory: the source is the
  * file a.w, and a line "@@@ PATH" starts another file PATH (relative to
  * the directory, e.g. "@@@ b.w" for the same module or "@@@ util/u.w" for
  * module "util").  Flag `main` checks without --lib (requires main).
@@ -256,9 +258,12 @@ static void run_case(const char *where, const char *mode, const char *name, cons
     int ok;
     out.p = err.p = 0;
     out.n = out.cap = err.n = err.cap = 0;
-    if (strcmp(mode, "check") == 0 || strcmp(mode, "cerr") == 0 || strcmp(mode, "types") == 0) {
+    if (strcmp(mode, "check") == 0 || strcmp(mode, "cerr") == 0 || strcmp(mode, "types") == 0 ||
+        strcmp(mode, "ir") == 0) {
         char dir[1024], pre[1100];
-        const char *cmd = strcmp(mode, "types") == 0 ? "dump-types" : strstr(flags, "main") ? "check" : "check --lib";
+        const char *cmd = strcmp(mode, "types") == 0 ? "dump-types"
+                        : strcmp(mode, "ir") == 0 ? (strstr(flags, "release") ? "dump-ir --release" : "dump-ir")
+                        : strstr(flags, "main") ? "check" : "check --lib";
         Text tmp;
         tmp.p = 0;
         tmp.n = tmp.cap = 0;

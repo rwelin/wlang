@@ -1,0 +1,3 @@
+trap: assert: x is 7 (seven), limit 5
+  at trap_assert_message.w:4:5 in main.main
+  condition: x < 5

@@ -304,7 +304,10 @@ static void h_list_dir(Interp *I, U8 **a, U8 **r)
         return;
     }
     if (!os_is_dir(path)) {
-        set_err(r[1], E_NOTDIR);
+        FILE *f = fopen(path, "rb");
+        set_err(r[1], f ? E_NOTDIR : E_NOTFOUND);
+        if (f)
+            fclose(f);
         free(path);
         return;
     }

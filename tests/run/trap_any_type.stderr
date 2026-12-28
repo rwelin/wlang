@@ -1,0 +1,2 @@
+trap: any type: any holds string, not i64
+  at trap_any_type.w:4:10 in main.main

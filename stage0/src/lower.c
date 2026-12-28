@@ -90,7 +90,7 @@ static struct {
     U32 fnode;          /* N_FN / N_TEST */
     /* old() */
     U32 *oldn, *oldr;
-    U32 nold, capold;
+    U32 nold, capold, capold2;
     /* scratch for lists */
     U32 *scr;
     U32 nscr, capscr;
@@ -1553,6 +1553,14 @@ static void lopassign(U32 n)
 static void lvar(U32 n)
 {
     U32 s = REF(n), t = prog.syms[s].type, v;
+    if (!ND(n).c && sym_in_memory(s) && ir_zero_is_bytes(t)) {
+        /* store the zero value directly (no aggregate register) */
+        U32 off = box_alloc(t), ref = newreg(type_ptr(t));
+        symloc_set(s, (U32)(off | BOXBIT));
+        emit(IR_FRAMEREF, type_ptr(t), ref, off, 0, 0, 0);
+        emit(IR_STORE, t, 0, ref, 0, 0, 0);
+        return;
+    }
     v = ND(n).c ? lxc(ND(n).c, t) : lzero(t);
     declare_var(s, v);
 }
@@ -1984,7 +1992,7 @@ static void find_olds(U32 n)
         if (KIND(n) == RK_CALL_BUILTIN && REF(n) == BI_OLD) {
             U32 r = lx_copy(LAT(nd->b, 0));
             GROW(L.oldn, L.capold, L.nold + 1, U32);
-            GROW(L.oldr, L.capold, L.nold + 1, U32);
+            GROW(L.oldr, L.capold2, L.nold + 1, U32);
             L.oldn[L.nold] = n;
             L.oldr[L.nold] = r;
             L.nold++;

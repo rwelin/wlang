@@ -1,0 +1,2 @@
+trap: exit code: main returned 256, outside 0...255
+  at trap_exit_code.w:1:1 in main.main

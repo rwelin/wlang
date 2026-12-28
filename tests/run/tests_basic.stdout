@@ -1,0 +1,17 @@
+test "addition" ... ok
+test "with system" ... ok
+test "failing assert" ... FAIL
+trap: assert: x is 3
+  at tests_basic.w:17:5 in test "failing assert"
+  condition: x == 4
+--- output
+about to fail
+---
+test "leaks" ... FAIL
+leak: 1 allocation was not freed
+  9 bytes allocated at tests_basic.w:20:15 in test "leaks"
+test "overflow is a failure" ... FAIL
+trap: overflow: result of + does not fit in u8
+  at tests_basic.w:26:7 in test "overflow is a failure"
+test "after a failure the run continues" ... ok
+3 passed, 3 failed

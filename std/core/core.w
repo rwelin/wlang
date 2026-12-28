@@ -1,5 +1,5 @@
 // std/core — capability types and the core errors (spec §18.2, §18.3).
-// STAGE-0 STUB: declarations are normative, there is no implementation.
+// The capability types are implemented by the host (w run, w test) or by W code.
 raw :: import "std/raw"
 
 pub System :: struct {

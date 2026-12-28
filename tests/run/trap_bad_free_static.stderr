@@ -1,0 +1,2 @@
+trap: bad free: free of static data
+  at std/str/str.w:107:14 in std/str.free

@@ -1,4 +1,4 @@
-// std/proc (spec §18.4). STAGE-0 STUB.
+// std/proc (spec §18.4).
 core :: import "std/core"
 
 pub Process :: core.Process

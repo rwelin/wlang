@@ -1,0 +1,13 @@
+in block
+block 2
+block 1
+iter 0
+iter 0 done
+iter 1 done
+iter 2 done
+f exit 1
+inner defer
+f exit 2
+1 20
+x was 6
+main end

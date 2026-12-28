@@ -1,0 +1,2 @@
+trap: shift: shift count -1 is out of range for i64
+  at trap_shift_negative.w:4:14 in main.main

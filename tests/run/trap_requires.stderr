@@ -1,0 +1,4 @@
+trap: requires: precondition failed
+  at trap_requires.w:2:14 in main.sqrt_int
+  condition: n >= 0
+  called from trap_requires.w:10:10

@@ -1,4 +1,4 @@
-// std/io (spec §18.4). STAGE-0 STUB (bodies forward to the capability).
+// std/io (spec §18.4). The bodies forward to the capability.
 core :: import "std/core"
 
 pub Reader :: core.Reader

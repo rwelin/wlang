@@ -1,0 +1,3 @@
+trap: ensures: postcondition failed
+  at trap_ensures.w:2:13 in main.half
+  condition: r * 2 == n

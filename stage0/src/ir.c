@@ -264,7 +264,8 @@ static U32 commit_blob(U32 type)
     irm.nblobdata += nbt;
     while (irm.nblobdata & 7)
         irm.blobdata[irm.nblobdata++] = 0;
-    memcpy(irm.relocs + irm.nrelocs, brel, nbrel * sizeof(IrReloc));
+    if (nbrel)
+        memcpy(irm.relocs + irm.nrelocs, brel, nbrel * sizeof(IrReloc));
     irm.nrelocs += nbrel;
     return irm.nblobs++;
 }
@@ -865,7 +866,10 @@ static void dump_ins(Buf *out, U32 f, IrIns *in)
         buf_puts(out, " +");
         buf_putul(out, (unsigned long)in->b);
         buf_puts(out, " <- ");
-        put_reg(out, in->c);
+        if (in->c)
+            put_reg(out, in->c);
+        else
+            buf_puts(out, "zero");
         break;
     case IR_FRAMEREF: case IR_FRAME_ENTER:
         buf_puts(out, " +");

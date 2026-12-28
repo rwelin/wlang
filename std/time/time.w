@@ -1,4 +1,4 @@
-// std/time (spec §18.4). STAGE-0 STUB.
+// std/time (spec §18.4).
 core :: import "std/core"
 
 pub Clock :: core.Clock

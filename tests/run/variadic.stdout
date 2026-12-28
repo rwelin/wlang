@@ -1,0 +1,7 @@
+0 5 6 6
+0 3
+true false i64
+43 true
+int slice
+bool string f64 rune slice 
+i64

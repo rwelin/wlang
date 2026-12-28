@@ -1,0 +1,9 @@
+3 args: alpha beta
+read 18 bytes: true
+size 19
+after remove: std/core.NotFound
+entry a.txt
+entry b.txt
+missing dir: std/core.NotFound
+unset
+clock ok: true true

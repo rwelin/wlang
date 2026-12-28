@@ -1,0 +1,2 @@
+trap: placeholder: return with _ and an ok error
+  at trap_placeholder.w:5:5 in main.get

@@ -570,7 +570,15 @@ void format_site(Buf *b, U32 site)
     }
     f = prog.files[s->file];
     file_linecol(f, s->off, &line, &col);
-    buf_puts(b, f->path);
+    if (prog.mods[prog.file_module[s->file]].is_std) {
+        /* std files print as std/<module>/<file>: independent of the install */
+        const char *base = strrchr(f->path, '/');
+        buf_puts(b, prog.mods[prog.file_module[s->file]].path);
+        buf_putc(b, '/');
+        buf_puts(b, base ? base + 1 : f->path);
+    } else {
+        buf_puts(b, f->path);
+    }
     buf_putc(b, ':');
     buf_putul(b, (unsigned long)line);
     buf_putc(b, ':');
@@ -739,9 +747,8 @@ static void put_utf8(Buf *b, U32 r)
  * written as e+NN / e-NN; nan, inf, -inf. */
 static U32 fmt_float(char *out, double d, int bits)
 {
-    char t[64];
-    int p;
-    U32 n, i;
+    char t[64], dig[24], *o = out;
+    int p, e, nd, i;
     if (d != d) {
         strcpy(out, "nan");
         return 3;
@@ -750,32 +757,56 @@ static U32 fmt_float(char *out, double d, int bits)
         strcpy(out, d < 0 ? "-inf" : "inf");
         return (U32)strlen(out);
     }
+    /* shortest digits that read back as d */
     for (p = 1; p <= 17; p++) {
-        sprintf(t, "%.*g", p, d);
+        sprintf(t, "%.*e", p - 1, d);
         if (bits == 32 ? (float)strtod(t, 0) == (float)d : strtod(t, 0) == d)
             break;
     }
-    n = (U32)strlen(t);
-    for (i = 0; i < n; i++)
-        if (t[i] == '.' || t[i] == 'e' || t[i] == 'n' || t[i] == 'i')
-            break;
-    if (i == n) {
-        t[n++] = '.';
-        t[n++] = '0';
-        t[n] = 0;
-    } else {
-        /* "1e+20" -> "1.0e+20" */
-        char *e = strchr(t, 'e');
-        if (e && !strchr(t, '.')) {
-            U32 at = (U32)(e - t);
-            memmove(t + at + 2, t + at, n - at + 1);
-            t[at] = '.';
-            t[at + 1] = '0';
-            n += 2;
-        }
+    /* t = [-]D[.DDD]e[+-]XX */
+    i = 0;
+    if (t[0] == '-') {
+        *o++ = '-';
+        i = 1;
     }
-    memcpy(out, t, n + 1);
-    return n;
+    nd = 0;
+    for (; t[i] && t[i] != 'e'; i++)
+        if (t[i] != '.')
+            dig[nd++] = t[i];
+    e = atoi(t + i + 1);
+    while (nd > 1 && dig[nd - 1] == '0')
+        nd--;
+    if (e >= -5 && e < 17) {
+        if (e < 0) {
+            *o++ = '0';
+            *o++ = '.';
+            for (i = -1; i > e; i--)
+                *o++ = '0';
+            for (i = 0; i < nd; i++)
+                *o++ = dig[i];
+        } else {
+            for (i = 0; i <= e; i++)
+                *o++ = i < nd ? dig[i] : '0';
+            *o++ = '.';
+            if (nd > e + 1)
+                for (i = e + 1; i < nd; i++)
+                    *o++ = dig[i];
+            else
+                *o++ = '0';
+        }
+    } else {
+        *o++ = dig[0];
+        *o++ = '.';
+        if (nd > 1)
+            for (i = 1; i < nd; i++)
+                *o++ = dig[i];
+        else
+            *o++ = '0';
+        sprintf(o, "e%c%02d", e < 0 ? '-' : '+', e < 0 ? -e : e);
+        o += strlen(o);
+    }
+    *o = 0;
+    return (U32)(o - out);
 }
 
 static void fmt_value(Buf *b, U32 t, const U8 *p)
@@ -863,7 +894,7 @@ enum XOp {
     X_ITOI, X_TRUNC, X_ITOF, X_FTOI, X_FTOF, X_ITOE, X_TORUNE, X_BITIF, X_BITFI,
     X_EXT_I, X_EXT_F, X_EXT_N, X_INS_I, X_INS_F, X_INS_N,
     X_EXTI_I, X_EXTI_F, X_EXTI_N, X_INSI_I, X_INSI_F, X_INSI_N,
-    X_CHKGEN, X_LD_I, X_LD_F, X_LD_N, X_ST_I, X_ST_F, X_ST_N,
+    X_CHKGEN, X_LD_I, X_LD_F, X_LD_N, X_ST_I, X_ST_F, X_ST_N, X_STZ,
     X_REFOFF, X_REFIDX, X_SUBSLICE, X_FRAMEREF, X_MKANY,
     X_CHKB, X_CHKS, X_CHKSTRB, X_CHK, X_CHKTID, X_TRAP,
     X_CALL, X_CALLI, X_CALLF, X_INTRIN,
@@ -1231,7 +1262,10 @@ static void prepare(Interp *I, XFunc *f)
             x->a = ro[in->a];
             x->b = in->b;
             x->d = ro[in->c];
-            if (vc == RC_INT) {
+            if (!in->c) {
+                x->op = X_STZ;
+                x->c = ir_size(t);
+            } else if (vc == RC_INT) {
                 x->op = X_ST_I;
                 x->c = ir_size(t);
             } else if (vc == RC_FLOAT) {
@@ -1638,7 +1672,7 @@ static void intrinsic(Interp *I, U32 id, U32 ty, U32 *xl, U8 *fp, U32 site)
         } else {
             W64 len = rd64(p + 16);
             U32 es = id == IN_RAW_STRING_BLOCK ? 1 : ir_size(ty);
-            if (!WZ(len))
+            if (!WZ(len) && id == IN_RAW_SLICE_BLOCK)
                 chkgen(I, p, site);
             size = WMUL(len, WK(es));
         }
@@ -2144,6 +2178,11 @@ static void exec(Interp *I, U32 stop)
             I->cur_site = in->e;
             memmove(vptr(I, WADD(rd64(fp + in->a), WK(in->b)), in->c), fp + in->d, in->c);
             break;
+        case X_STZ:
+            I->cur_site = in->e;
+            if (in->c)
+                memset(vptr(I, WADD(rd64(fp + in->a), WK(in->b)), in->c), 0, in->c);
+            break;
         case X_REFOFF: {
             U8 *s = fp + in->a, *d = fp + in->d;
             make_ref(d, WADD(rd64(s), WK(in->b)), rd32(s + 8), rd32(s + 12) + in->b);
@@ -2324,7 +2363,7 @@ static void exec(Interp *I, U32 stop)
             intrinsic(I, in->a, in->c, f->x + in->b, fp, in->e);
             break;
         case X_FENTER:
-            frame_enter(I, fr, in->a, in->e);
+            frame_enter(I, fr, in->a, fr->call_site);
             break;
         case X_FEXIT:
             frame_exit(I, fr);

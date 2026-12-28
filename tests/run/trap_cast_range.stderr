@@ -1,0 +1,2 @@
+trap: cast: 300 does not fit in u8
+  at trap_cast_range.w:3:10 in main.main

@@ -1,5 +1,5 @@
 // std/raw — compiler intrinsics (spec §18.5).
-// STAGE-0 STUB: the bodies are placeholders; the compiler implements these.
+// The bodies are placeholders: the compiler implements these as intrinsics.
 
 pub Block :: struct { pub addr: rawptr; pub header: rawptr; pub size: int }
 pub HEADER_SIZE :: 16

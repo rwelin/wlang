@@ -5,6 +5,8 @@
 #   make asan       build build/w-asan (address + undefined sanitizers)
 #   make test       build and run all tests
 #   make test-asan  run all tests against the sanitizer build
+#   make test-emul  run all tests against build/w-emul, built with
+#                   -DW_EMULATE_I64 (the interpreter's portable 64-bit path)
 #   make update-golden  rewrite expected test outputs (review the diff)
 #   make bench      generate large files and report lex+parse and
 #                   lex+parse+check throughput
@@ -36,6 +38,9 @@ $(BUILD)/w-debug: $(SRCS) $(HDRS) | $(BUILD)
 $(BUILD)/w-asan: $(SRCS) $(HDRS) | $(BUILD)
 	$(CC) $(STRICT) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -o $@ $(SRCS) $(LIBS)
 
+$(BUILD)/w-emul: $(SRCS) $(HDRS) | $(BUILD)
+	$(CC) $(STRICT) -O2 -DW_EMULATE_I64 -o $@ $(SRCS) $(LIBS)
+
 $(BUILD)/u64_test: tests/u64_test.c src/u64.c src/u64.h | $(BUILD)
 	$(CC) $(STRICT) -O2 -o $@ tests/u64_test.c src/u64.c
 
@@ -43,6 +48,8 @@ $(BUILD)/runner: tests/runner.c | $(BUILD)
 	$(CC) $(STRICT) -O2 -o $@ tests/runner.c
 
 TESTS = tests/cases/*.txt tests/examples/*.w $(wildcard tests/programs/*/)
+# the language-level corpus (tests/run/*.w, independent of stage0)
+RUNTESTS = sh ../tests/run.sh
 
 debug: $(BUILD)/w-debug
 asan: $(BUILD)/w-asan
@@ -51,11 +58,18 @@ test: $(BUILD)/w $(BUILD)/u64_test $(BUILD)/runner
 	$(BUILD)/u64_test
 	mkdir -p $(BUILD)/tests
 	$(BUILD)/runner $(BUILD)/w $(BUILD)/tests $(TESTS)
+	$(RUNTESTS) $(BUILD)/w
 
 test-asan: $(BUILD)/w-asan $(BUILD)/u64_test $(BUILD)/runner
 	$(BUILD)/u64_test
 	mkdir -p $(BUILD)/tests
 	$(BUILD)/runner $(BUILD)/w-asan $(BUILD)/tests $(TESTS)
+	$(RUNTESTS) $(BUILD)/w-asan
+
+test-emul: $(BUILD)/w-emul $(BUILD)/runner
+	mkdir -p $(BUILD)/tests
+	$(BUILD)/runner $(BUILD)/w-emul $(BUILD)/tests $(TESTS)
+	$(RUNTESTS) $(BUILD)/w-emul
 
 # Rewrites expected outputs from the current compiler.  Review the diff!
 update-golden: $(BUILD)/w $(BUILD)/runner
@@ -69,4 +83,4 @@ bench: $(BUILD)/w
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all debug asan test test-asan update-golden bench clean
+.PHONY: all debug asan test test-asan test-emul update-golden bench clean
