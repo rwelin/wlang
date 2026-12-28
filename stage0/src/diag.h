@@ -13,6 +13,8 @@
 extern FILE *diag_out;            /* defaults to stderr when null */
 extern unsigned long diag_errors; /* number of errors reported */
 extern int diag_show_source;      /* print source line + caret (default 1) */
+/* Called after each diagnostic (the checker prints instantiation chains). */
+extern void (*diag_trailer)(FILE *out);
 
 /* printf-style; supports whatever vfprintf supports. */
 void diag_error(File *f, U32 off, const char *fmt, ...);

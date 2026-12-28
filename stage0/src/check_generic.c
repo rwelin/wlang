@@ -80,7 +80,7 @@ static U32 hpair(U32 a, U32 b)
 /* ---- generic context ---- */
 
 typedef struct GSave {
-    U32 file, module, ann, gbase, gtop;
+    U32 file, module, ann, gbase, gtop, gcall_file, gcall_off;
     File *f;
     Node *nodes;
     Token *toks;
@@ -88,9 +88,15 @@ typedef struct GSave {
     int gmode, const_ctx, pure, in_ensures, in_old;
 } GSave;
 
+static U32 g_site_file, g_site_off;
+
 static void g_enter(GSave *s, U32 file, U32 ann, U32 base)
 {
     File *f = prog.files[file];
+    s->gcall_file = ck.gcall_file;
+    s->gcall_off = ck.gcall_off;
+    ck.gcall_file = g_site_file;
+    ck.gcall_off = g_site_off;
     s->file = ck.file;
     s->module = ck.module;
     s->ann = ck.ann;
@@ -122,6 +128,8 @@ static void g_enter(GSave *s, U32 file, U32 ann, U32 base)
 
 static void g_leave(GSave *s)
 {
+    ck.gcall_file = s->gcall_file;
+    ck.gcall_off = s->gcall_off;
     ck.file = s->file;
     ck.module = s->module;
     ann_enter(s->ann);
@@ -502,7 +510,7 @@ static int mentions_runtime(U32 n, U32 params)
 U32 check_generic_call(U32 n, U32 s, U32 want)
 {
     U32 callee = ND(n).a, args = ND(n).b, nargs = LLEN(args), gfile, gnode, params, np, i, ai = 0;
-    U32 base = ck.ngs, bmark = nbind, rmark = nrtypes, amark = ncargs, cfile = ck.file, nr, results, cl, inst, h, func;
+    U32 coff, base = ck.ngs, bmark = nbind, rmark = nrtypes, amark = ncargs, cfile = ck.file, nr, results, cl, inst, h, func;
     int typefn = (prog.syms[s].flags & SF_TYPEFN) != 0, variadic = 0;
     char ctx[200], gname[100];
     GSave sv;
@@ -524,6 +532,8 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
     for (i = 0; i < nargs; i++)
         cargs[ncargs++] = LAT(args, i);
 #define CARG(k) (cargs[amark + (k)])
+#define G_ENTER() (g_site_file = cfile, g_site_off = coff, g_enter(&sv, gfile, g->ann, base))
+
     {
         AnnSet *a = &prog.anns[g->ann];
         memset(a->type, 0, a->n * 3 * sizeof(U32));
@@ -533,7 +543,8 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
         if (ND(CARG(i)).kind == N_SPREAD && i + 1 != nargs)
             cerr_node(CARG(i), "a spread must be the last argument");
 
-    g_enter(&sv, gfile, g->ann, base);
+    coff = node_off(n);
+    G_ENTER();
     params = ND(gnode).a;
     np = LLEN(params);
     for (i = 0; i < np; i++) {
@@ -550,7 +561,7 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
                 if (TKIND(st) != TY_SLICE)
                     cerr_node(sp, "a spread argument must be a slice, not '%s'", type_str(st));
                 ann_set(sp, st, 0);
-                g_enter(&sv, gfile, g->ann, base);
+                G_ENTER();
                 m_file = cfile;
                 m_off = aoff;
                 m_arg = ai;
@@ -567,13 +578,13 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
                     a = CARG(ai);
                     if (ND(a).kind == N_SPREAD)
                         cerr_node(a, "a spread must be the only argument for the variadic parameter");
-                    g_enter(&sv, gfile, g->ann, base);
+                    G_ENTER();
                     if (unbound(tn)) {
                         U32 at;
                         g_leave(&sv);
                         aoff = node_off(a);
                         at = expr_value(a, 0);
-                        g_enter(&sv, gfile, g->ann, base);
+                        G_ENTER();
                         m_file = cfile;
                         m_off = aoff;
                         m_arg = ai;
@@ -594,7 +605,7 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
                     }
                     ai++;
                 }
-                g_enter(&sv, gfile, g->ann, base);
+                G_ENTER();
                 if (unbound(tn)) {
                     g_leave(&sv);
                     cerr_node(n, "cannot infer the compile-time parameters of '%s' from an empty variadic argument list", gname);
@@ -638,7 +649,7 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
                     cerr_node(a, "a compile-time argument cannot have type '%s'", type_str(pt));
                 v = ct_value(a, pt);
             }
-            g_enter(&sv, gfile, g->ann, base);
+            G_ENTER();
             bind(TOKNAME(ND(p).a), pt, v, ND(p).a);
             ai++;
             continue;
@@ -652,7 +663,7 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
             g_leave(&sv);
             aoff = node_off(a);
             at = expr_value(a, 0);
-            g_enter(&sv, gfile, g->ann, base);
+            G_ENTER();
             m_file = cfile;
             m_off = aoff;
             m_arg = ai;
@@ -662,13 +673,13 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
             g_leave(&sv);
             arg_ctx(ctx, ai, callee);
             coerce(a, at, pt, ctx);
-            g_enter(&sv, gfile, g->ann, base);
+            G_ENTER();
         } else {
             pt = eval_type(tn);
             g_leave(&sv);
             arg_ctx(ctx, ai, callee);
             expr_to(a, pt, ctx);
-            g_enter(&sv, gfile, g->ann, base);
+            G_ENTER();
         }
         if (pt == TID_TYPE)
             cerr_node(tn, "parameter '%s' of type 'type' must be a compile-time parameter ('$%s: type')",
@@ -718,19 +729,11 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
             v = ct_value(e, t);
             if (u64_is_zero(VAL(v)->u.i)) {
                 Buf b;
-                U32 tk0 = ND(e).tok, j, last = tk0;
+                U32 j, tl;
+                const char *tp;
                 char text[200];
-                /* the clause's source text */
-                for (j = tk0; ck.toks[j].kind != T_EOF && ck.toks[j].off < ck.toks[ND(c).tok].off + 10000; j++) {
-                    if (ck.toks[j].kind == T_REQUIRES || ck.toks[j].kind == T_ENSURES || ck.toks[j].kind == T_LBRACE ||
-                        (ck.toks[j].kind == T_SEMI && j > tk0))
-                        break;
-                    last = j;
-                }
-                sprintf(text, "%.*s",
-                        (int)(ck.toks[last].off + ck.toks[last].len - ck.toks[tk0].off > 150 ? 150
-                              : ck.toks[last].off + ck.toks[last].len - ck.toks[tk0].off),
-                        (const char *)ck.f->src + ck.toks[tk0].off);
+                ir_expr_text(ck.f, e, &tp, &tl);
+                sprintf(text, "%.*s", (int)(tl > 150 ? 150 : tl), tp);
                 b.p = 0;
                 b.n = b.cap = 0;
                 for (j = bmark; j < nbind; j++) {
@@ -743,6 +746,19 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
                 buf_putc(&b, 0);
                 g_leave(&sv);
                 cerr_node(n, "the call to '%s' does not satisfy its requirement '%s' (with %s)", gname, text, b.p);
+            }
+        }
+        /* a new instantiation; bound the nesting (a generic body is checked
+         * entirely, so recursion with changing arguments never ends) */
+        {
+            U32 d = 0, q = ck.inst;
+            while (q && d < 200) {
+                q = prog.insts[q].parent;
+                d++;
+            }
+            if (d >= 100) {
+                g_leave(&sv);
+                cerr_node(n, "instantiations of generic functions nested too deeply (100 levels): '%s' recurses with ever new compile-time arguments", gname);
             }
         }
         /* a new instantiation */
@@ -809,6 +825,7 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
     nrtypes = rmark;
     ncargs = amark;
 #undef CARG
+#undef G_ENTER
     {
         Inst *in = &prog.insts[inst];
         func = in->func;
@@ -874,4 +891,38 @@ void run_inst(U32 inst)
             TYPE(r)->name_inst = inst;
     }
     in->state = IS_DONE;
+}
+
+/* diag_trailer: the instantiation chain of an error in a generic body or
+ * signature (spec 12.4). */
+static void put_site(FILE *out, U32 file, U32 off)
+{
+    U32 line, col;
+    file_linecol(prog.files[file], off, &line, &col);
+    fprintf(out, "%s:%lu:%lu", prog.files[file]->path, (unsigned long)line, (unsigned long)col);
+}
+
+void inst_trailer(FILE *out)
+{
+    U32 i = ck.inst, depth = 0;
+    Buf b;
+    if (ck.gmode && ck.gcall_file) {
+        fputs("    while instantiating the call at ", out);
+        put_site(out, ck.gcall_file, ck.gcall_off);
+        fputc('\n', out);
+    }
+    b.p = 0;
+    b.n = b.cap = 0;
+    while (i && depth < 10) {
+        Inst *in = &prog.insts[i];
+        b.n = 0;
+        inst_name(i, &b);
+        buf_putc(&b, 0);
+        fprintf(out, "    in %s, instantiated at ", b.p);
+        put_site(out, in->site_file, in->site_off);
+        fputc('\n', out);
+        i = in->parent;
+        depth++;
+    }
+    buf_free(&b);
 }

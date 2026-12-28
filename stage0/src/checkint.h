@@ -128,6 +128,7 @@ typedef struct Checker {
     /* generic context: names visible are gsyms[gbase .. ngs), then the
      * module scope and the universe (no locals) */
     int gmode;
+    U32 gcall_file, gcall_off;  /* gmode: the call being instantiated */
     U32 *gsyms;
     U32 ngs, capgs, gbase, gtop;
 
@@ -208,6 +209,7 @@ void req_note_param(U32 s);             /* a parameter use in a requires clause 
 #define REQ_VAR_OTHER 0x40000000UL      /* the variadic is used other than len() */
 #define REQ_UNKNOWN   0x80000000UL      /* cannot be evaluated from arguments */
 void ct_init(void);
+extern unsigned long ct_steps;          /* step limit per evaluation */
 void ct_free(void);
 int val_equal(U32 a, U32 b);
 U32 val_hash(U32 v);
@@ -216,6 +218,7 @@ U32 val_hash(U32 v);
 U32 check_generic_call(U32 n, U32 s, U32 want);
 void run_inst(U32 inst);
 U32 gscope_find(U32 name);
+void inst_trailer(FILE *out);
 
 /* ---- check_type.c: type expressions, nominal types, layout ---- */
 U32 eval_type(U32 n);                   /* n must denote a type */

@@ -19,6 +19,8 @@
  *                         directory of the root module)
  *            --lib        do not require 'main' (library / test-only)
  *            --stats      print timing (check)
+ *            --ct-steps N the step limit of each compile-time evaluation
+ *                         (default 10^9, spec 13.5)
  *
  * Exit status: 0 success, 1 compile error, 2 usage or I/O error.
  */
@@ -42,7 +44,7 @@ static void usage(void)
     fputs("usage: w lex <file.w>\n"
           "       w parse [--stats] <file.w>\n"
           "       w dump-ast <file.w>\n"
-          "       w check [--std DIR] [--root DIR] [--lib] [--stats] <file-or-dir>\n"
+          "       w check [--std DIR] [--root DIR] [--lib] [--stats] [--ct-steps N] <file-or-dir>\n"
           "       w dump-types [--std DIR] [--root DIR] [--all] <file-or-dir>\n", stderr);
     fputs("       w dump-ir [--std DIR] [--root DIR] [--all] [--release] [--stats] <file-or-dir>\n"
           "       w run [--std DIR] [--root DIR] [--release] [--audit=on|off] <file-or-dir> [args...]\n"
@@ -99,6 +101,8 @@ static int run_check(int argc, char **argv, int mode)
             all = 1;
         else if (strcmp(argv[i], "--stats") == 0)
             stats = 1;
+        else if (strcmp(argv[i], "--ct-steps") == 0 && i + 1 < argc)
+            opt.ct_steps = strtoul(argv[++i], 0, 10);
         else if (strcmp(argv[i], "--release") == 0)
             audits = 0;
         else if (strcmp(argv[i], "--audit=on") == 0)

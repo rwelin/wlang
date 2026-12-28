@@ -1,0 +1,11 @@
+9 2.5 7
+10 0.75 200
+7 2
+5 dflt 12 4
+3 ab 0
+1 one one 1
+main.Pair(i64, string)
+main.Pair(string, i64)
+14.0 10 81
+1 1 main.Wrapper(bool)
+<i64: 42> <bool: true> <rune: w> 

@@ -6,6 +6,7 @@
 FILE *diag_out;
 unsigned long diag_errors;
 int diag_show_source = 1;
+void (*diag_trailer)(FILE *out);
 
 typedef struct DiagRec {
     U32 fid, off, seq;
@@ -100,6 +101,8 @@ void diag_verror(File *f, U32 off, const char *fmt, va_list ap)
     fputc('\n', out);
     if (diag_show_source)
         show_line(out, f, off, col);
+    if (diag_trailer)
+        diag_trailer(out);
     diag_errors++;
     if (buf_file) {
         if (nrecs == caprecs) {

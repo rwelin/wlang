@@ -14,8 +14,8 @@
 #include "interp.h"
 #include "ir.h"
 
-/* spec 13.5: default step limit per evaluation */
-#define CT_STEPS 1000000000UL
+/* spec 13.5: step limit per evaluation (default 10^9, --ct-steps) */
+unsigned long ct_steps = 1000000000UL;
 /* spec 9.5: constant-argument requires clauses */
 #define REQ_STEPS 100000UL
 
@@ -164,7 +164,7 @@ U32 ct_run(U32 irf, U32 t, U32 n, const char *what)
         U32 v = 0, len;
         const char *rep;
         int rc;
-        interp_set_step_limit(I, CT_STEPS);
+        interp_set_step_limit(I, ct_steps);
         rc = interp_eval(I, irf, t, &v);
         if (rc == 1)
             return v;
@@ -189,7 +189,12 @@ U32 ct_value(U32 n, U32 t)
     if (t == TID_INVALID)
         silent_abort();
     irf = ir_thunk(ck.file, ck.ann, n, t);
-    return ct_run(irf, t, n, "this compile-time value cannot be used");
+    v = ct_run(irf, t, n, "this compile-time value cannot be used");
+    /* later stages see a folded expression (unless a conversion applies:
+     * the value is the converted one) */
+    if (!ANN_CONV(n) && (ANN_TYPE(n) == t || !ANN_TYPE(n)))
+        ANN_VAL(n) = v;
+    return v;
 }
 
 /* ---- spec 9.5: requires clauses with constant arguments ----

@@ -1,0 +1,28 @@
+generic_errors.w:9:34: error: operator '+' is not defined on 'bool'
+    twice :: fn(x: $T) -> T { return x + x }
+                                     ^
+    in main.twice(bool), instantiated at generic_errors.w:10:38
+    in main.both(bool), instantiated at generic_errors.w:18:33
+generic_errors.w:15:16: error: instantiations of generic functions nested too deeply (100 levels): 'depth' recurses with ever new compile-time arguments
+        return 1 + depth(N - 1)
+                   ^
+    in main.depth(-96), instantiated at generic_errors.w:15:21
+    in main.depth(-95), instantiated at generic_errors.w:15:21
+    in main.depth(-94), instantiated at generic_errors.w:15:21
+    in main.depth(-93), instantiated at generic_errors.w:15:21
+    in main.depth(-92), instantiated at generic_errors.w:15:21
+    in main.depth(-91), instantiated at generic_errors.w:15:21
+    in main.depth(-90), instantiated at generic_errors.w:15:21
+    in main.depth(-89), instantiated at generic_errors.w:15:21
+    in main.depth(-88), instantiated at generic_errors.w:15:21
+    in main.depth(-87), instantiated at generic_errors.w:15:21
+generic_errors.w:17:17: error: the call to 'Grid' does not satisfy its requirement 'W > 0 && H > 0' (with W = 0, H = 3)
+    f1 :: fn() { g: Grid(0, 3) }
+                    ^
+generic_errors.w:19:22: error: cannot use a value of type 'string' as 'i64' in argument 2 of the call to 'same'
+    f3 :: fn() { same(1, "x") }
+                         ^
+generic_errors.w:20:34: error: argument 1 of the call to 'elems' has type 'i64', which does not match its parameter type
+    f4 :: fn() -> int { return elems(5) }
+                                     ^
+    while instantiating the call at generic_errors.w:20:28

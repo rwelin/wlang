@@ -276,6 +276,7 @@ typedef struct CheckOptions {
     const char *std_root;
     const char *proj_root;  /* 0: the directory of path */
     int require_main;
+    unsigned long ct_steps; /* compile-time step limit (0: 10^9, spec 13.5) */
 } CheckOptions;
 
 /* Loads, parses and checks the whole program; returns 1 if there were no

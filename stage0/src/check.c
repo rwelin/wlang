@@ -895,8 +895,10 @@ int check_program(const CheckOptions *opt)
             prog.files[sy->file]->ann_ref[sy->node] = s;
     }
     check_test_names();
+    diag_trailer = inst_trailer;
     number_errors();
     ct_init();
+    ct_steps = opt->ct_steps ? opt->ct_steps : 1000000000UL;
 
     /* phase 1: declarations */
     for (s = 1; s < prog.nsyms; s++) {
@@ -927,6 +929,7 @@ int check_program(const CheckOptions *opt)
     purity_check_sites();
     check_main(opt);
     ct_free();
+    diag_trailer = 0;
     number_types();
     return diag_errors == errs0;
 }
