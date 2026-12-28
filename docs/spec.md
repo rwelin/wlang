@@ -1162,7 +1162,7 @@ pub Writer :: struct {
 - [ct.known.def] An expression is **comptime-known** if it is:
   - a literal, `true`, `false`, `none`, `ok`, a constant (including function, error and type constants), a `$` parameter, an enum member `E.m` or implicit selector with an expected enum type, a type expression, or `#run e`;
   - a builtin type query (`size_of`, `align_of`, `type_name`, `type_kind`, `is_zeroable`, `is_c_compatible`, `type_of`; not `type_id`, §12.5), or `len` of an array, of a `*[N]T` or of a comptime-known string;
-  - an operator, `cast`, `truncate`, `bitcast`, `min`, `max`, `abs`, `error_name` or `error_message` applied to comptime-known operands;
+  - an operator, `cast`, `truncate`, `bitcast`, `min`, `max`, `abs`, `unwrap`, `error_name` or `error_message` applied to comptime-known operands;
   - an index `a[i]` of a comptime-known array or string with a comptime-known index, or a field selection `a.f` of a comptime-known struct;
   - a composite literal or variant constructor all of whose elements are comptime-known.
 - [ct.known.fold] Every comptime-known expression is evaluated at compile time with runtime semantics, wherever it occurs — even in code that is never executed. If its evaluation traps, it is an error located where the runtime trap would be reported (§17.3): E0441 (overflow, division, shift), E0442 (bounds, string boundary), E0443 (cast), E0444 (any other trap, e.g. `unwrap(none)`).
