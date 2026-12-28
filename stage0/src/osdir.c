@@ -4,11 +4,15 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <dirent.h>
+#include <time.h>
 #endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
+#include <time.h>
 #include "osdir.h"
+#include "u64.h"
 
 static int ends_w(const char *s)
 {
@@ -80,6 +84,45 @@ int os_list_w_files(const char *dir, char ***names, U32 *n)
     return 1;
 }
 
+int os_list_dir(const char *dir, char ***names, U32 *n)
+{
+    DIR *d = opendir(dir);
+    struct dirent *e;
+    U32 cap = 0;
+    *names = 0;
+    *n = 0;
+    if (!d)
+        return 0;
+    while ((e = readdir(d)) != 0)
+        if (strcmp(e->d_name, ".") != 0 && strcmp(e->d_name, "..") != 0)
+            add_name(names, n, &cap, e->d_name);
+    closedir(d);
+    if (*n)
+        qsort(*names, *n, sizeof(char *), cmp_str);
+    return 1;
+}
+
+static U64 ns_of(struct timespec *ts)
+{
+    U64 r = u64_from_ul((unsigned long)ts->tv_sec);
+    r = u64_mul(r, u64_from_ul(1000000000UL));
+    return u64_add(r, u64_from_ul((unsigned long)ts->tv_nsec));
+}
+
+U64 os_monotonic_ns(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ns_of(&ts);
+}
+
+U64 os_wall_ns(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    return ns_of(&ts);
+}
+
 #else /* W_NO_POSIX: C89 library only */
 
 static int run_ls(const char *opts, const char *dir, char ***names, U32 *n)
@@ -148,6 +191,33 @@ int os_list_w_files(const char *dir, char ***names, U32 *n)
     if (*n)
         qsort(*names, *n, sizeof(char *), cmp_str);
     return 1;
+}
+
+int os_list_dir(const char *dir, char ***names, U32 *n)
+{
+    *names = 0;
+    *n = 0;
+    if (!os_is_dir(dir))
+        return 0;
+    if (!run_ls("-1", dir, names, n))
+        return 0;
+    if (*n)
+        qsort(*names, *n, sizeof(char *), cmp_str);
+    return 1;
+}
+
+U64 os_monotonic_ns(void)
+{
+    double s = (double)clock() / CLOCKS_PER_SEC;
+    return u64_make((unsigned long)(s * 1e9 / 4294967296.0),
+                    (unsigned long)fmod(s * 1e9, 4294967296.0));
+}
+
+U64 os_wall_ns(void)
+{
+    double s = (double)time(0);
+    return u64_make((unsigned long)(s * 1e9 / 4294967296.0),
+                    (unsigned long)fmod(s * 1e9, 4294967296.0));
 }
 
 #endif

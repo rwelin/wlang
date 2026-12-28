@@ -10,6 +10,7 @@
 #define W_OSDIR_H
 
 #include "base.h"
+#include "u64.h"
 
 /* Lists the regular entries of dir whose names end in ".w", sorted
  * byte-wise.  Returns 1 if dir could be opened as a directory (possibly with
@@ -17,6 +18,13 @@
  * strings; free with os_free_list. */
 int os_list_w_files(const char *dir, char ***names, U32 *n);
 void os_free_list(char **names, U32 n);
+
+/* Lists every entry of dir except "." and "..", sorted byte-wise. */
+int os_list_dir(const char *dir, char ***names, U32 *n);
+
+/* Clocks in nanoseconds (W_NO_POSIX: clock() and time()). */
+U64 os_monotonic_ns(void);
+U64 os_wall_ns(void);
 
 /* 1 if path names a directory. */
 int os_is_dir(const char *path);

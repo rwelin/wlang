@@ -556,6 +556,84 @@ static U32 variant_ctor(U32 n, U32 ut, U32 vidx)
     return ut;
 }
 
+/* The generic intrinsics of std/raw (spec 18.5).  They are implemented by
+ * the compiler, so a call needs only its type: the $T parameters are bound
+ * by the simple patterns of their signatures, without instantiating a body.
+ * The call is annotated RK_CALL_RAW (ref = the symbol). */
+static U32 raw_block_type(U32 s, U32 n)
+{
+    U32 b = mod_lookup(prog.syms[s].module, intern_cstr(&prog.ctx.names, "Block"));
+    if (!b)
+        cerr_node(n, "std/raw has no 'Block' type");
+    need_sym(b, n);
+    if (!VAL_IS_TYPE(prog.syms[b].val))
+        cerr_node(n, "'raw.Block' is not a type");
+    return VAL_TYPE_OF(prog.syms[b].val);
+}
+
+static U32 raw_type_arg(U32 a)
+{
+    U32 t = eval_type(a);
+    if (type_contains_type(t))
+        cerr_node(a, "'type' values exist only at compile time");
+    require_layout(t, a);
+    return t;
+}
+
+static U32 check_raw_generic(U32 n, U32 s)
+{
+    const char *name = nm(prog.syms[s].name);
+    U32 args = ND(n).b, nargs = LLEN(args), i, r = TID_VOID, t, blk;
+    for (i = 0; i < nargs; i++)
+        if (ND(LAT(args, i)).kind == N_SPREAD)
+            cerr_node(LAT(args, i), "a spread argument is not allowed here");
+    if (!in_unsafe())
+        cerr_node(n, "calling an unsafe function requires an unsafe context ('unsafe { ... }')");
+    if (ck.const_ctx || !ck.fn)
+        ct_hook_call(n, "calling a std/raw intrinsic");
+#define RAW_NARGS(k) if (nargs != (k)) cerr_node(n, "'raw.%s' takes %d argument%s, found %lu", name, (k), (k) == 1 ? "" : "s", (unsigned long)nargs)
+    if (strcmp(name, "load") == 0) {
+        RAW_NARGS(2);
+        r = raw_type_arg(LAT(args, 0));
+        expr_to(LAT(args, 1), TID_RAWPTR, "argument 2 of 'raw.load'");
+    } else if (strcmp(name, "store") == 0) {
+        RAW_NARGS(2);
+        expr_to(LAT(args, 0), TID_RAWPTR, "argument 1 of 'raw.store'");
+        t = expr_value(LAT(args, 1), 0);
+        if (type_contains_type(t))
+            cerr_node(LAT(args, 1), "'type' values exist only at compile time");
+        require_layout(t, LAT(args, 1));
+    } else if (strcmp(name, "make_ptr") == 0) {
+        RAW_NARGS(2);
+        t = raw_type_arg(LAT(args, 0));
+        blk = raw_block_type(s, n);
+        expr_to(LAT(args, 1), blk, "argument 2 of 'raw.make_ptr'");
+        r = type_ptr(t);
+    } else if (strcmp(name, "make_slice") == 0) {
+        RAW_NARGS(3);
+        t = raw_type_arg(LAT(args, 0));
+        blk = raw_block_type(s, n);
+        expr_to(LAT(args, 1), blk, "argument 2 of 'raw.make_slice'");
+        expr_to(LAT(args, 2), TID_I64, "argument 3 of 'raw.make_slice'");
+        r = type_slice(t);
+    } else if (strcmp(name, "block_of") == 0 || strcmp(name, "slice_block") == 0) {
+        int want_ptr = name[0] == 'b';
+        RAW_NARGS(1);
+        t = expr_value(LAT(args, 0), 0);
+        if (TKIND(t) != (want_ptr ? TY_PTR : TY_SLICE))
+            cerr_node(LAT(args, 0), "'raw.%s' needs a %s, not '%s'", name, want_ptr ? "pointer" : "slice", type_str(t));
+        require_layout(TYPE(t)->a, LAT(args, 0));
+        r = raw_block_type(s, n);
+    } else {
+        cerr_node(n, "calling generic function '%s' requires compile-time execution (not yet implemented)", name);
+    }
+#undef RAW_NARGS
+    ANN_KIND(n) = RK_CALL_RAW;
+    ANN_REF(n) = s;
+    ann_set(n, r, 0);
+    return r;
+}
+
 U32 check_call(U32 n, U32 want)
 {
     U32 callee = ND(n).a, args = ND(n).b, nargs = LLEN(args), c = strip_paren(callee);
@@ -610,6 +688,8 @@ U32 check_call(U32 n, U32 want)
     }
     if (s && prog.syms[s].kind == SK_CONST) {
         need_sym(s, c);
+        if ((prog.syms[s].flags & SF_GENERIC) && strcmp(prog.mods[prog.syms[s].module].path, "std/raw") == 0)
+            return check_raw_generic(n, s);
         if (prog.syms[s].flags & SF_GENERIC) {
             sprintf(ctx, "calling generic function '%.60s'", nm(prog.syms[s].name));
             ct_hook_call(n, ctx);

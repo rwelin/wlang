@@ -40,7 +40,10 @@
  *     N_CALL         RK_CALL_DIRECT (ref = Func), RK_CALL_FOREIGN (ref =
  *                    symbol of the #foreign constant), RK_CALL_VALUE (through
  *                    a function value), RK_CALL_BUILTIN (ref = BI_*),
- *                    RK_CALL_VARIANT (ref = variant index)
+ *                    RK_CALL_VARIANT (ref = variant index), RK_CALL_RAW
+ *                    (a generic std/raw intrinsic: load, store, make_ptr,
+ *                    make_slice, block_of, slice_block; ref = its symbol;
+ *                    $T is the type argument or the argument's type)
  *     N_INDEX        RK_INDEX_ARRAY / _PTR_ARRAY / _SLICE / _STRING
  *     N_SLICE        same kinds as N_INDEX
  *     N_FN           ref = Func (literals with a body)
@@ -168,7 +171,7 @@ enum {
     RK_NONE, RK_MODULE, RK_FIELD, RK_FIELD_DEREF, RK_PAYLOAD,
     RK_PAYLOAD_DEREF, RK_MEMBER, RK_VARIANT,
     RK_CALL_DIRECT, RK_CALL_FOREIGN, RK_CALL_VALUE, RK_CALL_BUILTIN,
-    RK_CALL_VARIANT,
+    RK_CALL_VARIANT, RK_CALL_RAW,
     RK_INDEX_ARRAY, RK_INDEX_PTR_ARRAY, RK_INDEX_SLICE, RK_INDEX_STRING,
     RK_FOR_RANGE, RK_FOR_ARRAY, RK_FOR_PTR_ARRAY, RK_FOR_SLICE, RK_FOR_STRING,
     RK_DECLARE,

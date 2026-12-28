@@ -31,6 +31,8 @@
 #include "parser.h"
 #include "diag.h"
 #include "check.h"
+#include "ir.h"
+#include "interp.h"
 
 extern double load_seconds;
 extern unsigned long load_lines;
@@ -41,7 +43,10 @@ static void usage(void)
           "       w parse [--stats] <file.w>\n"
           "       w dump-ast <file.w>\n"
           "       w check [--std DIR] [--root DIR] [--lib] [--stats] <file-or-dir>\n"
-          "       w dump-types [--std DIR] [--root DIR] [--all] <file-or-dir>\n", stderr);
+          "       w dump-types [--std DIR] [--root DIR] [--all] <file-or-dir>\n"
+          "       w dump-ir [--std DIR] [--root DIR] [--all] [--release] [--stats] <file-or-dir>\n"
+          "       w run [--std DIR] [--root DIR] [--release] [--audit=on|off] <file-or-dir> [args...]\n"
+          "       w test [--std DIR] [--root DIR] [--release] [--audit=on|off] <file-or-dir>\n", stderr);
     exit(2);
 }
 
@@ -69,15 +74,19 @@ static char *default_std(const char *argv0)
     return r;
 }
 
-static int run_check(int argc, char **argv, int dump)
+enum { M_CHECK, M_DUMP_TYPES, M_DUMP_IR, M_RUN, M_TEST };
+
+static int run_check(int argc, char **argv, int mode)
 {
     CheckOptions opt;
     const char *std = 0;
     char *defstd = 0;
-    int i, all = 0, stats = 0, ok;
+    int i, all = 0, stats = 0, ok, audits = 1, dump = mode == M_DUMP_TYPES, rc = 0;
+    int prog_argc = 0;
+    char **prog_argv = 0;
     clock_t t0, t1;
     memset(&opt, 0, sizeof opt);
-    opt.require_main = !dump;
+    opt.require_main = mode == M_CHECK || mode == M_RUN;
     for (i = 2; i < argc; i++) {
         if (strcmp(argv[i], "--std") == 0 && i + 1 < argc)
             std = argv[++i];
@@ -85,17 +94,29 @@ static int run_check(int argc, char **argv, int dump)
             opt.proj_root = argv[++i];
         else if (strcmp(argv[i], "--lib") == 0)
             opt.require_main = 0;
-        else if (strcmp(argv[i], "--all") == 0 && dump)
+        else if (strcmp(argv[i], "--all") == 0 && (dump || mode == M_DUMP_IR))
             all = 1;
         else if (strcmp(argv[i], "--stats") == 0)
             stats = 1;
-        else if (argv[i][0] == '-' && argv[i][1])
+        else if (strcmp(argv[i], "--release") == 0)
+            audits = 0;
+        else if (strcmp(argv[i], "--audit=on") == 0)
+            audits = 2;
+        else if (strcmp(argv[i], "--audit=off") == 0)
+            audits = -1;
+        else if (argv[i][0] == '-' && argv[i][1] && !opt.path)
             usage();
-        else if (!opt.path)
+        else if (!opt.path) {
             opt.path = argv[i];
-        else
+            if (mode == M_RUN) {
+                prog_argc = argc - i;
+                prog_argv = argv + i;
+                break;
+            }
+        } else
             usage();
     }
+    audits = audits == 2 ? 1 : audits == -1 ? 0 : audits;
     if (!opt.path)
         usage();
     if (!std)
@@ -114,6 +135,36 @@ static int run_check(int argc, char **argv, int dump)
         write_buf(&out);
         buf_free(&out);
     }
+    if (ok && mode == M_DUMP_IR) {
+        Buf out;
+        clock_t l0, l1;
+        out.p = 0;
+        out.n = out.cap = 0;
+        ir_init(audits);
+        l0 = clock();
+        if (stats) {
+            ir_lower_all(1);
+        } else {
+            ir_dump(&out, all);
+            write_buf(&out);
+        }
+        l1 = clock();
+        if (stats)
+            printf("lower   %.3f s  (%lu functions, %lu instructions)\n", secs(l0, l1),
+                   (unsigned long)irm.nfuncs - 1, (unsigned long)irm.nins);
+        buf_free(&out);
+        ir_free();
+    }
+    if (ok && mode == M_RUN) {
+        ir_init(audits);
+        rc = interp_main(prog_argc, prog_argv);
+        ir_free();
+    }
+    if (ok && mode == M_TEST) {
+        ir_init(audits);
+        rc = interp_tests();
+        ir_free();
+    }
     if (stats) {
         double tt = secs(t0, t1), tl = load_seconds;
         printf("lines   %lu\n", load_lines);
@@ -124,7 +175,7 @@ static int run_check(int argc, char **argv, int dump)
     }
     check_free();
     free(defstd);
-    return ok ? 0 : 1;
+    return ok ? rc : 1;
 }
 
 static void put_token(Ctx *ctx, File *f, U32 i, Buf *out)
@@ -219,8 +270,16 @@ int main(int argc, char **argv)
     if (argc < 3)
         usage();
     cmd = argv[1];
-    if (strcmp(cmd, "check") == 0 || strcmp(cmd, "dump-types") == 0)
-        return run_check(argc, argv, strcmp(cmd, "dump-types") == 0);
+    if (strcmp(cmd, "check") == 0)
+        return run_check(argc, argv, M_CHECK);
+    if (strcmp(cmd, "dump-types") == 0)
+        return run_check(argc, argv, M_DUMP_TYPES);
+    if (strcmp(cmd, "dump-ir") == 0)
+        return run_check(argc, argv, M_DUMP_IR);
+    if (strcmp(cmd, "run") == 0)
+        return run_check(argc, argv, M_RUN);
+    if (strcmp(cmd, "test") == 0)
+        return run_check(argc, argv, M_TEST);
     for (i = 2; i < argc; i++) {
         if (strcmp(argv[i], "--stats") == 0)
             stats = 1;
