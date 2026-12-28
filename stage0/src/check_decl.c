@@ -89,6 +89,7 @@ void run_decl(U32 s)
         if (fn_is_generic(vs) || fn_is_typefn(vs)) {
             if (tnode)
                 cerr_tok(ND(node).a, 809, "a generic function or type function cannot have a declared type");
+            check_generic_patterns(vs);
             sy->flags |= fn_is_typefn(vs) ? SF_TYPEFN : SF_GENERIC;
             sy->type = 0;
             sy->val = 0;
@@ -158,6 +159,7 @@ void check_local_const(U32 n)
             local_generic_note(vs);
             if (tnode)
                 cerr_tok(ND(n).a, 809, "a generic function or type function cannot have a declared type");
+            check_generic_patterns(vs);
             prog.syms[s].flags |= fn_is_typefn(vs) ? SF_TYPEFN : SF_GENERIC;
             prog.syms[s].state = SS_DONE;
             return;

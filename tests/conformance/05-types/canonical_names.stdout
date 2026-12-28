@@ -1,0 +1,16 @@
+i64
+u64
+*[]?i32
+[3]u8
+fn(i64, ..string) -> (bool, Error)
+unsafe fn()
+fn(f64) -> rune
+main.Node
+main.Color
+std/str.Builder
+main.main.Local
+std/list.List(i64)
+main.P(i64, 3, "q")
+main.Q(true, main.Color.red)
+TypeKind
+std/core.System

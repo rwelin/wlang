@@ -550,7 +550,7 @@ Variant     = IDENT [ ":" TypeExpr ] .
 ### 5.17 `type` [v0]
 
 - [type.type.ct_only] The type of types. Values of type `type` exist only at compile time (§13). `type` values support `==`, `!=` and the type builtins (Appendix A).
-- [type.type.no_runtime] A runtime variable, field, element, non-`$` parameter or non-type-function result of type `type`, and any other use of a `type` value at run time, is an error (E0485, at the variable name or the expression).
+- [type.type.no_runtime] A runtime variable, field, element, non-`$` parameter or non-type-function result of type `type`, and any other use of a `type` value at run time, is an error (E0485: for a variable, at its name; for a field, element or result, at its type expression; otherwise at the expression). (A non-`$` parameter of type `type` is E0424, `generic.param.type_needs_dollar`.)
 
 ### 5.18 `distinct T` [v0]
 
@@ -2734,7 +2734,7 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0477 | assignment to something that is not a place | the target | `expr.place.assign`, `fn.param.immutable` |
 | E0478 | `&` of something that is not an addressable place | the operand | `expr.addr.forbidden`, `expr.lit.value`, `mem.variant.no_ref` |
 | E0481 | invalid spread | the `..` | `fn.variadic.spread_rules` |
-| E0485 | a `type` value or `type`-typed entity used at run time | the variable name or expression | `type.type.no_runtime`, `ct.materialise.refs`, `fn.variadic.any` |
+| E0485 | a `type` value or `type`-typed entity used at run time | a variable's name; the type expression of a field, element or result; otherwise the expression | `type.type.no_runtime`, `ct.materialise.refs`, `fn.variadic.any` |
 | E0486 | expression must be comptime-known but is not | the expression | `type.array.len`, `type.enum.values`, `generic.arg.comptime`, `stmt.switch.values`, `type.expr.position` |
 | E0490 | type nesting limit exceeded | the innermost type expression | `limit.nest.type` |
 

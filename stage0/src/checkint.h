@@ -239,6 +239,7 @@ void require_layout(U32 t, U32 node);
 int zeroable(U32 t, U32 node);
 U32 fn_signature(U32 n, int for_literal);
 int fn_is_generic(U32 n);
+void check_generic_patterns(U32 fn);
 int fn_is_typefn(U32 n);
 U32 find_field(U32 t, U32 name);        /* index into tt.fields or U32_MAX */
 void type_mark_id(U32 t);

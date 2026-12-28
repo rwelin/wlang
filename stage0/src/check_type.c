@@ -193,6 +193,51 @@ static int contains_poly(File *f, U32 n)
     }
 }
 
+/* type.fn.no_dollar, generic.infer.pattern: checked at the declaration of
+   a generic function, before any instantiation.  A function type in a
+   parameter type may not declare a $ parameter (E0422) and is not a
+   pattern, so a $ inside it cannot be matched (E0803 at the parameter
+   type). */
+static void check_fn_patterns(U32 n, U32 ptype)
+{
+    Node *nd;
+    U32 i;
+    if (!n)
+        return;
+    nd = &ND(n);
+    switch (nd->kind) {
+    case N_PTR_TYPE: case N_OPT_TYPE: case N_SLICE_TYPE: case N_PAREN:
+        check_fn_patterns(nd->a, ptype);
+        return;
+    case N_ARRAY_TYPE:
+        check_fn_patterns(nd->b, ptype);
+        return;
+    case N_CALL:
+        for (i = 0; i < LLEN(nd->b); i++)
+            check_fn_patterns(LAT(nd->b, i), ptype);
+        return;
+    case N_FN:
+        for (i = 0; i < LLEN(nd->a); i++) {
+            U32 p = LAT(nd->a, i);
+            if (ND(p).flags & PARAM_POLY)
+                cerr_tok(ND(p).tok - 1, 422, "function types cannot have compile-time parameters ($%s)",
+                         nm(TOKNAME(ND(p).a)));
+        }
+        if (contains_poly(ck.f, n))
+            cerr_node(ptype, 803, "this parameter type cannot be inferred from an argument (patterns are $T, *P, ?P, []P, [N]P and type-function calls)");
+        return;
+    default:
+        return;
+    }
+}
+
+void check_generic_patterns(U32 fn)
+{
+    U32 params = ND(fn).a, i;
+    for (i = 0; i < LLEN(params); i++)
+        check_fn_patterns(ND(LAT(params, i)).b, ND(LAT(params, i)).b);
+}
+
 int fn_is_generic(U32 n)
 {
     U32 params = ND(n).a, i;
@@ -423,7 +468,14 @@ U32 type_expr(U32 n, U32 sym)
             cerr_node(ln, 408, "array length cannot be negative");
         elem = eval_type(nd->b);
         runtime_component(elem, nd->b, "an array element type");
-        return type_array(elem, VAL(v)->u.i);
+        {
+            /* type.size.max: an array type of a laid-out element type that is
+               2^62 bytes or more is reported at its type expression */
+            U32 at = type_array(elem, VAL(v)->u.i), blk = 0;
+            if ((TYPE(elem)->flags & TFL_LAYOUT) && type_layout(at, &blk) == LAY_TOO_BIG && blk == at)
+                cerr_node(n, 420, "type '%s' is too large", type_str(at));
+            return at;
+        }
     }
     case N_FN:
         return fn_signature(n, 0);

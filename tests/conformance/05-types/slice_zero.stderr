@@ -1,0 +1,2 @@
+trap: bounds: index 0 out of range for length 0
+  at slice_zero.w:9:12 in main.main
