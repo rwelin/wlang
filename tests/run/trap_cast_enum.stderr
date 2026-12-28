@@ -1,2 +1,0 @@
-trap: cast: 3 is not a value of enum main.Color
-  at trap_cast_enum.w:4:10 in main.main

@@ -1,2 +1,0 @@
-trap: overflow: result of - does not fit in u32
-  at trap_overflow_sub.w:3:12 in main.main

@@ -1,0 +1,7 @@
+test "no leak" ... ok
+test "leaks a list" ... FAIL
+leak: 2 allocations were not freed
+  32 bytes allocated at leak_report.w:16:9 in test "leaks a list"
+  8 bytes allocated at leak_report.w:17:15 in test "leaks a list"
+test "tracking counts" ... ok
+2 passed, 1 failed

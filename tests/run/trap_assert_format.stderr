@@ -1,3 +1,0 @@
-trap: assert: x is 3 and 1.5 and true
-  at trap_assert_format.w:3:5 in main.main
-  condition: x == 4 && x > 1

@@ -1,2 +1,0 @@
-trap: division: division by zero
-  at trap_division_zero.w:4:14 in main.main

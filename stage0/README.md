@@ -14,7 +14,7 @@ specified in `../docs/ir.md`.
 make              build/w (-O2)
 make debug        build/w-debug (-O0 -g)
 make asan         build/w-asan (address + undefined sanitizers)
-make test         u64 tests + golden tests + ../tests/run corpus
+make test         u64 tests + golden tests + ../tests/conformance suite
 make test-asan    same, sanitized               make test-emul   same, emulated 64-bit integers
 make bench        1M-line synthetic files: lex+parse, and lex+parse+check;
                   a heavy-generic program (17000 instantiations)
@@ -126,7 +126,8 @@ The design is described in `src/checkint.h` (overview), `src/check.h`
 | `tests/examples/*.w` | every example of spec §22, with expected `.ast` and `w check` output (`.check`) |
 | `tests/programs/*/` | multi-module programs with expected `check.out` / `types.out` |
 | `tests/cases/ir.txt` | IR golden tests (`w dump-ir`) |
-| `../tests/run/` | run corpus: `w run`/`w test` programs with expected stdout, stderr, exit code (`../tests/run.sh`, `UPDATE=1` rewrites) |
+| `../tests/conformance/` | the conformance suite (implementation-independent; `../tests/conformance/run.sh`, see its README) |
+| `tests/evalconsts/` | `w eval-consts` self-tests (interpreter vs constant folder) |
 | `tests/u64_test.c` | known answers + native cross-checks (when `long` has 64 bits) |
 | `bench/gen.sh`, `bench/run.sh` | lex+parse benchmark generator and driver |
 | `bench/gen_check.sh`, `bench/run_check.sh` | lex+parse+check benchmark (a well-typed program) |

@@ -1,2 +1,0 @@
-trap: division: remainder by zero
-  at trap_remainder_zero.w:4:24 in main.main

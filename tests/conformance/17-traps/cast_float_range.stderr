@@ -1,0 +1,2 @@
+trap: cast: 1.0e+19 is out of range for i64
+  at cast_float_range.w:5:12 in main.main

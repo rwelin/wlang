@@ -1,2 +1,0 @@
-trap: bounds: index 3 out of range for length 3
-  at trap_bounds_index.w:4:12 in main.main

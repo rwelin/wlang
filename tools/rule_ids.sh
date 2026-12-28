@@ -5,8 +5,8 @@
 #
 # Prints one line per identifier:  SECTION<TAB>ID<TAB>FIRST SENTENCE
 # and fails (exit 1) if an identifier occurs more than once in brackets.
-# An identifier matches  \[[a-z][a-z0-9_]*(\.[a-z0-9_]+){2,}\]  and nothing
-# else in the specification does.
+# An identifier matches  \[[a-z][a-z0-9_]*(\.[a-z0-9_]+)+\]  and nothing
+# else in the specification outside fenced code blocks does.
 set -eu
 spec=${1:-$(dirname "$0")/../docs/spec.md}
 awk '
@@ -19,12 +19,12 @@ code { next }
 }
 {
     line = $0
-    while (match(line, /\[[a-z][a-z0-9_]*(\.[a-z0-9_]+)(\.[a-z0-9_]+)+\]/)) {
+    while (match(line, /\[[a-z][a-z0-9_]*(\.[a-z0-9_]+)+\]/)) {
         id = substr(line, RSTART + 1, RLENGTH - 2)
         rest = substr(line, RSTART + RLENGTH)
         sub(/^[ *]+/, "", rest)
         text = rest
-        if (match(text, /\[[a-z][a-z0-9_]*(\.[a-z0-9_]+)(\.[a-z0-9_]+)+\]/)) text = substr(text, 1, RSTART - 1)
+        if (match(text, /\[[a-z][a-z0-9_]*(\.[a-z0-9_]+)+\]/)) text = substr(text, 1, RSTART - 1)
         if (match(text, /\. /)) text = substr(text, 1, RSTART)
         if (length(text) > 140) text = substr(text, 1, 137) "..."
         printf "%s\t%s\t%s\n", sec, id, text

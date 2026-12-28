@@ -1,2 +1,0 @@
-trap: panic: unexpected state broken at step 3
-  at trap_panic.w:3:5 in main.main

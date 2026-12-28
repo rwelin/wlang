@@ -1,0 +1,2 @@
+trap: stale: reference expects generation G, heap header has generation G
+  at run_22_7.w:89:38 in main.main

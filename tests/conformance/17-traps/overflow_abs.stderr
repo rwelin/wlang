@@ -1,0 +1,2 @@
+trap: overflow: result of abs does not fit in i64
+  at overflow_abs.w:5:12 in main.main

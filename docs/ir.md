@@ -478,8 +478,8 @@ the checker (`check_ct.c`, `check_generic.c`; overview in `checkint.h`).
 - `w eval-consts` evaluates every root-module constant initialiser again
   in the runtime module with folding disabled and compares the result with
   the checker's value — a differential test of the constant folder and the
-  compile-time evaluations against the interpreter (`tests/run/eval_consts.w`,
-  `tests/run/eval_ct.w`).
+  compile-time evaluations against the interpreter (`stage0/tests/evalconsts/eval_consts.w`,
+  `stage0/tests/evalconsts/eval_ct.w`).
 
 ## 9. Notes for the other consumers
 

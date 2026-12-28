@@ -1,0 +1,2 @@
+trap: cast: NaN cannot be converted to i64
+  at cast_nan.w:6:12 in main.main

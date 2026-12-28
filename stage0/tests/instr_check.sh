@@ -12,10 +12,10 @@ TMP=$3
 mkdir -p "$TMP"
 case $W in /*) ;; *) W=$(pwd)/$W ;; esac
 case $TC in /*) ;; *) TC=$(pwd)/$TC ;; esac
-cd "$(dirname "$0")/../../tests/run" || exit 2
+cd "$(dirname "$0")/../../tests/conformance/23-instrumentation" || exit 2
 fail=0
 n=0
-for prog in instr_summary.w instr_paths.w instr_trap.w instr_test.w; do
+for prog in summary.w zone_paths.w trap_closes_zones.w under_test.w; do
     cmd=run
     case $prog in *_test.w) cmd=test ;; esac
     rm -f "$TMP/t.json" "$TMP/s.txt"
@@ -32,15 +32,15 @@ for prog in instr_summary.w instr_paths.w instr_trap.w instr_test.w; do
 done
 # default output: w-trace.json in the current directory
 rm -rf "$TMP/cwd" && mkdir -p "$TMP/cwd"
-cp instr_summary.w "$TMP/cwd/"
-(cd "$TMP/cwd" && "$W" run --instrument=zones instr_summary.w > /dev/null 2>&1)
+cp summary.w "$TMP/cwd/"
+(cd "$TMP/cwd" && "$W" run --instrument=zones summary.w > /dev/null 2>&1)
 if ! "$TC" "$TMP/cwd/w-trace.json" > /dev/null; then
     echo "FAIL instr: no valid default w-trace.json"
     fail=$((fail + 1))
 fi
 # instrumentation off: no output file
 rm -f "$TMP/cwd/w-trace.json"
-(cd "$TMP/cwd" && "$W" run instr_summary.w > /dev/null 2>&1)
+(cd "$TMP/cwd" && "$W" run summary.w > /dev/null 2>&1)
 if [ -f "$TMP/cwd/w-trace.json" ]; then
     echo "FAIL instr: a trace was written without --instrument"
     fail=$((fail + 1))

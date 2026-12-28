@@ -1,3 +1,0 @@
-trap: assert: audit failed
-  at trap_audit.w:8:5 in main.main
-  condition: sorted(xs[..])

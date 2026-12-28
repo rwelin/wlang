@@ -1,2 +1,0 @@
-trap: frame region: frame region exhausted (box stack)
-  at trap_frame_region.w:6:12 in main.deep

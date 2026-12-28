@@ -1,2 +1,0 @@
-trap: stack overflow: call stack exhausted (100000 frames)
-  at trap_stack_overflow.w:3:12 in main.down

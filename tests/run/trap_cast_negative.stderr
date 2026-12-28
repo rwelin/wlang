@@ -1,2 +1,0 @@
-trap: cast: -1 does not fit in u64
-  at trap_cast_negative.w:3:22 in main.main

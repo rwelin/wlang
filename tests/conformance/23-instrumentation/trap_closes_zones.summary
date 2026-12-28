@@ -1,0 +1,3 @@
+count work.calls 3
+zone main 1
+zone work 3

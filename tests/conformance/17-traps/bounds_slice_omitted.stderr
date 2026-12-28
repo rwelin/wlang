@@ -1,0 +1,2 @@
+trap: bounds: slice 4..3 out of range for length 3
+  at bounds_slice_omitted.w:6:10 in main.main

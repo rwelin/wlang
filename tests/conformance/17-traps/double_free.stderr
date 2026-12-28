@@ -1,0 +1,2 @@
+trap: bad free: double free (header generation G is no longer live)
+  at double_free.w:14:51 in main.raw_free

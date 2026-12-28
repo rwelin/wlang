@@ -58,8 +58,12 @@ $(BUILD)/runner: tests/runner.c | $(BUILD)
 	$(CC) $(STRICT) -O2 -o $@ tests/runner.c
 
 TESTS = tests/cases/*.txt tests/examples/*.w $(wildcard tests/programs/*/)
-# the language-level corpus (tests/run/*.w, independent of stage0)
-RUNTESTS = sh ../tests/run.sh
+# the conformance suite (../tests/conformance, independent of stage0) and the
+# stage0-only eval-consts self-test
+RUNTESTS = sh ../tests/conformance/run.sh
+define run_evalconsts
+	@for t in tests/evalconsts/*.w; do $(1) eval-consts $$t > $(BUILD)/evalconsts.out 2>&1 && cmp -s $(BUILD)/evalconsts.out $${t%.w}.stdout || { echo "FAIL eval-consts $$t"; diff $${t%.w}.stdout $(BUILD)/evalconsts.out | head -20; exit 1; }; done; echo "eval-consts tests passed"
+endef
 # std modules with test blocks, run by `w test`
 STDTESTS = mem list map pool
 define run_std_tests
@@ -75,6 +79,7 @@ test: $(BUILD)/w $(BUILD)/u64_test $(BUILD)/fltfmt_test $(BUILD)/runner $(BUILD)
 	mkdir -p $(BUILD)/tests
 	$(BUILD)/runner $(BUILD)/w $(BUILD)/tests $(TESTS)
 	$(RUNTESTS) $(BUILD)/w
+	$(call run_evalconsts,$(BUILD)/w)
 	sh tests/instr_check.sh $(BUILD)/w $(BUILD)/trace_check $(CURDIR)/$(BUILD)/instr
 	$(call run_std_tests,$(BUILD)/w)
 
@@ -84,6 +89,7 @@ test-asan: $(BUILD)/w-asan $(BUILD)/u64_test $(BUILD)/fltfmt_test_san $(BUILD)/r
 	mkdir -p $(BUILD)/tests
 	$(BUILD)/runner $(BUILD)/w-asan $(BUILD)/tests $(TESTS)
 	$(RUNTESTS) $(BUILD)/w-asan
+	$(call run_evalconsts,$(BUILD)/w-asan)
 	sh tests/instr_check.sh $(BUILD)/w-asan $(BUILD)/trace_check $(CURDIR)/$(BUILD)/instr
 	$(call run_std_tests,$(BUILD)/w-asan)
 
@@ -91,6 +97,7 @@ test-emul: $(BUILD)/w-emul $(BUILD)/runner $(BUILD)/trace_check
 	mkdir -p $(BUILD)/tests
 	$(BUILD)/runner $(BUILD)/w-emul $(BUILD)/tests $(TESTS)
 	$(RUNTESTS) $(BUILD)/w-emul
+	$(call run_evalconsts,$(BUILD)/w-emul)
 	sh tests/instr_check.sh $(BUILD)/w-emul $(BUILD)/trace_check $(CURDIR)/$(BUILD)/instr
 	$(call run_std_tests,$(BUILD)/w-emul)
 

@@ -1,2 +1,0 @@
-trap: poison: call of a poison function
-  at trap_poison_fn.w:6:12 in main.main

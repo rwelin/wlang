@@ -1,0 +1,2 @@
+trap: cast: 55296 is not a Unicode scalar value
+  at cast_rune.w:5:10 in main.main

@@ -1,0 +1,4 @@
+trap: requires: precondition failed
+  at requires_called_from.w:3:26 in main.g
+  condition: x != 3
+  called from requires_called_from.w:4:19

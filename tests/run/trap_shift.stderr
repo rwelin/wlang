@@ -1,2 +1,0 @@
-trap: shift: shift count 32 is out of range for u32
-  at trap_shift.w:4:24 in main.main

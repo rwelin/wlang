@@ -1,2 +1,0 @@
-trap: overflow: result of * does not fit in i16
-  at trap_overflow_mul.w:3:12 in main.main

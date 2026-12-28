@@ -1,2 +1,0 @@
-trap: stale: reference expects generation 1, heap header has generation 2
-  at trap_arena_reset.w:18:12 in main.main

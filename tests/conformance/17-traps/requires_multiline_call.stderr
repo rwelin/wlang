@@ -1,0 +1,4 @@
+trap: requires: precondition failed
+  at requires_multiline_call.w:4:14 in main.f
+  condition: x > 0
+  called from requires_multiline_call.w:10:12

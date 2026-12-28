@@ -1,0 +1,2 @@
+trap: poison: access through a poison reference
+  at poison_use.w:10:12 in main.main

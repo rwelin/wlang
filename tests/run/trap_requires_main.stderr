@@ -1,3 +1,0 @@
-trap: requires: precondition failed
-  at trap_requires_main.w:2:14 in main.main
-  condition: len(sys.args) > 5

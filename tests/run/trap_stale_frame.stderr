@@ -1,2 +1,0 @@
-trap: stale: reference expects generation 1, frame header has generation 2 (the local's frame has ended)
-  at trap_stale_frame.w:7:12 in main.main

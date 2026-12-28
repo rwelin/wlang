@@ -1,3 +1,0 @@
-trap: division: division by zero
-  at instr_on_trap.w:7:23 in main.main
-zone z 1

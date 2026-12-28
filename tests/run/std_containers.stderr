@@ -1,4 +1,0 @@
-trap: requires: precondition failed
-  at std/pool/pool.w:92:14 in std/pool.get(main.Tree)
-  condition: valid(p, h)
-  called from std_containers.w:69:10

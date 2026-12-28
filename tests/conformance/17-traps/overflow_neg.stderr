@@ -1,0 +1,2 @@
+trap: overflow: result of unary - does not fit in i8
+  at overflow_neg.w:5:10 in main.main

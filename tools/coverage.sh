@@ -1,0 +1,143 @@
+#!/bin/sh
+# Conformance coverage report.
+#
+#   tools/coverage.sh [-v] [suite-dir]
+#
+# Cross-references the rule identifiers that conformance tests declare
+# (their "rules:" headers, tests/conformance/README.md) with the identifiers
+# of the specification (tools/rule_ids.sh), and the diagnostic codes that
+# compile-error tests expect (.diag files) with the codes of spec Appendix C.
+#
+# Prints, per spec section: rules, [later] rules, untestable rules
+# (tests/conformance/untestable.txt), covered and uncovered [v0] rules; then
+# the uncovered [v0] identifiers and the [v0] codes no test expects.
+# -v also lists uncovered [later] rules.
+#
+# Exit status 1 if a test names an identifier the specification does not
+# have, if untestable.txt lists an unknown identifier, or if a .diag file
+# holds a code Appendix C does not define; otherwise 0 (coverage itself is
+# informational).
+set -eu
+verbose=0
+if [ "${1:-}" = -v ]; then verbose=1; shift; fi
+root=$(cd "$(dirname "$0")/.." && pwd)
+suite=${1:-$root/tests/conformance}
+spec=$root/docs/spec.md
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/wcov.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+
+sh "$root/tools/rule_ids.sh" "$spec" > "$tmp/ids"
+
+# [v0]/[later] status of every identifier: a rule is [later] if its section
+# heading (or an enclosing one) is tagged [later], or if its own text
+# starts with [later].
+awk '
+/^```/ { code = !code; next }
+code { next }
+/^#+ / {
+    lvl = index($0, " ") - 1
+    tag[lvl] = ($0 ~ /\[later\]/) ? "later" : (($0 ~ /\[v0\]/) ? "v0" : "")
+    for (k = lvl + 1; k < 8; k++) tag[k] = ""
+    st = "v0"
+    for (k = 1; k <= lvl; k++) if (tag[k] != "") st = tag[k]
+    next
+}
+{
+    line = $0
+    while (match(line, /\[[a-z][a-z0-9_]*(\.[a-z0-9_]+)+\]/)) {
+        id = substr(line, RSTART + 1, RLENGTH - 2)
+        rest = substr(line, RSTART + RLENGTH)
+        s = st
+        pre = substr(line, 1, RSTART - 1)
+        if (rest ~ /^ *\[later\]/ || pre ~ /\[later\]/) s = "later"
+        print id "\t" s
+        line = rest
+    }
+}' "$spec" > "$tmp/status"
+
+# identifiers declared by tests: "// rules:" lines of the header of each
+# S/NAME.w, and "rules:" lines of S/NAME.meta
+for f in "$suite"/*/*.w "$suite"/*/*.meta; do
+    [ -f "$f" ] || continue
+    awk -v f="${f#$suite/}" '
+        FILENAME ~ /\.w$/ && !/^\/\// { exit }
+        { s = $0; sub(/^\/\/[ \t]*/, "", s)
+          if (index(s, "rules:") == 1) { n = split(substr(s, 7), a, /[ \t]+/); for (i = 1; i <= n; i++) if (a[i] != "") print a[i] "\t" f } }' "$f"
+done | sort > "$tmp/declared"
+
+cut -f2 "$tmp/ids" | sort > "$tmp/known"
+status=0
+cut -f1 "$tmp/declared" | sort -u > "$tmp/used"
+if [ -n "$(comm -23 "$tmp/used" "$tmp/known")" ]; then
+    echo "error: tests name identifiers that are not in the specification:"
+    comm -23 "$tmp/used" "$tmp/known" | while read -r id; do
+        printf '  %s  (%s)\n' "$id" "$(awk -v id="$id" '$1 == id { print $2 }' "$tmp/declared" | tr '\n' ' ')"
+    done
+    status=1
+fi
+
+unt=$suite/untestable.txt
+: > "$tmp/untestable"
+if [ -f "$unt" ]; then
+    grep -v '^[[:space:]]*#' "$unt" | awk 'NF { print $1 }' | sort > "$tmp/untestable"
+    bad=$(comm -23 "$tmp/untestable" "$tmp/known")
+    if [ -n "$bad" ]; then
+        echo "error: untestable.txt lists unknown identifiers:"; echo "$bad" | sed 's/^/  /'
+        status=1
+    fi
+    both=$(comm -12 "$tmp/untestable" "$tmp/used")
+    [ -n "$both" ] && { echo "note: listed as untestable but covered by a test:"; echo "$both" | sed 's/^/  /'; }
+fi
+
+# per-section table
+awk -F'\t' '
+FILENAME == ARGV[1] { st[$1] = $2; next }
+FILENAME == ARGV[2] { used[$1] = 1; next }
+FILENAME == ARGV[3] { unt[$1] = 1; next }
+{
+    sec = $1; id = $2
+    if (!(sec in seen)) { seen[sec] = 1; order[++ns] = sec }
+    tot[sec]++
+    if (st[id] == "later") { lat[sec]++; if (used[id]) latc[sec]++; next }
+    v0[sec]++
+    if (used[id]) cov[sec]++
+    else if (unt[id]) un[sec]++
+    else { miss[sec]++; missing = missing "  " sec "\t" id "\n" }
+}
+END {
+    printf "%-8s %5s %5s %5s %5s %5s %7s\n", "section", "rules", "later", "untst", "cover", "miss", "v0 cov"
+    for (i = 1; i <= ns; i++) {
+        s = order[i]
+        t = v0[s] - un[s]
+        printf "%-8s %5d %5d %5d %5d %5d %6s\n", s, tot[s], lat[s], un[s], cov[s], miss[s], t ? sprintf("%5.1f%%", 100 * cov[s] / t) : "-"
+        T += tot[s]; L += lat[s]; U += un[s]; C += cov[s]; M += miss[s]; LC += latc[s]
+    }
+    printf "%-8s %5d %5d %5d %5d %5d %6.1f%%\n", "total", T, L, U, C, M, (T - L - U) ? 100 * C / (T - L - U) : 0
+    printf "\n[v0] rules: %d; untestable: %d; testable: %d; covered: %d (%.1f%%); [later] rules covered: %d of %d\n",
+        T - L, U, T - L - U, C, (T - L - U) ? 100 * C / (T - L - U) : 0, LC, L
+    if (missing != "") printf "\nuncovered [v0] rules:\n%s", missing
+}' "$tmp/status" "$tmp/used" "$tmp/untestable" "$tmp/ids"
+
+if [ $verbose = 1 ]; then
+    echo; echo "uncovered [later] rules:"
+    awk -F'\t' 'FILENAME == ARGV[1] { used[$1] = 1; next } $2 == "later" && !used[$1] { print "  " $1 }' "$tmp/used" "$tmp/status"
+fi
+
+# diagnostic codes: Appendix C rows "| E0123 | condition |...", [later] if
+# the condition says so
+awk '/^## Appendix C/ { on = 1; next } /^## Appendix D/ { on = 0 } on && /^\| E[0-9][0-9][0-9][0-9] \|/ {
+    split($0, c, "|"); code = c[2]; gsub(/ /, "", code); print code "\t" ((c[3] ~ /\[later\]/) ? "later" : "v0") }' "$spec" | sort > "$tmp/codes"
+cat "$suite"/*/*.diag 2>/dev/null | awk '{ print $NF }' | sort -u > "$tmp/usedcodes"
+cut -f1 "$tmp/codes" > "$tmp/allcodes"
+badc=$(comm -23 "$tmp/usedcodes" "$tmp/allcodes")
+if [ -n "$badc" ]; then
+    echo "error: .diag files expect codes that Appendix C does not define:"; echo "$badc" | sed 's/^/  /'
+    status=1
+fi
+awk -F'\t' 'FILENAME == ARGV[1] { u[$1] = 1; next }
+    { if ($2 == "later") { L++; if (u[$1]) LC++; next } V++; if (u[$1]) C++; else miss = miss " " $1 }
+    END { printf "\ndiagnostic codes: [v0] %d, expected by some test %d (%.1f%%); [later] %d, tested %d\n", V, C, V ? 100 * C / V : 0, L, LC
+          if (miss != "") print "[v0] codes no test expects:" miss }' "$tmp/usedcodes" "$tmp/codes"
+nt=$(ls -d "$suite"/*/*.w "$suite"/*/*.meta 2>/dev/null | wc -l)
+echo "tests: $nt"
+exit $status
