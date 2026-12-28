@@ -397,3 +397,31 @@ a.w:1:1: error: 'main' must have type 'fn(*std/core.System) -> i64' (declare it 
 main :: 3
 ---
 a.w:1:1: error: 'main' must have type 'fn(*std/core.System) -> i64' (declare it as 'main :: fn(sys: *System) -> int'), not 'i64'
+
+=== cerr generic_requires_at_call_site
+Grid :: fn($W: int) -> type
+    requires W > 0
+{
+    return struct { c: [W]u8 }
+}
+f :: fn() { g: Grid(0) }
+---
+a.w:6:16: error: the call to 'Grid' does not satisfy its requirement 'W > 0' (with W = 0)
+
+=== cerr generic_infer_mismatch
+elems :: fn(xs: []$T) -> int { return len(xs) }
+f :: fn() -> int { return elems(5) }
+---
+a.w:2:33: error: argument 1 of the call to 'elems' has type 'i64', which does not match its parameter type
+
+=== cerr ct_trap_is_compile_error
+f :: fn(x: int) -> int { return 10 / x }
+X :: f(0)
+---
+a.w:2:6: error: compile-time trap: division: division by zero
+
+=== cerr requires_constant_argument
+f :: fn(x: int) -> int requires x > 0 { return x }
+g :: fn() -> int { return f(0) }
+---
+a.w:2:27: error: this call to 'f' violates its requirement 'x > 0' (spec 9.5: the arguments are known at compile time)
