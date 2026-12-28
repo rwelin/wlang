@@ -19,7 +19,8 @@ BUILD    = build
 SRCS = src/base.c src/arena.c src/intern.c src/u64.c src/token.c src/file.c \
        src/diag.c src/lexer.c src/ast.c src/parser.c src/osdir.c src/types.c \
        src/value.c src/load.c src/check.c src/check_type.c src/check_expr.c \
-       src/check_call.c src/check_stmt.c src/check_decl.c src/purity.c \
+       src/check_call.c src/check_stmt.c src/check_decl.c src/check_ct.c \
+       src/check_generic.c src/purity.c \
        src/dump.c src/ir.c src/lower.c src/interp.c src/host.c src/main.c
 LIBS = -lm
 HDRS = $(wildcard src/*.h)

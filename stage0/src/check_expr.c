@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "checkint.h"
+#include "ir.h"
 
 /* ---- small helpers ---- */
 
@@ -1365,10 +1366,32 @@ U32 expr(U32 n, U32 want)
         return check_literal(n, want);
     case N_FOREIGN:
         return check_foreign(n);
-    case N_RUN:
-        ct_hook_call(n, "'#run'");
-        return 0;
+    case N_RUN: {
+        int saved = ck.const_ctx;
+        U32 v = 0;
+        ck.const_ctx = 1;
+        t = expr(nd->a, want);
+        ck.const_ctx = saved;
+        if (TKIND(t) == TY_TUPLE)
+            cerr_node(n, "'#run' of a call with several results is not supported");
+        if (t != TID_VOID && t != TID_TYPE && const_type_bad(t, 0))
+            cerr_node(n, "a '#run' result of type '%s' cannot cross into the program (it contains pointers, slices, 'any' or 'rawptr')",
+                      type_str(t));
+        if (t == TID_VOID)
+            (void)ct_run(ir_thunk(ck.file, ck.ann, nd->a, TID_VOID), TID_VOID, nd->a, "'#run'");
+        else
+            v = ct_value(nd->a, t);
+        ann_set(n, t, v);
+        return t;
+    }
     case N_POLY:
+        if (ck.gmode) {
+            U32 s = gscope_find(TOKNAME(nd->a));
+            if (s) {
+                ann_set(n, prog.syms[s].type, prog.syms[s].val);
+                return prog.syms[s].type;
+            }
+        }
         cerr_node(n, "'$%s' is only allowed in the type of a parameter of a generic function", nm(TOKNAME(nd->a)));
         return 0;
     case N_IMPORT:

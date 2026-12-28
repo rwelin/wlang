@@ -194,6 +194,8 @@ typedef struct IrModule {
     U32 *tname, *tname_len;
     U32 ntid;
     int audits;         /* build mode: audits enabled (spec 20) */
+    int ct;             /* compile-time module (made before checking): type
+                         * ids are provisional (the type index), see IR_TID */
     U32 intrin_of_func_valid;
 } IrModule;
 
@@ -220,8 +222,17 @@ U32 ir_align(U32 t);
 int ir_opt_niche(U32 opt);      /* 1: niche; 2: niche on len (slices, strings) */
 U32 ir_union_payload_off(U32 u);
 
-/* Initialises the module after a successful check_program. */
+/* Runtime type id of type t (spec 12.5).  In the compile-time module the
+ * ids are not assigned yet and the type index stands in for them. */
+#define IR_TID(t) (irm.ct ? (U32)(t) : TYPE(t)->typeid)
+
+/* Initialises the module after a successful check_program, or (ct) the
+ * compile-time module before checking. */
 void ir_init(int audits);
+void ir_init_ct(void);
+/* Forgets the IR functions of checker Funcs >= from that were discarded
+ * (an aborted checker job): non-instantiations, or past prog.nfuncs. */
+void ir_forget_funcs(U32 from);
 void ir_free(void);
 /* IR function of a checked function (created on first use, not lowered). */
 U32 ir_func_of(U32 func);
@@ -234,7 +245,12 @@ int ir_lower(U32 f, U32 *need);
  * returns its value (converted to `type` if the node carries an implicit
  * conversion).  The expression may only refer to constants, functions and
  * builtins (no locals). */
-U32 ir_thunk(U32 file, U32 node, U32 type);
+U32 ir_thunk(U32 file, U32 ann, U32 node, U32 type);
+/* A thunk that evaluates requires clause `clause` (an N_CONTRACT) of Func
+ * func with its parameters bound to constant values args[i] (0 for a
+ * parameter the clause does not use); a variadic parameter is bound to a
+ * slice of length varlen whose elements are unavailable.  Returns bool. */
+U32 ir_clause_thunk(U32 func, U32 clause, const U32 *args, U32 varlen);
 /* Lowers every checked function (root module only unless all_modules). */
 void ir_lower_all(int all_modules);
 /* Readable dump (w dump-ir). */

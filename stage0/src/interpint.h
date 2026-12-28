@@ -128,6 +128,7 @@ struct Interp {
     U32 cur_site;       /* site of the host call in progress */
     /* steps (compile time) */
     unsigned long steps, max_steps;
+    int ct;             /* compile-time interpreter: reports the call stack */
     /* host */
     U32 host_next;      /* bump pointer in the host segment */
     U32 owner;          /* allocator instance for leak checks */

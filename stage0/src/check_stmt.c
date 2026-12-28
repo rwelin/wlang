@@ -25,6 +25,7 @@ U32 new_func(U32 n, U32 sym, U32 type)
     fu->type = type;
     fu->module = ck.module;
     fu->parent = ck.fn ? ck.fn->func : 0;
+    fu->ann = ck.ann;
     if (ND(n).kind == N_FN) {
         U32 cl = XL(ND(n).c);
         if (ND(n).flags & FN_UNSAFE) {
@@ -87,10 +88,15 @@ U32 check_fn_body(U32 func)
             ann_set(p, prog.syms[s].type, 0);
         }
     } else {
-        U32 params = ND(n).a, pl = TYPE(ft)->a, cl = XL(ND(n).c), rl = TYPE(ft)->b;
+        U32 params = ND(n).a, pl = TYPE(ft)->a, cl = XL(ND(n).c), rl = TYPE(ft)->b, np = 0;
         body = XL(ND(n).c + 1);
         for (i = 0; i < LLEN(params); i++) {
-            U32 p = LAT(params, i), pt = LIST_AT(pl, i), s;
+            U32 p = LAT(params, i), pt, s;
+            if ((fu->flags & FN_F_INST) && (ND(p).flags & PARAM_POLY)) {
+                ANN_KIND(p) = RK_CTPARAM;   /* bound by inst_bind_args */
+                continue;
+            }
+            pt = LIST_AT(pl, np++);
             if (ND(p).flags & PARAM_VARIADIC)
                 pt = type_slice(pt);
             s = sym_new(SK_PARAM, TOKNAME(ND(p).a), ND(p).a, p, pt);
@@ -672,6 +678,8 @@ static int check_switch(U32 n)
                 expr_to(e, t, "a case value");
                 ck.const_ctx = saved;
                 v = ANN_VAL(e);
+                if (!v)
+                    v = ct_value(e, t);
                 if (!v || VAL_IS_TYPE(v))
                     cerr_node(e, "a case value must be known at compile time");
                 for (k = mark; k < ck.nscratch; k++) {

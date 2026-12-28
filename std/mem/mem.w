@@ -1,32 +1,91 @@
-// std/mem (spec §18.4). The generic functions are STAGE-0 STUBS until generics are instantiated (stage 3b).
+// std/mem (spec §18.4).
 core :: import "std/core"
 raw :: import "std/raw"
 
 pub OutOfMemory :: core.OutOfMemory
 
-pub new :: fn(a: *Allocator, v: $T) -> (*T, Error) { panic("std stub: mem.new") }
+// Bytes for n values of T; OutOfMemory if that overflows.
+bytes_for :: fn(n: int, size: int) -> (int, Error) {
+    total, fits := mul_checked(n, size)
+    if !fits { return 0, OutOfMemory }
+    return total, ok
+}
+
+pub new :: fn(a: *Allocator, v: $T) -> (*T, Error) {
+    unsafe {
+        b, err := a.alloc(a.data, size_of(T), align_of(T))
+        if err != ok { return _, err }
+        p := raw.make_ptr(T, b)
+        p.* = v
+        return p, ok
+    }
+}
+
 pub make :: fn($T: type, a: *Allocator, n: int) -> ([]T, Error)
     requires n >= 0
     requires is_zeroable(T)
 {
-    panic("std stub: mem.make")
+    if n == 0 { return []T.{}, ok }
+    size, serr := bytes_for(n, size_of(T))
+    if serr != ok { return _, serr }
+    unsafe {
+        b, err := a.alloc(a.data, size, align_of(T))
+        if err != ok { return _, err }
+        raw.fill(b.addr, 0, size)
+        return raw.make_slice(T, b, n), ok
+    }
 }
+
 pub make_fill :: fn(a: *Allocator, n: int, v: $T) -> ([]T, Error)
     requires n >= 0
 {
-    panic("std stub: mem.make_fill")
+    if n == 0 { return []T.{}, ok }
+    size, serr := bytes_for(n, size_of(T))
+    if serr != ok { return _, serr }
+    s: []T = []T.{}
+    unsafe {
+        b, err := a.alloc(a.data, size, align_of(T))
+        if err != ok { return _, err }
+        s = raw.make_slice(T, b, n)
+        for i in 0..n { raw.store(raw.offset(b.addr, i * size_of(T)), v) }
+    }
+    return s, ok
 }
+
+// A new allocation of length n: copies s, fills the rest, frees s on success.
 pub grow :: fn(a: *Allocator, s: []$T, n: int, fill: T) -> ([]T, Error)
     requires n >= len(s)
 {
-    panic("std stub: mem.grow")
+    if n == 0 { return []T.{}, ok }
+    size, serr := bytes_for(n, size_of(T))
+    if serr != ok { return _, serr }
+    r: []T = []T.{}
+    unsafe {
+        b, err := a.alloc(a.data, size, align_of(T))
+        if err != ok { return _, err }
+        k := len(s)
+        if k > 0 { raw.copy(b.addr, raw.slice_block(s).addr, k * size_of(T)) }
+        for i in k..n { raw.store(raw.offset(b.addr, i * size_of(T)), fill) }
+        r = raw.make_slice(T, b, n)
+        if k > 0 { a.free(a.data, raw.slice_block(s)) }
+    }
+    return r, ok
 }
-pub free       :: fn(a: *Allocator, p: *$T) { panic("std stub: mem.free") }
-pub free_slice :: fn(a: *Allocator, s: []$T) { panic("std stub: mem.free_slice") }
+
+pub free :: fn(a: *Allocator, p: *$T) {
+    unsafe { a.free(a.data, raw.block_of(p)) }
+}
+
+// s must start its allocation; an empty s is a no-op.
+pub free_slice :: fn(a: *Allocator, s: []$T) {
+    if len(s) == 0 { return }
+    unsafe { a.free(a.data, raw.slice_block(s)) }
+}
+
 pub copy :: fn(dst: []$T, src: []T)
     requires len(dst) >= len(src)
 {
-    panic("std stub: mem.copy")
+    for i in 0..len(src) { dst[i] = src[i] }
 }
 
 // An arena hands out interior blocks of chunks obtained from its parent;

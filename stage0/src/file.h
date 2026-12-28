@@ -42,6 +42,7 @@ typedef struct File {
      * by the checker, 0 before. */
     U32 *ann_type, *ann_val, *ann_ref;
     U8 *ann_kind, *ann_conv;
+    U32 ann;          /* id of the base annotation set (check.h) */
     int broken;       /* lexing or parsing failed */
     U32 id;           /* position in the program's file list (sorts diagnostics) */
 } File;

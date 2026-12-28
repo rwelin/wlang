@@ -6,7 +6,7 @@
 
 /* Spec 6.2: a constant's type may not contain a pointer, slice, any or
  * rawptr (string is allowed). */
-static int const_type_bad(U32 t, int depth)
+int const_type_bad(U32 t, int depth)
 {
     Type *ty = TYPE(t);
     U32 i;
@@ -53,13 +53,15 @@ static void const_value(U32 sym, U32 tnode, U32 v, U32 *type, U32 *val)
         x = ANN_VAL(v);
     }
     ck.const_ctx = saved;
-    if (!x)
-        cerr_node(v, "the value of constant '%s' is not known at compile time", nm(prog.syms[sym].name));
+    if (t == TID_VOID)
+        cerr_node(v, "the initialiser of constant '%s' does not produce a value", nm(prog.syms[sym].name));
     if (t != TID_TYPE)
         require_complete(type_base(t), v);
     if (const_type_bad(t, 0))
         cerr_node(v, "constant '%s' cannot have type '%s' (constants cannot contain pointers, slices, 'any' or 'rawptr')",
                   nm(prog.syms[sym].name), type_str(t));
+    if (!x)
+        x = ct_value(v, t);
     *type = t;
     *val = x;
 }
@@ -207,5 +209,6 @@ void run_test(U32 s)
     sy->type = t;
     sy->func = func;
     ck.jobs[ck.job].func = func;
+    prog.funcs[func].job = ck.job;
     check_fn_body(func);
 }

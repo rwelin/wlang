@@ -5,6 +5,7 @@
 #include <string.h>
 #include <stdarg.h>
 #include "checkint.h"
+#include "ir.h"
 
 Checker ck;
 
@@ -50,11 +51,6 @@ void silent_abort(void)
     longjmp(ck.jb, JR_SILENT);
 }
 
-void ct_hook_call(U32 node, const char *what)
-{
-    cerr_node(node, "%s requires compile-time execution (not yet implemented)", what);
-}
-
 const char *nm(U32 name)
 {
     return intern_str(&prog.ctx.names, name).p;
@@ -80,10 +76,17 @@ U32 sym_new(int kind, U32 name, U32 tok, U32 node, U32 type)
     return s;
 }
 
+void suspend_job(U32 j)
+{
+    if (!j || ck.jobs[j].state == JS_ERROR)
+        silent_abort();
+    ck.wait_job = j;
+    longjmp(ck.jb, JR_SUSPEND);
+}
+
 void suspend_on(U32 sym)
 {
-    ck.wait_sym = sym;
-    longjmp(ck.jb, JR_SUSPEND);
+    suspend_job(prog.syms[sym].job);
 }
 
 void need_sym(U32 s, U32 use_node)
@@ -111,7 +114,11 @@ void need_sym(U32 s, U32 use_node)
 
 U32 lookup(U32 name)
 {
-    U32 s = name < prog.univ_cap ? ck.bind[name] : 0;
+    U32 s;
+    if (ck.gmode)
+        s = gscope_find(name);
+    else
+        s = name < prog.univ_cap ? ck.bind[name] : 0;
     if (s)
         return s;
     s = mod_lookup(ck.module, name);
@@ -197,8 +204,46 @@ void push_scratch(U32 v)
 
 void ann_set(U32 n, U32 type, U32 val)
 {
-    ck.f->ann_type[n] = type;
-    ck.f->ann_val[n] = val;
+    ANN_TYPE(n) = type;
+    ANN_VAL(n) = val;
+}
+
+/* ---- annotation sets ---- */
+
+U32 ann_new(U32 file, U32 lo, U32 n)
+{
+    AnnSet *a;
+    if (prog.nanns == prog.capanns)
+        prog.anns = (AnnSet *)grow_array(prog.anns, &prog.capanns, prog.nanns + 1, sizeof(AnnSet));
+    a = &prog.anns[prog.nanns];
+    a->file = file;
+    a->lo = lo;
+    a->n = n ? n : 1;
+    a->type = (U32 *)xmalloc(a->n * 3 * sizeof(U32));
+    a->val = a->type + a->n;
+    a->ref = a->val + a->n;
+    a->kind = (U8 *)xmalloc(a->n * 2);
+    a->conv = a->kind + a->n;
+    memset(a->type, 0, a->n * 3 * sizeof(U32));
+    memset(a->kind, 0, a->n * 2);
+    return prog.nanns++;
+}
+
+void ann_enter(U32 ann)
+{
+    AnnSet *a = &prog.anns[ann];
+    ck.ann = ann;
+    ck.alo = a->lo;
+    ck.at = a->type;
+    ck.av = a->val;
+    ck.ar = a->ref;
+    ck.ak = a->kind;
+    ck.ac = a->conv;
+}
+
+U32 fn_first_node(U32 fnode)
+{
+    return XL(ND(fnode).c + 2);
 }
 
 void sym_canonical(U32 s, Buf *out)
@@ -211,7 +256,14 @@ void sym_canonical(U32 s, Buf *out)
 static void name_hook(U32 t, Buf *out)
 {
     Type *ty = TYPE(t);
-    if (ty->sym) {
+    if (ty->name_inst) {
+        inst_name(ty->name_inst, out);
+    } else if (ty->inst && ty->sym) {
+        /* a named type of a generic body: per instantiation */
+        inst_name(ty->inst, out);
+        buf_putc(out, '.');
+        buf_puts(out, nm(prog.syms[ty->sym].name));
+    } else if (ty->sym) {
         sym_canonical(ty->sym, out);
     } else {
         File *f = prog.files[ty->file];
@@ -220,7 +272,10 @@ static void name_hook(U32 t, Buf *out)
         static const char *const kinds[] = { "struct", "enum", "union", "distinct" };
         int k = ty->kind == TY_STRUCT ? 0 : ty->kind == TY_ENUM ? 1 : ty->kind == TY_UNION ? 2 : 3;
         file_linecol(f, f->toks[f->ast.nodes[ty->node].tok].off, &line, &col);
-        buf_puts(out, module_display(ty->module));
+        if (ty->inst)
+            inst_name(ty->inst, out);
+        else
+            buf_puts(out, module_display(ty->module));
         buf_puts(out, ".<");
         buf_puts(out, kinds[k]);
         buf_putc(out, ' ');
@@ -235,7 +290,7 @@ static void name_hook(U32 t, Buf *out)
 
 /* ---- jobs ---- */
 
-void job_add(int kind, U32 sym, U32 func, U32 file, U32 node)
+U32 job_add(int kind, U32 sym, U32 func, U32 file, U32 node)
 {
     Job *j;
     U32 id;
@@ -250,11 +305,14 @@ void job_add(int kind, U32 sym, U32 func, U32 file, U32 node)
     j->file = file;
     j->node = node;
     j->state = JS_QUEUED;
-    if (sym && kind != JOB_BODY)
+    if (sym && kind != JOB_BODY && kind != JOB_INST)
         prog.syms[sym].job = id;
+    if (func)
+        prog.funcs[func].job = id;
     if (ck.qtail == ck.capqueue)
         ck.queue = (U32 *)grow_array(ck.queue, &ck.capqueue, ck.qtail + 1, sizeof(U32));
     ck.queue[ck.qtail++] = id;
+    return id;
 }
 
 static void enqueue(U32 j)
@@ -286,6 +344,7 @@ static void enter_file(U32 file)
     ck.nodes = f->ast.nodes;
     ck.toks = f->toks;
     ck.module = prog.file_module[file];
+    ann_enter(f->ann);
 }
 
 static void do_job(U32 j)
@@ -301,6 +360,21 @@ static void do_job(U32 j)
     case JOB_TEST:
         run_test(job->sym);
         break;
+    case JOB_INST:
+        run_inst(job->inst);
+        break;
+    }
+}
+
+/* Marks the functions [from, to) created by an aborted job unusable. */
+static void kill_funcs(U32 from, U32 to)
+{
+    U32 i;
+    for (i = from; i < to; i++) {
+        if (prog.funcs[i].flags & FN_F_INST)
+            continue;
+        prog.funcs[i].flags = FN_F_DEAD;
+        prog.funcs[i].job = 0;
     }
 }
 
@@ -318,56 +392,75 @@ static void run_job(U32 j)
     ck.pure = PURE_NONE;
     ck.in_ensures = ck.in_old = 0;
     ck.const_ctx = 0;
-    ck.ct_node = 0;
+    ck.inst = 0;
+    ck.gmode = 0;
+    ck.ngs = ck.gbase = ck.gtop = 0;
     ck.npending = 0;
     ck.nloops = 0;
     ck.nscratch = 0;
+    ck.keep_funcs = ck.keep_vals = ck.keep_vlist = ck.keep_strs = 0;
     ck.jobs[j].state = JS_RUNNING;
-    if (ck.jobs[j].kind != JOB_BODY && sym)
+    if (ck.jobs[j].kind != JOB_BODY && ck.jobs[j].kind != JOB_INST && sym)
         prog.syms[sym].state = SS_RUNNING;
 
     r = setjmp(ck.jb);
     if (r == 0) {
         do_job(j);
         scope_reset();
+        ck.inst = 0;
         job = &ck.jobs[j];
         job->state = JS_DONE;
-        if (job->kind != JOB_BODY && sym)
+        if (job->kind != JOB_BODY && job->kind != JOB_INST && sym)
             prog.syms[sym].state = SS_DONE;
         for (i = 0; i < ck.npending; i++) {
             Func *fu = &prog.funcs[ck.pending[i]];
-            job_add(JOB_BODY, fu->sym, ck.pending[i], fu->file, fu->node);
+            if (!(fu->flags & FN_F_CHECKED))
+                job_add(JOB_BODY, fu->sym, ck.pending[i], fu->file, fu->node);
         }
         wake_waiters(j);
         return;
     }
     scope_reset();
     busy_reset();
+    generic_reset();
     ck.fn = 0;
+    ck.inst = 0;
+    ck.gmode = 0;
+    ck.ngs = ck.gbase = ck.gtop = 0;
     ck.nloops = 0;
-    /* drop partial effects */
+    /* drop partial effects (but keep persistent instantiations) */
     prog.nsyms = nsyms0;
-    vt.n = nvals0;
-    vt.nlist = nvlist0;
-    vt.nstrs = nstrs0;
-    prog.nfuncs = nfuncs0;
+    vt.n = ck.keep_vals > nvals0 ? ck.keep_vals : nvals0;
+    vt.nlist = ck.keep_vlist > nvlist0 ? ck.keep_vlist : nvlist0;
+    vt.nstrs = ck.keep_strs > nstrs0 ? ck.keep_strs : nstrs0;
+    if (ck.keep_funcs > nfuncs0) {
+        kill_funcs(nfuncs0, ck.keep_funcs);
+        kill_funcs(ck.keep_funcs, prog.nfuncs);
+        ir_forget_funcs(nfuncs0);
+        prog.nfuncs = ck.keep_funcs;
+    } else {
+        ir_forget_funcs(nfuncs0);
+        prog.nfuncs = nfuncs0;
+    }
     ck.nedges = nedges0;
     ck.npsites = npsites0;
     prog.npcalls = npcalls0;
     job = &ck.jobs[j];
     if (r == JR_SUSPEND) {
-        U32 target = prog.syms[ck.wait_sym].job;
+        U32 target = ck.wait_job;
         job->state = JS_WAITING;
-        job->wait = ck.wait_sym;
-        if (job->kind != JOB_BODY && sym)
+        job->wait = target;
+        if (job->kind != JOB_BODY && job->kind != JOB_INST && sym)
             prog.syms[sym].state = SS_WAITING;
         job->next_waiter = ck.jobs[target].waiters;
         ck.jobs[target].waiters = j;
         return;
     }
     job->state = JS_ERROR;
-    if (job->kind != JOB_BODY && sym)
+    if (job->kind != JOB_BODY && job->kind != JOB_INST && sym)
         prog.syms[sym].state = SS_ERROR;
+    if (job->kind == JOB_INST)
+        prog.insts[job->inst].state = IS_FAILED;
     if (job->func && job->func < prog.nfuncs)
         prog.funcs[job->func].flags &= ~(U32)FN_F_CHECKED;
     wake_waiters(j);
@@ -380,6 +473,39 @@ static void run_queue(void)
         if (ck.jobs[j].state == JS_QUEUED)
             run_job(j);
     }
+}
+
+/* A name for job j in cycle reports. */
+static void job_label(U32 j, Buf *b)
+{
+    Job *job = &ck.jobs[j];
+    switch (job->kind) {
+    case JOB_INST:
+        inst_name(job->inst, b);
+        break;
+    case JOB_BODY:
+        if (job->func && prog.funcs[job->func].sym) {
+            buf_puts(b, nm(prog.syms[prog.funcs[job->func].sym].name));
+            buf_puts(b, " (body)");
+        } else {
+            buf_puts(b, "a function literal");
+        }
+        break;
+    default:
+        buf_puts(b, nm(prog.syms[job->sym].name));
+    }
+}
+
+static U32 job_pos(U32 j, U32 *off)
+{
+    Job *job = &ck.jobs[j];
+    if (job->kind == JOB_DECL || job->kind == JOB_TEST) {
+        Sym *sy = &prog.syms[job->sym];
+        *off = prog.files[sy->file]->toks[sy->tok].off;
+        return sy->file;
+    }
+    *off = prog.files[job->file]->toks[prog.files[job->file]->ast.nodes[job->node].tok].off;
+    return job->file;
 }
 
 /* Reports cycles among waiting jobs; marks them failed and wakes their
@@ -396,7 +522,7 @@ static int break_cycles(void)
         any = 1;
         while (ck.jobs[k].state == JS_WAITING && stamp[k] != j && stamp[k] == 0) {
             stamp[k] = j;
-            k = prog.syms[ck.jobs[k].wait].job;
+            k = ck.jobs[k].wait;
         }
         if (ck.jobs[k].state != JS_WAITING || stamp[k] != j)
             continue;
@@ -404,31 +530,38 @@ static int break_cycles(void)
         start = k;
         {
             Buf b;
-            U32 x = start, s0 = ck.jobs[start].sym;
-            Sym *sy = &prog.syms[s0];
-            File *f = prog.files[sy->file];
+            U32 x = start, off, fid;
+            int all_decl = 1;
             b.p = 0;
             b.n = b.cap = 0;
             do {
+                if (ck.jobs[x].kind != JOB_DECL)
+                    all_decl = 0;
                 buf_putc(&b, '\'');
-                buf_puts(&b, nm(prog.syms[ck.jobs[x].sym].name));
+                job_label(x, &b);
                 buf_puts(&b, "' -> ");
-                x = prog.syms[ck.jobs[x].wait].job;
+                x = ck.jobs[x].wait;
             } while (x != start);
             buf_putc(&b, '\'');
-            buf_puts(&b, nm(sy->name));
+            job_label(start, &b);
             buf_putc(&b, '\'');
             buf_putc(&b, 0);
-            diag_error(f, f->toks[sy->tok].off, "cycle in the definitions of constants or types: %s", b.p);
+            fid = job_pos(start, &off);
+            diag_error(prog.files[fid], off, all_decl ? "cycle in the definitions of constants or types: %s"
+                                                      : "cycle in compile-time evaluation: %s", b.p);
             buf_free(&b);
             x = start;
             do {
-                U32 nx = prog.syms[ck.jobs[x].wait].job;
+                U32 nx = ck.jobs[x].wait;
                 ck.jobs[x].state = JS_ERROR;
-                prog.syms[ck.jobs[x].sym].state = SS_ERROR;
+                if (ck.jobs[x].kind == JOB_DECL || ck.jobs[x].kind == JOB_TEST)
+                    prog.syms[ck.jobs[x].sym].state = SS_ERROR;
+                if (ck.jobs[x].kind == JOB_INST)
+                    prog.insts[ck.jobs[x].inst].state = IS_FAILED;
+                if (ck.jobs[x].func)
+                    prog.funcs[ck.jobs[x].func].flags &= ~(U32)FN_F_CHECKED;
                 x = nx;
             } while (ck.jobs[x].state == JS_WAITING);
-            x = start;
         }
     }
     /* wake everything that waits on a failed job */
@@ -523,21 +656,24 @@ static void resolve_aliases(void)
 static void alloc_annotations(void)
 {
     U32 i;
+    if (!prog.nanns) {
+        prog.anns = (AnnSet *)grow_array(0, &prog.capanns, prog.nfiles + 16, sizeof(AnnSet));
+        memset(&prog.anns[0], 0, sizeof(AnnSet));
+        prog.nanns = 1;
+    }
     for (i = 1; i < prog.nfiles; i++) {
         File *f = prog.files[i];
-        U32 n = f->ast.nnodes ? f->ast.nnodes : 1;
+        AnnSet *a;
         if (f->broken)
             continue;
-        f->ann_type = (U32 *)xmalloc(n * sizeof(U32));
-        f->ann_val = (U32 *)xmalloc(n * sizeof(U32));
-        f->ann_ref = (U32 *)xmalloc(n * sizeof(U32));
-        f->ann_kind = (U8 *)xmalloc(n);
-        f->ann_conv = (U8 *)xmalloc(n);
-        memset(f->ann_type, 0, n * sizeof(U32));
-        memset(f->ann_val, 0, n * sizeof(U32));
-        memset(f->ann_ref, 0, n * sizeof(U32));
-        memset(f->ann_kind, 0, n);
-        memset(f->ann_conv, 0, n);
+        f->ann = ann_new(i, 0, f->ast.nnodes);
+        a = &prog.anns[f->ann];
+        /* the file's own view of its base set (dump-types, tools) */
+        f->ann_type = a->type;
+        f->ann_val = a->val;
+        f->ann_ref = a->ref;
+        f->ann_kind = a->kind;
+        f->ann_conv = a->conv;
     }
 }
 
@@ -644,25 +780,32 @@ static int cmp_canon(const void *a, const void *b)
     return r;
 }
 
+/* Error declarations are recognised syntactically (spec 10.2: `error "..."`
+ * is the entire initialiser of a module-scope constant), so they are
+ * numbered before checking and compile-time code sees the final ids. */
+static int is_error_decl(U32 s)
+{
+    Sym *sy = &prog.syms[s];
+    File *f;
+    Node *nd;
+    if (sy->kind != SK_CONST || !(sy->flags & SF_GLOBAL) || (sy->flags & SF_UNIVERSE) || !sy->file)
+        return 0;
+    f = prog.files[sy->file];
+    nd = &f->ast.nodes[sy->node];
+    return nd->kind == N_CONST && !nd->b && nd->c && f->ast.nodes[nd->c].kind == N_ERROR_DECL;
+}
+
 static void number_errors(void)
 {
     U32 s, n = 0;
-    for (s = 1; s < prog.nsyms; s++) {
-        Sym *sy = &prog.syms[s];
-        if (sy->kind == SK_CONST && sy->state == SS_DONE && (sy->flags & SF_GLOBAL) &&
-            !(sy->flags & SF_UNIVERSE) && sy->val && !VAL_IS_TYPE(sy->val) &&
-            VAL(sy->val)->kind == VK_ERROR && VAL(sy->val)->u.r.a == s)
+    for (s = 1; s < prog.nsyms; s++)
+        if (is_error_decl(s))
             n++;
-    }
     prog.error_syms = (U32 *)xmalloc((n + 1) * sizeof(U32));
     prog.nerrors = 0;
-    for (s = 1; s < prog.nsyms; s++) {
-        Sym *sy = &prog.syms[s];
-        if (sy->kind == SK_CONST && sy->state == SS_DONE && (sy->flags & SF_GLOBAL) &&
-            !(sy->flags & SF_UNIVERSE) && sy->val && !VAL_IS_TYPE(sy->val) &&
-            VAL(sy->val)->kind == VK_ERROR && VAL(sy->val)->u.r.a == s)
+    for (s = 1; s < prog.nsyms; s++)
+        if (is_error_decl(s))
             prog.error_syms[prog.nerrors++] = s;
-    }
     qsort(prog.error_syms, prog.nerrors, sizeof(U32), cmp_canon);
 }
 
@@ -751,6 +894,8 @@ int check_program(const CheckOptions *opt)
             prog.files[sy->file]->ann_ref[sy->node] = s;
     }
     check_test_names();
+    number_errors();
+    ct_init();
 
     /* phase 1: declarations */
     for (s = 1; s < prog.nsyms; s++) {
@@ -776,10 +921,11 @@ int check_program(const CheckOptions *opt)
         if (!break_cycles())
             break;
     }
+    ct_requires_pass();
     purity_solve();
     purity_check_sites();
     check_main(opt);
-    number_errors();
+    ct_free();
     number_types();
     return diag_errors == errs0;
 }
@@ -805,6 +951,17 @@ void check_free(void)
     free(prog.syms);
     free(prog.funcs);
     free(prog.pcalls);
+    for (i = prog.nanns; i > 1; i--) {
+        free(prog.anns[i - 1].type);
+        free(prog.anns[i - 1].kind);
+    }
+    free(prog.anns);
+    free(prog.insts);
+    free(prog.iargs);
+    free(prog.inames);
+    free(prog.itab);
+    free(ck.gsyms);
+    generic_free();
     free(prog.mtab);
     free(prog.univ);
     free(prog.tests);

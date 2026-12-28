@@ -1,4 +1,1 @@
-tests/examples/22_7_bump.w:66:15: error: calling generic function 'new' requires compile-time execution (not yet implemented)
-        p, err := mem.new(&al, 42)
-                  ^
-exit 1
+exit 0

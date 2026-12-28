@@ -1,4 +1,1 @@
-tests/examples/22_5_union_eval.w:31:18: error: calling generic function 'new' requires compile-time execution (not yet implemented)
-        left, err := mem.new(a, Expr.num(x))
-                     ^
-exit 1
+exit 0

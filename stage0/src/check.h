@@ -14,8 +14,14 @@
  *   prog.funcs[f]    every function literal that has a body (module-level,
  *                    local and nested), plus each test block.
  *
- * Checked-AST annotations (per file, parallel to f->ast.nodes, allocated by
- * the checker; see File.ann_*):
+ * Checked-AST annotations live in *annotation sets* (AnnSet, prog.anns).
+ * Each file has a base set covering all its nodes (File.ann_*, set id
+ * File.ann).  Every instantiation of a generic function or type function
+ * (Inst) gets its own set covering just the nodes of the generic N_FN
+ * (first .. node, see ast.h), so the same AST is annotated independently
+ * per instantiation and every instantiation can be lowered at any time.
+ * Func.ann names the set a function's annotations are in.  Accessors
+ * index set->type[n - set->lo] etc.  Annotations (per node n):
  *   ann_type[n]  type of expression node n as it was checked (after untyped
  *                literal typing, before the implicit conversion in
  *                ann_conv).  Type expressions have type TID_TYPE.  Calls
@@ -60,15 +66,19 @@
  *     N_BREAK, N_CONTINUE   ref = the target loop node
  *     N_WHILE, N_FOR ann_conv = LOOP_BROKEN if some break targets the loop
  *     N_UNARY &      the root local of the place is marked SF_BOXED
+ *     N_PARAM        ref = the parameter symbol; in an instantiation a
+ *                    compile-time parameter has kind RK_CTPARAM and ref 0
  *   A local variable whose address is taken anywhere is SF_BOXED (spec
  *   14.6).
  *
  * Functions: Func.sym is the constant naming it (0 for anonymous literals),
  * Func.node its N_FN (or N_TEST), Func.type its function type.  Generic and
- * type functions (with $ parameters or a `type` result) are not checked and
- * have no Func: their symbols carry SF_GENERIC / SF_TYPEFN (stage 3
- * instantiates them).  Calls that need compile-time execution go through the
- * hook in checkint.h (ct_hook_*).
+ * type functions (with $ parameters or a `type` result) have no Func of
+ * their own: their symbols carry SF_GENERIC / SF_TYPEFN, and every
+ * instantiation (Inst, spec 12.1) is a Func with FN_F_INST whose type has
+ * only the runtime parameters (none for a type function, all of whose
+ * parameters are compile-time).  Calls of an instantiation are ordinary
+ * RK_CALL_DIRECT calls of that Func.
  */
 #ifndef W_CHECK_H
 #define W_CHECK_H
@@ -130,6 +140,8 @@ typedef struct Module {
 #define FN_F_IMPURE        4   /* after the purity fixpoint */
 #define FN_F_TEST          8
 #define FN_F_CHECKED      16   /* body checked without errors */
+#define FN_F_INST         32   /* instantiation of a generic or type function */
+#define FN_F_DEAD         64   /* created by an aborted checker job: unused */
 
 enum ImpureReason {
     IMP_NONE, IMP_UNSAFE_FN, IMP_UNSAFE_BLOCK, IMP_PARALLEL, IMP_WRITE,
@@ -147,8 +159,37 @@ typedef struct Func {
     U32 rfile, roff;    /* where the local reason occurs */
     U32 rname;          /* IMP_WRITE: the root name written through, or 0 */
     U32 via;            /* IMP_CALLS: the callee that made it impure */
-    U32 contracts;      /* number of requires clauses (stage 3 hook) */
+    U32 contracts;      /* number of requires clauses */
+    U32 ann;            /* annotation set of its body */
+    U32 job;            /* checker job that checks the body (0: inline) */
+    U32 inst;           /* FN_F_INST: the Inst */
 } Func;
+
+/* An annotation set: annotations of nodes lo .. lo+n-1 of a file. */
+typedef struct AnnSet {
+    U32 file, lo, n;
+    U32 *type, *val, *ref;
+    U8 *kind, *conv;
+} AnnSet;
+
+/* An instantiation (spec 12.1): a generic function or type function
+ * applied to compile-time arguments, cached by (generic, arguments). */
+enum { IS_RUNNING, IS_DONE, IS_FAILED };
+typedef struct Inst {
+    U32 file, node;     /* the generic N_FN */
+    U32 name;           /* its name (interned) */
+    U32 module;
+    U32 sym;            /* the generic's module-scope symbol, or 0 (local) */
+    U32 args, nargs;    /* prog.iargs / prog.inames [args .. args+nargs) */
+    U32 hash, next;     /* cache chain */
+    U32 func;           /* the instance Func */
+    U32 ann;            /* its annotation set */
+    U32 job;
+    U32 result;         /* type function: the resulting type (a type value) */
+    U32 site_file, site_off;   /* first call site */
+    U32 parent;         /* Inst whose body made that call, or 0 */
+    U8 state, typefn, published;
+} Inst;
 
 /* Builtin functions (Appendix A). */
 enum Builtin {
@@ -175,13 +216,15 @@ enum {
     RK_INDEX_ARRAY, RK_INDEX_PTR_ARRAY, RK_INDEX_SLICE, RK_INDEX_STRING,
     RK_FOR_RANGE, RK_FOR_ARRAY, RK_FOR_PTR_ARRAY, RK_FOR_SLICE, RK_FOR_STRING,
     RK_DECLARE,
-    RK_SWITCH_VALUE, RK_SWITCH_UNION, RK_SWITCH_UNION_PTR, RK_SWITCH_ANY
+    RK_SWITCH_VALUE, RK_SWITCH_UNION, RK_SWITCH_UNION_PTR, RK_SWITCH_ANY,
+    RK_CTPARAM
 };
 
 /* A call whose `requires` clauses might be decidable at compile time
  * (spec 9.5 constant-argument clauses): recorded for stage 3. */
 typedef struct PendingCall {
     U32 file, node;     /* the N_CALL */
+    U32 ann;            /* annotation set of the call */
     U32 func;           /* callee */
 } PendingCall;
 
@@ -198,6 +241,14 @@ typedef struct Prog {
     U32 nfuncs, capfuncs;
     PendingCall *pcalls;
     U32 npcalls, cappcalls;
+    AnnSet *anns;
+    U32 nanns, capanns;
+    Inst *insts;
+    U32 ninsts, capinsts;
+    U32 *iargs, *inames;    /* instantiation arguments (values) and $ names */
+    U32 niargs, capiargs, capinames;
+    U32 *itab;              /* instantiation cache: hash -> first Inst */
+    U32 itmask;
     U32 *mtab;          /* module scope: (module, name) -> symbol */
     U32 mtmask, mtcount;
     U32 *univ;          /* universe: name id -> symbol (size univ_cap) */
@@ -235,6 +286,10 @@ U32 mod_lookup(U32 module, U32 name);
 const char *module_display(U32 m);  /* "main" for the root module */
 /* Canonical name of a module-scope symbol: "std/core.System", "main.f". */
 void sym_canonical(U32 s, Buf *out);
-U32 error_id(U32 error_sym);        /* 1.. after checking; 0 for ok */
+U32 error_id(U32 error_sym);        /* 1.. (numbered before checking); 0 for ok */
+/* Display name of an instantiation: "std/mem.new(int)". */
+void inst_name(U32 inst, Buf *out);
+/* The annotation set of file f / of a Func. */
+#define FILE_ANN(fid) (prog.files[(fid)]->ann)
 
 #endif

@@ -56,7 +56,9 @@
  *   N_FIELD_INIT   tok = name, a = name tok, b = value      ( name = value )
  *   N_FN           tok = 'fn', a = param list (N_PARAM), b = result list
  *                  (N_RESULT), c = record: extra[c] = contract list
- *                  (N_CONTRACT), extra[c+1] = body block or 0.
+ *                  (N_CONTRACT), extra[c+1] = body block or 0,
+ *                  extra[c+2] = the first node of the literal: its subtree
+ *                  is exactly the nodes extra[c+2] .. n.
  *                  flags: FN_TYPE (a function type: no body, no contracts),
  *                  FN_UNSAFE, FN_NAMED_RESULTS, FN_ARROW ('->' present)
  *   N_PARAM        tok = name, a = name tok, b = type; flags PARAM_POLY ($),

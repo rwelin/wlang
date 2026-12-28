@@ -330,23 +330,20 @@ f :: #export "f" fn() {}
 ---
 a.w:1:6: error: '#export' is not supported in v0
 
-=== cerr fn_run_deferred
+=== check fn_run_const
 f :: fn() -> int { return 1 }
 N :: #run f()
 ---
-a.w:2:6: error: '#run' requires compile-time execution (not yet implemented)
 
-=== cerr fn_generic_call_deferred
+=== check fn_generic_call
 id :: fn(x: $T) -> T { return x }
 f :: fn() -> int { return id(3) }
 ---
-a.w:2:27: error: calling generic function 'id' requires compile-time execution (not yet implemented)
 
-=== cerr fn_type_function_deferred
+=== check fn_type_function_param
 Pair :: fn($T: type) -> type { return struct { a: T; b: T } }
 f :: fn(p: Pair(int)) {}
 ---
-a.w:2:12: error: calling type function 'Pair' requires compile-time execution (not yet implemented)
 
 === cerr fn_generic_as_value
 id :: fn(x: $T) -> T { return x }

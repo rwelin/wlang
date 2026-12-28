@@ -99,14 +99,19 @@ static struct {
     U32 in_names[IN_COUNT];
     U32 blank;
     int ready;
+    /* annotation set */
+    U32 alo;
+    U32 *at, *av, *ar;
+    U8 *ak, *ac;
 } L;
 
 #define ND(n) (L.nodes[(n)])
-#define TY(n) (L.f->ann_type[(n)])
-#define VALN(n) (L.f->ann_val[(n)])
-#define KIND(n) (L.f->ann_kind[(n)])
-#define REF(n) (L.f->ann_ref[(n)])
-#define CONV(n) (L.f->ann_conv[(n)])
+/* annotations of the function being lowered (its annotation set) */
+#define TY(n) (L.at[(n) - L.alo])
+#define VALN(n) (L.av[(n) - L.alo])
+#define KIND(n) (L.ak[(n) - L.alo])
+#define REF(n) (L.ar[(n) - L.alo])
+#define CONV(n) (L.ac[(n) - L.alo])
 #define XL(i) (L.f->ast.extra[(i)])
 #define LLEN(l) (L.f->ast.extra[(l)])
 #define LAT(l, i) (L.f->ast.extra[(l) + 1 + (i)])
@@ -584,7 +589,7 @@ static U32 box_any(U32 v, U32 t)
 {
     U32 off = box_alloc(t), ref = frameref(type_ptr(t), off), r = newreg(TID_ANY);
     emit(IR_STORE, t, 0, ref, 0, v, 0);
-    emit(IR_MKANY, TID_ANY, r, ref, TYPE(t)->typeid, 0, 0);
+    emit(IR_MKANY, TID_ANY, r, ref, IR_TID(t), 0, 0);
     return r;
 }
 
@@ -1186,32 +1191,70 @@ static U32 call_results(U32 ft, U32 *res)
     return nr;
 }
 
+/* The runtime arguments of call n: all of them, except for a call of an
+ * instantiation, whose compile-time ($) arguments are not passed.  They
+ * are pushed on rst (a stack: nested calls push above); returns the
+ * start. */
+static U32 *rst;
+static U32 nrst, caprst;
+
+static U32 runtime_args(U32 n, U32 *count)
+{
+    U32 args = ND(n).b, nargs = LLEN(args), i, start = nrst;
+    Func *fu;
+    File *gf;
+    U32 gparams, gnp;
+    if (nrst + nargs > caprst)
+        rst = (U32 *)grow_array(rst, &caprst, nrst + nargs, sizeof(U32));
+    if (KIND(n) != RK_CALL_DIRECT || !(prog.funcs[REF(n)].flags & FN_F_INST)) {
+        for (i = 0; i < nargs; i++)
+            rst[nrst++] = LAT(args, i);
+        *count = nargs;
+        return start;
+    }
+    fu = &prog.funcs[REF(n)];
+    gf = prog.files[fu->file];
+    gparams = gf->ast.nodes[fu->node].a;
+    gnp = gf->ast.extra[gparams];
+    for (i = 0; i < nargs; i++) {
+        U32 p = gf->ast.extra[gparams + 1 + (i < gnp ? i : gnp - 1)];
+        if (!(gf->ast.nodes[p].flags & PARAM_POLY))
+            rst[nrst++] = LAT(args, i);
+    }
+    *count = nrst - start;
+    return start;
+}
+
+#define ARG(i) (rst[a0 + (i)])
+
 /* Lowers the arguments of a call of a function of type ft into L.scr
  * (from mark on). */
 static void call_args(U32 n, U32 ft)
 {
-    U32 args = ND(n).b, nargs = LLEN(args), pl = TYPE(ft)->a, np = LIST_LEN(pl), i;
+    U32 nargs, pl = TYPE(ft)->a, np = LIST_LEN(pl), i, a0;
     int variadic = (TYPE(ft)->flags & TFL_VARIADIC) != 0;
     U32 nfixed = variadic ? np - 1 : np;
+    a0 = runtime_args(n, &nargs);
     for (i = 0; i < nargs && i < nfixed; i++)
-        scr_push(lxc(LAT(args, i), LIST_AT(pl, i)));
+        scr_push(lxc(ARG(i), LIST_AT(pl, i)));
     if (variadic) {
         U32 et = LIST_AT(pl, np - 1), st = type_slice(et), k = nargs - nfixed;
-        if (k == 1 && ND(LAT(args, nfixed)).kind == N_SPREAD) {
-            scr_push(lx(ND(LAT(args, nfixed)).a));
+        if (k == 1 && ND(ARG(nfixed)).kind == N_SPREAD) {
+            scr_push(lx(ND(ARG(nfixed)).a));
         } else if (k == 0) {
             scr_push(lzero(st));
         } else {
             U32 at = type_array(et, u64_from_ul((unsigned long)k)), off = box_alloc(at), es = tsize(et);
             U32 ref = frameref(type_ptr(at), off), s = newreg(st);
             for (i = 0; i < k; i++) {
-                U32 v = lxc(LAT(args, nfixed + i), et);
+                U32 v = lxc(ARG(nfixed + i), et);
                 emit(IR_STORE, et, 0, ref, i * es, v, 0);
             }
             emit(IR_SUBSLICE, st, s, ref, kint(TID_I64, 0), kint(TID_I64, (unsigned long)k), 0);
             scr_push(s);
         }
     }
+    nrst = a0;
 }
 
 static U32 lcall(U32 n, U32 *res, U32 maxres)
@@ -1316,12 +1359,12 @@ static U32 lbuiltin(U32 n, U32 *res)
     case BI_TO_ANY:
         x = lx(a0);
         r = newreg(TID_ANY);
-        emit(IR_MKANY, TID_ANY, r, x, TYPE(TYPE(TY(a0))->a)->typeid, 0, 0);
+        emit(IR_MKANY, TID_ANY, r, x, IR_TID(TYPE(TY(a0))->a), 0, 0);
         break;
     case BI_FROM_ANY: {
         U32 tt0 = VAL_TYPE_OF(VALN(a0));
         x = lx(a1);
-        emit(IR_CHKTID, 0, 0, x, TYPE(tt0)->typeid, 0, site_at(SITE_ANYTYPE, n));
+        emit(IR_CHKTID, 0, 0, x, IR_TID(tt0), 0, site_at(SITE_ANYTYPE, n));
         r = newreg(t);
         emit(IR_EXTRACT, t, r, x, 0, 0, 0);
         break;
@@ -1332,7 +1375,7 @@ static U32 lbuiltin(U32 n, U32 *res)
         y = newreg(TID_U32);
         emit(IR_EXTRACT, TID_U32, y, x, ANY_TID, 0, 0);
         r = newreg(TID_BOOL);
-        emit(IR_EQ, TID_U32, r, y, kint(TID_U32, (unsigned long)TYPE(tt1)->typeid), 0, 0);
+        emit(IR_EQ, TID_U32, r, y, kint(TID_U32, (unsigned long)IR_TID(tt1)), 0, 0);
         break;
     }
     case BI_ANY_ID:
@@ -1380,7 +1423,18 @@ static U32 lbuiltin(U32 n, U32 *res)
         return 2;
     }
     case BI_TYPE_ID:
-        r = kint(TID_U32, (unsigned long)TYPE(VAL_TYPE_OF(VALN(a0)))->typeid);
+        if (irm.ct) {
+            /* type ids are assigned after checking (spec 12.5, 13.2) */
+            static const char msg[] = "type_id is not available during compile-time execution";
+            U32 s = site_at(SITE_PANIC, n);
+            irm.sites[s].fmt = ir_data_str(msg, (U32)sizeof msg - 1);
+            irm.sites[s].fmt_len = (U32)sizeof msg - 1;
+            emit(IR_TRAP, 0, 0, 0, 0, 0, s);
+            setblock(newblock());   /* unreachable */
+            r = kint(TID_U32, 0UL);
+            break;
+        }
+        r = kint(TID_U32, (unsigned long)IR_TID(VAL_TYPE_OF(VALN(a0))));
         break;
     case BI_ERROR_NAME: case BI_ERROR_MESSAGE: {
         U32 al;
@@ -1433,6 +1487,8 @@ static U32 lx(U32 n)
     switch (nd->kind) {
     case N_PAREN:
         return lx(nd->a);
+    case N_RUN:
+        return lx(nd->a);   /* evaluated by the checker (unless refolding) */
     case N_IDENT:
         return lident(n);
     case N_UNARY: {
@@ -1876,7 +1932,7 @@ static void lswitch(U32 n)
                 scr_push(case_const(e));
             } else if (kind == RK_SWITCH_ANY) {
                 U32 ty = VAL_TYPE_OF(VALN(e));
-                scr_push(kidx(u64_from_ul((unsigned long)TYPE(ty)->typeid)));
+                scr_push(kidx(u64_from_ul((unsigned long)IR_TID(ty))));
             } else {
                 U32 sel = ND(e).kind == N_CALL ? strip(ND(e).a) : e;
                 scr_push(kidx(u64_from_ul((unsigned long)REF(sel))));
@@ -2106,12 +2162,19 @@ static void find_olds(U32 n)
 
 /* ---- functions ---- */
 
-static void begin_func(U32 irf, U32 func, U32 file)
+static void begin_func(U32 irf, U32 func, U32 file, U32 ann)
 {
+    AnnSet *a = &prog.anns[ann];
     L.irf = irf;
     L.func = func;
     L.file = file;
     L.f = prog.files[file];
+    L.alo = a->lo;
+    L.at = a->type;
+    L.av = a->val;
+    L.ar = a->ref;
+    L.ak = a->kind;
+    L.ac = a->conv;
     L.nodes = L.f->ast.nodes;
     L.nins = 0;
     L.nblocks = 0;
@@ -2121,6 +2184,7 @@ static void begin_func(U32 irf, U32 func, U32 file)
     L.nold = 0;
     L.nscr = 0;
     L.nres = 0;
+    nrst = 0;
     L.epi = U32_MAX;
     L.has_ensures = 0;
     kc_serial++;
@@ -2374,7 +2438,7 @@ static void lower_body(U32 irf, U32 func)
 {
     Func *fu = &prog.funcs[func];
     U32 n = fu->node, body, i;
-    begin_func(irf, func, fu->file);
+    begin_func(irf, func, fu->file, fu->ann);
     L.fnode = n;
     L.ftype = fu->type;
     if (ND(n).kind == N_TEST) {
@@ -2386,16 +2450,19 @@ static void lower_body(U32 irf, U32 func)
             irm.funcs[irf].nparams = 1;
         }
     } else {
-        U32 params = ND(n).a, pl = TYPE(fu->type)->a, cl = XL(ND(n).c), rl = TYPE(fu->type)->b;
+        U32 params = ND(n).a, pl = TYPE(fu->type)->a, cl = XL(ND(n).c), rl = TYPE(fu->type)->b, np = 0;
         body = XL(ND(n).c + 1);
         for (i = 0; i < LLEN(params); i++) {
-            U32 p = LAT(params, i), pt = LIST_AT(pl, i), r;
+            U32 p = LAT(params, i), pt, r;
+            if (KIND(p) == RK_CTPARAM)
+                continue;   /* compile-time parameter of an instantiation */
+            pt = LIST_AT(pl, np++);
             if (ND(p).flags & PARAM_VARIADIC)
                 pt = type_slice(pt);
             r = newreg(pt);
             bind(REF(p), r);
         }
-        irm.funcs[irf].nparams = LLEN(params);
+        irm.funcs[irf].nparams = np;
         L.nres = LIST_LEN(rl);
         if (L.nres > 64)
             lfatal(n, "too many results");
@@ -2491,7 +2558,7 @@ int ir_lower(U32 f, U32 *need)
     if (fn->flags & IRF_LOWERED)
         return 1;
     intrin_setup();
-    if (!(prog.funcs[func].flags & FN_F_CHECKED)) {
+    if (!func || !(prog.funcs[func].flags & FN_F_CHECKED)) {
         if (need)
             *need = func;
         return 0;
@@ -2500,13 +2567,13 @@ int ir_lower(U32 f, U32 *need)
     return 1;
 }
 
-U32 ir_thunk(U32 file, U32 node, U32 type)
+U32 ir_thunk(U32 file, U32 ann, U32 node, U32 type)
 {
     U32 f = ir_new_func(0, 0, "thunk", 5), r;
     intrin_setup();
     irm.funcs[f].flags |= IRF_THUNK;
     irm.funcs[f].nres = 1;
-    begin_func(f, 0, file);
+    begin_func(f, 0, file, ann);
     L.fnode = node;
     L.nres = 1;
     r = lxc(node, type);

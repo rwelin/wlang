@@ -319,6 +319,8 @@ static void complete_enum(U32 t, U32 n)
             expr_to(ND(m).b, bt, "enum member value");
             ck.const_ctx = saved;
             val = ANN_VAL(ND(m).b);
+            if (!val)
+                val = ct_value(ND(m).b, bt);
             if (!val || VAL_IS_TYPE(val) || VAL(val)->kind != VK_INT)
                 cerr_node(ND(m).b, "enum member value must be a constant");
             v = VAL(val)->u.i;
@@ -384,6 +386,8 @@ U32 type_expr(U32 n, U32 sym)
         v = ANN_VAL(ln);
         if (!type_is_integer(lt))
             cerr_node(ln, "array length must be an integer, not '%s'", type_str(lt));
+        if (!v)
+            v = ct_value(ln, lt);
         if (!v || VAL_IS_TYPE(v) || VAL(v)->kind != VK_INT)
             cerr_node(ln, "array length must be known at compile time");
         if (type_is_signed(lt) && i64_is_neg(VAL(v)->u.i))
@@ -398,7 +402,7 @@ U32 type_expr(U32 n, U32 sym)
         int kind = nd->kind == N_STRUCT ? TY_STRUCT : nd->kind == N_UNION ? TY_UNION :
                    nd->kind == N_ENUM ? TY_ENUM : TY_DISTINCT;
         int created;
-        U32 t = type_nominal(kind, ck.file, n, &created);
+        U32 t = type_nominal(kind, ck.file, n, ck.inst, &created);
         if (created) {
             Type *ty = TYPE(t);
             ty->sym = sym;

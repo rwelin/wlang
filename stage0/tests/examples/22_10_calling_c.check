@@ -1,4 +1,1 @@
-tests/examples/22_10_calling_c.w:10:11: error: calling generic function 'free_slice' requires compile-time execution (not yet implemented)
-        defer mem.free_slice(a, buf)
-              ^
-exit 1
+exit 0

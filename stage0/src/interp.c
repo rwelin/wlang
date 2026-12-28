@@ -644,6 +644,28 @@ void itrap(Interp *I, const char *kind, U32 site, const char *fmt, ...)
             buf_putc(b, '\n');
         }
     }
+    if (I->ct && I->nframes) {
+        /* compile-time call stack, innermost first (thunks are not shown) */
+        U32 k, shown = 0;
+        for (k = I->nframes; k > 0; k--) {
+            Frame *fr = &I->frames[k - 1];
+            if (irm.funcs[fr->f->irf].flags & IRF_THUNK)
+                continue;
+            if (!shown++)
+                buf_puts(b, "  compile-time call stack:\n");
+            buf_puts(b, "    ");
+            put_fname(b, fr->f->irf);
+            if (fr->call_site) {
+                buf_puts(b, " called at ");
+                format_site(b, fr->call_site);
+            }
+            buf_putc(b, '\n');
+            if (shown >= 20 && k > 2) {
+                buf_puts(b, "    ...\n");
+                break;
+            }
+        }
+    }
     if (!I->jb)
         fatal("trap outside the interpreter");
     longjmp(*I->jb, 1);
@@ -1439,8 +1461,7 @@ XFunc *xfunc(Interp *I, U32 irf)
             memcpy(nm, irm.data + irm.funcs[irf].name, n);
             nm[n] = 0;
             I->need_func = need;
-            itrap(I, "unsupported", I->cur_site,
-                  "%s is not available (generic functions are not instantiated in stage 0)", nm);
+            itrap(I, "unsupported", I->cur_site, "%s is not checked yet", nm);
         }
     }
     f = (XFunc *)xmalloc(sizeof(XFunc));
@@ -1686,7 +1707,12 @@ static void intrinsic(Interp *I, U32 id, U32 ty, U32 *xl, U8 *fp, U32 site)
     }
     case IN_TYPE_NAME: {
         U32 tid = w_lo(reg_w(a[0]));
-        if (tid < irm.ntid && irm.tname_len[tid])
+        if (irm.ct && tid && tid < tt.n) {
+            /* compile time: type ids are type indices */
+            const char *nm = type_str(tid);
+            U32 len = (U32)strlen(nm);
+            static_str_ref(r[0], ir_data_str(nm, len), len);
+        } else if (tid < irm.ntid && irm.tname_len[tid])
             static_str_ref(r[0], irm.tname[tid], irm.tname_len[tid]);
         else if (tid == TID_HOST)
             static_str_ref(r[0], ir_data_str("host", 4), 4);
@@ -2590,6 +2616,9 @@ static U32 val_scalar(Interp *I, U32 t, W64 v, int *bad)
     case TY_RAWPTR:
         *bad = 1;
         return 0;
+    case TY_TYPE:
+        /* type values are type indices (compile-time module) */
+        return VAL_OF_TYPE(w_lo(v));
     default:
         (void)I;
         return val_int(t, w_to_u64(v));
@@ -2723,6 +2752,11 @@ U32 interp_need(Interp *I)
     return I->need_func;
 }
 
+void interp_set_ct(Interp *I)
+{
+    I->ct = 1;
+}
+
 void interp_set_step_limit(Interp *I, unsigned long steps)
 {
     I->max_steps = steps;
@@ -2758,7 +2792,7 @@ int interp_eval_consts(void)
         cv = VAL(sy->val);
         if (cv->kind == VK_FN || cv->kind == VK_FOREIGN)
             continue;
-        irf = ir_thunk(sy->file, init, sy->type);
+        irf = ir_thunk(sy->file, f->ann, init, sy->type);
         rc = interp_eval(I, irf, sy->type, &v);
         buf_puts(&out, intern_str(&prog.ctx.names, sy->name).p);
         a.n = b.n = 0;

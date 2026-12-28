@@ -1,10 +1,1 @@
-tests/examples/22_6_comptime.w:9:11: error: calling 'fib' at compile time requires compile-time execution (not yet implemented)
-    FIB_20 :: fib(20)                  // constant initialisers run at compile time
-              ^
-tests/examples/22_6_comptime.w:12:12: error: '#run' requires compile-time execution (not yet implemented)
-        return #run fib(25)            // evaluated once by the compiler
-               ^
-tests/examples/22_6_comptime.w:21:26: error: calling type function 'Matrix' requires compile-time execution (not yet implemented)
-    pub identity3 :: fn() -> Matrix(3, 3) {
-                             ^
-exit 1
+exit 0

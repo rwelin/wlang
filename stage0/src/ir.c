@@ -506,6 +506,10 @@ static void func_name(U32 func, Buf *out)
         buf_putc(out, '"');
         return;
     }
+    if (fu->flags & FN_F_INST) {
+        inst_name(fu->inst, out);
+        return;
+    }
     if (fu->sym && (prog.syms[fu->sym].flags & SF_GLOBAL)) {
         sym_canonical(fu->sym, out);
         return;
@@ -617,6 +621,8 @@ void ir_init(int audits)
     }
     /* type names by type id */
     irm.ntid = 1;
+    if (irm.ct)
+        return;
     for (i = 1; i < tt.n; i++)
         if (TYPE(i)->typeid >= irm.ntid)
             irm.ntid = TYPE(i)->typeid + 1;
@@ -631,6 +637,22 @@ void ir_init(int audits)
             irm.tname_len[id] = (U32)strlen(s);
         }
     }
+}
+
+void ir_init_ct(void)
+{
+    ir_init(1);
+    irm.ct = 1;
+}
+
+void ir_forget_funcs(U32 from)
+{
+    U32 i;
+    for (i = from; i < irm.cap_func_ir; i++)
+        if (irm.func_ir[i] && (i >= prog.nfuncs || !(prog.funcs[i].flags & FN_F_INST))) {
+            irm.funcs[irm.func_ir[i]].func = 0;
+            irm.func_ir[i] = 0;
+        }
 }
 
 void ir_free(void)

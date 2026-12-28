@@ -254,9 +254,9 @@ U32 type_tuple(const U32 *elems, U32 n)
     return intern_last(mark);
 }
 
-static U32 nhash(U32 file, U32 node)
+static U32 nhash(U32 file, U32 node, U32 inst)
 {
-    return hash_mix(hash_mix(2166136261UL, file), node);
+    return hash_mix(hash_mix(hash_mix(2166136261UL, file), node), inst);
 }
 
 static void ntab_grow(void)
@@ -270,7 +270,7 @@ static void ntab_grow(void)
             U32 t = old[i];
             if (!t)
                 continue;
-            j = nhash(TYPE(t)->file, TYPE(t)->node) & tt.nmask;
+            j = nhash(TYPE(t)->file, TYPE(t)->node, TYPE(t)->inst) & tt.nmask;
             while (tt.ntab[j])
                 j = (j + 1) & tt.nmask;
             tt.ntab[j] = t;
@@ -279,14 +279,14 @@ static void ntab_grow(void)
     }
 }
 
-U32 type_nominal(int kind, U32 file, U32 node, int *created)
+U32 type_nominal(int kind, U32 file, U32 node, U32 inst, int *created)
 {
     U32 i, t;
     if ((tt.ncount + 1) * 2 > tt.nmask)
         ntab_grow();
-    i = nhash(file, node) & tt.nmask;
+    i = nhash(file, node, inst) & tt.nmask;
     while ((t = tt.ntab[i]) != 0) {
-        if (TYPE(t)->file == file && TYPE(t)->node == node) {
+        if (TYPE(t)->file == file && TYPE(t)->node == node && TYPE(t)->inst == inst) {
             *created = 0;
             return t;
         }
@@ -295,6 +295,7 @@ U32 type_nominal(int kind, U32 file, U32 node, int *created)
     t = new_type(kind);
     TYPE(t)->file = file;
     TYPE(t)->node = node;
+    TYPE(t)->inst = inst;
     tt.ntab[i] = t;
     tt.ncount++;
     *created = 1;

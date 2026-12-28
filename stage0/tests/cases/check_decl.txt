@@ -173,11 +173,10 @@ Z :: [2]string.{"a", "b"}
 ---
 
 
-=== cerr decl_const_not_comptime
+=== check decl_const_comptime_call
 f :: fn() -> int { return 1 }
 X :: f()
 ---
-a.w:2:6: error: calling 'f' at compile time requires compile-time execution (not yet implemented)
 
 === cerr decl_error_empty
 E :: error ""

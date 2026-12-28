@@ -84,6 +84,8 @@ typedef struct Type {
     U32 module;     /* nominal: declaring module (field visibility) */
     U32 file, node; /* nominal: the type expression; for diagnostics/names */
     U32 owner;      /* nominal: symbol whose job completes it (suspension) */
+    U32 inst;       /* nominal: the instantiation whose body created it, or 0 */
+    U32 name_inst;  /* nominal: named after this instantiation (List(int)) */
     U32 typeid;     /* runtime type id (spec 12.5), 0 = none assigned */
 } Type;
 
@@ -127,9 +129,10 @@ U32 type_array(U32 elem, U64 len);
 U32 type_fn(const U32 *params, U32 np, const U32 *results, U32 nr, int flags);
 U32 type_tuple(const U32 *elems, U32 n);
 
-/* Nominal types, memoised by (file, node).  *created is set to 1 if the
- * type is new. */
-U32 type_nominal(int kind, U32 file, U32 node, int *created);
+/* Nominal types, memoised by (file, node, instantiation): a type expression
+ * inside a generic body denotes one type per instantiation (spec 5.20).
+ * *created is set to 1 if the type is new. */
+U32 type_nominal(int kind, U32 file, U32 node, U32 inst, int *created);
 /* Appends a member record; returns its index.  Members of one type must be
  * appended contiguously, then attached with type_set_members. */
 U32 type_add_field(U32 name, U32 type, U64 val, U32 tok, int pub);

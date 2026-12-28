@@ -28,4 +28,7 @@ const char *interp_report(Interp *I, U32 *len);
 U32 interp_need(Interp *I);
 /* Optional step limit for compile-time execution (0 = none). */
 void interp_set_step_limit(Interp *I, unsigned long steps);
+/* Marks I as the compiler's interpreter: trap reports show the
+ * compile-time call stack. */
+void interp_set_ct(Interp *I);
 #endif

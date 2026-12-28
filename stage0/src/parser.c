@@ -316,7 +316,7 @@ static int is_auto_semi(const Token *t)
 /* FnExpr = "fn" "(" [ParamList] ")" [ "->" Results ] FnTail  (spec 3.4) */
 static U32 parse_fn(Parser *p, int tctx, int is_unsafe)
 {
-    U32 t = expect(p, T_FN, "'fn'"), mark, params, results = 0, contracts, body = 0, rec[2], n;
+    U32 first = p->ast->nnodes, t = expect(p, T_FN, "'fn'"), mark, params, results = 0, contracts, body = 0, rec[3], n;
     int flags = is_unsafe ? FN_UNSAFE : 0;
 
     expect(p, T_LPAREN, "'(' after 'fn'");
@@ -402,7 +402,8 @@ static U32 parse_fn(Parser *p, int tctx, int is_unsafe)
     contracts = finish_list(p, mark);
     rec[0] = contracts;
     rec[1] = body;
-    n = mk(p, N_FN, t, params, results, record(p, rec, 2));
+    rec[2] = first;
+    n = mk(p, N_FN, t, params, results, record(p, rec, 3));
     NODE(p, n).flags = (U8)flags;
     return n;
 }

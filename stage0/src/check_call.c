@@ -4,12 +4,12 @@
 #include <string.h>
 #include "checkint.h"
 
-static int in_unsafe(void)
+int in_unsafe(void)
 {
     return ck.fn && ck.fn->unsafe_depth > 0;
 }
 
-static U32 callee_name(U32 callee)
+U32 callee_name(U32 callee)
 {
     callee = strip_paren(callee);
     if (ND(callee).kind == N_IDENT)
@@ -19,7 +19,7 @@ static U32 callee_name(U32 callee)
     return 0;
 }
 
-static void arg_ctx(char *buf, U32 i, U32 callee)
+void arg_ctx(char *buf, U32 i, U32 callee)
 {
     U32 name = callee_name(callee);
     if (name)
@@ -475,8 +475,6 @@ U32 check_builtin(U32 n, U32 bi, U32 want)
             cerr_node(n, "'panic' needs a message string literal as its first argument");
         if (ck.pure)
             cerr_node(n, "'panic' cannot be called in a contract or assert");
-        if (ck.const_ctx || !ck.fn)
-            ct_hook_call(n, "'panic' at compile time");
         {
             /* the format arguments follow the message */
             U32 i, cnt = LLEN(args) - 1, mark = ck.nscratch, l;
@@ -589,8 +587,6 @@ static U32 check_raw_generic(U32 n, U32 s)
             cerr_node(LAT(args, i), "a spread argument is not allowed here");
     if (!in_unsafe())
         cerr_node(n, "calling an unsafe function requires an unsafe context ('unsafe { ... }')");
-    if (ck.const_ctx || !ck.fn)
-        ct_hook_call(n, "calling a std/raw intrinsic");
 #define RAW_NARGS(k) if (nargs != (k)) cerr_node(n, "'raw.%s' takes %d argument%s, found %lu", name, (k), (k) == 1 ? "" : "s", (unsigned long)nargs)
     if (strcmp(name, "load") == 0) {
         RAW_NARGS(2);
@@ -637,7 +633,7 @@ static U32 check_raw_generic(U32 n, U32 s)
 U32 check_call(U32 n, U32 want)
 {
     U32 callee = ND(n).a, args = ND(n).b, nargs = LLEN(args), c = strip_paren(callee);
-    U32 s = 0, ct, ft, pl, rl, np, nfixed, i, nr, func = 0, r;
+    U32 s = 0, ct, ft, pl, np, nfixed, i, func = 0, r;
     int variadic, direct = 0;
     char ctx[160];
 
@@ -690,14 +686,8 @@ U32 check_call(U32 n, U32 want)
         need_sym(s, c);
         if ((prog.syms[s].flags & SF_GENERIC) && strcmp(prog.mods[prog.syms[s].module].path, "std/raw") == 0)
             return check_raw_generic(n, s);
-        if (prog.syms[s].flags & SF_GENERIC) {
-            sprintf(ctx, "calling generic function '%.60s'", nm(prog.syms[s].name));
-            ct_hook_call(n, ctx);
-        }
-        if (prog.syms[s].flags & SF_TYPEFN) {
-            sprintf(ctx, "calling type function '%.60s'", nm(prog.syms[s].name));
-            ct_hook_call(n, ctx);
-        }
+        if (prog.syms[s].flags & (SF_GENERIC | SF_TYPEFN))
+            return check_generic_call(n, s, want);
     }
     ct = expr_value(callee, 0);
     if (ct == TID_TYPE)
@@ -728,12 +718,7 @@ U32 check_call(U32 n, U32 want)
         cerr_node(n, "'#foreign' functions cannot be called at compile time");
     if ((TYPE(ft)->flags & TFL_UNSAFE) && !in_unsafe())
         cerr_node(n, "calling an unsafe function requires an unsafe context ('unsafe { ... }')");
-    if (ck.const_ctx || !ck.fn) {
-        sprintf(ctx, "calling '%.60s' at compile time", callee_name(callee) ? nm(callee_name(callee)) : "a function");
-        ct_hook_call(n, ctx);
-    }
     pl = TYPE(ft)->a;
-    rl = TYPE(ft)->b;
     np = LIST_LEN(pl);
     variadic = (TYPE(ft)->flags & TFL_VARIADIC) != 0;
     nfixed = variadic ? np - 1 : np;
@@ -757,14 +742,7 @@ U32 check_call(U32 n, U32 want)
         } else if (variadic) {
             U32 et = LIST_AT(pl, np - 1);
             if (et == TID_ANY) {
-                U32 t = expr_value(a, 0);
-                if (type_contains_type(t))
-                    cerr_node(a, "a value of type '%s' cannot be passed as 'any' (types exist only at compile time)",
-                              type_str(t));
-                if (t != TID_ANY) {
-                    ANN_CONV(a) = CONV_ANY;
-                    type_mark_id(t);
-                }
+                check_any_arg(a);
             } else {
                 expr_to(a, et, ctx);
             }
@@ -776,25 +754,51 @@ U32 check_call(U32 n, U32 want)
     if (nargs < nfixed)
         cerr_node(n, "not enough arguments in the call (expected %s%lu, found %lu)", variadic ? "at least " : "",
                   (unsigned long)nfixed, (unsigned long)nargs);
-    nr = LIST_LEN(rl);
+    if (direct == 1)
+        return finish_direct_call(n, func, ft);
+    r = call_result_type(ft);
+    ann_set(n, r, 0);
+    return r;
+}
+
+/* A variadic `..any` argument. */
+void check_any_arg(U32 a)
+{
+    U32 t = expr_value(a, 0);
+    if (type_contains_type(t))
+        cerr_node(a, "a value of type '%s' cannot be passed as 'any' (types exist only at compile time)",
+                  type_str(t));
+    if (t != TID_ANY) {
+        ANN_CONV(a) = CONV_ANY;
+        type_mark_id(t);
+    }
+}
+
+U32 call_result_type(U32 ft)
+{
+    U32 rl = TYPE(ft)->b, nr = LIST_LEN(rl);
     if (nr == 0)
-        r = TID_VOID;
-    else if (nr == 1)
-        r = LIST_AT(rl, 0);
-    else
-        r = type_tuple(&tt.lists[rl + 1], nr);
-    if (direct == 1) {
-        record_call_edge(func);
-        check_pure_call(func, n);
-        if (prog.funcs[func].contracts) {
-            PendingCall *pc;
-            if (prog.npcalls == prog.cappcalls)
-                prog.pcalls = (PendingCall *)grow_array(prog.pcalls, &prog.cappcalls, prog.npcalls + 1, sizeof(PendingCall));
-            pc = &prog.pcalls[prog.npcalls++];
-            pc->file = ck.file;
-            pc->node = n;
-            pc->func = func;
-        }
+        return TID_VOID;
+    if (nr == 1)
+        return LIST_AT(rl, 0);
+    return type_tuple(&tt.lists[rl + 1], nr);
+}
+
+/* The bookkeeping of a direct call n of func (arguments checked). */
+U32 finish_direct_call(U32 n, U32 func, U32 ft)
+{
+    U32 r = call_result_type(ft);
+    record_call_edge(func);
+    check_pure_call(func, n);
+    if (prog.funcs[func].contracts) {
+        PendingCall *pc;
+        if (prog.npcalls == prog.cappcalls)
+            prog.pcalls = (PendingCall *)grow_array(prog.pcalls, &prog.cappcalls, prog.npcalls + 1, sizeof(PendingCall));
+        pc = &prog.pcalls[prog.npcalls++];
+        pc->file = ck.file;
+        pc->node = n;
+        pc->ann = ck.ann;
+        pc->func = func;
     }
     ann_set(n, r, 0);
     return r;
