@@ -213,10 +213,68 @@ static U32 kidx(U64 v)
     return irm.nconsts++;
 }
 
+/* Constants and frame references are materialised once per function, in
+ * the prologue block 0 (which dominates every use), and cached by value.
+ * Their registers are marked (regvar 3) so that they are never adopted as
+ * variables or written. */
+#define KC_SIZE 2048
+static U32 kc_type[KC_SIZE], kc_hi[KC_SIZE], kc_lo[KC_SIZE], kc_reg[KC_SIZE], kc_stamp[KC_SIZE];
+static U32 kc_serial, kc_count;
+
+static U32 emit0(int op, U32 type, U32 dst, U32 a)
+{
+    U32 save = L.cur, i;
+    L.cur = 0;
+    i = emit(op, type, dst, a, 0, 0, 0);
+    L.cur = save;
+    return i;
+}
+
+static U32 *kc_slot(U32 type, U32 hi, U32 lo)
+{
+    U32 h = (type * 2654435761UL ^ hi * 40503UL ^ lo * 2246822519UL) & (KC_SIZE - 1);
+    for (;;) {
+        if (kc_stamp[h] != kc_serial) {
+            if (kc_count >= KC_SIZE / 2)
+                return 0;
+            kc_stamp[h] = kc_serial;
+            kc_type[h] = type;
+            kc_hi[h] = hi;
+            kc_lo[h] = lo;
+            kc_reg[h] = 0;
+            kc_count++;
+            return &kc_reg[h];
+        }
+        if (kc_type[h] == type && kc_hi[h] == hi && kc_lo[h] == lo)
+            return &kc_reg[h];
+        h = (h + 1) & (KC_SIZE - 1);
+    }
+}
+
 static U32 kconst(U32 type, U64 v)
 {
-    U32 r = newreg(type);
-    emit(IR_CONST, type, r, kidx(v), 0, 0, 0);
+    U32 *slot = kc_slot(type, (U32)v.hi, (U32)v.lo), r;
+    if (slot && *slot)
+        return *slot;
+    r = newreg(type);
+    L.regvar[r] = 3;
+    emit0(IR_CONST, type, r, kidx(v));
+    if (slot)
+        *slot = r;
+    return r;
+}
+
+/* reference to the frame's boxes at offset off, as type pt */
+static U32 frameref(U32 pt, U32 off)
+{
+    U32 *slot = kc_slot(pt, 0xFFFFFFFFUL, off), r;
+    if (slot && *slot)
+        return *slot;
+    r = newreg(pt);
+    L.regvar[r] = 3;
+    emit0(IR_FRAMEREF, pt, r, off);
+    if (slot)
+        *slot = r;
     return r;
 }
 
@@ -524,8 +582,7 @@ static U32 payload(U32 o, U32 ot)
 
 static U32 box_any(U32 v, U32 t)
 {
-    U32 off = box_alloc(t), ref = newreg(type_ptr(t)), r = newreg(TID_ANY);
-    emit(IR_FRAMEREF, type_ptr(t), ref, off, 0, 0, 0);
+    U32 off = box_alloc(t), ref = frameref(type_ptr(t), off), r = newreg(TID_ANY);
     emit(IR_STORE, t, 0, ref, 0, v, 0);
     emit(IR_MKANY, TID_ANY, r, ref, TYPE(t)->typeid, 0, 0);
     return r;
@@ -572,8 +629,7 @@ static void declare_var(U32 s, U32 v)
             off = box_alloc(sy->type);
             symloc_set(s, (U32)(off | BOXBIT));
         }
-        ref = newreg(type_ptr(sy->type));
-        emit(IR_FRAMEREF, type_ptr(sy->type), ref, off, 0, 0, 0);
+        ref = frameref(type_ptr(sy->type), off);
         emit(IR_STORE, sy->type, 0, ref, 0, v, 0);
         return;
     }
@@ -625,8 +681,7 @@ static U32 lident(U32 n)
     if (!loc)
         lfatal(n, "variable without storage");
     if (loc & BOXBIT) {
-        U32 ref = newreg(type_ptr(sy->type)), r = newreg(sy->type);
-        emit(IR_FRAMEREF, type_ptr(sy->type), ref, (U32)(loc & ~BOXBIT), 0, 0, 0);
+        U32 ref = frameref(type_ptr(sy->type), (U32)(loc & ~BOXBIT)), r = newreg(sy->type);
         emit(IR_LOAD, sy->type, r, ref, 0, 0, 0);
         return r;
     }
@@ -712,8 +767,7 @@ static void lplace(U32 n, Place *p)
         p->site = 0;
         if (loc & BOXBIT) {
             p->kind = PL_MEM;
-            p->reg = newreg(type_ptr(sy->type));
-            emit(IR_FRAMEREF, type_ptr(sy->type), p->reg, (U32)(loc & ~BOXBIT), 0, 0, 0);
+            p->reg = frameref(type_ptr(sy->type), (U32)(loc & ~BOXBIT));
             p->nogen = 1;
         } else {
             p->kind = PL_REG;
@@ -910,6 +964,33 @@ static U32 lcompare(U32 n)
     }
 }
 
+int ir_lower_nofold;
+
+/* With ir_lower_nofold (w eval-consts), constant operators are computed by
+ * the IR instead of being taken from the checker's folded value. */
+static int refold(U32 n)
+{
+    switch (ND(n).kind) {
+    case N_UNARY:   /* -32768: the literal alone has no value of the type */
+        return VALN(ND(n).a) != 0;
+    case N_BINARY: case N_PAREN: case N_INDEX: case N_LITERAL:
+        return 1;
+    case N_SELECT:
+        return KIND(n) == RK_FIELD;
+    case N_CALL:
+        if (KIND(n) != RK_CALL_BUILTIN)
+            return 0;
+        switch (REF(n)) {
+        case BI_CAST: case BI_TRUNCATE: case BI_BITCAST: case BI_MIN: case BI_MAX: case BI_ABS: case BI_LEN:
+            return 1;
+        default:
+            return 0;
+        }
+    default:
+        return 0;
+    }
+}
+
 static U32 lbool_via_branch(U32 n)
 {
     U32 r = newreg(TID_BOOL), bt = newblock(), bf = newblock(), bd = newblock();
@@ -929,7 +1010,7 @@ static void lbranch(U32 n, U32 bt, U32 bf)
     U32 v;
     n = strip(n);
     v = VALN(n);
-    if (v && !VAL_IS_TYPE(v) && VAL(v)->kind == VK_BOOL) {
+    if (v && !VAL_IS_TYPE(v) && VAL(v)->kind == VK_BOOL && !(ir_lower_nofold && refold(n))) {
         emit(IR_JMP, 0, 0, u64_is_zero(VAL(v)->u.i) ? bf : bt, 0, 0, 0);
         return;
     }
@@ -1122,11 +1203,9 @@ static void call_args(U32 n, U32 ft)
             scr_push(lzero(st));
         } else {
             U32 at = type_array(et, u64_from_ul((unsigned long)k)), off = box_alloc(at), es = tsize(et);
-            U32 ref = newreg(type_ptr(at)), s = newreg(st);
+            U32 ref = frameref(type_ptr(at), off), s = newreg(st);
             for (i = 0; i < k; i++) {
                 U32 v = lxc(LAT(args, nfixed + i), et);
-                if (i == 0)
-                    emit(IR_FRAMEREF, type_ptr(at), ref, off, 0, 0, 0);
                 emit(IR_STORE, et, 0, ref, i * es, v, 0);
             }
             emit(IR_SUBSLICE, st, s, ref, kint(TID_I64, 0), kint(TID_I64, (unsigned long)k), 0);
@@ -1349,7 +1428,7 @@ static U32 lx(U32 n)
 {
     U32 v = VALN(n), t = TY(n);
     Node *nd = &ND(n);
-    if (v)
+    if (v && !(ir_lower_nofold && !VAL_IS_TYPE(v) && refold(n)))
         return lconst(t, v);
     switch (nd->kind) {
     case N_PAREN:
@@ -1555,9 +1634,8 @@ static void lvar(U32 n)
     U32 s = REF(n), t = prog.syms[s].type, v;
     if (!ND(n).c && sym_in_memory(s) && ir_zero_is_bytes(t)) {
         /* store the zero value directly (no aggregate register) */
-        U32 off = box_alloc(t), ref = newreg(type_ptr(t));
+        U32 off = box_alloc(t), ref = frameref(type_ptr(t), off);
         symloc_set(s, (U32)(off | BOXBIT));
-        emit(IR_FRAMEREF, type_ptr(t), ref, off, 0, 0, 0);
         emit(IR_STORE, t, 0, ref, 0, 0, 0);
         return;
     }
@@ -1696,7 +1774,7 @@ static void lfor(U32 n)
         }
     }
     }
-    idx = kint(TID_I64, 0);
+    idx = mov(TID_I64, kint(TID_I64, 0));
     L.regvar[idx] = 2;
     emit(IR_JMP, 0, 0, bc, 0, 0, 0);
     setblock(bc);
@@ -2045,8 +2123,105 @@ static void begin_func(U32 irf, U32 func, U32 file)
     L.nres = 0;
     L.epi = U32_MAX;
     L.has_ensures = 0;
-    setblock(newblock());
+    kc_serial++;
+    kc_count = 0;
+    setblock(newblock());   /* b0: prologue (frame, constants) */
     L.frame_ins = emit(IR_FRAME_ENTER, 0, 0, 0, 0, 0, 0);
+    setblock(newblock());
+}
+
+/* The block that a jump to b really reaches, skipping blocks that contain
+ * only a jump (and NOPs). */
+static U32 jump_target(U32 b)
+{
+    U32 hops = 0;
+    for (;;) {
+        U32 k = L.blocks[b].head;
+        while (k != U32_MAX && L.ins[k].op == IR_NOP)
+            k = L.next[k];
+        if (k == U32_MAX || L.ins[k].op != IR_JMP || L.ins[k].a == b || ++hops > 64)
+            return b;
+        b = L.ins[k].a;
+    }
+}
+
+/* Jump threading: retargets every jump past jump-only blocks (which then
+ * become unreachable); a branch with equal targets becomes a jump. */
+static void thread_jumps(U32 *tmp)
+{
+    U32 b;
+    for (b = 0; b < L.nblocks; b++)
+        tmp[b] = jump_target(b);
+    for (b = 0; b < L.nblocks; b++) {
+        IrIns *t = &L.ins[L.blocks[b].tail];
+        if (t->op == IR_JMP) {
+            U32 k;
+            t->a = tmp[t->a];
+            /* a jump to a block that only returns: return directly */
+            k = L.blocks[t->a].head;
+            while (k != U32_MAX && L.ins[k].op == IR_NOP)
+                k = L.next[k];
+            if (k != U32_MAX && L.ins[k].op == IR_RET)
+                *t = L.ins[k];
+        } else if (t->op == IR_BR) {
+            t->b = tmp[t->b];
+            t->c = tmp[t->c];
+            if (t->b == t->c) {
+                t->op = IR_JMP;
+                t->a = t->b;
+                t->b = t->c = 0;
+            }
+        } else if (t->op == IR_SWITCH) {
+            U32 l = t->b, q;
+            for (q = 0; l && q < IR_LIST_LEN(l); q += 2)
+                irm.lists[l + 1 + q + 1] = tmp[irm.lists[l + 1 + q + 1]];
+            t->c = tmp[t->c];
+        }
+    }
+}
+
+/* Appends a block to its predecessor when it is the target of that
+ * predecessor's jump and has no other predecessor. */
+static void merge_blocks(U32 *preds)
+{
+    U32 b, k;
+    memset(preds, 0, L.nblocks * sizeof(U32));
+    preds[0] = 2;   /* the entry block is never merged away */
+    for (b = 0; b < L.nblocks; b++) {
+        IrIns *t = &L.ins[L.blocks[b].tail];
+        if (t->op == IR_JMP) {
+            preds[t->a]++;
+        } else if (t->op == IR_BR) {
+            preds[t->b]++;
+            preds[t->c]++;
+        } else if (t->op == IR_SWITCH) {
+            U32 l = t->b, q;
+            for (q = 0; l && q < IR_LIST_LEN(l); q += 2)
+                preds[irm.lists[l + 1 + q + 1]]++;
+            preds[t->c]++;
+        }
+    }
+    for (b = 0; b < L.nblocks; b++) {
+        for (;;) {
+            IrIns *t;
+            U32 c;
+            if (L.blocks[b].tail == U32_MAX)
+                break;
+            t = &L.ins[L.blocks[b].tail];
+            if (t->op != IR_JMP)
+                break;
+            c = t->a;
+            if (c == b || preds[c] != 1 || L.blocks[c].head == U32_MAX)
+                break;
+            t->op = IR_NOP;
+            L.next[L.blocks[b].tail] = L.blocks[c].head;
+            L.blocks[b].tail = L.blocks[c].tail;
+            /* c becomes an unreachable empty block */
+            L.blocks[c].head = L.blocks[c].tail = U32_MAX;
+            preds[c] = 0;
+        }
+    }
+    (void)k;
 }
 
 /* Copies the builder into irm: reachable blocks only, NOPs dropped. */
@@ -2055,6 +2230,8 @@ static void finish_func(void)
     IrFunc *fn = &irm.funcs[L.irf];
     U32 *map = 0, *stack, nstack = 0, b, i, nb = 0;
     int frame = L.box > 0;
+    L.cur = 0;
+    emit(IR_JMP, 0, 0, 1, 0, 0, 0);     /* end of the prologue */
     /* frame instructions */
     for (i = 0; i < L.nins; i++)
         if (!frame && (L.ins[i].op == IR_FRAME_ENTER || L.ins[i].op == IR_FRAME_EXIT))
@@ -2068,6 +2245,8 @@ static void finish_func(void)
         }
     map = (U32 *)xmalloc((L.nblocks + 1) * 2 * sizeof(U32));
     stack = map + L.nblocks + 1;
+    thread_jumps(map);
+    merge_blocks(map);
     for (b = 0; b < L.nblocks; b++)
         map[b] = U32_MAX;
     map[0] = 0;

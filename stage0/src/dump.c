@@ -39,6 +39,13 @@ static void put_u64(Buf *out, U64 v, int sgn)
     buf_puts(out, num);
 }
 
+static void put_val(Buf *out, U32 v);
+
+void dump_val(Buf *out, U32 v)
+{
+    put_val(out, v);
+}
+
 static void put_val(Buf *out, U32 v)
 {
     Val *x;

@@ -226,6 +226,8 @@ typedef struct CheckOptions {
 int check_program(const CheckOptions *opt);
 /* The readable dump used by golden tests (w dump-types). */
 void dump_types(Buf *out, int all_modules);
+/* A value as dump-types prints it. */
+void dump_val(Buf *out, U32 v);
 void check_free(void);
 
 /* Helpers usable by later stages. */

@@ -994,16 +994,6 @@ static void prepare(Interp *I, XFunc *f)
 {
     IrFunc *fn = &irm.funcs[f->irf];
     U32 *ro, r, off = 0, i, b, first, n;
-    U32 need = 0;
-    if (!ir_lower(f->irf, &need)) {
-        Buf nb;
-        nb.p = 0;
-        nb.n = nb.cap = 0;
-        put_fname(&nb, f->irf);
-        buf_putc(&nb, 0);
-        itrap(I, "unsupported", I->cur_site, "%s is not available in stage 0 (generic functions are not instantiated yet)",
-              nb.p);
-    }
     fn = &irm.funcs[f->irf];
     static_sync(I);
     ro = (U32 *)xmalloc((fn->nregs + 1) * sizeof(U32));
@@ -1440,6 +1430,19 @@ XFunc *xfunc(Interp *I, U32 irf)
         I->xf = (XFunc **)grow_array(I->xf, &I->capxf, irf + 1, sizeof(XFunc *));
         memset(I->xf + old, 0, (I->capxf - old) * sizeof(XFunc *));
     }
+    {
+        U32 need = 0;
+        if (!ir_lower(irf, &need)) {
+            /* not checked (yet): compile-time callers suspend on this */
+            char nm[200];
+            U32 n = irm.funcs[irf].name_len < 150 ? irm.funcs[irf].name_len : 150;
+            memcpy(nm, irm.data + irm.funcs[irf].name, n);
+            nm[n] = 0;
+            I->need_func = need;
+            itrap(I, "unsupported", I->cur_site,
+                  "%s is not available (generic functions are not instantiated in stage 0)", nm);
+        }
+    }
     f = (XFunc *)xmalloc(sizeof(XFunc));
     memset(f, 0, sizeof *f);
     f->irf = irf;
@@ -1828,6 +1831,15 @@ static void push_frame(Interp *I, XFunc *g, U32 base, U32 site)
     nf->box = nf->hdr = 0;
 }
 
+#ifdef W_COUNT
+/* instrumented build (-DW_COUNT): executed instruction count, printed at exit */
+static double icount;
+static void print_count(void)
+{
+    fprintf(stderr, "instructions executed: %.0f\n", icount);
+}
+#endif
+
 static void exec(Interp *I, U32 stop)
 {
     Frame *fr = &I->frames[I->nframes - 1];
@@ -1837,6 +1849,9 @@ static void exec(Interp *I, U32 stop)
     W64 *k = f->k;
     for (;;) {
         XIns *in = ip++;
+#ifdef W_COUNT
+        icount++;
+#endif
         switch (in->op) {
         case X_NOP:
             break;
@@ -2502,6 +2517,11 @@ int interp_protect(Interp *I, U32 irf, U8 **args, U8 **res)
 Interp *interp_new(void)
 {
     Interp *I = (Interp *)xmalloc(sizeof(Interp));
+#ifdef W_COUNT
+    static int registered;
+    if (!registered++)
+        atexit(print_count);
+#endif
     if (host_le < 0)
         host_check();
     memset(I, 0, sizeof *I);
@@ -2543,6 +2563,234 @@ void interp_free(Interp *I)
     buf_free(&I->report);
     buf_free(&I->cap_out);
     free(I);
+}
+
+/* ---- compile-time results -> checker values (stage 3b) ---- */
+
+static U32 val_from_mem(Interp *I, U32 t, const U8 *p, int *bad);
+
+static U32 val_scalar(Interp *I, U32 t, W64 v, int *bad)
+{
+    U32 b = type_base(t);
+    switch (TKIND(b)) {
+    case TY_BOOL:
+        return val_bool(!WZ(v));
+    case TY_ERROR: {
+        U32 id = w_lo(v);
+        return val_simple(VK_ERROR, TID_ERROR, id && id <= prog.nerrors ? prog.error_syms[id - 1] : 0, 0);
+    }
+    case TY_FN: {
+        U32 irf = w_lo(v);
+        if (w_hi(v) != SEG_CODE || irf == 0 || (irf & HOSTBIT) || irf >= irm.nfuncs || !irm.funcs[irf].func) {
+            *bad = 1;
+            return 0;
+        }
+        return val_simple(VK_FN, t, irm.funcs[irf].func, 0);
+    }
+    case TY_RAWPTR:
+        *bad = 1;
+        return 0;
+    default:
+        (void)I;
+        return val_int(t, w_to_u64(v));
+    }
+}
+
+static U32 val_from_mem(Interp *I, U32 t, const U8 *p, int *bad)
+{
+    U32 b = type_base(t), i;
+    int c = ir_class(t);
+    if (c == RC_INT)
+        return val_scalar(I, t, wnorm(rdn(p, ir_size(t)), kind_of(t)), bad);
+    if (c == RC_FLOAT)
+        return val_float(t, rdf(p, ir_size(t) * 8));
+    switch (TKIND(b)) {
+    case TY_STRING: {
+        W64 len = rd64(p + 16);
+        U8 *m;
+        if (WZ(len))
+            return val_string_copy("", 0);
+        if (w_hi(len)) {
+            *bad = 1;
+            return 0;
+        }
+        m = ref_mem(I, p, w_lo(len), I->cur_site);
+        return val_string_copy((const char *)m, w_lo(len));
+    }
+    case TY_OPT: {
+        U32 pt = TYPE(b)->a;
+        int niche = ir_opt_niche(b), some;
+        if (niche == 1)
+            some = !WZ(rd64(p));
+        else if (niche == 2)
+            some = !WEQ(rd64(p + 16), WNOT(WK(0)));
+        else
+            some = p[ir_size(pt)] != 0;
+        if (!some)
+            return val_simple(VK_NULL, t, 0, 0);
+        return val_simple(VK_SOME, t, val_from_mem(I, pt, p, bad), 0);
+    }
+    case TY_STRUCT: case TY_ARRAY: {
+        U32 n = TKIND(b) == TY_STRUCT ? TYPE(b)->b : (U32)u64_to_ul(TYPE(b)->len), *items, l;
+        items = (U32 *)xmalloc((n + 1) * sizeof(U32));
+        for (i = 0; i < n && !*bad; i++) {
+            if (TKIND(b) == TY_STRUCT) {
+                Field *f = &tt.fields[TYPE(b)->a + i];
+                items[i] = val_from_mem(I, f->type, p + (U32)u64_to_ul(f->val), bad);
+            } else {
+                items[i] = val_from_mem(I, TYPE(b)->a, p + i * ir_size(TYPE(b)->a), bad);
+            }
+        }
+        l = *bad ? 0 : val_list(items, n);
+        free(items);
+        return *bad ? 0 : val_simple(VK_AGG, t, l, n);
+    }
+    case TY_UNION: {
+        U32 tag = TYPE(b)->c == TID_U16 ? (U32)(p[0] | (p[1] << 8)) : p[0], pt;
+        if (tag >= TYPE(b)->b) {
+            *bad = 1;
+            return 0;
+        }
+        pt = tt.fields[TYPE(b)->a + tag].type;
+        return val_simple(VK_UNION, t, tag, pt ? val_from_mem(I, pt, p + ir_union_payload_off(b), bad) : 0);
+    }
+    default:
+        /* references, slices, any: they would point into compile-time memory */
+        *bad = 1;
+        return 0;
+    }
+}
+
+int interp_to_val(Interp *I, U32 type, const U8 *reg, U32 *val)
+{
+    jmp_buf jb, *saved = I->jb;
+    int bad = 0;
+    U8 tmp[16];
+    I->jb = &jb;
+    if (setjmp(jb)) {
+        I->jb = saved;
+        reset_after_trap(I);
+        return 0;
+    }
+    if (ir_class(type) == RC_INT) {
+        memset(tmp, 0, sizeof tmp);
+        wrn(tmp, reg_w(reg), ir_size(type));
+        *val = val_from_mem(I, type, tmp, &bad);
+    } else if (ir_class(type) == RC_FLOAT) {
+        *val = val_float(type, f_round(reg_f(reg), TYPE(type_base(type))->bits));
+    } else {
+        *val = val_from_mem(I, type, reg, &bad);
+    }
+    I->jb = saved;
+    if (bad) {
+        I->report.n = 0;
+        buf_puts(&I->report, "a compile-time value of type ");
+        buf_puts(&I->report, type_str(type));
+        buf_puts(&I->report, " cannot be materialised (it holds a reference into compile-time memory)\n");
+        return -1;
+    }
+    return 1;
+}
+
+int interp_eval(Interp *I, U32 irf, U32 type, U32 *val)
+{
+    U8 res[4096];
+    U8 *rp[1];
+    if (type != TID_VOID && ir_size(type) > sizeof res) {
+        I->report.n = 0;
+        buf_puts(&I->report, "compile-time result too large\n");
+        return -1;
+    }
+    rp[0] = res;
+    I->need_func = 0;
+    if (!interp_protect(I, irf, 0, type == TID_VOID ? 0 : rp))
+        return I->need_func ? 2 : 0;
+    if (type == TID_VOID) {
+        *val = 0;
+        return 1;
+    }
+    return interp_to_val(I, type, res, val);
+}
+
+const char *interp_report(Interp *I, U32 *len)
+{
+    *len = I->report.n;
+    return I->report.p ? I->report.p : "";
+}
+
+U32 interp_need(Interp *I)
+{
+    return I->need_func;
+}
+
+void interp_set_step_limit(Interp *I, unsigned long steps)
+{
+    I->max_steps = steps;
+    I->steps = 0;
+}
+
+/* w eval-consts: evaluates the initialiser of every root-module constant
+ * in the interpreter, with folding disabled, and compares the result with
+ * the checker's constant value (a differential test of the interpreter
+ * against the constant folder). */
+extern int ir_lower_nofold;
+
+int interp_eval_consts(void)
+{
+    Interp *I = interp_new();
+    U32 s, bad = 0;
+    Buf out, a, b;
+    out.p = a.p = b.p = 0;
+    out.n = out.cap = a.n = a.cap = b.n = b.cap = 0;
+    ir_lower_nofold = 1;
+    for (s = 1; s < prog.nsyms; s++) {
+        Sym *sy = &prog.syms[s];
+        File *f;
+        U32 init, irf, v = 0;
+        int rc;
+        Val *cv;
+        if (sy->kind != SK_CONST || sy->module != 0 || !(sy->flags & SF_GLOBAL) || !sy->val ||
+            VAL_IS_TYPE(sy->val))
+            continue;
+        f = prog.files[sy->file];
+        if (f->ast.nodes[sy->node].kind != N_CONST || !(init = f->ast.nodes[sy->node].c))
+            continue;
+        cv = VAL(sy->val);
+        if (cv->kind == VK_FN || cv->kind == VK_FOREIGN)
+            continue;
+        irf = ir_thunk(sy->file, init, sy->type);
+        rc = interp_eval(I, irf, sy->type, &v);
+        buf_puts(&out, intern_str(&prog.ctx.names, sy->name).p);
+        a.n = b.n = 0;
+        dump_val(&a, sy->val);
+        if (rc == 1) {
+            dump_val(&b, v);
+            if (a.n == b.n && memcmp(a.p, b.p, a.n) == 0) {
+                buf_puts(&out, " = ");
+                buf_putn(&out, a.p, a.n);
+            } else {
+                bad++;
+                buf_puts(&out, ": MISMATCH checker ");
+                buf_putn(&out, a.p, a.n);
+                buf_puts(&out, ", interpreter ");
+                buf_putn(&out, b.p, b.n);
+            }
+            buf_putc(&out, '\n');
+        } else {
+            bad++;
+            buf_puts(&out, ": interpreter failed (checker ");
+            buf_putn(&out, a.p, a.n);
+            buf_puts(&out, ")\n");
+            buf_putn(&out, I->report.p, I->report.n);
+        }
+    }
+    ir_lower_nofold = 0;
+    fwrite(out.p, 1, out.n, stdout);
+    buf_free(&out);
+    buf_free(&a);
+    buf_free(&b);
+    interp_free(I);
+    return bad ? 1 : 0;
 }
 
 /* ---- w run / w test ---- */

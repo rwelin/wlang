@@ -30,6 +30,7 @@
 #include "base.h"
 #include "u64.h"
 #include "ir.h"
+#include "interp.h"
 
 #if !defined(W_EMULATE_I64) && ULONG_MAX > 0xFFFFFFFFUL && ((ULONG_MAX >> 31) >> 31) == 3
 #define W_NATIVE64 1
@@ -103,7 +104,7 @@ typedef struct Frame {
     U32 box, hdr;       /* frame region: box base and header offset */
 } Frame;
 
-typedef struct Interp {
+struct Interp {
     Seg *segs;
     U32 nsegs, capsegs;
     U8 *stack;
@@ -122,6 +123,7 @@ typedef struct Interp {
     const char *trap_kind;
     char trap_msg[600];
     U32 trap_site, trap_call_site;
+    U32 need_func;      /* checker Func an "unsupported" trap waited for */
     Buf report;
     U32 cur_site;       /* site of the host call in progress */
     /* steps (compile time) */
@@ -132,7 +134,7 @@ typedef struct Interp {
     int capture;
     Buf cap_out;
     void *files[64];
-} Interp;
+};
 
 /* ---- interp.c ---- */
 Interp *interp_new(void);

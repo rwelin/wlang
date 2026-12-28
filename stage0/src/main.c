@@ -43,10 +43,11 @@ static void usage(void)
           "       w parse [--stats] <file.w>\n"
           "       w dump-ast <file.w>\n"
           "       w check [--std DIR] [--root DIR] [--lib] [--stats] <file-or-dir>\n"
-          "       w dump-types [--std DIR] [--root DIR] [--all] <file-or-dir>\n"
-          "       w dump-ir [--std DIR] [--root DIR] [--all] [--release] [--stats] <file-or-dir>\n"
+          "       w dump-types [--std DIR] [--root DIR] [--all] <file-or-dir>\n", stderr);
+    fputs("       w dump-ir [--std DIR] [--root DIR] [--all] [--release] [--stats] <file-or-dir>\n"
           "       w run [--std DIR] [--root DIR] [--release] [--audit=on|off] <file-or-dir> [args...]\n"
-          "       w test [--std DIR] [--root DIR] [--release] [--audit=on|off] <file-or-dir>\n", stderr);
+          "       w test [--std DIR] [--root DIR] [--release] [--audit=on|off] <file-or-dir>\n"
+          "       w eval-consts [--std DIR] [--root DIR] <file-or-dir>\n", stderr);
     exit(2);
 }
 
@@ -74,7 +75,7 @@ static char *default_std(const char *argv0)
     return r;
 }
 
-enum { M_CHECK, M_DUMP_TYPES, M_DUMP_IR, M_RUN, M_TEST };
+enum { M_CHECK, M_DUMP_TYPES, M_DUMP_IR, M_RUN, M_TEST, M_EVAL_CONSTS };
 
 static int run_check(int argc, char **argv, int mode)
 {
@@ -158,6 +159,11 @@ static int run_check(int argc, char **argv, int mode)
     if (ok && mode == M_RUN) {
         ir_init(audits);
         rc = interp_main(prog_argc, prog_argv);
+        ir_free();
+    }
+    if (ok && mode == M_EVAL_CONSTS) {
+        ir_init(audits);
+        rc = interp_eval_consts();
         ir_free();
     }
     if (ok && mode == M_TEST) {
@@ -280,6 +286,8 @@ int main(int argc, char **argv)
         return run_check(argc, argv, M_RUN);
     if (strcmp(cmd, "test") == 0)
         return run_check(argc, argv, M_TEST);
+    if (strcmp(cmd, "eval-consts") == 0)
+        return run_check(argc, argv, M_EVAL_CONSTS);
     for (i = 2; i < argc; i++) {
         if (strcmp(argv[i], "--stats") == 0)
             stats = 1;
