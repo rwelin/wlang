@@ -4,10 +4,11 @@ Strict C89 (`-std=c89 -pedantic-errors -Wall -Wextra -Werror`), C89 standard
 library only. Its job is to compile the self-hosted W compiler once
 (`docs/design.md` §13). Currently: lexer, parser, AST, diagnostics, module
 loading, the type table and layouts, the v0 type checker (stage 2), and the
-IR, lowering, IR interpreter and host `System` (stage 3a): non-generic
-programs run with `w run` and test with `w test`. Generic instantiation and
-compile-time execution in the checker (stage 3b) and the C backend (stage 4)
-come next. The IR and the interpreter are specified in `../docs/ir.md`.
+IR, lowering, IR interpreter and host `System` (stage 3a), and generic
+instantiation and compile-time execution in the checker (stage 3b):
+programs run with `w run` and test with `w test`. The C backend (stage 4)
+comes next. The IR, the interpreter and compile-time execution are
+specified in `../docs/ir.md`.
 
 ```
 make              build/w (-O2)
@@ -15,7 +16,8 @@ make debug        build/w-debug (-O0 -g)
 make asan         build/w-asan (address + undefined sanitizers)
 make test         u64 tests + golden tests + ../tests/run corpus
 make test-asan    same, sanitized               make test-emul   same, emulated 64-bit integers
-make bench        1M-line synthetic files: lex+parse, and lex+parse+check
+make bench        1M-line synthetic files: lex+parse, and lex+parse+check;
+                  a heavy-generic program (17000 instantiations)
 make update-golden   rewrite expected outputs from the current build (review the diff!)
 
 build/w lex <file.w>              token dump ("; auto" = inserted semicolon)
@@ -38,21 +40,50 @@ build/w eval-consts [opts] <dir|file.w>
   --root DIR   project root for imports (default: the root module's directory)
   --lib        do not require `main :: fn(sys: *System) -> int` (dump-types never does)
   --all        dump-types: include the std modules
-  --stats      check: print lines and timings
+  --stats      check: print lines and timings (and the instantiation count)
+  --ct-steps N step limit of each compile-time evaluation (default 10^9)
 ```
 
 A directory is the root module (all its `.w` files); a single file is a
 root module of its own. `x :: import "std/io"` resolves against the std
-root, other paths against the project root. The std library in `../std` is a
-implements the non-generic part of spec §18 in W; generic functions are still
-stubs (see `../std/README.md`).
+root, other paths against the project root. The std library in `../std`
+implements spec §18 in W, including the generic functions and `std/list`,
+`std/map`, `std/pool` (see `../std/README.md`).
 
-Constructs that need compile-time execution — calls of generic functions
-(`$` parameters) and type functions, `#run`, calls of functions in constant
-initialisers — are reported as "... requires compile-time execution (not yet
-implemented)"; [later] features (`parallel for`, `#unchecked`, `#insert`,
-`#export`, `type_info`, `offset_of`, string switches) as "not supported in
-v0". If any file fails to parse, checking stops after the syntax errors.
+[later] features (`parallel for`, task blocks, `#unchecked`, `#insert`,
+`#export`, `type_info`, `offset_of`, string switches) are reported as "not
+supported in v0". If any file fails to parse, checking stops after the
+syntax errors.
+
+## Generics and compile-time execution (stage 3b)
+
+The design is described in `src/checkint.h` (overview), `src/check.h`
+(annotation sets, `Inst`) and `../docs/ir.md` §8. In short:
+
+- **Compile-time execution.** Constant positions are checked in constant
+  context; an expression that did not fold is lowered into an IR thunk in a
+  separate compile-time IR module and run by one interpreter instance. If
+  it needs a function whose body is not checked yet, the checker job
+  suspends on that function's job and is re-run later; traps and the step
+  limit are compile errors with the compile-time call stack.
+- **Instantiation.** At a call of a generic function the caller binds the
+  `$` names (explicit arguments, pattern matching of argument types) by
+  evaluating the generic's signature in *generic context* (its file and
+  module, only the bound names visible, a per-generic scratch annotation
+  set). The instantiation cache key is (the generic's N_FN, the argument
+  values: types by identity, values by deep equality). A new instantiation
+  gets a `Func` with only the runtime parameters, its own annotation set
+  over the generic's subtree (annotations are per instantiation, so any
+  instantiation can be lowered at any time), and a JOB_INST that checks
+  its body (and, for a type function, computes the resulting type, named
+  e.g. `main.Pair(i64, string)`; nominal types created in an instantiation
+  are distinct per instantiation). Instantiations survive an abort of the
+  job that created them. Compile-time `requires` on `$` parameters are
+  checked at the call that creates the instantiation; errors in a body list
+  the instantiation chain.
+- **Constant-argument requires** (spec §9.5) are evaluated after checking
+  for calls whose relevant arguments are constants (`fmt.print` with a
+  wrong argument count is a compile error).
 
 ## Source layout
 
@@ -61,7 +92,7 @@ v0". If any file fails to parse, checking stops after the syntax errors.
 | `src/base.[ch]` | `U8/U16/U32/I32` (U32 = smallest type with ≥ 32 bits), `Str`, `Buf`, `xmalloc`, `grow_array`, `read_file` (adds a NUL sentinel) |
 | `src/arena.[ch]` | chunked bump allocator (stable pointers) |
 | `src/u64.[ch]` | portable 64-bit integers as two 32-bit halves: wrapping and overflow-checked add/sub/mul, signed/unsigned divmod, shifts, truncation, range checks, parse, format |
-| `src/intern.[ch]` | identifier interner; ids 1..30 are the keywords |
+| `src/intern.[ch]` | identifier interner; ids 1..31 are the keywords |
 | `src/token.[ch]` | token kinds, `Token {off, len, aux, kind, flags}` |
 | `src/file.[ch]` | `Ctx` (shared: interner) and `File` (per file: source, tokens, literal tables, AST, lazy line table) |
 | `src/diag.[ch]` | `path:line:col: error: msg` + source line and caret |
@@ -80,6 +111,8 @@ v0". If any file fails to parse, checking stops after the syntax errors.
 | `src/check_call.c` | calls, variadics, variant constructors, builtins, casts, format strings |
 | `src/check_stmt.c` | statements, switch exhaustiveness, return/`_`, terminating analysis, function bodies |
 | `src/check_decl.c` | module and local constants, tests |
+| `src/check_ct.c` | compile-time execution: thunks, suspension on unchecked functions, constant-argument requires (spec §9.5) |
+| `src/check_generic.c` | generic calls: binding and inference, generic context, instantiation cache, JOB_INST, instantiation chains |
 | `src/purity.c` | inferred purity (spec §9.8) and the contract/assert check |
 | `src/dump.c` | `w dump-types` |
 | `src/ir.[ch]` | the IR (`docs/ir.md`): instruction set, module tables, static data, blobs, sites, dump |
@@ -97,6 +130,7 @@ v0". If any file fails to parse, checking stops after the syntax errors.
 | `tests/u64_test.c` | known answers + native cross-checks (when `long` has 64 bits) |
 | `bench/gen.sh`, `bench/run.sh` | lex+parse benchmark generator and driver |
 | `bench/gen_check.sh`, `bench/run_check.sh` | lex+parse+check benchmark (a well-typed program) |
+| `bench/gen_generic.sh`, `bench/run_generic.sh` | heavy-generic checker benchmark |
 
 ## AST in brief
 

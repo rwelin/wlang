@@ -893,7 +893,7 @@ A module value can only be used as the left operand of `.`; it cannot be stored,
 - `$N: int` (any type) — an explicit compile-time value parameter.
 - `x: P` where the type `P` contains `$T` (e.g. `x: $T`, `xs: []$T`, `l: *List($T)`) — `T` is an **inferred** compile-time parameter: it is not passed; it is bound by matching the argument's type against `P`. Each `$T` occurrence in a parameter type declares `T` once; later parameters and the result types refer to it as `T`.
 - Arguments for `$` parameters must be comptime-known (§13.2).
-- A function with any `$` parameter is **generic**. Each distinct tuple of compile-time arguments yields one **instantiation**, cached by (function, arguments). Type arguments are compared by identity; value arguments by value (strings by content).
+- A function with any `$` parameter is **generic**. Each distinct tuple of compile-time arguments yields one **instantiation**, cached by (function, arguments). Type arguments are compared by identity; value arguments by value (strings by content). Since every instantiation's body is checked in full, a generic that calls itself with ever new compile-time arguments does not terminate; implementations bound the nesting of instantiations (stage 0: 100) and report exceeding it as a compile error.
 
 ### 12.2 Inference by pattern matching
 
@@ -966,7 +966,7 @@ Any function may be called at compile time, including recursive and generic ones
 
 ### 13.2 Comptime-known
 
-An expression is **comptime-known** if it is a literal; a constant; a `$` parameter; a builtin type query (`size_of`, `type_id`, …) on comptime-known operands; `#run e`; a type expression; or an operator applied to comptime-known operands (folded with runtime semantics — a trap is a compile error).
+An expression is **comptime-known** if it is a literal; a constant; a `$` parameter; a builtin type query (`size_of`, `type_kind`, …; not `type_id`, whose values are assigned after checking, §12.5) on comptime-known operands; `#run e`; a type expression; or an operator applied to comptime-known operands (folded with runtime semantics — a trap is a compile error).
 
 ### 13.3 Results that cross into the program [v0]
 
@@ -995,7 +995,7 @@ Compile-time code runs on the host but observes the **target**: `size_of`, `alig
 
 ### 13.7 Type introspection
 
-[v0] `size_of(T)`, `align_of(T)`, `type_name(T) -> string`, `type_id(T) -> u32`, `type_kind(T) -> TypeKind`, `is_zeroable(T) -> bool`, `type_of(e) -> type` (`e` is not evaluated).
+[v0] `size_of(T)`, `align_of(T)`, `type_name(T) -> string`, `type_id(T) -> u32`, `type_kind(T) -> TypeKind`, `is_zeroable(T) -> bool`, `type_of(e) -> type` (`e` is not evaluated). `type_id` is a runtime value only (§12.5): evaluating it during compile-time execution traps.
 
 `TypeKind :: enum { boolean; integer; float; rune; string; array; slice; pointer; optional; record; enumeration; tagged; function; error_value; any_value; raw_pointer; type_value }` (`record` = struct, `tagged` = union). For a `distinct` type, `type_kind` reports the kind of its base.
 
@@ -1575,7 +1575,7 @@ pub string_block :: unsafe fn(s: string) -> Block
 
 ### 18.7 [later] Other standard modules
 
-`std/thread` (`Pool`), `std/atomic` (§15.6), `std/math`, `std/list`, `std/map`, `std/json`, `std/net`, `std/http`, `std/png`, `std/deflate`, `std/hash`, `std/font`, `std/ui` (`ui.begin(sys.ui, alloc)` … widgets … `ui.end()`, per-frame arena). See `design.md` §10 and §14.
+`std/thread` (`Pool`), `std/atomic` (§15.6), `std/math`, `std/json`, `std/net`, `std/http`, `std/png`, `std/deflate`, `std/hash`, `std/font`, `std/ui` (`ui.begin(sys.ui, alloc)` … widgets … `ui.end()`, per-frame arena). See `design.md` §10 and §14. (`std/list` and `std/map`, listed in §21, exist in v0; their API is not fixed by this specification yet — stage 0's is in `std/README.md`.)
 
 ## 19. Tests [v0]
 

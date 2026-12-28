@@ -212,6 +212,19 @@ generation-check), `type_name(id)`, `error_name(e)`, `error_message(e)`,
 s`), `fmt_f64(buf, x) -> n` (shortest round-trip decimal, used by
 `fmt.write_float`). Arguments are evaluated left to right before the call.
 
+Passing a register to a call is **by value**: the callee's parameter is a
+new register holding a copy of the argument (an aggregate register is
+copied as a whole), and the callee cannot observe later changes to the
+caller's register, nor the caller changes to the parameter (parameters are
+immutable, spec §9.1). Whether a backend passes a large aggregate as a
+hidden reference to a caller-owned copy instead of in registers or on the
+stack is a backend decision that spec §7.13 permits because it cannot
+change the program's behaviour; the IR does not express it.
+
+A call of an instantiation of a generic function (spec §12) is an
+ordinary `call` of that instantiation's IR function: compile-time (`$`)
+arguments are not passed, only the runtime ones, in parameter order.
+
 ### 4.8 Frames and control flow
 
 | Op | Meaning |
@@ -394,33 +407,64 @@ not freed when the test returns fail the test, listing the size and the
 allocation site in user code. Output: `test "name" ... ok|FAIL`, then
 `N passed, M failed`; exit status 1 if any test failed.
 
-## 8. Compile-time execution (hooks for stage 3b)
+## 8. Compile-time execution and generics
 
-- `ir_thunk(file, node, type)` lowers one expression (a `#run`
-  expression, a constant initialiser, a compile-time call with constant
-  arguments) into a nullary IR function returning it.
-- `interp_eval(I, irf, type, &val)` runs it and converts the result to a
-  checker value (`value.h`): integers, floats, bools, runes, enums,
-  errors, strings (copied into `vt`), structs, arrays, optionals, unions
-  and function values. References, slices, `any` and `rawptr` results
-  would point into compile-time memory and are rejected (-1); stage 3b can
-  extend `val_from_mem` with a slice value kind. Lowering materialises the
-  resulting values (`ir_val_blob`, strings into static data), so a
-  compile-time string becomes ordinary static data.
-- A function is executable as soon as it is checked: `ir_lower` returns 0
-  (and the checker `Func` it needs) for a function that is not checked
-  yet; the interpreter turns that into return code 2 with
-  `interp_need(I)` = the Func, so the checker's `ct_hook_call` can suspend
-  the job and retry after that function is checked. An `Interp` keeps its
-  memory between calls; one instance serves a whole compilation.
-  `interp_set_step_limit` bounds runaway compile-time loops.
-- Generic instantiation (3b) must lower each instantiation right after
-  checking it, because the checker reuses the annotations of the generic
-  body for every instantiation.
-- `w eval-consts` evaluates every root-module constant initialiser in the
-  interpreter with folding disabled and compares the result with the
-  checker's folded value — a differential test of the two evaluators
-  (`tests/run/eval_consts.w`).
+Compile-time execution (spec §13) uses this IR and this interpreter inside
+the checker (`check_ct.c`, `check_generic.c`; overview in `checkint.h`).
+
+- **Two IR modules.** Before checking, `ir_init_ct` creates a
+  *compile-time module* (`irm.ct = 1`, audits on, spec §13.1) and the
+  checker creates one `Interp` (`interp_set_ct`: trap reports include the
+  compile-time call stack). After checking both are freed and the runtime
+  module is built afresh with `ir_init(audits)`, so nothing of
+  compile-time execution leaks into the program except materialised
+  values. Error ids are numbered before checking (error declarations are
+  syntactic), so compile-time code sees the final ids. Type ids are not:
+  in the compile-time module a type's id is its type index (`IR_TID`),
+  used internally by `any`; `type_id` itself traps at compile time and
+  `type_name` of an id uses the type's name directly.
+- **Thunks.** A constant position whose expression did not fold
+  (constant initialisers, array lengths, enum values, `$` arguments, case
+  values, `#run` operands; spec §13.1) is lowered by
+  `ir_thunk(file, ann, node, type)` into a nullary IR function and run by
+  `interp_eval`. The result is converted to a checker value by
+  `val_from_mem` (numbers, bool, rune, enums, `Error`, strings copied into
+  `vt`, function values, type values, and arrays/structs/optionals/unions
+  of these — spec §13.3; references, slices, `any`, `rawptr` are rejected
+  with return code -1). The value is stored on the expression, so later
+  stages see a folded constant and lowering materialises it
+  (`ir_val_blob`, strings into static data).
+- **Suspension.** A function is executable once its body is checked.
+  `ir_lower` returns 0 for an unchecked function; the interpreter turns
+  that into return code 2 with `interp_need(I)` = the checker Func. The
+  checker then suspends the running job on that function's job
+  (`Func.job`: its JOB_BODY or JOB_INST; a function literal of the
+  current declaration is checked on the spot) and re-runs the job from the
+  start when that job is done. Jobs are idempotent; cycles are reported by
+  the job queue (`cycle in compile-time evaluation`).
+- **Limits.** Each evaluation has a step limit (`--ct-steps`, default
+  10⁹, spec §13.5); exceeding it or any trap is a compile error at the
+  constant position with the trap report and the compile-time call stack.
+- **Constant-argument requires** (spec §9.5). After checking, a requires
+  clause of a direct call whose used parameters all have comptime-known
+  arguments (a variadic parameter only through `len`) is evaluated by
+  `ir_clause_thunk(func, clause, args, varlen)`: the callee's clause
+  lowered with the parameters bound to constant registers and the
+  variadic to a slice of `varlen` zero elements. Step limit 10⁵; on
+  exceeding it the check is left to run time. Results are cached by
+  (function, clause, argument values).
+- **Instantiations** (spec §12). Every instantiation is a checker Func
+  (`FN_F_INST`) with its own *annotation set* (`AnnSet`, `check.h`): the
+  checker's per-node annotations of the generic's N_FN subtree, kept per
+  instantiation, so instantiations are lowered whenever they are needed,
+  at compile time or after checking. Lowering reads annotations through
+  the Func's set (`Func.ann`). Its IR function has only the runtime
+  parameters; `$` parameters are constants inside the body.
+- `w eval-consts` evaluates every root-module constant initialiser again
+  in the runtime module with folding disabled and compares the result with
+  the checker's value — a differential test of the constant folder and the
+  compile-time evaluations against the interpreter (`tests/run/eval_consts.w`,
+  `tests/run/eval_ct.w`).
 
 ## 9. Notes for the other consumers
 
