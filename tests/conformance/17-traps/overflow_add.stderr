@@ -1,2 +1,2 @@
 trap: overflow: result of + does not fit in i64
-  at overflow_add.w:5:12 in main.main
+  at overflow_add.w:5:10 in main.main

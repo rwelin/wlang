@@ -1,2 +1,2 @@
 trap: division: division by zero
-  at division_zero.w:6:14 in main.main
+  at division_zero.w:6:12 in main.main

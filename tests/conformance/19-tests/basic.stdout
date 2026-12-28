@@ -12,6 +12,6 @@ leak: 1 allocation was not freed
   9 bytes allocated at basic.w:22:15 in test "leaks"
 test "overflow is a failure" ... FAIL
 trap: overflow: result of + does not fit in u8
-  at basic.w:28:7 in test "overflow is a failure"
+  at basic.w:28:5 in test "overflow is a failure"
 test "after a failure the run continues" ... ok
 3 passed, 3 failed

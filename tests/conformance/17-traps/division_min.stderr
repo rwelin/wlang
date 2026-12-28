@@ -1,2 +1,2 @@
 trap: division: -2147483648 / -1 does not fit in i32
-  at division_min.w:6:24 in main.main
+  at division_min.w:6:22 in main.main

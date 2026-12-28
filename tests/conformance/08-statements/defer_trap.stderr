@@ -1,0 +1,2 @@
+trap: division: division by zero
+  at defer_trap.w:8:12 in main.main

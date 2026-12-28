@@ -1,2 +1,2 @@
 trap: division: -32768 % -1 does not fit in i16
-  at remainder_min.w:6:12 in main.main
+  at remainder_min.w:6:10 in main.main

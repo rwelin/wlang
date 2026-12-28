@@ -17,18 +17,18 @@ func main.f : fn(i64, i8, u32) -> i64
     %7 i8 = const 3
     %9 u32 = const 2
     %11 i64 = const 3
-    %6 i64 = add %1, %5  !overflow 2:12
+    %6 i64 = add %1, %5  !overflow 2:10
     %8 i8 = mulw %2, %7
-    %10 u32 = div %3, %9  !division 4:12
-    %12 u32 = shl %3, %11  !shift 5:12
+    %10 u32 = div %3, %9  !division 4:10
+    %12 u32 = shl %3, %11  !shift 5:10
     %13 i64 = cast %8  !cast 6:16
-    %14 i64 = add %6, %13  !overflow 6:14
+    %14 i64 = add %6, %13  !overflow 6:12
     %15 i64 = cast %10  !cast 6:31
-    %16 i64 = add %14, %15  !overflow 6:29
+    %16 i64 = add %14, %15  !overflow 6:12
     %17 i64 = cast %12  !cast 6:46
-    %18 i64 = add %16, %17  !overflow 6:44
+    %18 i64 = add %16, %17  !overflow 6:12
     %19 i64 = neg %1  !overflow 6:61
-    %20 i64 = sub %18, %19  !overflow 6:59
+    %20 i64 = sub %18, %19  !overflow 6:12
     %4 i64 = mov %20
     ret (%4)
 
@@ -60,8 +60,8 @@ func main.f : fn(i64) -> i64
     %6 bool = lt %5, %1 : i64
     br %6, b2, b3
   b2:
-    %5 i64 = add %5, %7  !overflow 5:11
-    %10 i64 = rem %5, %9  !division 6:14
+    %5 i64 = add %5, %7  !overflow 5:9
+    %10 i64 = rem %5, %9  !division 6:12
     %11 bool = eq %10, %3 : i64
     br %11, b4, b5
   b3:
@@ -77,7 +77,7 @@ func main.f : fn(i64) -> i64
     %16 bool = eq %5, %1 : i64
     br %16, b3, b7
   b7:
-    %4 i64 = add %4, %5  !overflow 8:11
+    %4 i64 = add %4, %5  !overflow 8:9
     jmp b1
 
 === ir ir_for_forms
@@ -110,8 +110,8 @@ func main.f : fn([]i64, string, *[4]u8) -> i64
     %10 *i64 = refidx %1, %8
     chkgen %10  !stale 3:17
     %11 i64 = load %10 +0
-    %12 i64 = mul %11, %8  !overflow 3:29
-    %6 i64 = add %6, %12  !overflow 3:24
+    %12 i64 = mul %11, %8  !overflow 3:27
+    %6 i64 = add %6, %12  !overflow 3:22
     %8 i64 = addw %8, %14
     jmp b1
   b3:
@@ -137,7 +137,7 @@ func main.f : fn([]i64, string, *[4]u8) -> i64
   b8:
     (%22, %23) = intrin utf8_decode(%2, %20)  !stale 5:14
     %24 i64 = cast %22  !cast 5:23
-    %6 i64 = add %6, %24  !overflow 5:20
+    %6 i64 = add %6, %24  !overflow 5:18
     %20 i64 = addw %20, %23
     jmp b7
   b9:
@@ -151,7 +151,7 @@ func main.f : fn([]i64, string, *[4]u8) -> i64
     chkgen %29  !stale 6:14
     %30 u8 = load %29 +0
     %31 i64 = cast %30  !cast 6:23
-    %6 i64 = add %6, %31  !overflow 6:20
+    %6 i64 = add %6, %31  !overflow 6:18
     %27 i64 = addw %27, %14
     jmp b10
   b12:
@@ -161,7 +161,7 @@ func main.f : fn([]i64, string, *[4]u8) -> i64
     %36 bool = lt %35, %34 : i64
     br %36, b14, b15
   b14:
-    %6 i64 = sub %6, %35  !overflow 7:23
+    %6 i64 = sub %6, %35  !overflow 7:21
     %35 i64 = addw %35, %14
     jmp b13
   b15:
@@ -245,7 +245,7 @@ func main.bump : fn(*main.Counter, i64) -> (i64, Error)
     %7 i64 = load %1 +0
     chkgen %1  !stale 7:5
     %8 i64 = load %1 +0
-    %9 i64 = add %8, %2  !overflow 7:9
+    %9 i64 = add %8, %2  !overflow 7:5
     chkgen %1  !stale 7:5
     store i64 %1 +0 <- %9
     chkgen %1  !stale 8:12
@@ -257,7 +257,7 @@ func main.bump : fn(*main.Counter, i64) -> (i64, Error)
   b1:
     chkgen %1  !stale 4:13
     %13 i64 = load %1 +0
-    %14 i64 = add %7, %2  !overflow 4:29
+    %14 i64 = add %7, %2  !overflow 4:20
     %15 bool = eq %13, %14 : i64
     chk %15  !ensures 4:13 "c.n == old(c.n) + k"
     chkgen %1  !stale 5:18
@@ -306,7 +306,7 @@ func main.g : fn(*i64)
     %3 i64 = const 1
     chkgen %1  !stale 1:20
     %2 i64 = load %1 +0
-    %4 i64 = add %2, %3  !overflow 1:24
+    %4 i64 = add %2, %3  !overflow 1:20
     chkgen %1  !stale 1:20
     store i64 %1 +0 <- %4
     ret ()
@@ -332,7 +332,7 @@ func main.f : fn() -> i64
     %11 *i64 = refidx %7, %9
     chkgen %11  !stale 7:16
     %12 i64 = load %11 +0
-    %13 i64 = add %8, %12  !overflow 7:14
+    %13 i64 = add %8, %12  !overflow 7:12
     %1 i64 = mov %13
     frame_exit
     ret (%1)
@@ -382,7 +382,7 @@ func main.f : fn(main.Shape, ?i64, ?*i64) -> i64
     unreachable
   b6:
     %13 i64 = extract %2 +0
-    %6 i64 = add %6, %13  !overflow 9:19
+    %6 i64 = add %6, %13  !overflow 9:17
     jmp b7
   b7:
     %16 u64 = extract %3 +0
@@ -392,7 +392,7 @@ func main.f : fn(main.Shape, ?i64, ?*i64) -> i64
     %18 *i64 = mov %3
     chkgen %18  !stale 10:22
     %19 i64 = load %18 +0
-    %6 i64 = add %6, %19  !overflow 10:19
+    %6 i64 = add %6, %19  !overflow 10:17
     jmp b9
   b9:
     %21 u8 = extract %1 +0
@@ -401,7 +401,7 @@ func main.f : fn(main.Shape, ?i64, ?*i64) -> i64
     br %22, b11, b12
   b10:
     %29 i64 = extract %24 +0
-    %6 i64 = add %6, %29  !overflow 11:26
+    %6 i64 = add %6, %29  !overflow 11:24
     jmp b13
   b11:
     %25 i64 = extract %1 +8
@@ -417,7 +417,7 @@ func main.f : fn(main.Shape, ?i64, ?*i64) -> i64
     %31 bool = extract %2 +8
     chk %31  !unwrap 12:16
     %32 i64 = extract %2 +0
-    %33 i64 = add %6, %32  !overflow 12:14
+    %33 i64 = add %6, %32  !overflow 12:12
     %4 i64 = mov %33
     ret (%4)
 
@@ -465,7 +465,7 @@ func main.f : fn(*std/core.Writer) -> i64
     (%18) = call main.sum(%16)  !call 5:12
     %19 []i64 = zero
     (%20) = call main.sum(%19)  !call 5:27
-    %21 i64 = add %18, %20  !overflow 5:25
+    %21 i64 = add %18, %20  !overflow 5:12
     %2 i64 = mov %21
     frame_exit
     ret (%2)
@@ -488,7 +488,7 @@ func main.f : fn(string, i64) -> bool
     chkstrb %1, %2  !string boundary 2:10
     %6 string = subslice %1, %5, %2
     %8 string = str "ab"
-    %9 bool = eq %6, %8 : string  !stale 3:14
+    %9 bool = eq %6, %8 : string  !stale 3:12
     br %9, b4, b2
   b1:
     %7 bool = const 1

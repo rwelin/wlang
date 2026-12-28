@@ -343,7 +343,7 @@ static U32 site_at(int kind, U32 n)
 
 static U32 site_op(int kind, U32 n, int op)
 {
-    U32 s = mksite(kind, L.f->toks[ND(n).tok].off);
+    U32 s = mksite(kind, node_tok_off(n));   /* trap.loc.rules: the first token of the expression */
     irm.sites[s].op = (U32)op;
     return s;
 }

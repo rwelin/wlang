@@ -1,2 +1,2 @@
 trap: overflow: result of + does not fit in u8
-  at overflow_compound.w:5:23 in main.main
+  at overflow_compound.w:5:21 in main.main

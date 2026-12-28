@@ -1,2 +1,2 @@
 trap: division: division by zero
-  at trap_closes_zones.w:9:20 in main.work
+  at trap_closes_zones.w:9:16 in main.work
