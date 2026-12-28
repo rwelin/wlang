@@ -33,7 +33,8 @@ Requirements: simple, consistent, fast to parse.
 - Automatic semicolon insertion in the lexer (Go rule: a newline after an identifier, literal, `)`, `]`, `}`, `.*` or `return`/`break`/`continue`/`true`/`false`/`none` ends the statement). After a function signature the parser skips one automatic `;` before `requires`, `ensures` or `{`, so contracts and the body brace may go on their own lines.
 - Line comments `//` only.
 - Small fixed precedence table (Go-like; comparisons do not chain).
-- Compile-time constructs are marked: `$T` (compile-time parameter), `#run`, `#insert`, `#unchecked`, `#system`.
+- Compile-time and boundary constructs are marked: `$T` (compile-time parameter), `#run`, `#insert`, `#unchecked`, `#system`, `#foreign`, `#export`.
+- Variadic parameters `xs: ..T` (received as `[]T`); spread an existing slice with `f(..s)`.
 
 ```
 Vec2 :: struct { pub x: f32; pub y: f32 }
@@ -52,7 +53,7 @@ Inspired by Fil-C (every reference carries a capability; no int→pointer forgin
 - **Safe code has only checked references.** A reference records the location of its allocation header and the generation it expects. Every access compares against the header's generation; mismatch traps (use-after-free).
 - **Representation (decided):**
   - `*T` = 16 bytes `{addr: u64, gen: u32, hoff: u32}`; header = `addr − hoff`.
-  - `[]T` and `string` = 24 bytes `{addr, gen, hoff, len: u64}`; `*any` = 24 bytes (pointer + `u32` type id).
+  - `[]T` and `string` = 24 bytes `{addr, gen, hoff, len: u64}`; `any` = 24 bytes (reference + `u32` type id).
   - Header = 16 bytes `{gen: u32, flags: u32, size: u64}`. Max allocation 4 GiB − 17 bytes (32-bit `hoff`).
   - Dereference: compute header, load `u32`, compare, branch — five instructions on aarch64. Element access does the bounds check first.
   - Interior pointers (`&p.f`, `&s[i]`, subslices) share the base's header and generation, so freeing invalidates them all at once. Deriving a reference does no check; access does.
@@ -64,17 +65,17 @@ Inspired by Fil-C (every reference carries a capability; no int→pointer forgin
 - **Locals whose address is taken are "boxed"**: they live in a per-thread frame region, and the invocation's frame header generation is bumped on exit, so `&local` may escape safely — a later use traps. No escape analysis, no borrow checker.
 - **No interior references into union or optional payloads** (bindings are copies), so a variant change can never reinterpret memory under a live pointer.
 - No pointer arithmetic on `*T` in safe code; use slices.
-- **`unsafe` blocks / `unsafe fn`** permit `rawptr` operations, int↔pointer conversion and the `std/raw` intrinsics used to implement allocators; untagged unions and FFI later.
+- **`unsafe` blocks / `unsafe fn`** permit `rawptr` operations, int↔pointer conversion and the `std/raw` intrinsics used to implement allocators; calls to `#foreign` C functions; untagged unions later.
 - **`#unchecked` blocks** keep safe semantics but drop *implicit* runtime checks (bounds, generation, overflow) for profiled hot paths. Violations there are bugs, not defined traps. Explicit checks (assert, contracts, unwrap, cast) remain.
 - **Tagged unions only** in safe code.
 - **Checks are on in every build mode.**
-- **The C89 target uses a flat memory model**: W memory is one byte array, addresses are offsets, layouts are the target layouts. The compile-time interpreter uses the same model. All targets are 64-bit little-endian, so layout is target-independent in practice.
+- **All targets are 64-bit little-endian LP64**, and W layout is the C layout of the same fields, so `size_of` at compile time matches the C ABI. The `c` target uses real C memory: checked references are C structs holding a real C pointer plus generation and offset, and every check is emitted as C code before the operation it guards, so no C undefined behaviour is reachable from safe code. The compile-time interpreter may use any internal memory model.
 
 ### 3.1 No nil
 
 - References are never null. "Maybe absent" is spelled `?T`, valid for any `T` (except `??T`).
 - Unwrapping: `if p := maybe_p { ... } else { ... }` binds `p: *T` in the then-branch; `while x := next(&it) { ... }`. `unwrap(x)` traps if empty.
-- Consequence: **types containing a non-optional pointer, `*any` or function value have no zero value** ("non-zeroable"). Plain data (integers, floats, optionals, slices, strings, structs of these) is zero-initialised.
+- Consequence: **types containing a non-optional pointer, `any` or function value have no zero value** ("non-zeroable"). Plain data (integers, floats, optionals, slices, strings, structs of these) is zero-initialised.
 - **Definite initialisation (v0, decided): declaration-site rules only, no flow analysis.** A variable of non-zeroable type must be initialised in its declaration; struct literals must give every non-zeroable field; array literals give all elements or none. Relax with flow analysis later only if needed.
 - Allocation takes an initial value: `p, err := mem.new(alloc, Node.{ value = 1, next = none })`. Slices of non-zeroable types are created with a fill value (`mem.make_fill`); `mem.make` requires a zeroable element type (a compile-time `requires`).
 - On an error path a function returns the placeholder `_` for results it cannot produce: `return _, err`. `_` is the zero value, or for non-zeroable types a *poison* value that traps on use. Returning `_` together with `ok` traps.
@@ -87,7 +88,7 @@ Inspired by Fil-C (every reference carries a capability; no int→pointer forgin
 
 ## 4. Integers
 
-- `int` = `i64`, `uint` = `u64` on every target (aliases). All targets are 64-bit; the C89 output emulates 64-bit arithmetic.
+- `int` = `i64`, `uint` = `u64` on every target (aliases). All targets are 64-bit; the C output uses native 64-bit types where the C compiler has them and emulates them otherwise.
 - Overflow **traps** in all build modes. Division by zero, `MIN / -1`, and shifts by ≥ width trap.
 - Explicit wrapping operators: `+%`, `-%`, `*%`.
 - Checked variants returning a flag: `v, ok := add_checked(a, b)`.
@@ -113,6 +114,7 @@ Inspired by Fil-C (every reference carries a capability; no int→pointer forgin
 - Return values may be named (required for referring to them in `ensures`). Result names are not variables.
 - Parameters are immutable, passed by value, and cannot be addressed.
 - Internal calling convention is ours: up to 8 return values in registers on aarch64. C ABI (AAPCS64) only at FFI boundaries.
+- **Variadic functions (decided):** the last parameter may be `xs: ..T`, received as `[]T`. Callers list arguments (stored in a caller-owned temporary, valid for the caller's invocation) or spread a slice (`f(a, ..s)`). Heterogeneous arguments use `..any`: each argument is copied into a caller temporary and passed as an `any`; the callee uses a type switch (`switch a { case i64(v): … }`). This is how `fmt.print(w, "x = %, y = %", x, y)` is written in plain W.
 - No closures: function literals cannot capture runtime locals.
 - **Errors are explicit values (decided).**
   - `Error` is a built-in 32-bit type; `ok` (= 0) means success. Success costs one compare against zero.
@@ -130,7 +132,7 @@ No ambient authority. The standard library has no global function that performs 
 
 - `main :: fn(sys: *System) -> int` receives `sys: *System`, containing `args`, `alloc`, `stdin`, `stdout`, `stderr`, `fs`, `clock`, `process`, and later `random`, `threads`, `net`, `ui`. Capability fields are pointers (`*Allocator`, `*Fs`, ...).
 - Everything is passed **explicitly** as parameters. Functions take only the capabilities they need.
-- Capabilities are plain structs: a `data: *any` plus function values. `*any` is a checked pointer plus a type id; `from_any(*T, a)` traps on mismatch. This is the only runtime-polymorphism mechanism.
+- Capabilities are plain structs: a `data: any` plus function values. `any` is a checked reference plus a type id; `from_any(T, a)` gives a `*T` and traps on mismatch. Together with variadic `..any` and the type switch, this is the only runtime-polymorphism mechanism.
 - Capability values contain pointers, so they cannot be compile-time constants; devirtualisation is the optimiser's job (or write code generic over the implementation type).
 
 ```
@@ -142,7 +144,7 @@ main :: fn(sys: *System) -> int {
 }
 ```
 
-Benefits: testability (fake fs/clock), sandboxing of dependencies, hermetic compile-time execution (§8), and a single compiler codebase that runs on both C89 stdio and raw Linux syscalls (§13). Purity of contracts is checkable: a type is *capability-bearing* if `*any` is reachable from it, and contracts may not touch such values.
+Benefits: testability (fake fs/clock), sandboxing of dependencies, hermetic compile-time execution (§8), and a single compiler codebase that runs on both C89 stdio and raw Linux syscalls (§13). Purity of contracts is checkable without annotations: every capability operation is a call through a function value, which pure functions may not make.
 
 ## 7. Asserts and contracts
 
@@ -179,16 +181,16 @@ push :: fn(s: *Stack, x: int)
 - `requires` — precondition, evaluated on entry. Violation blames the **caller** (report shows the call site).
 - `ensures` — postcondition, evaluated on every return path. May name return values and use `old(expr)` (evaluated and saved on entry, shallow copy). Violation blames the **callee**. For functions returning `Error`, only checked on success.
 - `requires audit ...` / `ensures audit ...` — expensive variants, same rules as `audit`.
-- **Contract expressions must be pure**, which explicit injection makes checkable: a contract (or assert) expression may not mention a capability-bearing value or call a function that takes one, and may not call `unsafe` functions. (Assignment is a statement, so expressions cannot assign.)
+- **Contract expressions must be pure (decided: inferred purity).** A contract or assert may call only *pure* functions and may not call through function values. A function is pure unless it, or something it calls (transitively), writes through a reference (any place reached by a dereference, slice index or auto-deref), calls a function value, calls `panic`, contains `unsafe`/`parallel for`, or is `unsafe fn`. Recursion is resolved optimistically (greatest fixed point): computed once per program by propagating impurity backwards over the call graph — linear time, no annotations. Since I/O and allocation always go through capability function values, contracts can do neither.
 - Lowering: `requires` becomes a callee prologue (simple, one copy of the code); after inlining the optimiser can fold it at call sites. `ensures` becomes a check before each return.
-- **At compile time**: a call evaluated at compile time checks its contracts, so a violation is a compile error. `requires` clauses on compile-time parameters are checked per instantiation and act as **generic constraints**. Later: when the arguments of a call are compile-time constants, the compiler evaluates `requires` statically.
+- **At compile time**: a call evaluated at compile time checks its contracts, so a violation is a compile error. `requires` clauses on compile-time parameters are checked per instantiation and act as **generic constraints**. When the arguments a `requires` clause refers to are compile-time constants at a call site, the compiler evaluates it statically (v0); this checks `fmt.print` format strings against the argument count.
 
 There are no struct invariants: without methods there is no boundary at which to check them. Express invariants as `requires`/`ensures` on the functions that operate on the type, typically via a pure `valid(x)` helper, and protect them with internal fields (§11).
 
 ### 7.3 Traps and panics
 
 - Every trap (assert, contract, bounds, generation, overflow, cast, unwrap, ...) goes through one runtime panic path. Full list: spec §17.
-- The panic path belongs to the runtime, not to `System`: it writes to fd 2 via raw syscall (C89 build: `fputs` to `stderr`) and aborts. Panicking must not depend on capabilities that may be broken.
+- The panic path belongs to the runtime, not to `System`: it writes to fd 2 via raw syscall (C target: `fputs` to `stderr`) and aborts. Panicking must not depend on capabilities that may be broken.
 - `panic(fmt, args...)` traps explicitly.
 - The test runner runs tests in child processes so that a trapping test fails without killing the run.
 
@@ -205,7 +207,7 @@ Built in: `test "name" { ... }` or `test "name" (sys: *System) { ... }` blocks, 
 - Values crossing into the program are materialised in read-only static data: numbers, enums, errors, strings, function values and aggregates of these. Pointers and slices cannot cross (no hidden mutable static data).
 - Target vs host: target properties (`size_of(*T)`, endianness) report the target, even though the code runs on the host.
 - The build itself is a program in the language, talking to a compiler API (later).
-- Compile-time FFI (calling native host code) is supported by the native compiler only (§13).
+- Compile-time FFI (calling native host code) is supported by the native compiler only (§13). `#foreign` functions cannot be called at compile time otherwise.
 
 ## 9. Concurrency: `parallel for`
 
@@ -248,13 +250,13 @@ source → lexer → parser → AST → typecheck ⇄ comptime interpreter
                                    ↓
                                    IR ──→ interpreter (comptime)
                                     ├───→ aarch64 codegen → ELF writer
-                                    └───→ C89 emitter (bootstrap)
+                                    └───→ C emitter (strict C89 output)
 ```
 
 - One IR, three consumers.
 - Whole-program compilation: no object files, no link step. The compiler writes the executable directly.
 - First native target: **Linux aarch64**, static, no libc, raw syscalls. Then x86-64; Windows and macOS later.
-- Dynamic imports (`.so`) for C interop are supported; static `.a`/`.o` linking is not planned.
+- C interop: `name :: #foreign "symbol" unsafe fn(...) -> T` declares an external C function (C-compatible types only; called in `unsafe`). On the C target the C toolchain resolves it; native targets use dynamic imports (`.so`). `#export "symbol"` gives a W function a C-ABI entry point (later). C-compatible structs need no annotation: W layout already is C layout. Static `.a`/`.o` linking on native targets is not planned.
 - Debug info: DWARF line tables early, full DWARF later.
 
 ## 12. Compiler speed
@@ -284,19 +286,21 @@ Speed is a design constraint. Targets (to be benchmarked and tracked from the fi
 - The ELF writer emits directly into a memory-mapped output file.
 - Later: per-function caching of machine code keyed on a hash of its IR and dependencies, for incremental builds.
 
-The C89 bootstrap stage is exempt: it runs once and may be slow (64-bit emulation, flat memory model).
+The stage0 prototype and C output built with a strict C89 compiler (emulated 64-bit integers) are exempt.
 
-## 13. Bootstrap (strict C89)
+## 13. Bootstrap and the C backend
 
-- The prototype compiler is written by hand in strict C89 and implements the **v0 subset** (spec §21): lexer, parser, typechecker, IR, IR interpreter, C89 emitter.
-- The self-hosted compiler has a C89 backend. Its output is committed as `bootstrap/w.c`.
+- The prototype compiler (`stage0/`) is written by hand in strict C89 and implements the **v0 subset** (spec §21): lexer, parser, typechecker, IR, IR interpreter, C emitter.
+- **The C backend is a general-purpose backend (decided)**, not only a bootstrap device: its output is portable strict C89 source, usable for distribution to platforms without a native backend and for C interop. The self-hosted compiler's own C output is committed as `bootstrap/w.c`.
 - `cc bootstrap/w.c -o stage1` → `stage1` builds `stage2` (native) → `stage2` builds `stage3`. `stage2` and `stage3` must be byte-identical (hence deterministic error and type ids).
-- Generated C is strict C89:
-  - 64-bit integers emulated as a struct of two 32-bit halves with helper functions.
-  - W memory is a flat `unsigned char` array; W addresses are offsets; values are stored in the target layout. Same semantics as native, no C undefined behaviour reachable from safe W code.
+- Generated C (spec §14.13):
+  - W memory is real C memory. W structs, arrays, unions and optionals become C types with the same layout (checked by emitted compile-time size assertions). Checked references are C structs `{unsigned char *addr; gen; hoff}`; headers live in the same `malloc`ed blocks as the memory they cover, so header arithmetic stays inside one C object.
+  - 64-bit integers go through a macro layer in a generated prelude: `long long`/`__int64` when the compiler has them (`__STDC_VERSION__`, `__GNUC__` with `__extension__`, `_MSC_VER`, or `-DW_NATIVE_I64`), a two-halves struct emulation otherwise (`-DW_EMULATE_I64` forces it). Strict C89 compilers still build it; normal compilers get fast code.
+  - Every implicit check is emitted before the operation it guards (signed overflow, division, shifts, float→int range, bounds, generations), so no C undefined behaviour is reachable from safe W code. Raw memory access goes through `memcpy` (strict-aliasing clean).
   - No `assert.h` (`NDEBUG` would silently drop checks); asserts lower to `if` + runtime panic call.
-  - A prelude header checks baseline assumptions at compile time: 8-bit bytes, two's complement, `long` ≥ 32 bits.
-  - `System` implemented on `fopen`/`fread`/`fwrite`/`malloc`.
+  - The prelude checks its assumptions (8-bit bytes, two's complement, 64-bit pointers, IEEE floats) at C compile time and byte order at startup.
+  - A small strict-C89 runtime in the prelude implements the panic path, frame regions, the heap on `malloc`, and `System` on `stdio.h` (plus a directory-listing hook, POSIX by default). The W standard library reaches it through `#foreign` declarations.
+  - `parallel for` runs sequentially (threads in the C backend later).
   - Known limitation: C stack exhaustion is not detected.
 - **Constraint on the compiler's own source**: no compile-time FFI. Compile-time code there is pure or uses only `#system.fs`.
 
@@ -308,21 +312,24 @@ The C89 bootstrap stage is exempt: it runs once and may be slow (64-bit emulatio
 
 ## 15. Open questions
 
-- **Read-only references.** There is no `const`. This is why `parallel for` must forbid passing shared references to calls (spec §15.2), why constants cannot contain slices (no addressable static tables), why writers need a separate `write_str`, and why contract purity cannot forbid mutation through pointer parameters. A transitive read-only reference type (`*const T` / `[]const T`, with `string` ≅ `[]const u8` + UTF-8) would fix all four, at the cost of viral annotations. Decide before implementing `parallel for`.
+- **`parallel for` usability without `const`.** No read-only references (decided), so a `parallel for` body cannot pass shared references to helper functions (spec §15.2). Inferred purity (§7.2) could later relax this: a shared reference could be passed to a function that is pure, since pure functions do not write through references. Worth evaluating when `parallel for` is implemented.
 - **Allocation inside `parallel for`.** Captured allocators cannot be used in the body. Options: per-worker allocators supplied by the pool, or a "thread-safe capability" marker exempt from the capture rules.
 - **4 GiB allocation limit** from the 32-bit `hoff`. Could be lifted by counting `hoff` in 8-byte units at the cost of one extra instruction per check.
 - **Frame-region cost.** Every invocation with a boxed local pays a header push/pop and the boxed locals live outside the machine stack. Measure; consider escape analysis to keep provably non-escaping `&local` on the stack.
 - **Error id stability** across programs (e.g. for persisted data or IPC): currently not stable by design.
 - Compiler API surface for build programs.
-- Variadic functions (needed for a `fmt.print("x = %", x)` written in W): comptime variadics vs. a `[]Arg` of `*any`.
+- **32-bit C hosts.** The `c` target assumes a 64-bit LP64/LLP64 C implementation. A 32-bit ABI variant would need its own layouts (`size_of(*T)` = 12).
+- **Foreign memory.** C memory has no allocation headers, so it is reachable only through `rawptr` in unsafe code. A way to wrap a foreign buffer as a checked slice (e.g. a header-carrying "foreign block" allocator) may be wanted for interop-heavy code.
+- **Threads entering from C** (`#export` callbacks on foreign threads) need a runtime attach call.
+- Format-string type checking: only the argument count is checked at compile time; argument types are formatted dynamically.
 - Switch on strings and case ranges (`case 'a'..'z'`), useful for lexers.
 
 ## 16. Roadmap
 
 1. Prototype compiler in C89: lexer, parser, type checker, IR (v0 subset, spec §21).
 2. IR interpreter (compile-time execution works early; also runs tests).
-3. C89 emitter.
-4. Rewrite the compiler in W; self-host via the C89 emitter; commit `bootstrap/w.c`.
+3. C emitter (strict C89 output).
+4. Rewrite the compiler in W; self-host via the C emitter; commit `bootstrap/w.c`.
 5. aarch64 backend + ELF writer.
 6. Core standard library on raw Linux syscalls.
 7. `parallel for`, threads, atomics.
@@ -334,7 +341,7 @@ Decisions made while writing `spec.md` (author-directed decisions marked *author
 
 1. *author* **Errors are explicit, cheap on success.** `Error` is a 32-bit builtin, `ok` = 0; declared with `Name :: error "message"`; ids by sorted canonical name; must not be ignored (call statements and never-read variables are errors); no payloads — context via an explicit `*diag.Sink`; error-return traces later. Zero is spelled `ok` (not `.none`, since `none` is the optional keyword). 32 bits rather than 64 so that the C89 output compares a native `unsigned long`.
 2. *author* **Modules = directories**, imports are `::` constants, `pub` exports, internal-by-default struct fields giving opaque types.
-3. **No traits/interfaces.** Generics are `$` parameters, inferred by structural pattern matching (`*List($T)`), typechecked per instantiation; constraints are compile-time `requires` clauses. Runtime polymorphism is structs of function values plus `*any` (pointer + type id, checked on downcast). Rationale: no new concepts, no constraint solver, errors at the call site.
+3. **No traits/interfaces.** Generics are `$` parameters, inferred by structural pattern matching (`*List($T)`), typechecked per instantiation; constraints are compile-time `requires` clauses. Runtime polymorphism is structs of function values plus `any` (reference + type id, checked on downcast; see 25). Rationale: no new concepts, no constraint solver, errors at the call site.
 4. **Definite initialisation by declaration-site rules**, no flow analysis (v0). Plus the `_` return placeholder with poison values, because `(T, Error)` returns otherwise could not be written for non-zeroable `T` on the error path.
 5. **Checked pointer = 16 bytes `{addr, gen, hoff}`**, slice/string = 24, header = 16 `{gen, flags, size}` located at `addr − hoff`; generations 0 static / 1… live / all-ones retired; allocator invariants I1–I5; arenas share one chunk header; one static header for static data; boxed locals in a per-thread frame region with per-invocation frame headers (so `&local` may escape safely); no interior references into union/optional payloads; niches for `?*T` (addr 0) and `?[]T`/`?string` (len all ones).
 6. `int` = `i64`, `uint` = `u64` (aliases). All targets 64-bit little-endian.
@@ -343,12 +350,19 @@ Decisions made while writing `spec.md` (author-directed decisions marked *author
 9. Parameters are immutable and not addressable; arguments are passed by value.
 10. Locals may not shadow other locals of the same function; they may shadow module and universe names.
 11. `:=` with several names may reuse names declared in the same block (Go rule), so `x, err := …` repeats naturally.
-12. Only implicit conversions: literal typing, `T → ?T`, `none`, and `_`.
+12. Only implicit conversions: literal typing, `T → ?T`, `none`, `_`, and wrapping arguments of a `..any` parameter.
 13. Union payloads are inspected with `switch` (copies) or `u.variant` (yields `?P`).
 14. `assert` and `audit` are keywords; `panic(…)` is a terminating builtin.
 15. `ensures` of `Error`-returning functions apply only on success.
-16. The C89 target uses a flat memory model so that layout and semantics match native targets exactly; the comptime interpreter uses the same model.
+16. ~~The C89 target uses a flat memory model.~~ Superseded by 23.
 17. `parallel for` capture rules tightened beyond the original sketch (shared references cannot flow into calls; own-slot writes require tear-free element types) so that no torn reference can be formed; deterministic chunking for reductions.
-18. Contract purity is defined via *capability-bearing* types (`*any` reachable), applying also to `assert`/`audit` arguments.
+18. ~~Contract purity via capability-bearing types.~~ Superseded by 22.
 19. Writers have `write` (bytes) and `write_str` (string) entries; `str.bytes` was dropped (it would need a read-only slice type).
 20. Test blocks may take `(sys: *System)`; the test allocator checks for leaks.
+21. *author* **No `const` / read-only reference type**, final. The tight `parallel for` capture rules stay.
+22. *author-directed* **Inferred purity** for contracts and asserts: purity is computed, never declared; impurity = writing through a reference, calling a function value or `panic`, `unsafe`, `parallel for`, or calling an impure function; cycles resolved optimistically (greatest fixed point); one linear pass over the call graph after typechecking. Contracts call only pure functions.
+23. *author* **General C backend** (`--target=c`) emitting strict C89 with real C memory, C-ABI layout (LP64), native 64-bit integers when available and emulation otherwise, all checks emitted as C. Replaces the flat memory model.
+24. *author* **Variadic functions [v0]:** `xs: ..T` → `[]T`, caller temporaries for listed arguments, `..s` spread; `..any` for heterogeneous arguments.
+25. **`*any` became the value type `any`** (reference + type id). One concept serves capabilities (`data: any`), heterogeneous variadics and the type switch `switch a { case i64(v): … }`. `from_any(T, a)` now takes the pointee type and returns `*T`.
+26. Constant-argument `requires` clauses are evaluated at compile time in v0 (cached, with a step cap after which the check stays at runtime), which gives compile-time checking of `fmt.print` argument counts for free.
+27. C interop: `#foreign "symbol" unsafe fn(...)` [v0] for external C functions; `#export "symbol" fn …` [later]; C-compatible structs need no layout annotation; `std/c` provides C type aliases.

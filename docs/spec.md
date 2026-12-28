@@ -60,7 +60,7 @@ Names such as `int`, `string`, `type`, `any`, `len`, `ok` are not keywords; they
 
 ### 2.6 Directives
 
-A directive is `#` immediately followed by an identifier. The known directives are `#run` [v0], `#unchecked` [later], `#insert` [later], `#system` [later]. Any other directive is an error.
+A directive is `#` immediately followed by an identifier. The known directives are `#run` [v0], `#foreign` [v0], `#unchecked` [later], `#insert` [later], `#system` [later], `#export` [later]. Any other directive is an error.
 
 ### 2.7 Operators and punctuation
 
@@ -228,11 +228,13 @@ TypePrefix  = TypeOp ( TypePrefix | Operand { PlainSuffix } ) .
 TypeOp      = "*" | "?" | "[" [ Expr ] "]" .
 
 Suffix      = PlainSuffix | Literal .
-PlainSuffix = "(" [ ExprList ] ")"
+PlainSuffix = "(" [ ArgList ] ")"
             | "[" IndexBody "]"
             | "." IDENT
             | ".*" .
 IndexBody   = ".." [ Expr ] | Expr [ ".." [ Expr ] ] .
+ArgList     = Arg { "," Arg } [ "," ] .
+Arg         = [ ".." ] Expr .
 Literal     = ".{" [ ElemList ] "}" .
 ElemList    = Elem { "," Elem } [ "," ] .
 Elem        = Expr [ "=" Expr ] .
@@ -250,7 +252,9 @@ Operand     = IDENT | INT | FLOAT | CHAR | STRING
             | "import" STRING
             | "error" STRING
             | "#run" Unary
-            | "#system" .                            [later] (§13.4)
+            | "#system"                              [later] (§13.4)
+            | "#foreign" STRING Unary                (Unary in type context; §14.12)
+            | "#export" STRING FnExpr .              [later] (§14.12)
 ```
 
 Notes:
@@ -258,6 +262,8 @@ Notes:
 - **Type prefixes vs. literals.** In `[3]int.{1, 2, 3}` the type prefix `[3]` applies to `int` only, and the literal `.{…}` then applies to the whole type `[3]int`: the operand of a `TypePrefix` takes only `PlainSuffix`es, never a `Literal`. A `Literal` after a type prefix applies to the complete prefixed type. In `&Node.{…}` (a value prefix) the operand is the whole postfix expression `Node.{…}`.
 - `Elem` is `field = value` when its first `Expr` is a single IDENT followed by `=`; otherwise it is a positional element.
 - `"$" IDENT` is valid only inside a parameter type (§12).
+- `Arg` with `..` (a *spread*) is valid only as the last argument of a call to a variadic function (§9.7). `..` cannot start an `Expr`, so the choice is LL(1).
+- In `#foreign STRING Unary` the `Unary` is parsed with the type-context flag set, so `#foreign "puts" unsafe fn(s: rawptr) -> i32` is a function type, never a literal.
 - `TypeExpr` (used in §3.1, §3.2, §3.4) is `Expr` parsed in **type context** (§3.4).
 
 ### 3.4 Functions and type literals
@@ -266,7 +272,7 @@ Notes:
 FnExpr      = "fn" "(" [ ParamList ] ")" [ "->" Results ] FnTail .
 FnTail      = { Contract } [ Block ]          (expression context only; empty in type context)
 ParamList   = Param { "," Param } [ "," ] .
-Param       = [ "$" ] IDENT ":" TypeExpr .
+Param       = [ "$" ] IDENT ":" [ ".." ] TypeExpr .
 Results     = "(" ResultList ")" | TypeExpr .
 ResultList  = Result { "," Result } [ "," ] .
 Result      = TypeExpr [ ":" TypeExpr ] .
@@ -322,7 +328,7 @@ Variant     = IDENT [ ":" TypeExpr ] .
 | `string` | 24 | 8 | yes | `""` | `len` = all ones |
 | `[]T` | 24 | 8 | yes | empty | `len` = all ones |
 | `*T` | 16 | 8 | **no** | — | `addr` = 0 |
-| `*any` | 24 | 8 | **no** | — | `addr` = 0 |
+| `any` | 24 | 8 | **no** | — | `addr` = 0 |
 | `fn(…) -> …` | 8 | 8 | **no** | — | address 0 |
 | `rawptr` | 8 | 8 | yes | address 0 | — |
 | `?T` | see §5.10 | | yes | `none` | — |
@@ -389,7 +395,7 @@ A distinct 32-bit type whose values are always Unicode scalar values (0–0x10FF
 ### 5.10 Optionals `?T` [v0]
 
 - `?T` holds either a `T` or nothing (`none`). `??T` is an error. `?type` is an error.
-- **Niche layout:** if `T` is `*U`, `*any`, a function type, `[]U` or `string` (or a `distinct` of one), `?T` has the same size and layout as `T`, and `none` is represented by the niche value in the table in §5.1 (address 0 for pointers and functions; `len = 0xFFFF_FFFF_FFFF_FFFF` for slices and strings, with the other fields zero).
+- **Niche layout:** if `T` is `*U`, `any`, a function type, `[]U` or `string` (or a `distinct` of one), `?T` has the same size and layout as `T`, and `none` is represented by the niche value in the table in §5.1 (address 0 for pointers and functions; `len = 0xFFFF_FFFF_FFFF_FFFF` for slices and strings, with the other fields zero).
 - **Flag layout:** otherwise `?T` is the payload at offset 0 followed by a `bool` *present* flag at offset `size(T)`, total size rounded up to `align(T)`. `none` has the flag 0 and the payload bytes zero.
 - `?T` is always zeroable; its zero value is `none`.
 - A `T` converts implicitly to `?T` (§7.1.4). `none` converts implicitly to any `?T`.
@@ -430,9 +436,9 @@ A distinct 32-bit type whose values are always Unicode scalar values (0–0x10FF
 
 A 32-bit value: 0 is `ok` (no error); every other value identifies one error declaration (§10). Supports `==`, `!=`, `switch`.
 
-### 5.16 `*any` [v0]
+### 5.16 `any` [v0]
 
-A type-erased checked pointer: a checked pointer (16 bytes) followed by a `u32` type id and 4 bytes of padding. `any` may appear only as the pointee of a pointer (`*any`, `?*any`); `any` alone, `[]any` etc. are errors. Conversions are explicit: `to_any(p)` and `from_any(*T, a)` (§12.5).
+A type-erased reference to a value of some type: a checked reference (16 bytes) followed by a `u32` type id and 4 bytes of padding. `any` is an ordinary value type (`[]any`, `?any` and `*any` are all valid). It is not zeroable. It is produced by `to_any(p)` (a reference to an existing `T`), or implicitly for arguments of a `..any` variadic parameter (§9.7). It is consumed by `from_any(T, a)` (a `*T`, trapping on type mismatch), `any_is(a, T)`, `any_id(a)`, `any_type_name(a)`, and the type switch (§8.7). Two `any` values compare with `==` by reference address and type id. Capabilities use it as their type-erased data field (§12.5).
 
 ### 5.17 `type` [v0]
 
@@ -456,9 +462,9 @@ An untyped machine address (8 bytes, zero value address 0). In safe code a `rawp
 
 ### 5.21 Zero values, zeroability and poison values [v0]
 
-- **Zeroable** types are given in §5.1. A type containing a non-optional `*T`, `*any` or function type (other than behind a slice or optional) is not zeroable.
+- **Zeroable** types are given in §5.1. A type containing a non-optional `*T`, `any` or function type (other than behind a slice or optional) is not zeroable.
 - The **zero value** of a zeroable type is all-bits-zero, except optional slices/strings, whose `none` has an all-ones `len`.
-- Every type also has a **poison value** used only by the return placeholder `_` (§9.4): for zeroable types it is the zero value; for `*T` it is a pointer to the runtime's *poison header* (§14.4) with generation `0xFFFF_FFFF`, so any dereference traps with "use of placeholder returned with an error"; for `*any` it is the poison pointer with type id 0; for a function type it is the address of a runtime function that traps when called; for an enum with no zero member it is the first member; for structs, arrays and unions it is built field-wise (unions: first variant with a poison payload).
+- Every type also has a **poison value** used only by the return placeholder `_` (§9.4): for zeroable types it is the zero value; for `*T` it is a pointer to the runtime's *poison header* (§14.4) with generation `0xFFFF_FFFF`, so any dereference traps with "use of placeholder returned with an error"; for `any` it is the poison pointer with type id 0; for a function type it is the address of a runtime function that traps when called; for an enum with no zero member it is the first member; for structs, arrays and unions it is built field-wise (unions: first variant with a poison payload).
 - Definite initialisation rules are in §6.5.
 
 ## 6. Declarations and scope [v0]
@@ -479,7 +485,7 @@ From outermost: the **universe** (predeclared identifiers, Appendix A) → the *
 | `a, b := f()` | multiple variables (§8.1) | block |
 
 - Constant initialisers are evaluated at compile time (§13). Variables are mutable. Parameters, `for`/`if`/`while`/`case` bindings are immutable.
-- A constant whose type contains a pointer, slice or `*any` (other than `string`, which is permitted) is an error: constants are values in read-only static data and nothing may write through them.
+- A constant whose type contains a pointer, slice or `any` (other than `string`, which is permitted) is an error: constants are values in read-only static data and nothing may write through them.
 - `pub` is permitted only on module-scope declarations (§11.4).
 
 ### 6.3 Order and cycles
@@ -531,7 +537,7 @@ A literal that does not fit its type is an error. Named constants are typed (`N 
 
 #### 7.1.4 The implicit conversions
 
-These are the only implicit conversions: (1) untyped literal typing above; (2) a value of type `T` where `?T` is expected is wrapped; (3) `none` where `?T` is expected; (4) the return placeholder `_` (§9.4).
+These are the only implicit conversions: (1) untyped literal typing above; (2) a value of type `T` where `?T` is expected is wrapped; (3) `none` where `?T` is expected; (4) the return placeholder `_` (§9.4); (5) an argument of type `T` (not itself `any`) for a `..any` variadic parameter becomes an `any` referencing a caller-owned temporary copy (§9.7).
 
 ### 7.2 Identifiers and selection
 
@@ -564,6 +570,7 @@ A module name may appear only as the left operand of `.`. Type names may appear 
 - `f(a1, …, an)`: `f` is a function value, a builtin, or a type-function. The arguments match the parameters positionally, excluding parameters inferred from types (`x: $T` binds `T` — §12.2), and must be assignable to the parameter types.
 - A call to a function with 0 results is a statement only. A call with 1 result is an expression of that type. A call with ≥ 2 results may appear only as the entire right side of `:=` or `=` with that many left elements, as the entire operand list of `return` in a function with identical result types, or as a statement (§8.3).
 - A call to an `unsafe fn` is permitted only in an unsafe context (§14.9).
+- Calls to variadic functions are described in §9.7.
 - A call whose callee is a type and whose single argument is an expression is an error (conversions are written `cast(T, x)`).
 
 ### 7.7 Composite literals
@@ -588,7 +595,7 @@ A module name may appear only as the left operand of `.`. Type names may appear 
 | unary `-` | signed integer or float | same |
 | unary `~` | integer | same |
 | `!` `&&` `\|\|` | `bool` | `bool` |
-| `== !=` | same type: number, `bool`, `rune`, enum, `Error`, `string`, pointer, `*any`, function, `rawptr`, `type`; or `?T` against `none` | `bool` |
+| `== !=` | same type: number, `bool`, `rune`, enum, `Error`, `string`, pointer, `any`, function, `rawptr`, `type`; or `?T` against `none` | `bool` |
 | `< <= > >=` | same integer, float or `rune` type | `bool` |
 | unary `&` | a place (§7.11) | `*T` |
 
@@ -611,8 +618,8 @@ All conversions are explicit builtin calls; none happen implicitly (except §7.1
 | | `rawptr` ↔ `uint` | **unsafe only** |
 | `truncate(T, x)` | integer → narrower or equal integer | keeps the low bits |
 | `bitcast(T, x)` | between `f32`/`i32`/`u32`, or between `f64`/`i64`/`u64` | reinterprets bits |
-| `to_any(p)` | `*T` → `*any` | records `type_id(T)` |
-| `from_any(*T, a)` | `*any` → `*T` | traps if the recorded type id is not `type_id(T)` |
+| `to_any(p)` | `*T` → `any` | references `p.*`; records `type_id(T)` |
+| `from_any(T, a)` | `any` → `*T` | traps if the recorded type id is not `type_id(T)` |
 
 ### 7.10 Evaluation order
 
@@ -684,9 +691,10 @@ else: stmts
 }
 ```
 
-- The operand type must be an integer type, `rune`, `bool`, an enum, `Error`, a union, or a pointer to a union (auto-deref). [later] `string`.
+- The operand type must be an integer type, `rune`, `bool`, an enum, `Error`, a union, a pointer to a union (auto-deref), or `any` (a *type switch*). [later] `string`.
 - For non-union operands, each case value is a comptime-known value of the operand type (enum members may be written `.m`); duplicates are an error.
 - For union operands, each case is `.v` (payloadless or payload ignored), `.v(name)` binding an immutable **copy** of the payload (`_` to ignore), or a list `.a, .b` of variants without bindings. Each variant at most once.
+- For `any` operands, each case is `T(name)` or `T`, where `T` is a type expression (written as a call; parenthesize compound types: `case ([]u8)(b):`). The case matches if the dynamic type id is `type_id(T)`; `name` is bound to an immutable **copy** of the referenced value (generation-checked load). A list of types without bindings is allowed. Each type at most once (`int` and `i64` are the same type). Use `from_any` when a reference rather than a copy is wanted.
 - **Exhaustiveness:** a switch on an enum, union or `bool` must cover every member/variant/value or have an `else` clause; a switch on any other type must have an `else` clause.
 - Exactly one clause runs; there is no fallthrough. An empty clause body does nothing.
 
@@ -747,13 +755,41 @@ In `return e1, …, en`, an operand may be `_`, meaning the poison value of that
 - `old(e)` may appear only inside `ensures`. `e` is evaluated on entry, after the `requires` clauses, and its value saved (a shallow copy: `old(s.items)` saves the slice header, not the elements). `e` may not refer to result names or contain `old`.
 - **Error functions:** if the function's last result is `Error`, `ensures` clauses are evaluated only on returns whose error is `ok`.
 - `requires audit E` / `ensures audit E` are evaluated only when audits are enabled (§20). Disabled clauses are not evaluated and never assumed.
-- **Compile-time clauses:** a `requires` clause that mentions only `$` parameters and comptime-known values is evaluated at instantiation; a violation is a compile error reported at the call site (§12.4). [later] A `requires` clause whose referenced arguments are all comptime-known at a call site is evaluated at compile time and a violation is a compile error.
-- **Purity:** a contract expression (and the condition and message arguments of `assert`/`audit`) is *pure*: it may not mention a value whose type is capability-bearing, may not call a function any of whose parameter types is capability-bearing, and may not call an `unsafe fn`. A type is **capability-bearing** if `*any` is reachable from it through fields, elements, payloads, pointers, slices or optionals. (This forbids I/O and allocation in contracts, since every capability carries a `*any`. Mutation through pointer parameters of called functions is not prevented statically; it is a bug.)
+- **Compile-time clauses:** a `requires` clause that mentions only `$` parameters and comptime-known values is evaluated at instantiation; a violation is a compile error reported at the call site (§12.4).
+- **Constant-argument clauses:** at a direct call, a `requires` clause all of whose referenced parameters receive comptime-known arguments is evaluated at compile time; a violation is a compile error at the call site (even if the call is never executed). For this rule `len(xs)` of a variadic parameter receiving a listed (not spread) argument list is comptime-known, the arguments themselves are not. Evaluations are cached by (function, clause, argument values) and limited to 10⁵ interpreter steps each; a clause exceeding the limit is left to the runtime check (deterministically, since step counts are deterministic). This is how `fmt.print` checks its format string (§18.4).
+- **Purity:** a contract expression (and the condition and message arguments of `assert`/`audit`) is *pure*: it may call only **pure functions** (§9.8) and builtins (`panic` excluded), and may not call through a function value. (Assignment is a statement, so an expression cannot assign.) Since every capability operation is a call through a function value, and allocation and I/O are capability operations, contracts can perform neither; and since pure functions write only their own locals, a contract cannot change state the program observes.
 - Lowering: `requires` is a prologue in the callee (one copy); `ensures` is a check before each return. Calls through function values check the callee's contracts too.
 
 ### 9.6 Function literals
 
 A function literal may refer to its own parameters and locals, to module-scope and universe names, and to comptime-known names of enclosing scopes (block-scope constants, `$` parameters of an enclosing generic function). Referring to a runtime local or parameter of an enclosing function is an error. Function literals therefore never allocate.
+
+### 9.7 Variadic functions [v0]
+
+```
+pub print :: fn(w: *Writer, format: string, args: ..any) -> Error
+sum       :: fn(xs: ..int) -> int
+```
+
+- Only the **last** parameter may be variadic, written `name: ..T`. It may not be a `$` parameter itself, but `T` may mention inferred variables (`xs: ..$T`). Inside the callee `name` has type `[]T`. A variadic function's type is written the same way (`fn(xs: ..int) -> int`) and is distinct from `fn(xs: []int) -> int`.
+- **Listing:** `sum(1, 2, 3)` — the arguments after the fixed parameters (zero or more) are each typed with expected type `T` and stored, in order, into a hidden array temporary in the **caller**; the callee receives a slice of it (the empty slice for zero arguments). The temporary is a boxed local of the caller (§14.6), one per call site, so the slice is valid for the rest of the caller's invocation and may escape safely; it is overwritten each time that call site executes.
+- **Spreading:** `sum(..xs)` with `xs: []T` passes `xs` itself (no copy). A spread must be the only argument for the variadic parameter: `f(a, ..s)` is valid, `f(a, x, ..s)` is not.
+- **`..any`:** for a variadic parameter of type `..any`, each listed argument of type `T ≠ any` is first copied into its own caller temporary (a boxed local of the caller, one per argument position per call site) and passed as an `any` referencing that copy with type id `type_id(T)` (§7.1.4). Untyped literals take their default type (`int`, `f64`, `rune`). An argument already of type `any` is passed unchanged. The callee inspects the arguments with a type switch (§8.7) or `from_any`.
+- Inference: for `xs: ..$T`, `T` is bound by the first listed argument (or the element type of a spread); the remaining listed arguments must then have type `T`.
+
+### 9.8 Pure functions [v0]
+
+Purity is **inferred**, never declared. It is computed once over the whole program after all bodies (and generic instantiations) are typechecked, and is needed only to check contracts and asserts.
+
+A function (or generic instantiation) is **locally impure** if any of these holds; otherwise it is *locally pure*:
+
+1. it is an `unsafe fn`, or its body contains an `unsafe` block (which also covers every `#foreign` call) or a `parallel for`;
+2. its body writes to a place (assignment, compound assignment) that is not **local-rooted**: a place is local-rooted if it is a local variable of the function, or a field selection or array-index of a local-rooted array or struct place — reaching it involves no dereference (no `.*`, no auto-deref of a pointer, no slice or string indexing);
+3. its body calls a function value (a call whose callee is not a constant naming a function or builtin), or calls the builtin `panic`.
+
+A function is **impure** if it is locally impure or calls, directly or transitively, a function that is locally impure; otherwise it is **pure**. (Equivalently: purity is the greatest fixed point, so mutually recursive functions are pure unless one of them is locally impure.) Computation: record for each function its local verdict and its list of direct callees while typechecking its body; then propagate impurity backwards along call edges with a worklist — linear in the size of the call graph. Builtins other than `panic` are pure. A pure function cannot perform I/O or allocate (both need a capability), and cannot modify memory its caller can observe — it may only read through references and write its own locals.
+
+A contract or assert that calls an impure function is an error naming the first reason found on the chain (e.g. "`valid` is impure: `check` writes through parameter `s` at stack.w:12:5").
 
 ## 10. Errors [v0]
 
@@ -873,20 +909,20 @@ sum :: fn(xs: []$T) -> T
 
 The body of a generic function is typechecked **per instantiation**, after its `requires` clauses passed. Errors in the body are reported with the instantiation chain. Type predicates available in v0: `type_kind`, `is_zeroable`, `size_of`, `align_of`, `type_name` (Appendix A); `type_info` [later].
 
-### 12.5 Runtime polymorphism: capability structs and `*any`
+### 12.5 Runtime polymorphism: capability structs and `any`
 
 Runtime polymorphism uses plain structs of function values plus a type-erased data pointer:
 
 ```
 pub Writer :: struct {
-    pub data:      *any
-    pub write:     fn(data: *any, bytes: []u8) -> Error
-    pub write_str: fn(data: *any, s: string) -> Error
+    pub data:      any
+    pub write:     fn(data: any, bytes: []u8) -> Error
+    pub write_str: fn(data: any, s: string) -> Error
 }
 ```
 
-- `to_any(p: *T) -> *any` stores the checked pointer and `type_id(T)`.
-- `from_any(*T, a)` returns the checked pointer as `*T` if `a`'s type id is `type_id(T)`, and traps otherwise. `any_is(a, *T) -> bool` tests without trapping.
+- `to_any(p: *T) -> any` stores the checked reference and `type_id(T)`.
+- `from_any(T, a)` returns the reference as `*T` if `a`'s type id is `type_id(T)`, and traps otherwise. `any_is(a, T) -> bool` tests without trapping; `any_id(a) -> u32` and `any_type_name(a) -> string` expose the dynamic type.
 - Type ids are `u32`, nonzero, assigned after checking by sorting all types that reach `type_id`/`to_any` by canonical name (§5.20) and numbering from 1; deterministic for a given program.
 - Capability values contain pointers, so they cannot be compile-time values (§6.2). Devirtualisation is left to the optimising tier (inlining of a known function value). Code that must be specialised can be written generic over the concrete implementation type (`b: *$B`) and call that implementation's functions directly.
 
@@ -910,7 +946,7 @@ An expression is **comptime-known** if it is a literal; a constant; a `$` parame
 
 ### 13.3 Results that cross into the program [v0]
 
-A compile-time value used at runtime is **materialised** into the program's read-only static data. Permitted: numbers, `bool`, `rune`, enums, `Error`, `string` (the bytes are placed in static data, §14.4), function values, and arrays/structs/optionals/unions of these. Values containing `*T`, `[]T`, `*any` or `rawptr` cannot be materialised (error), and `type` values exist only at compile time. Memory allocated during a compile-time evaluation does not survive it.
+A compile-time value used at runtime is **materialised** into the program's read-only static data. Permitted: numbers, `bool`, `rune`, enums, `Error`, `string` (the bytes are placed in static data, §14.4), function values, and arrays/structs/optionals/unions of these. Values containing `*T`, `[]T`, `any` or `rawptr` cannot be materialised (error), and `type` values exist only at compile time. Memory allocated during a compile-time evaluation does not survive it.
 
 ### 13.4 The compile-time `System` [later]
 
@@ -937,7 +973,7 @@ Compile-time code runs on the host but observes the **target**: `size_of`, `alig
 
 [v0] `size_of(T)`, `align_of(T)`, `type_name(T) -> string`, `type_id(T) -> u32`, `type_kind(T) -> TypeKind`, `is_zeroable(T) -> bool`, `type_of(e) -> type` (`e` is not evaluated).
 
-`TypeKind :: enum { boolean; integer; float; rune; string; array; slice; pointer; optional; record; enumeration; tagged; function; error_value; any_pointer; raw_pointer; type_value }` (`record` = struct, `tagged` = union). For a `distinct` type, `type_kind` reports the kind of its base.
+`TypeKind :: enum { boolean; integer; float; rune; string; array; slice; pointer; optional; record; enumeration; tagged; function; error_value; any_value; raw_pointer; type_value }` (`record` = struct, `tagged` = union). For a `distinct` type, `type_kind` reports the kind of its base.
 
 [later] `type_info(T) -> TypeInfo`, a union describing the type in full: integer signedness and bits; element types; array length; struct fields (`name`, `type`, `offset`, `is_pub`); enum backing type and members (`name`, `value`); union variants; function parameter and result types; `distinct` base.
 
@@ -951,7 +987,7 @@ Compile-time code runs on the host but observes the **target**: `size_of`, `alig
 
 Safe code has **no undefined behaviour**. Every operation either has a defined result or traps. Memory safety rests on four rules, adapted from Fil-C to manual allocation:
 
-1. Every reference (`*T`, `[]T`, `string`, `*any`) carries a capability — the location of its allocation header and the generation it expects — and every access checks it.
+1. Every reference (`*T`, `[]T`, `string`, `any`) carries a capability — the location of its allocation header and the generation it expects — and every access checks it.
 2. Safe code cannot forge references: no integer↔pointer conversion, no pointer arithmetic, no reinterpretation of bytes as references, no untagged unions.
 3. Memory with a header is never reused under the same generation (§14.8).
 4. Safe code cannot observe uninitialised memory (§6.5) and cannot form interior pointers into memory whose type can change under it (union and optional payloads, §14.7).
@@ -964,7 +1000,7 @@ All fields little-endian.
 *T        (16 bytes)  { addr: u64 @0, gen: u32 @8, hoff: u32 @12 }
 []T       (24 bytes)  { addr: u64 @0, gen: u32 @8, hoff: u32 @12, len: u64 @16 }
 string    (24 bytes)  same as []u8
-*any      (24 bytes)  { addr: u64 @0, gen: u32 @8, hoff: u32 @12, tid: u32 @16, pad: u32 @20 }
+any      (24 bytes)  { addr: u64 @0, gen: u32 @8, hoff: u32 @12, tid: u32 @16, pad: u32 @20 }
 fn(…)     (8 bytes)   { code address }
 rawptr    (8 bytes)   { address }
 ```
@@ -973,7 +1009,7 @@ rawptr    (8 bytes)   { address }
 - `hoff` is the distance in bytes from the allocation header to `addr`: **header address = addr − hoff**.
 - `gen` is the generation the reference expects to find in the header.
 - The zero/empty slice and string are all-zero; they are never dereferenced because every element access is bounds-checked first.
-- `none` for `?*T`, `?*any`, `?fn` is `addr = 0`; for `?[]T`, `?string` it is `len = 0xFFFF_FFFF_FFFF_FFFF`. No live reference has `addr = 0`.
+- `none` for `?*T`, `?any`, `?fn` is `addr = 0`; for `?[]T`, `?string` it is `len = 0xFFFF_FFFF_FFFF_FFFF`. No live reference has `addr = 0`.
 
 ### 14.3 Allocation headers [v0]
 
@@ -1082,11 +1118,43 @@ An **unsafe context** is the body of an `unsafe { }` block or of an `unsafe fn` 
 
 Inside `#unchecked { … }` the **implicit** checks are omitted: index and slice bounds, generation checks, integer overflow and division checks, shift range, and string boundary checks. Violating one of them there is undefined behaviour. **Explicit** checks remain: `assert`, `audit`, contracts, `unwrap`, `cast`, `from_any`, `panic`. `#unchecked` has no effect at compile time (§13.1). It is intended for profiled hot paths only.
 
-### 14.11 Targets and the memory model [v0]
+### 14.11 Targets and layout [v0]
 
-- Every target is 64-bit, little-endian, with the layouts of §5 and §14. The planned targets are `linux-aarch64` (first native target), `linux-x86_64`, and `c89`.
-- **The `c89` target** uses a flat memory model: all W memory is one growable array of `unsigned char` in the generated C program, W addresses are 64-bit offsets into it (offsets below 64 are never handed out, so address 0 is never valid), all values are stored in it with the target layout, and 64-bit integers are emulated. Layout and behaviour are therefore identical to the native targets. The runtime's System glue copies between this memory and host buffers. The compile-time interpreter uses the same model.
-- **Known limitation of the `c89` target:** stack exhaustion of the C program is not detected (C89 offers no portable way). Native targets detect it with a guard page and trap.
+- The planned targets are `linux-aarch64` (first native target), `linux-x86_64`, and **`c`** (portable C89 source, §14.13). Every target is 64-bit and little-endian, with **LP64** sizes and natural alignment, which is what the C ABI of all these platforms specifies for the types W has: `i64`/`u64`/`f64`/`rawptr`/function values are 8 bytes, 8-aligned. The layouts of §5 and §14.2–§14.3 are therefore the C layouts of the corresponding C structs, and compile-time `size_of`/`align_of` match what the target C compiler computes.
+- The `c` target requires a C implementation with 8-bit bytes, two's complement integers, 8-byte data pointers and 8-byte-aligned 64-bit integers, little-endian byte order, and IEEE 754 `float`/`double`. The generated prelude checks what it can at C compile time (sizes, `limits.h`, `float.h`) and the rest (byte order) at program start; a violated assumption is a C compile error or a startup trap, never silent misbehaviour. [later] A 32-bit `c` ABI variant.
+- The compile-time interpreter may use any internal memory model. Only target-visible properties are observable at compile time: sizes, alignments, offsets, integer behaviour. Addresses (`cast(uint, r)` on a `rawptr`) are unspecified at compile time, and `#foreign` functions cannot be called at compile time.
+
+### 14.12 C interop
+
+**Foreign functions [v0].**
+
+```
+c   :: import "std/c"
+fputs :: #foreign "fputs" unsafe fn(s: rawptr, f: rawptr) -> c.int
+```
+
+- `#foreign NAME T` is a constant expression whose value is the external C function `NAME` with W type `T`, which must be an `unsafe fn` type whose parameter and result types are **C-compatible** and which has at most one result. `NAME` is `"symbol"` or `"library:symbol"`; the library part is ignored by the `c` target (the C toolchain resolves the symbol) and selects the shared object for a dynamic import on native targets [later].
+- Calls use the platform C ABI. Because the type is `unsafe fn`, calls happen only in unsafe contexts. C variadic functions (`printf`) cannot be declared [later].
+- **C-compatible types:** integer and float types, `bool` (one byte holding 0 or 1, as C99 `_Bool` on the targets), `rawptr` (C `void *`), function values of `unsafe fn` types with C-compatible signatures (C function pointers; they must have been obtained from `#foreign` or `#export`), enums (their backing type), arrays of C-compatible types, and structs all of whose fields are C-compatible. Checked references, slices, strings, optionals, unions and `any` are not C-compatible. A C-compatible struct's layout is exactly the C layout of the same fields in the same order, so **no annotation is needed** to request C layout; the builtin `is_c_compatible(T)` tests it.
+- `std/c` provides target-dependent aliases: `c.char` (`i8` or `u8`), `c.int` (`i32`), `c.uint` (`u32`), `c.long`/`c.ulong` (`i64`/`u64` on LP64), `c.longlong` (`i64`), `c.size_t` (`u64`), `c.double` (`f64`), `c.float` (`f32`), and helpers `c.cstring(a: *Allocator, s: string) -> ([]u8, Error)` (NUL-terminated copy) and `c.addr(b: []u8) -> rawptr` (unsafe; address of element 0).
+- Memory obtained from C has no allocation header, so no checked reference to it can be made; access it with `raw.load`/`raw.store`/`raw.copy` on `rawptr`, or copy it into W-allocated memory.
+
+**Exported functions [later].** `name :: #export "symbol" fn(…) -> …` gives the function an externally visible C-ABI entry point `symbol`; its signature must be C-compatible. Exported functions may be called only on threads initialised by the W runtime (they need a frame region); [later] a `w_thread_attach()` entry point for foreign threads. W functions passed to C as callbacks must be `#export`ed.
+
+### 14.13 The `c` target [v0]
+
+The `c` backend is a general-purpose backend: its output is portable **strict C89** source, used for bootstrapping, portable distribution and C interop. W memory is ordinary C memory.
+
+- **Types.** W integer types map to prelude typedefs `w_i8 … w_u64`, `bool` to `unsigned char`, floats to `float`/`double`, `rawptr` to `void *`, function values to C function pointers. Structs become C structs with the same field order; arrays become C arrays (wrapped in a struct so they can be assigned and returned); tagged unions become `struct { tag; union { … } payload; }`; flag-layout optionals become `struct { T value; unsigned char present; }`. Checked references become `struct { unsigned char *addr; w_u32 gen; w_u32 hoff; }` holding a real C pointer (plus `w_u64 len` for slices and strings, `w_u32 tid` for `any`). For every W struct the emitter writes a C89 compile-time check (`typedef char w_chk_N[sizeof(T) == SIZE ? 1 : -1];`) so that any layout disagreement fails the C build.
+- **64-bit integers.** The prelude selects one of two implementations of `w_i64`/`w_u64` and the operations on them, all used through macros (`W_ADD_I64(r, a, b, site)`, `W_CMP_U64`, …):
+  - **native**: `long long` when `__STDC_VERSION__ >= 199901L`, `__GNUC__` (declared with `__extension__` so `-std=c89 -pedantic-errors` accepts it), or `_MSC_VER` (`__int64`); or when `-DW_NATIVE_I64` is given. Overflow-checked operations use `__builtin_*_overflow` under `__GNUC__`, otherwise portable pre-checks.
+  - **emulated**: a struct of two `w_u32` halves inside a union with `void *` (giving it 8-byte size and alignment on the required 64-bit implementations), with out-of-line helper functions; selected by default on other compilers or by `-DW_EMULATE_I64`.
+  Smaller exact-width types are chosen with `limits.h` tests (`w_i32` is `int` or `long`, whichever is 32 bits; `#error` if none).
+- **No C undefined behaviour from safe code.** Every implicit W check is emitted as C code *before* the operation it guards: signed `+ - *` are checked before being performed (so C signed overflow never happens), division by zero and `MIN / -1`, shift counts, float→integer range and NaN, bounds and generation checks. Unsigned wrapping uses unsigned C arithmetic. Header addresses (`addr − hoff`) always stay inside one C object because the header and the memory it covers come from the same allocation: heap chunks are obtained from `malloc` and never released (I4), the frame region is one `malloc` per thread, and all static data (string bytes plus the static and poison headers) is a single C array. Untyped memory accesses in the runtime and `std/raw` go through `memcpy`, so the output is correct under strict aliasing.
+- **Functions.** Each W function becomes a C function with a mangled name (`w_<module>_<name>`, instantiations suffixed with a hash of the arguments); multiple results are returned as a C struct. Traps call `w_trap(&site_descriptor)`, which does not return.
+- **Runtime and System.** The prelude includes a small runtime written in strict C89 (panic path, frame regions, heap on `malloc`, System on `stdio.h`: `fopen`/`fread`/`fwrite`/`fclose`/`remove`, `getenv`, `clock`/`time`; directory listing through a platform hook, POSIX `opendir` by default, selectable with `-DW_NO_POSIX`). The W standard library's lowest layer reaches it through `#foreign` declarations of runtime entry points.
+- **Threads:** the `c` target runs `parallel for` chunks in order on the calling thread (§15.1). [later] An optional pthreads/Win32 backend.
+- **Known limitation:** C stack exhaustion is not detected (C offers no portable way); native targets detect it with a guard page.
 
 ## 15. Concurrency [later]
 
@@ -1098,7 +1166,7 @@ parallel(pool) for x, i in xs reduce(+) total reduce(max) biggest { … }
 ```
 
 - `pool` is a `*thread.Pool` capability (§18.2). The loop is fork-join: the statement completes when every iteration has completed. Iterations may run in any order and concurrently. `ForHead` forms are those of §8.6.
-- **Chunking (deterministic):** the iteration space of `n` iterations is split into chunks of `G = max(1, ceil(n / 256))` consecutive iterations (so at most 256 chunks). Chunks are scheduled on the pool with work stealing; iterations within a chunk run in order on one thread. Implementations without threads (the `c89` target, compile time) run chunks in order on the current thread.
+- **Chunking (deterministic):** the iteration space of `n` iterations is split into chunks of `G = max(1, ceil(n / 256))` consecutive iterations (so at most 256 chunks). Chunks are scheduled on the pool with work stealing; iterations within a chunk run in order on one thread. Implementations without threads (the `c` target, compile time) run chunks in order on the current thread.
 - `break` and `return` in the body are errors; `continue` ends the iteration. A trap in any iteration terminates the program as usual.
 
 ### 15.2 Capture rules
@@ -1106,12 +1174,12 @@ parallel(pool) for x, i in xs reduce(+) total reduce(max) biggest { … }
 Inside the body, a **captured** variable is a variable or parameter declared outside the body. An expression is **shared** if it is a captured variable, or a selection, index, slice or dereference of a shared expression. Then:
 
 1. Captured variables are read-only: no assignment, no `&`.
-2. A shared expression whose type contains a pointer, slice or `*any` may only be used *in place*: selected (`.f`), indexed, sliced and dereferenced for reading, passed to `len`, or compared. It may not be passed to a call, returned, assigned or bound to any variable, captured in a struct literal, or iterated by a `for &x` loop — with the exceptions of rule 3 and 4. Shared values of other types (numbers, enums, `string`, function values, and structs/arrays of these) may be used freely: they are immutable copies.
+2. A shared expression whose type contains a pointer, slice or `any` may only be used *in place*: selected (`.f`), indexed, sliced and dereferenced for reading, passed to `len`, or compared. It may not be passed to a call, returned, assigned or bound to any variable, captured in a struct literal, or iterated by a `for &x` loop — with the exceptions of rule 3 and 4. Shared values of other types (numbers, enums, `string`, function values, and structs/arrays of these) may be used freely: they are immutable copies.
 3. **Own-slot writes.** A captured slice `out` may be written as `out[k] = e`, `out[k] op= e`, or `out[k].f… = e` (field and array selections only), where `k` is the loop's index binding (`i` in `for i in a..b`, or `i` in `for x, i in out`) used unmodified — and the element type of `out` is **tear-free**: built only from integers, floats, `bool`, `rune`, enums, `Error`, function values, and arrays/structs/optionals of these. In such a loop `out` may be accessed only as `out[k]`.
 4. **Atomics.** A shared reference to an `Atomic(T)` may be passed to the atomic operations of §15.4.
 5. **Reductions.** A variable named in a `reduce` clause must be a local declared outside the loop. In the body it may appear only as `total op= e` (for `+ * & | ^`) or `total = min(total, e)` / `total = max(total, e)`. Each chunk accumulates into a private copy initialised to the identity (`0` for `+ | ^`, `1` for `*`, all ones for `&`, the type's maximum for `min`, minimum for `max`); after the loop, `total = total op p0 op p1 … op p_last` in chunk order. The result is therefore deterministic regardless of thread count and scheduling. Integer overflow in a partial or the combination traps. Permitted types: integers and floats (`& | ^` integers only).
 
-These rules guarantee that the only writes to shared memory are own-slot writes of tear-free values, so no reference, string, `*any` or union can ever be read torn, and safe code cannot create undefined behaviour through concurrency. A race remains possible only when an own-slot slice is also reachable through another capture and read there at another index; such a read yields, for each scalar field independently, either the old or the new value (aligned scalar accesses of ≤ 8 bytes are single-copy atomic on every target), which is nondeterministic but defined. `unsafe` code may share arbitrarily, at its own risk.
+These rules guarantee that the only writes to shared memory are own-slot writes of tear-free values, so no reference, string, `any` or union can ever be read torn, and safe code cannot create undefined behaviour through concurrency. A race remains possible only when an own-slot slice is also reachable through another capture and read there at another index; such a read yields, for each scalar field independently, either the old or the new value (aligned scalar accesses of ≤ 8 bytes are single-copy atomic on every target), which is nondeterministic but defined. `unsafe` code may share arbitrarily, at its own risk.
 
 ### 15.3 Threads on Linux
 
@@ -1163,7 +1231,7 @@ audit(is_sorted(xs))
 
 ### 17.2 Trap behaviour [v0]
 
-- All traps go through one runtime panic path that belongs to the runtime, not to `System`: it writes the report to file descriptor 2 with a raw `write` syscall (`c89` target: `fputs` to `stderr`), then terminates the process abnormally (native: `SIGABRT` via `tgkill`, falling back to `exit_group(134)`; `c89`: `abort()`). Defers do not run. Nothing is unwound.
+- All traps go through one runtime panic path that belongs to the runtime, not to `System`: it writes the report to file descriptor 2 with a raw `write` syscall (`c` target: `fputs` to `stderr`), then terminates the process abnormally (native: `SIGABRT` via `tgkill`, falling back to `exit_group(134)`; `c`: `abort()`). Defers do not run. Nothing is unwound.
 - **Report format:**
 
   ```
@@ -1174,7 +1242,7 @@ audit(is_sorted(xs))
   ```
 
   followed, on native targets, by a frame-pointer backtrace of source locations. For `stale`, the message includes the expected and found generation and whether the header is static, frame, poison or heap. Each trap site is compiled with a static descriptor (kind, location, condition text) so the success path carries no extra cost.
-- **Call site for `requires`:** native targets recover it from the return address via the line table; the `c89` target may omit it.
+- **Call site for `requires`:** native targets recover it from the return address via the line table; the `c` target may omit it.
 - At compile time, a trap is a compile error with the same report plus the compile-time call stack.
 
 ## 18. Program entry and the core library
@@ -1216,53 +1284,53 @@ A program passes on only what each function needs. Tests and tools may build the
 
 ### 18.3 Capability types (`std/core`) [v0]
 
-Every capability is a struct of a `data: *any` plus function values. The library wraps each in plain functions (`io.write_str(w, s)` calls `w.write_str(w.data, s)`).
+Every capability is a struct of a `data: any` plus function values. The library wraps each in plain functions (`io.write_str(w, s)` calls `w.write_str(w.data, s)`).
 
 ```
 pub Allocator :: struct {
-    pub data:  *any
+    pub data:  any
     // size >= 0; align is a power of two <= 4096. Fails with OutOfMemory.
-    pub alloc: unsafe fn(data: *any, size: int, align: int) -> (raw.Block, Error)
+    pub alloc: unsafe fn(data: any, size: int, align: int) -> (raw.Block, Error)
     // block was returned by this allocator's alloc and is still live.
-    pub free:  unsafe fn(data: *any, block: raw.Block)
+    pub free:  unsafe fn(data: any, block: raw.Block)
 }
 
 pub Reader :: struct {
-    pub data: *any
+    pub data: any
     // Returns 0 at end of stream.
-    pub read: fn(data: *any, buf: []u8) -> (n: int, err: Error)
+    pub read: fn(data: any, buf: []u8) -> (n: int, err: Error)
 }
 
 pub Writer :: struct {
-    pub data:      *any
+    pub data:      any
     // Writes all bytes or fails.
-    pub write:     fn(data: *any, bytes: []u8) -> Error
-    pub write_str: fn(data: *any, s: string) -> Error
+    pub write:     fn(data: any, bytes: []u8) -> Error
+    pub write_str: fn(data: any, s: string) -> Error
 }
 
 pub File     :: struct { pub handle: u64 }
 pub OpenMode :: enum { read; write_create; append }
 
 pub Fs :: struct {
-    pub data:     *any
-    pub open:     fn(data: *any, path: string, mode: OpenMode) -> (File, Error)
-    pub close:    fn(data: *any, f: File) -> Error
-    pub read:     fn(data: *any, f: File, buf: []u8) -> (n: int, err: Error)
-    pub write:    fn(data: *any, f: File, bytes: []u8) -> Error
-    pub size:     fn(data: *any, f: File) -> (n: int, err: Error)
-    pub remove:   fn(data: *any, path: string) -> Error
-    pub list_dir: fn(data: *any, a: *Allocator, path: string) -> ([]string, Error)
+    pub data:     any
+    pub open:     fn(data: any, path: string, mode: OpenMode) -> (File, Error)
+    pub close:    fn(data: any, f: File) -> Error
+    pub read:     fn(data: any, f: File, buf: []u8) -> (n: int, err: Error)
+    pub write:    fn(data: any, f: File, bytes: []u8) -> Error
+    pub size:     fn(data: any, f: File) -> (n: int, err: Error)
+    pub remove:   fn(data: any, path: string) -> Error
+    pub list_dir: fn(data: any, a: *Allocator, path: string) -> ([]string, Error)
 }
 
 pub Clock :: struct {
-    pub data:      *any
-    pub monotonic: fn(data: *any) -> i64    // nanoseconds, arbitrary origin
-    pub wall:      fn(data: *any) -> i64    // nanoseconds since 1970-01-01T00:00:00Z
+    pub data:      any
+    pub monotonic: fn(data: any) -> i64    // nanoseconds, arbitrary origin
+    pub wall:      fn(data: any) -> i64    // nanoseconds since 1970-01-01T00:00:00Z
 }
 
 pub Process :: struct {
-    pub data: *any
-    pub env:  fn(data: *any, name: string) -> ?string   // result valid for the whole run
+    pub data: any
+    pub env:  fn(data: any, name: string) -> ?string   // result valid for the whole run
 }
 
 pub OutOfMemory      :: error "out of memory"
@@ -1339,7 +1407,13 @@ pub write_all :: fn(f: *Fs, path: string, bytes: []u8) -> Error
 pub list_dir  :: fn(f: *Fs, a: *Allocator, path: string) -> ([]string, Error)
 pub free_list :: fn(a: *Allocator, names: []string)
 
-// std/fmt
+// std/fmt — "%" is replaced by the next argument, "%%" is a literal "%"
+pub placeholders :: fn(format: string) -> int                       // pure
+pub print     :: fn(w: *Writer, format: string, args: ..any) -> Error
+                     requires placeholders(format) == len(args)       // checked at compile time for literal formats
+pub append    :: fn(b: *str.Builder, format: string, args: ..any) -> Error
+                     requires placeholders(format) == len(args)
+pub write_any :: fn(w: *Writer, a: any) -> Error                       // one value, as print formats it
 pub write_int   :: fn(w: *Writer, x: i64) -> Error
 pub write_uint  :: fn(w: *Writer, x: u64) -> Error
 pub write_float :: fn(w: *Writer, x: f64) -> Error
@@ -1354,14 +1428,21 @@ pub env :: fn(p: *Process, name: string) -> ?string
 // std/diag — explicit error context
 pub Loc  :: struct { pub file: string; pub line: int; pub col: int }
 pub Sink :: struct {
-    pub data:   *any
-    pub report: fn(data: *any, err: Error, loc: Loc, msg: string)   // strings valid only during the call
+    pub data:   any
+    pub report: fn(data: any, err: Error, loc: Loc, msg: string)   // strings valid only during the call
 }
 pub report    :: fn(d: *Sink, err: Error, loc: Loc, msg: string)
 pub Collector :: struct { … }                                        // keeps copies of reports
 pub collector :: fn(a: *Allocator) -> Collector
 pub collector_sink :: fn(c: *Collector) -> Sink
 pub writer_sink    :: fn(w: *Writer) -> Sink                         // prints "file:line:col: msg" lines
+
+// std/c — C interop helpers (§14.12)
+pub int :: i32
+pub long :: i64
+pub size_t :: u64
+pub cstring :: fn(a: *Allocator, s: string) -> ([]u8, Error)
+pub addr :: unsafe fn(b: []u8) -> rawptr
 ```
 
 A function that wants to report rich context takes a `d: *diag.Sink` parameter and calls `diag.report` before returning the error (§10.3, §22.3).
@@ -1418,7 +1499,7 @@ test "divmod" {
 
 - `test STRING [ "(" [ name: *System ] ")" ] Block` at module scope. The parameter, if present, must have type `*System`. Test names are unique within a module. Tests are not callable and not exported.
 - `w test <dir>` builds the module tree with tests enabled (test build mode, §20) and runs every test of the root module (or, with `--all`, of every project module). A test **passes** if it returns without trapping and, when it took `sys`, without leaking: the test `System`'s `alloc` is a leak-checking allocator, and any allocation not freed when the test returns fails the test, listing the allocation sites.
-- Native targets run each test in a child process, so a trapping test fails without stopping the run; the prototype compiler runs tests in its IR interpreter, which turns traps into failures. On the `c89` target tests run in-process and the run stops at the first trap.
+- Native targets run each test in a child process, so a trapping test fails without stopping the run; the prototype compiler runs tests in its IR interpreter, which turns traps into failures. On the `c` target tests run in-process and the run stops at the first trap.
 - The test `System` has the real `fs`, `clock` and `process` (tests should use temporary paths), empty `args`, and `stdout`/`stderr` captured per test and printed on failure.
 - [later] `requires` clauses drive property-based testing (generated inputs filtered by preconditions; `ensures` as the oracle).
 
@@ -1432,30 +1513,30 @@ test "divmod" {
 
 - All checks of §17 are on in every mode; only `#unchecked` removes implicit checks, locally.
 - `--audit=on|off` overrides the audit default.
-- `--target=linux-aarch64|linux-x86_64|c89`. The v0 prototype supports `c89` (and running in its interpreter).
+- `--target=linux-aarch64|linux-x86_64|c`. The v0 prototype supports `c` (and running in its interpreter). The `c` target writes one `.c` file; the user compiles it with any conforming C compiler (`cc -std=c89 out.c`; add `-O2` for speed).
 - [later] A build program `build.w` in the project root, run at compile time with a compiler API, configures packages, targets and generated code (`design.md` §15).
 
 ## 21. The v0 subset
 
-v0 is what the C89 prototype compiler (lexer, parser, typechecker, IR, IR interpreter, `c89` emitter) must implement so that the self-hosted compiler can be written in W. The parser should accept the **whole** grammar of §3 (it is small); the checker rejects [later] features with "not supported in v0".
+v0 is what the C89 prototype compiler (lexer, parser, typechecker, IR, IR interpreter, `c` emitter) must implement so that the self-hosted compiler can be written in W. The parser should accept the **whole** grammar of §3 (it is small); the checker rejects [later] features with "not supported in v0".
 
 **In v0:**
 
-- Lexical structure (§2) complete, including raw strings and automatic semicolons; directive `#run`.
-- Types (§5): all primitive types, `int`/`uint`, arrays (incl. `[_]`), slices, pointers, optionals with niche layout, structs, enums, tagged unions (construction, `switch`, `u.v`), function types and values (no closures), `string`, `Error`, `*any`, `distinct`, `rawptr`, `type` (compile time only). Zero values, poison values.
+- Lexical structure (§2) complete, including raw strings and automatic semicolons; directives `#run` and `#foreign`.
+- Types (§5): all primitive types, `int`/`uint`, arrays (incl. `[_]`), slices, pointers, optionals with niche layout, structs, enums, tagged unions (construction, `switch`, `u.v`), function types and values (no closures), `string`, `Error`, `any`, `distinct`, `rawptr`, `type` (compile time only). Zero values, poison values.
 - Declarations, scopes, order independence, no-shadowing, typed constants (§6). Definite initialisation by declaration-site rules (§6.5).
-- Expressions (§7): literal typing, selection with auto-deref, implicit selectors, indexing, slicing, calls, composite literals, all operators including wrapping ones, `cast`/`truncate`/`bitcast`, `to_any`/`from_any`/`any_is`, evaluation order.
-- Statements (§8): declarations, multiple assignment, `if`/`while` (incl. optional binding), all `for` forms, `switch` with exhaustiveness, labels, `break`/`continue`, `defer`, `return`, `unsafe` blocks, terminating-statement analysis, the must-use rule for `Error`.
-- Functions and contracts (§9): immutable by-value parameters, multiple and named results, `_` placeholder, `requires`/`ensures`/`old`/`audit`, purity check, compile-time `requires` on `$` parameters.
+- Expressions (§7): literal typing, selection with auto-deref, implicit selectors, indexing, slicing, calls, composite literals, all operators including wrapping ones, `cast`/`truncate`/`bitcast`, `to_any`/`from_any`/`any_is`/`any_id`/`any_type_name`, evaluation order.
+- Statements (§8): declarations, multiple assignment, `if`/`while` (incl. optional binding), all `for` forms, `switch` with exhaustiveness (including type switches on `any`), labels, `break`/`continue`, `defer`, `return`, `unsafe` blocks, terminating-statement analysis, the must-use rule for `Error`.
+- Functions and contracts (§9): immutable by-value parameters, multiple and named results, `_` placeholder, `requires`/`ensures`/`old`/`audit`, inferred purity (§9.8), compile-time `requires` on `$` parameters and constant arguments, variadic functions including `..any` (§9.7).
 - Errors (§10): declarations, deterministic ids, `error_name`/`error_message`. (No traces.)
 - Modules (§11): directory modules, imports, packages `std` and project, `pub`, field visibility.
 - Generics (§12): explicit and inferred `$` parameters, pattern inference, type functions and memoization, constraints as `requires`.
 - Compile-time execution (§13.1–13.3, 13.5): constants, type positions, `$` arguments, `#run`; fully checked interpreter with step/heap limits; materialisation rules; introspection builtins of §13.7 [v0].
-- Memory and safety (§14 except §14.10): reference and header layouts, all access checks, static and poison headers, boxed locals and the frame region, no interior variant references, allocator contract, `unsafe` and `std/raw`, flat memory model for `c89` and the interpreter.
-- Asserts (§16) and traps (§17) except native-only items; test blocks (§19) run by the interpreter and on `c89`; build modes debug/test (release may equal debug in v0).
-- Library: `std/core`, `std/mem` (runtime heap + arena), `std/str`, `std/io`, `std/fs`, `std/fmt`, `std/time`, `std/proc`, `std/diag`, `std/raw`, plus `std/list` and `std/map` written in plain v0 W.
+- Memory and safety (§14 except §14.10): reference and header layouts, all access checks, static and poison headers, boxed locals and the frame region, no interior variant references, allocator contract, `unsafe` and `std/raw`, LP64 layout (§14.11), `#foreign` functions and C-compatible types (§14.12), the `c` target (§14.13).
+- Asserts (§16) and traps (§17) except native-only items; test blocks (§19) run by the interpreter and on `c`; build modes debug/test (release may equal debug in v0).
+- Library: `std/core`, `std/mem` (runtime heap + arena), `std/str`, `std/io`, `std/fs`, `std/fmt`, `std/time`, `std/proc`, `std/diag`, `std/raw`, `std/c`, plus `std/list` and `std/map` written in plain v0 W.
 
-**[later]:** `parallel for`, atomics and threads (§15); `#unchecked`; `#insert`; `#system` and the compile-time System; `type_info`, `offset_of`; error-return traces; compile-time evaluation of `requires` at call sites with constant arguments; `switch` on strings; flow-sensitive definite assignment; untagged unions, FFI and dynamic imports; `raw.syscall`; the native aarch64/x86-64 backends with ELF writer, DWARF, guard pages and backtraces; the optimising tier; generic function values; property-based tests; cross-build caching; build programs; `random`/`threads`/`net`/`ui` capabilities and their libraries.
+**[later]:** `parallel for`, atomics and threads (§15); `#unchecked`; `#insert`; `#system` and the compile-time System; `type_info`, `offset_of`; error-return traces; `switch` on strings; flow-sensitive definite assignment; untagged unions, `#export`, C variadic functions, dynamic imports on native targets, threads in the `c` target; `raw.syscall`; the native aarch64/x86-64 backends with ELF writer, DWARF, guard pages and backtraces; the optimising tier; generic function values; property-based tests; cross-build caching; build programs; `random`/`threads`/`net`/`ui` capabilities and their libraries.
 
 ## 22. Examples
 
@@ -1499,15 +1580,13 @@ run :: fn(sys: *System) -> Error {
     if len(sys.args) != 2 {
         return Usage
     }
-    data, err := fs.read_all(sys.fs, sys.alloc, sys.args[1])
+    path := sys.args[1]
+    data, err := fs.read_all(sys.fs, sys.alloc, path)
     if err != ok {
         return err
     }
     defer mem.free_slice(sys.alloc, data)
-
-    err = fmt.write_int(sys.stdout, count_lines(data))
-    if err != ok { return err }
-    return io.write_str(sys.stdout, " lines\n")
+    return fmt.print(sys.stdout, "%: % lines\n", path, count_lines(data))
 }
 
 main :: fn(sys: *System) -> int {
@@ -1517,15 +1596,14 @@ main :: fn(sys: *System) -> int {
         return 2
     }
     if err != ok {
-        _ = io.write_str(sys.stderr, error_message(err))
-        _ = io.write_str(sys.stderr, "\n")
+        _ = fmt.print(sys.stderr, "error: %\n", error_message(err))
         return 1
     }
     return 0
 }
 ```
 
-`count_lines(data)` returns `int` and is passed where `fmt.write_int` expects `i64` — the same type, since `int` is an alias of `i64`.
+`fmt.print`'s `requires placeholders(format) == len(args)` is evaluated at compile time here, because the format is a literal and the argument list is listed (§9.5): `fmt.print(w, "% %", x)` is a compile error.
 
 ### 22.3 Rich error context through an explicit sink [v0]
 
@@ -1751,10 +1829,10 @@ pub bump :: fn(parent: *Allocator, size: int) -> (Bump, Error)
     return Bump.{ parent = parent, chunk = chunk, used = 0 }, ok
 }
 
-bump_alloc :: unsafe fn(data: *any, size: int, align: int) -> (raw.Block, Error)
+bump_alloc :: unsafe fn(data: any, size: int, align: int) -> (raw.Block, Error)
     requires size >= 0 && align > 0 && align <= 16
 {
-    b := from_any(*Bump, data)
+    b := from_any(Bump, data)
     start := (b.used + align - 1) / align * align
     if start + size > b.chunk.size {
         return _, mem.OutOfMemory
@@ -1764,7 +1842,7 @@ bump_alloc :: unsafe fn(data: *any, size: int, align: int) -> (raw.Block, Error)
     return raw.Block.{ addr = raw.offset(b.chunk.addr, start), header = b.chunk.header, size = size }, ok
 }
 
-bump_free :: unsafe fn(data: *any, block: raw.Block) {
+bump_free :: unsafe fn(data: any, block: raw.Block) {
     // Nothing: memory is reclaimed by reset, which invalidates every pointer at once.
 }
 
@@ -1825,6 +1903,109 @@ pub scale :: fn(pool: *thread.Pool, out: []f64, xs: []f64, k: f64)
 }
 ```
 
+### 22.9 Variadic functions and `fmt.print` in W [v0]
+
+```
+io :: import "std/io"
+
+pub sum :: fn(xs: ..int) -> int {
+    total := 0
+    for x in xs {
+        total += x
+    }
+    return total
+}
+
+// sum(1, 2, 3) == 6;  sum() == 0;  sum(..some_slice)
+
+pub placeholders :: fn(format: string) -> int {
+    n := 0
+    i := 0
+    while i < len(format) {
+        if format[i] == '%' {
+            if i + 1 < len(format) && format[i + 1] == '%' {
+                i += 2
+                continue
+            }
+            n += 1
+        }
+        i += 1
+    }
+    return n
+}
+
+pub print :: fn(w: *Writer, format: string, args: ..any) -> Error
+    requires placeholders(format) == len(args)
+{
+    next := 0
+    start := 0
+    i := 0
+    while i < len(format) {
+        if format[i] != '%' {
+            i += 1
+            continue
+        }
+        err := io.write_str(w, format[start..i])     // '%' is ASCII: always a boundary
+        if err != ok { return err }
+        if i + 1 < len(format) && format[i + 1] == '%' {
+            start = i + 1                            // the second '%' is printed literally
+            i += 2
+            continue
+        }
+        err = write_any(w, args[next])
+        if err != ok { return err }
+        next += 1
+        i += 1
+        start = i
+    }
+    return io.write_str(w, format[start..])
+}
+
+pub write_any :: fn(w: *Writer, a: any) -> Error {
+    switch a {
+    case i64(v):
+        return write_int(w, v)
+    case u64(v):
+        return write_uint(w, v)
+    case f64(v):
+        return write_float(w, v)
+    case string(v):
+        return io.write_str(w, v)
+    case rune(r):
+        return write_rune(w, r)
+    case bool(v):
+        if v { return io.write_str(w, "true") }
+        return io.write_str(w, "false")
+    case Error(e):
+        return io.write_str(w, error_name(e))
+    else:
+        return print(w, "<%>", any_type_name(a))
+    }
+}
+```
+
+`placeholders` is pure (it writes only its own locals), so it may be called from `requires`. `print` passes `args[next]` (already an `any`) to `write_any` unchanged. (`write_int`, `write_uint`, `write_float`, `write_rune` are the module's other functions.)
+
+### 22.10 Calling C [v0]
+
+```
+c   :: import "std/c"
+mem :: import "std/mem"
+
+c_strlen :: #foreign "strlen" unsafe fn(s: rawptr) -> c.size_t
+
+pub c_length :: fn(a: *Allocator, s: string) -> (int, Error) {
+    buf, err := c.cstring(a, s)            // NUL-terminated copy
+    if err != ok { return _, err }
+    defer mem.free_slice(a, buf)
+    n : u64 = 0
+    unsafe {
+        n = c_strlen(c.addr(buf))
+    }
+    return cast(int, n), ok
+}
+```
+
 ## Appendix A. Universe scope
 
 **Types:** `bool` `i8` `i16` `i32` `i64` `int` `u8` `u16` `u32` `u64` `uint` `f32` `f64` `rune` `string` `Error` `rawptr` `any` `type` `TypeKind`; aliases `System`, `Allocator` (from `std/core`).
@@ -1837,7 +2018,8 @@ pub scale :: fn(pool: *thread.Pool, out: []f64, xs: []f64, k: f64)
 |---|---|---|
 | `len(x)` | `int`: arrays, `*[N]T`, slices, strings | v0 |
 | `cast(T, x)`, `truncate(T, x)`, `bitcast(T, x)` | §7.9 | v0 |
-| `to_any(p)`, `from_any(*T, a)`, `any_is(a, *T)` | §12.5 | v0 |
+| `to_any(p)`, `from_any(T, a)`, `any_is(a, T)`, `any_id(a)`, `any_type_name(a)` | §5.16, §12.5 | v0 |
+| `is_c_compatible(T)` | `bool`, §14.12 | v0 |
 | `unwrap(o)` | `?T -> T`, traps on `none` | v0 |
 | `min(a, b)`, `max(a, b)` | same integer, float or `rune` type | v0 |
 | `abs(a)` | signed integer (traps on MIN) or float | v0 |
@@ -1862,6 +2044,7 @@ The grammar is LL(1) with one token of lookahead and no symbol table, given thes
 7. **Selection vs. deref vs. literal** after an operand is decided by the token: `.` IDENT, `.*`, `.{`.
 8. **`enum` backing type** is present iff `enum` is not followed by `{`.
 9. **Switch clauses** end at `case`, `else` or `}`, none of which can start a statement. An `else` directly after the block of an `if` always belongs to that `if` (so in a case clause, `if c { … } else: …` on one line is a syntax error; end the `if` with a newline or `;` first).
-10. **Directives** are distinct tokens: `#run` and `#system` start an Operand, `#unchecked` and `#insert` start a statement (`#insert` also a top-level declaration).
+10. **Directives** are distinct tokens: `#run`, `#system`, `#foreign` and `#export` start an Operand, `#unchecked` and `#insert` start a statement (`#insert` also a top-level declaration). The operand of `#foreign STRING` is parsed in type context.
+11. **Spread arguments** start with `..`, which cannot start an `Expr`; a variadic parameter's `..` follows the `:` and cannot start a `TypeExpr`.
 
-FIRST sets of the `Unary` alternatives are disjoint: PrefixOp `{- ! ~ &}`, TypeOp `{* ? [}`, Operand `{IDENT INT FLOAT CHAR STRING true false none ( . .{ $ fn unsafe struct enum union distinct import error #run #system}`. No statement-level construct starts with a token in FIRST(Expr) except `SimpleStmt`, and `unsafe` at statement start is always followed by `{` (`UnsafeStmt`), while `unsafe fn` occurs only inside expressions.
+FIRST sets of the `Unary` alternatives are disjoint: PrefixOp `{- ! ~ &}`, TypeOp `{* ? [}`, Operand `{IDENT INT FLOAT CHAR STRING true false none ( . .{ $ fn unsafe struct enum union distinct import error #run #system #foreign #export}`. No statement-level construct starts with a token in FIRST(Expr) except `SimpleStmt`, and `unsafe` at statement start is always followed by `{` (`UnsafeStmt`), while `unsafe fn` occurs only inside expressions.
