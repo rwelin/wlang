@@ -21,7 +21,7 @@ const char *const node_kind_names[] = {
     "ident", "int", "float", "char", "string", "true", "false", "none",
     "implicit-sel", "poly", "#system", "paren", "unary",
     "ptr", "opt", "slice-of", "array",
-    "distinct", "run", "import", "error",
+    "distinct", "run", "import", "error", "foreign", "export", "spread",
     "binary", "call", "index", "slice", "sel", "deref",
     "lit", "=",
     "fn", "param", "result", "contract",
@@ -131,7 +131,11 @@ static const char *collect(Dumper *d, const Item *it)
     case N_CHAR:
         add(d, IT_NUM, n->a, 0);
         return "char";
-    case N_PAREN: case N_DISTINCT: case N_RUN: case N_DEREF:
+    case N_FOREIGN: case N_EXPORT:
+        add(d, IT_STR, n->a, 0);
+        add(d, IT_NODE, n->b, 0);
+        return node_kind_names[n->kind];
+    case N_PAREN: case N_DISTINCT: case N_RUN: case N_DEREF: case N_SPREAD:
     case N_PTR_TYPE: case N_OPT_TYPE: case N_SLICE_TYPE:
     case N_DEFER: case N_UNSAFE: case N_UNCHECKED: case N_INSERT: case N_EXPR_STMT:
         add(d, IT_NODE, n->a, 0);
@@ -189,6 +193,8 @@ static const char *collect(Dumper *d, const Item *it)
         if (n->flags & PARAM_POLY)
             add(d, IT_ATOM, 0, "$");
         add(d, IT_NAME, n->a, 0);
+        if (n->flags & PARAM_VARIADIC)
+            add(d, IT_ATOM, 0, "..");
         add(d, IT_NODE, n->b, 0);
         return "param";
     case N_RESULT:

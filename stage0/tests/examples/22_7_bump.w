@@ -21,10 +21,10 @@ pub bump :: fn(parent: *Allocator, size: int) -> (Bump, Error)
     return Bump.{ parent = parent, chunk = chunk, used = 0 }, ok
 }
 
-bump_alloc :: unsafe fn(data: *any, size: int, align: int) -> (raw.Block, Error)
+bump_alloc :: unsafe fn(data: any, size: int, align: int) -> (raw.Block, Error)
     requires size >= 0 && align > 0 && align <= 16
 {
-    b := from_any(*Bump, data)
+    b := from_any(Bump, data)
     start := (b.used + align - 1) / align * align
     if start + size > b.chunk.size {
         return _, mem.OutOfMemory
@@ -34,7 +34,7 @@ bump_alloc :: unsafe fn(data: *any, size: int, align: int) -> (raw.Block, Error)
     return raw.Block.{ addr = raw.offset(b.chunk.addr, start), header = b.chunk.header, size = size }, ok
 }
 
-bump_free :: unsafe fn(data: *any, block: raw.Block) {
+bump_free :: unsafe fn(data: any, block: raw.Block) {
     // Nothing: memory is reclaimed by reset, which invalidates every pointer at once.
 }
 

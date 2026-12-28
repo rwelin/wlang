@@ -20,7 +20,8 @@ const char *const tok_names[] = {
     "if", "import", "in", "none", "parallel", "pub", "reduce",
     "requires", "return", "struct", "switch", "test", "true", "union",
     "unsafe", "while",
-    "#run", "#unchecked", "#insert", "#system"
+    "#run", "#unchecked", "#insert", "#system",
+    "#foreign", "#export"
 };
 
 const char *const keyword_names[] = {

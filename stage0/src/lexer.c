@@ -486,6 +486,10 @@ static const U8 *lex_directive(Lexer *L, const U8 *p)
         kind = T_HASH_INSERT;
     else if (n == 6 && memcmp(p + 1, "system", 6) == 0)
         kind = T_HASH_SYSTEM;
+    else if (n == 7 && memcmp(p + 1, "foreign", 7) == 0)
+        kind = T_HASH_FOREIGN;
+    else if (n == 6 && memcmp(p + 1, "export", 6) == 0)
+        kind = T_HASH_EXPORT;
     else {
         diag_error(L->f, (U32)(p - L->src), "unknown directive '#%.*s'", (int)n, (const char *)p + 1);
         longjmp(L->jb, 1);

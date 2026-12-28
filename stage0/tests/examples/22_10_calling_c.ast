@@ -1,0 +1,21 @@
+(file
+  (const c :: (import "std/c"))
+  (const mem :: (import "std/mem"))
+  (const c_strlen ::
+    (foreign "strlen"
+      (fn-type unsafe (params (param s rawptr))
+        (results (result (sel c size_t))))))
+  (const pub c_length ::
+    (fn (params (param a (ptr Allocator)) (param s string))
+      (results (result int) (result Error))
+      (block
+        (define (lhs buf err) (rhs (call (sel c cstring) a s)))
+        (if (!= err ok)
+          (block
+            (return _ err)))
+        (defer (expr (call (sel mem free_slice) a buf)))
+        (var n : u64 = 0)
+        (unsafe
+          (block
+            (assign (lhs n) (rhs (call c_strlen (call (sel c addr) buf))))))
+        (return (call cast int n) ok)))))

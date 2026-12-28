@@ -46,6 +46,7 @@ enum TokKind {
 
     /* directives */
     T_HASH_RUN, T_HASH_UNCHECKED, T_HASH_INSERT, T_HASH_SYSTEM,
+    T_HASH_FOREIGN, T_HASH_EXPORT,
 
     T_COUNT
 };

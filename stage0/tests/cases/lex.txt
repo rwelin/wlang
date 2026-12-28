@@ -538,3 +538,20 @@ $T $abc $_ fn($T: type)
 // nothing here
 ---
 1:16 eof
+
+=== lex foreign_export_directives
+#foreign
+#export
+x := #foreign "f" fn()
+---
+1:1 #foreign
+2:1 #export
+3:1 ident x
+3:3 :=
+3:6 #foreign
+3:15 string "f"
+3:19 fn
+3:21 (
+3:22 )
+3:23 ; auto
+4:1 eof

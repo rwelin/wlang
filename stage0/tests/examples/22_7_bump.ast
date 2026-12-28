@@ -20,12 +20,11 @@
             (return _ err)))
         (return (lit Bump (= parent parent) (= chunk chunk) (= used 0)) ok))))
   (const bump_alloc ::
-    (fn unsafe
-      (params (param data (ptr any)) (param size int) (param align int))
+    (fn unsafe (params (param data any) (param size int) (param align int))
       (results (result (sel raw Block)) (result Error))
       (requires (&& (&& (>= size 0) (> align 0)) (<= align 16)))
       (block
-        (define (lhs b) (rhs (call from_any (ptr Bump) data)))
+        (define (lhs b) (rhs (call from_any Bump data)))
         (define (lhs start)
           (rhs (* (/ (paren (- (+ (sel b used) align) 1)) align) align)))
         (if (> (+ start size) (sel (sel b chunk) size))
@@ -39,7 +38,7 @@
             (= size size))
           ok))))
   (const bump_free ::
-    (fn unsafe (params (param data (ptr any)) (param block (sel raw Block)))
+    (fn unsafe (params (param data any) (param block (sel raw Block)))
       (block)))
   (const pub allocator ::
     (fn (params (param b (ptr Bump))) (results (result Allocator))

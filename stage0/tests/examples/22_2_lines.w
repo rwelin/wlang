@@ -22,15 +22,13 @@ run :: fn(sys: *System) -> Error {
     if len(sys.args) != 2 {
         return Usage
     }
-    data, err := fs.read_all(sys.fs, sys.alloc, sys.args[1])
+    path := sys.args[1]
+    data, err := fs.read_all(sys.fs, sys.alloc, path)
     if err != ok {
         return err
     }
     defer mem.free_slice(sys.alloc, data)
-
-    err = fmt.write_int(sys.stdout, count_lines(data))
-    if err != ok { return err }
-    return io.write_str(sys.stdout, " lines\n")
+    return fmt.print(sys.stdout, "%: % lines\n", path, count_lines(data))
 }
 
 main :: fn(sys: *System) -> int {
@@ -40,8 +38,7 @@ main :: fn(sys: *System) -> int {
         return 2
     }
     if err != ok {
-        _ = io.write_str(sys.stderr, error_message(err))
-        _ = io.write_str(sys.stderr, "\n")
+        _ = fmt.print(sys.stderr, "error: %\n", error_message(err))
         return 1
     }
     return 0

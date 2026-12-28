@@ -21,21 +21,16 @@
         (if (!= (call len (sel sys args)) 2)
           (block
             (return Usage)))
+        (define (lhs path) (rhs (index (sel sys args) 1)))
         (define (lhs data err)
-          (rhs
-            (call (sel fs read_all) (sel sys fs) (sel sys alloc)
-              (index (sel sys args) 1))))
+          (rhs (call (sel fs read_all) (sel sys fs) (sel sys alloc) path)))
         (if (!= err ok)
           (block
             (return err)))
         (defer (expr (call (sel mem free_slice) (sel sys alloc) data)))
-        (assign (lhs err)
-          (rhs
-            (call (sel fmt write_int) (sel sys stdout) (call count_lines data))))
-        (if (!= err ok)
-          (block
-            (return err)))
-        (return (call (sel io write_str) (sel sys stdout) " lines\n")))))
+        (return
+          (call (sel fmt print) (sel sys stdout) "%: % lines\n" path
+            (call count_lines data))))))
   (const main ::
     (fn (params (param sys (ptr System))) (results (result int))
       (block
@@ -49,9 +44,7 @@
           (block
             (assign (lhs _)
               (rhs
-                (call (sel io write_str) (sel sys stderr)
+                (call (sel fmt print) (sel sys stderr) "error: %\n"
                   (call error_message err))))
-            (assign (lhs _)
-              (rhs (call (sel io write_str) (sel sys stderr) "\n")))
             (return 1)))
         (return 0)))))

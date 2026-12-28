@@ -40,8 +40,13 @@
  *   N_RUN          a = operand                        ( #run e )
  *   N_IMPORT       a = index into File.strs           ( import "path" )
  *   N_ERROR_DECL   a = index into File.strs           ( error "message" )
+ *   N_FOREIGN      a = index into File.strs (C symbol), b = the declared
+ *                  type, parsed in type context ( #foreign "puts" unsafe fn(...) )
+ *   N_EXPORT       a = index into File.strs (C symbol), b = N_FN parsed in
+ *                  expression context          ( #export "w_main" fn() {...} )
+ *   N_SPREAD       tok = '..', a = expr; only as a call argument ( f(..xs) )
  *   N_BINARY       op = operator token kind, tok = operator, a = lhs, b = rhs
- *   N_CALL         a = callee, b = argument list
+ *   N_CALL         a = callee, b = argument list (expressions or N_SPREAD)
  *   N_INDEX        a = operand, b = index
  *   N_SLICE        a = operand, b = low or 0, c = high or 0  ( a[b..c] )
  *   N_SELECT       a = operand, b = name tok          ( a.name )
@@ -54,7 +59,8 @@
  *                  (N_CONTRACT), extra[c+1] = body block or 0.
  *                  flags: FN_TYPE (a function type: no body, no contracts),
  *                  FN_UNSAFE, FN_NAMED_RESULTS, FN_ARROW ('->' present)
- *   N_PARAM        tok = name, a = name tok, b = type; flags PARAM_POLY ($)
+ *   N_PARAM        tok = name, a = name tok, b = type; flags PARAM_POLY ($),
+ *                  PARAM_VARIADIC (name: ..T; b is then the element type T)
  *   N_RESULT       tok = name or first type token, a = name tok or 0, b = type
  *   N_CONTRACT     tok = requires/ensures, a = expr;
  *                  flags CONTRACT_ENSURES, CONTRACT_AUDIT
@@ -118,7 +124,7 @@ enum NodeKind {
     N_IDENT, N_INT, N_FLOAT, N_CHAR, N_STRING, N_TRUE, N_FALSE, N_NONE,
     N_IMPLICIT_SEL, N_POLY, N_HASH_SYSTEM, N_PAREN, N_UNARY,
     N_PTR_TYPE, N_OPT_TYPE, N_SLICE_TYPE, N_ARRAY_TYPE,
-    N_DISTINCT, N_RUN, N_IMPORT, N_ERROR_DECL,
+    N_DISTINCT, N_RUN, N_IMPORT, N_ERROR_DECL, N_FOREIGN, N_EXPORT, N_SPREAD,
     N_BINARY, N_CALL, N_INDEX, N_SLICE, N_SELECT, N_DEREF,
     N_LITERAL, N_FIELD_INIT,
     N_FN, N_PARAM, N_RESULT, N_CONTRACT,
@@ -139,6 +145,7 @@ enum NodeKind {
 #define FN_NAMED_RESULTS 4
 #define FN_ARROW 8
 #define PARAM_POLY 1
+#define PARAM_VARIADIC 2
 #define CONTRACT_ENSURES 1
 #define CONTRACT_AUDIT 2
 #define DECL_PUB 1

@@ -46,7 +46,7 @@ static void init_tables(void)
         T_IDENT, T_INT, T_FLOAT, T_CHAR, T_STRING, T_TRUE, T_FALSE, T_NONE,
         T_LPAREN, T_DOT, T_DOTBRACE, T_DOLLAR, T_FN, T_UNSAFE, T_STRUCT,
         T_ENUM, T_UNION, T_DISTINCT, T_IMPORT, T_ERROR, T_HASH_RUN,
-        T_HASH_SYSTEM
+        T_HASH_SYSTEM, T_HASH_FOREIGN, T_HASH_EXPORT
     };
     unsigned i;
     for (i = 0; i < sizeof firsts; i++)
@@ -271,10 +271,10 @@ static U32 parse_literal(Parser *p, U32 type)
     return mk(p, N_LITERAL, t, type, list, 0);
 }
 
-/* Param = [ "$" ] IDENT ":" TypeExpr */
+/* Param = [ "$" ] IDENT ":" [ ".." ] TypeExpr */
 static U32 parse_param(Parser *p)
 {
-    int poly = 0;
+    int poly = 0, variadic = 0;
     U32 name, type, n;
     if (CUR(p) == T_DOLLAR) {
         advance(p);
@@ -282,10 +282,13 @@ static U32 parse_param(Parser *p)
     }
     name = expect_ident(p, "parameter name");
     expect(p, T_COLON, "':' after parameter name");
+    if (CUR(p) == T_DOTDOT) {
+        advance(p);
+        variadic = 1;
+    }
     type = parse_expr(p, 1);
     n = mk(p, N_PARAM, name, name, type, 0);
-    if (poly)
-        NODE(p, n).flags = PARAM_POLY;
+    NODE(p, n).flags = (U8)((poly ? PARAM_POLY : 0) | (variadic ? PARAM_VARIADIC : 0));
     return n;
 }
 
@@ -565,6 +568,18 @@ static U32 parse_operand(Parser *p, int tctx)
         t = advance(p);
         e = expect(p, T_STRING, "message string after 'error'");
         return mk(p, N_ERROR_DECL, t, p->toks[e].aux, 0, 0);
+    case T_HASH_FOREIGN:
+        /* "#foreign" STRING Unary -- the Unary in type context (spec 3.3) */
+        t = advance(p);
+        e = expect(p, T_STRING, "foreign symbol name string after '#foreign'");
+        return mk(p, N_FOREIGN, t, p->toks[e].aux, parse_unary(p, 1), 0);
+    case T_HASH_EXPORT:
+        /* "#export" STRING FnExpr -- in expression context */
+        t = advance(p);
+        e = expect(p, T_STRING, "exported symbol name string after '#export'");
+        if (CUR(p) != T_FN)
+            expected(p, "'fn' after '#export \"name\"'");
+        return mk(p, N_EXPORT, t, p->toks[e].aux, parse_fn(p, 0, 0), 0);
     default:
         expected(p, tctx ? "type" : "expression");
     }
@@ -581,8 +596,14 @@ static U32 parse_suffixes(Parser *p, U32 e, int full)
         case T_LPAREN:
             t = advance(p);
             mark = p->nscratch;
+            /* ArgList = Arg { "," Arg } [ "," ];  Arg = [ ".." ] Expr */
             while (CUR(p) != T_RPAREN) {
-                push(p, parse_expr(p, 0));
+                if (CUR(p) == T_DOTDOT) {
+                    U32 st = advance(p);
+                    push(p, mk(p, N_SPREAD, st, parse_expr(p, 0), 0, 0));
+                } else {
+                    push(p, parse_expr(p, 0));
+                }
                 if (CUR(p) != T_COMMA)
                     break;
                 advance(p);
