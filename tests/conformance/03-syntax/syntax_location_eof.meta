@@ -1,0 +1,3 @@
+rules: diag.loc.syntax syn.grammar.full
+kind: compile-error
+flags: --lib

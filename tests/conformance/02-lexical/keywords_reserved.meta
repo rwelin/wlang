@@ -1,0 +1,3 @@
+rules: lex.keyword.list lex.ident.keyword
+kind: compile-error
+flags: --lib

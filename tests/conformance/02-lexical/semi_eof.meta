@@ -1,0 +1,3 @@
+rules: lex.semi.insert diag.loc.syntax
+kind: compile-error
+flags: --lib

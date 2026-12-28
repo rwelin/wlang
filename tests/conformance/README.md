@@ -1,0 +1,162 @@
+# The W conformance suite
+
+These tests define, together with `docs/spec.md`, what a conforming W
+implementation does (spec §0.2). They are **implementation-independent**:
+every expected result depends only on normative behaviour — the observable
+behaviour of §7.12, trap reports (§17.2), diagnostic codes and primary
+locations (§0.4, Appendix C; never message text), `w test` output (§19),
+driver exit statuses (§20.2) and profile summaries (§23.6). An
+implementation passes the suite when
+
+```
+tests/conformance/run.sh path/to/w
+```
+
+exits with status 0. Each test names the spec rules it covers
+(`tools/coverage.sh` reports coverage).
+
+## Layout
+
+One directory per spec section, named by section number: `00-conformance`
+(§0), `02-lexical`, `03-syntax` (§3–4), `05-types`, `06-declarations`,
+`07-expressions` (§7.1–7.13), `08-statements`, `09-functions`,
+`10-errors`, `11-modules`, `12-generics`, `13-comptime`, `14-memory`
+(§14, including C interop and the `c` target), `15-concurrency`,
+`16-asserts`, `17-traps`, `18-library` (§18, entry point and `std`),
+`19-tests`, `20-driver`, `21-v0` ([later] features rejected with E0001),
+`22-examples` (the programs of §22, checked against the spec text by
+`tools/extract_examples.sh`), `23-instrumentation`, `A-builtins`
+(Appendix A).
+
+A test is one of:
+
+- a **file test** `S/NAME.w`: the program is that single file (spec
+  `mod.root.file`);
+- a **directory test** `S/NAME/` together with a metadata file
+  `S/NAME.meta`: the program is that directory (the root module and project
+  directory, `mod.root.dir`); subdirectories are its importable modules and
+  other files in it are data.
+
+Next to the test, with the same base name `S/NAME`:
+
+| File | Meaning | If absent |
+|---|---|---|
+| `NAME.stdout` | expected standard output | must be empty |
+| `NAME.stderr` | expected standard error (not for `compile-error`) | must be empty |
+| `NAME.diag` | expected standard error of a `compile-error` test: the `--diag-format=codes` lines (§0.4) | (required) |
+| `NAME.code` | expected exit status, one decimal number | the kind's default |
+| `NAME.summary` | expected `--profile-summary` file of an `instr` test | (required for `instr`) |
+| `NAME.stdin` | standard input of the program | `/dev/null` |
+| `NAME.files/` | data files: its contents are copied into the working directory before the run | — |
+| `NAME.meta` | metadata (required for a directory test; optional for a file test, replacing its header) | — |
+
+## Metadata
+
+The metadata of a file test is its **header**: the comment lines at the very
+start of the file, up to the first line that does not begin with `//`.
+Header lines of the form `// KEY: VALUE` are metadata; other comment lines
+are ordinary comments. A `.meta` file contains the same `KEY: VALUE` lines
+without the `//` (used for directory tests, and for file tests whose first
+bytes matter, e.g. a byte-order mark). A key may be repeated; its values
+are joined with spaces. Keys:
+
+| Key | Meaning |
+|---|---|
+| `rules:` | required; the rule identifiers (spec §0.3) the test covers, separated by spaces. Every one must exist in `docs/spec.md` (checked by `tools/coverage.sh`). Name a rule only if the test actually checks it. |
+| `kind:` | required; one of the kinds below |
+| `flags:` | driver flags placed before the program path |
+| `args:` | program arguments placed after the program path (`run`, `trap`, `instr`) |
+| `cmd:` | the driver command for `compile-error` (default `check`) and `instr` (default `run`) tests |
+| `stderr: ignore` | do not compare standard error (only for driver errors, whose text the spec leaves open) |
+
+## Running a test
+
+For each test the runner creates an empty working directory, copies the
+program into it (`NAME.w`, or the directory `NAME/`) together with the
+contents of `NAME.files/`, and runs the compiler there, with the program
+path given as the relative path `NAME.w` or `NAME` (so display paths, §0.4
+`diag.loc.path`, are `NAME.w` for file tests and relative to the directory
+for directory tests, and `sys.args[0]` is `NAME.w` or `NAME`). Standard
+input is `NAME.stdin` or `/dev/null`. The command, per kind:
+
+| Kind | Command (in the working directory) | Default status |
+|---|---|---|
+| `run` | `w run FLAGS PROG ARGS` | 0 |
+| `trap` | `w run FLAGS PROG ARGS` (the program traps: report on stderr, §17.2) | 134 |
+| `check` | `w check FLAGS PROG` (a valid program is accepted, `conf.impl.accept`) | 0 |
+| `compile-error` | `w CMD --diag-format=codes FLAGS PROG ARGS` (CMD from `cmd:`, default `check`) | 1 |
+| `test` | `w test FLAGS PROG` (output per §19) | 0 |
+| `instr` | `w CMD --instrument=zones --profile-summary=FILE FLAGS PROG ARGS` (CMD from `cmd:`, default `run`), where FILE is a fresh path outside the working directory | 0 |
+
+The test passes iff the exit status equals `NAME.code` (or the default),
+the normalised standard output equals `NAME.stdout` (or is empty), the
+normalised standard error equals `NAME.stderr` — for `compile-error`,
+`NAME.diag` — (or is empty) unless `stderr: ignore`, and, for `instr`, the
+summary file was written and equals `NAME.summary` byte for byte.
+
+Tests that check the program does not compile without `main` use the flag
+`--lib` (§20.2) or `kind: test`; tests of the entry-point rules omit it.
+
+### Normalisation
+
+Before comparison, standard output and standard error (actual and expected)
+are normalised to remove what the spec leaves implementation-defined:
+
+1. A backtrace section — the line `  backtrace:` and the following lines that
+   begin with four spaces — is removed (`trap.report.backtrace`).
+2. Every `generation N` (N decimal) becomes `generation G`: the generation
+   numbers in `stale` and `bad free` messages are implementation-defined
+   (`trap.msg.impl_defined`).
+3. The message of a `frame region` or `stack overflow` trap is replaced:
+   `trap: frame region: ...` / `trap: stack overflow: ...`
+   (`trap.msg.impl_defined`).
+
+Nothing else is masked. Tests avoid every other implementation-defined
+output: the dynamic type names and ids of runtime-provided capability data
+(`generic.any.host`), the order of `map.keys` across implementations
+(`std.map.order`), timings, addresses, and whether a resource trap
+(`frame region`, `stack overflow`) happens beyond the minimum limits.
+
+### Conventions for writing tests
+
+- A `compile-error` test has exactly one error in each erroneous unit and no
+  correct unit that depends on an erroneous one (spec §0.4, *Note*), so its
+  expected diagnostics do not depend on how far an implementation continues
+  after the first error of a unit. Many tests have a single error.
+- Expected outputs are written from the specification, not copied from an
+  implementation. `UPDATE=1` regenerates them from the implementation under
+  test; use it only to create files whose content you then check against the
+  spec by hand.
+- Prefer small tests that each check a few rules; name only rules the test
+  actually exercises.
+- Tests that need features the reference implementation (`stage0`) lacks are
+  still written to the spec and listed in `known-failures.txt`.
+
+## Runner
+
+```
+tests/conformance/run.sh <w> [FILTER...]     run the tests whose path contains a FILTER
+UPDATE=1 tests/conformance/run.sh <w> ...    rewrite expected files (review the diff!)
+XFAIL=FILE                                   known-failure list (default known-failures.txt)
+VERBOSE=1                                    list every test
+W_TIMEOUT=SECS                               per-command limit (default 60; needs timeout(1))
+```
+
+The runner needs only a POSIX shell and standard tools (`awk`, `sed`,
+`cmp`, `diff`, `cp`, `mktemp`). It prints `FAIL` lines with diffs and a
+summary; the exit status is 0 iff no test failed.
+
+`known-failures.txt` lists tests that the reference implementation is known
+to fail, one per line: the test path (`S/NAME.w` or `S/NAME/`), then the
+reason. A listed test that fails is counted as an expected failure; a
+listed test that passes is an error (remove it from the list). Another
+implementation uses its own list (`XFAIL=...`), or `XFAIL=/dev/null` to
+run strictly.
+
+## Coverage
+
+`tools/coverage.sh` lists, per spec section, the [v0] rules covered by some
+test, the rules listed in `untestable.txt` (rules that cannot be checked
+black-box, each with a reason), and the uncovered rules; and which
+Appendix C codes some `compile-error` test expects. It fails if a test
+names a rule identifier that the spec does not define.

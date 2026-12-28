@@ -1,0 +1,2 @@
+fn(i64) -> i64
+fn(i64, string) -> (bool, Error)

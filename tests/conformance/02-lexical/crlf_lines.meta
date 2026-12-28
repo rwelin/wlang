@@ -1,0 +1,2 @@
+rules: lex.src.lf lex.src.cr lex.raw.verbatim
+kind: run
