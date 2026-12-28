@@ -1,0 +1,438 @@
+# The W intermediate representation
+
+This document specifies the IR that the stage-0 compiler lowers checked
+functions into (`stage0/src/ir.h`, `ir.c`, `lower.c`), the interpreter that
+executes it (`interp.c`, `host.c`), and the hooks later stages build on.
+The C backend (stage 4), the self-hosted compiler (stage 6, which
+reimplements this IR in W) and the native aarch64 backend (stage 7) consume
+the same IR; this document is the contract between them. `docs/spec.md` is
+authoritative for the language; this document only describes how the
+language is represented.
+
+## 1. Design summary
+
+- **Typed and register-based.** Every function has an unbounded set of
+  virtual registers `%1 … %n`, each with one W type (`irm.regs`). Parameters
+  are `%1 … %nparams`. Values of every type, including structs, arrays,
+  unions, optionals, slices and strings, live in registers.
+- **Basic blocks with explicit control flow.** A function is a list of
+  blocks; every block ends with exactly one terminator (`jmp`, `br`,
+  `switch`, `ret`, `trap`, `unreachable`). Block 0 is the entry. There is no
+  fall-through.
+- **Not SSA.** A register may be assigned in several places (a variable is
+  one register for its whole lifetime; loop counters are updated in place).
+  This keeps lowering a single pass over the AST with no φ placement, keeps
+  the dump close to the source, and is what both consumers want: the
+  interpreter and the C backend map a register to one frame slot / one C
+  local, and the native fast tier allocates one stack slot per register.
+  An optimising tier can build SSA from it later (registers that are
+  assigned once — most temporaries — are already SSA).
+- **All safety checks are explicit instructions** (`chkgen`, `chkbounds`,
+  `chkslice`, `chkstrb`, `chk`, `chktid`) or explicit trapping variants of
+  arithmetic carrying a *site*. Nothing in the IR traps implicitly except
+  the operations listed in §4 as trapping. A backend that implements every
+  instruction as specified gets exactly the traps of spec §17.
+- **Defer is lowered statically.** There is no defer instruction: the
+  deferred statements are copied onto every exit path (spec §8.8).
+- **Layout comes from the type table.** Offsets in `extract`/`insert`,
+  `load`/`store`, `refoff` are byte offsets computed from `types.c`
+  layouts, which are the target (C, LP64, little-endian) layouts of spec
+  §5 / §14.2. The IR is therefore target-specific in its constants but
+  every v0 target shares one layout.
+- **Flat arrays, 32-bit indices.** All IR lives in one module (`IrModule
+  irm`): functions, instructions, blocks, register types, operand lists,
+  constants, sites, static data, blobs and relocations are flat arrays
+  indexed by `U32`. Index 0 of every table means "none".
+
+## 2. Types and register classes
+
+A register's type is a type-table id (`types.h`). Backends classify it:
+
+| Class (`ir_class`) | Types | Interpreter holds it as |
+|---|---|---|
+| `RC_INT` | `bool`, all integers, `rune`, `Error`, enums, `rawptr`, function types, `type` | 64-bit word, normalised (sign- or zero-extended from the type's width; `bool` is 0/1) |
+| `RC_FLOAT` | `f32`, `f64` | `double` (an `f32` holds a value rounded to binary32) |
+| `RC_AGG` | everything else: structs, arrays, unions, optionals, slices, strings, `*T`, `any` | bytes in target layout |
+
+Widths: `ir_int_bits` (bool 8, rune/Error/type 32, rawptr/fn 64, enums their
+backing type), `ir_int_signed`. Sizes and alignments: `ir_size`, `ir_align`
+(`type` values are 4 bytes).
+
+Fixed layouts used by instructions (spec §14.2): a reference has
+`addr` u64 @0 (`REF_ADDR`), `gen` u32 @8 (`REF_GEN`), `hoff` u32 @12
+(`REF_HOFF`); slices and strings add `len` u64 @16 (`REF_LEN`); `any` adds
+the type id u32 @16 (`ANY_TID`).
+
+Optionals (`ir_opt_niche`): `?*T`, `?any`, `?fn` are *niche* optionals
+(none = `addr` 0; 1), `?[]T`, `?string` are niche on `len` (none = len
+`0xFFFF_FFFF_FFFF_FFFF`; 2); all others are *flag* optionals: the payload
+at offset 0 and a `bool` "present" at offset `size_of(T)` (0). Unions: the
+tag (u8 or u16, the union type's `c`) at 0, the payload at
+`ir_union_payload_off`.
+
+## 3. Module structure
+
+```
+IrModule irm
+  funcs   IrFunc[]   {func, type, flags, name, nparams, reg0, nregs, block0, nblocks, box_size, nres}
+  blocks  IrBlock[]  {first, n}           instructions irm.ins[first .. first+n)
+  ins     IrIns[]    {op, flags, aux, type, dst, a, b, c, site}
+  regs    U32[]      register types: irm.regs[reg0 + r - 1]
+  lists   U32[]      operand lists: [n, item1 … itemn]; list 0 is empty
+  consts  U64[]      scalar constants (bit patterns)
+  sites   IrSite[]   {kind, file, off, func, cond, cond_len, fmt, fmt_len, op}
+  data    U8[]       static data: deduplicated string bytes (offset 0 = "")
+  blobs   IrBlob[]   {type, off, size, reloc0, nrelocs}: aggregate constants
+  relocs  IrReloc[]  {at, kind, target, len}
+  err_name/err_msg   per error id (0 = ok): data offset + length
+  tname              per type id: data offset + length of the type's name
+```
+
+- An IR function is created for a checked function on first reference
+  (`ir_func_of`) and lowered on demand (`ir_lower`) or all at once
+  (`ir_lower_all`). Blocks of one function are contiguous in `irm.blocks`,
+  their instructions contiguous in `irm.ins` in block order.
+- `IrFunc.name` is the display name used in dumps and trap reports
+  (`main.f`, `std/fmt.print`, `test "name"`, `main.f.fn@3:9` for literals).
+- Flags: `IRF_LOWERED`, `IRF_FRAME` (has boxed locals), `IRF_THUNK`
+  (compile-time thunk, §8), `IRF_TEST`.
+- **Constants.** `const` loads `irm.consts[a]` normalised to the
+  destination type (float constants are f64 bit patterns; an `f32`
+  destination rounds). Aggregate constants are *blobs*: target-layout
+  bytes plus relocations for what is only known at load/link time:
+  `RELOC_STR` (a string reference to `data[target]`, length `len`),
+  `RELOC_FN` (function value of IR function `target`), `RELOC_POISON_PTR`
+  (the poison reference of §5.21 in the 16 bytes at `at`), `RELOC_POISON_FN`.
+- **Static data** is one region covered by the static header (spec §14.4):
+  a string literal is `str a, b` = reference to `data[a .. a+b)` with
+  `gen 0`. `ir_data_str` deduplicates.
+- **Sites** describe a trap location: kind (`IrSiteKind`, which selects the
+  trap kind of spec §17.1), source position (file, byte offset), the IR
+  function containing it, and for `assert`/`audit`/`requires`/`ensures`
+  the condition's source text (`cond`), for `assert`/`panic` with a message
+  the format string (`fmt`), and for arithmetic the operator token (`op`).
+  Every trapping instruction has a site; the success path carries nothing
+  else. Call instructions have a `call` site too (the "called from" line of
+  a `requires` report and the allocation sites of leak reports).
+
+## 4. Instructions
+
+Notation: `dst`, `a`, `b`, `c` are registers unless stated; `T` is the
+instruction's `type` field; *T-site* means the instruction traps with its
+site's kind when the stated condition holds. All integer arithmetic is on
+the operand type `T` (both operands have type `T` except shift counts).
+
+### 4.1 Values
+
+| Op | Operands | Meaning |
+|---|---|---|
+| `const` | dst, a = const index | dst = consts[a] (scalar types) |
+| `blob` | dst, a = blob | dst = the blob's bytes, relocated (any type; scalar types read the bytes) |
+| `str` | dst, a = data offset, b = length | dst = static string |
+| `zero` | dst | dst = zero value of its type (all zero bytes, except none-`len` niches of `?[]T`/`?string`, see `ir_zero_blob`) |
+| `func` | dst, a = IR function | dst = function value |
+| `mov` | dst, a | dst = a. Registers of different classes but equal size may be moved (niche optional ↔ payload) |
+
+### 4.2 Arithmetic
+
+| Op | Meaning |
+|---|---|
+| `add sub mul` | integers: **T-site `overflow`** if the result is not representable; floats: IEEE |
+| `div rem` | integers: **T-site `division`** if b = 0 or (signed) a = MIN and b = −1; truncating, remainder has the dividend's sign; floats: IEEE `div` |
+| `neg` `abs` | integers: **T-site `overflow`** for MIN (unsigned `neg` traps unless 0); floats: sign bit / IEEE |
+| `addw subw mulw` | wrapping (integers only) |
+| `and or xor not` | bitwise |
+| `shl shr` | b is any integer type; **T-site `shift`** if b < 0 or b ≥ width; `shl` discards bits, `shr` is arithmetic for signed types |
+| `lnot` | `bool` negation |
+| `min max` | signed/unsigned/float per T |
+| `addc subc mulc` | dst = wrapped result, c (a register, written) = `true` if no overflow (`add_checked` …) |
+| `eq ne lt le gt ge` | dst `bool`; T = operand type. Integers/enums/`rune`/`Error`/`type`/`fn`/`rawptr`: value; floats: IEEE; `string`: contents (when the lengths are equal and non-zero both strings are generation-checked: **T-site `stale`**); `*T`: address; `any`: address and type id |
+
+### 4.3 Conversions (`type` = result type; source type = register type of a)
+
+| Op | Meaning |
+|---|---|
+| `cast` | spec §7.9 `cast`: int→int **T-site `cast`** if the value does not fit; int→enum traps unless a member; int→`rune` traps unless a scalar value; int→float rounds to nearest (one rounding); float→int truncates, traps on NaN or out of range; float→float rounds (overflow → ±inf); `distinct` and same-layout aggregate casts are moves |
+| `trunc` | keep the low bits |
+| `bitcast` | reinterpret between f32/i32/u32 or f64/i64/u64 |
+
+### 4.4 Aggregates in registers
+
+| Op | Meaning |
+|---|---|
+| `extract` | dst = the bytes of register a at constant offset b, as dst's type |
+| `insert` | the bytes of register dst at offset b = register a (dst is read and written; T = a's type) |
+| `extracti` | dst = element (index register b) of array register a; T = element type. The index has been bounds-checked |
+| `inserti` | element b of array register dst = a |
+
+### 4.5 References and memory
+
+| Op | Meaning |
+|---|---|
+| `chkgen a` | **T-site `stale`** unless `load_u32(a.addr − a.hoff) == a.gen`; the report says `poison` when the header has the POISON flag. a is any reference-shaped register (`*T`, slice, string, `any`) |
+| `load` | dst = memory at a.addr + b (constant), dst's type. No check (preceded by `chkgen` or known frame-local) |
+| `store` | memory at a.addr + b = c; T = stored type. `c = 0` stores the zero value (types whose zero value is all zero bytes) |
+| `refoff` | dst = a with addr and hoff advanced by constant b (`&p.f`) |
+| `refidx` | dst = a with addr and hoff advanced by b × size_of(pointee of dst) (`&s[i]`) |
+| `subslice` | dst = a[b .. c] (a: slice, string or `*[N]T`; bounds already checked): addr/hoff advanced by b × element size, len = c − b |
+| `frameref` | dst = reference to this invocation's boxes at constant offset a (spec §14.6), gen = the frame header's current generation |
+| `mkany` | dst = `any{ref a, type id b (constant)}` |
+
+The generation check and the access are separate instructions so that a
+backend may remove dominated checks (spec §14.5). Loads and stores of
+boxed locals of the current function carry no `chkgen`: their frame is
+alive by construction.
+
+### 4.6 Checks and traps
+
+| Op | Meaning |
+|---|---|
+| `chkbounds a, b` | **T-site `bounds`** unless 0 ≤ a < b (unsigned compare) |
+| `chkslice a, b, c` | **T-site `bounds`** unless 0 ≤ a ≤ b ≤ c |
+| `chkstrb a, b` | **T-site `string boundary`** if index b (0 ≤ b ≤ len, already checked) of string a is inside a code point. Reading the byte at b < len generation-checks a (**`stale`**) |
+| `chk a` | **T-site** (the site's kind: `assert`, `requires`, `ensures`, `unwrap`, `placeholder` …) unless bool a |
+| `chktid a, b` | **T-site `any type`** unless `any` a has type id b |
+| `trap a` | terminator: trap with the site's kind; a = list of message arguments formatting the site's `fmt` (`panic`, `assert` with a message) |
+
+### 4.7 Calls
+
+Results are written to the registers of the list `dst` (list 0: none).
+
+| Op | Operands |
+|---|---|
+| `call` | a = IR function, b = argument list |
+| `calli` | a = function value register, b = argument list; calling the poison function traps (`poison`) |
+| `callf` | a = data offset of the `#foreign` symbol, c = its length, b = argument list (C ABI; ≤ 1 result) |
+| `intrin` | a = intrinsic (`IrIntrin`), b = argument list, T = the `$T` of a generic `std/raw` intrinsic |
+
+Intrinsics: the 17 `std/raw` functions (spec §18.5; `make_ptr`/`make_slice`
+read the generation from the header; `block_of`/`slice_block` (non-empty)
+generation-check), `type_name(id)`, `error_name(e)`, `error_message(e)`,
+`utf8_decode(s, i) -> (rune, size)` (generation-checked; used by `for c in
+s`), `fmt_f64(buf, x) -> n` (shortest round-trip decimal, used by
+`fmt.write_float`). Arguments are evaluated left to right before the call.
+
+### 4.8 Frames and control flow
+
+| Op | Meaning |
+|---|---|
+| `frame_enter a` | first instruction of a function with boxed locals: obtain the frame header and a bytes of boxes (spec §14.6); traps `frame region` when exhausted |
+| `frame_exit` | before every `ret` of such a function: pop the boxes, bump the frame header's generation |
+| `jmp a` | to block a |
+| `br a, b, c` | to block b if bool a, else c |
+| `switch a, b, c` | b = list of (constant index, block) pairs; to the block whose constant equals integer a, else c |
+| `ret a` | return the registers of list a |
+| `unreachable` | cannot execute (exhaustive switches, ends of functions that cannot fall off) |
+
+## 5. Lowering (lower.c)
+
+One pass over a checked function body, using the checker's annotations
+(`ann_type`, `ann_val`, `ann_kind`, `ann_ref`, `ann_conv`).
+
+- **Prologue.** Block 0 holds `frame_enter` (dropped if there are no
+  boxes), then every constant and frame reference of the function,
+  materialised once and cached by value; these registers are never written.
+  Code starts in block 1 (merged into block 0 at the end when possible).
+- **Variables.** A local lives in one register, except *memory locals* —
+  boxed locals (`SF_BOXED`) and locals whose type contains an array by
+  value — which live in the frame's boxes (`frameref` + `load`/`store`,
+  no generation check). Each memory local has its own box for the whole
+  invocation (spec §14.6). A declaration adopts a fresh temporary as the
+  variable's register when possible. Parameters and bindings (`for`, `if
+  v :=`, `case .v(x)`) are immutable registers.
+- **Expressions.** Constant-valued nodes (`ann_val`) become `const`/`str`/
+  `blob`/`func`/`zero`. Evaluation order is left to right. `&&`/`||`/`!`
+  in conditions lower to branches; as values they materialise a `bool`.
+  Implicit conversions (`ann_conv`): `T → ?T` (wrap), `..any` boxing
+  (the value is stored in a per-call-site box and `mkany` refers to it),
+  `_` (the poison value of §5.21: zero for zeroable types, poison
+  references/functions, the first enum member).
+- **Places.** A place is either a register (+ constant offset: fields of a
+  register variable, updated with `insert`) or memory: a base reference +
+  constant offset + up to four pending index steps. Steps are resolved on
+  access: each emits `chkbounds` against the static array length or the
+  slice's `len`, then `refidx`; then `chkgen` (unless frame-local) and
+  `load`/`store`. So `a.b[i].c = x` on a struct reached through a pointer
+  is: bounds check, `refidx`, `chkgen`, `store` at the field offset.
+  `p op= e` evaluates the place once.
+- **Multiple assignment** evaluates places, then values (copied out of
+  variable registers), then stores left to right (spec §8.1).
+- **Calls.** Arguments are lowered with conversions; variadic arguments
+  are stored in a per-call-site box array and passed as a slice (`..s`
+  passes the slice itself). Calls to `std/raw` generics and to
+  `std/fmt.fmt_f64` become `intrin`. `#foreign` calls become `callf`.
+- **Control flow.** `if`, `while`, `for` (ranges, slices, `*[N]T`, array
+  places and array values, strings via `utf8_decode`, `&x` forms),
+  labelled `break`/`continue`, `switch` (values, enum members, unions
+  and pointers to unions via the tag, `any` via the type id; bindings are
+  copies of the payload / generation-checked loads). Range bounds and
+  iterated sequences are evaluated once.
+- **Defer.** A stack of deferred statements per open block; every exit
+  path (end of block, `break`/`continue` to an outer loop, `return`) emits
+  the deferred statements of the blocks it leaves, innermost first.
+- **Return.** Values are evaluated, a `return _, e` checks that `e` is
+  not `ok` (`chk`, site `placeholder`), the values are moved to the result
+  registers, defers run, then control reaches the epilogue: `ensures`
+  clauses (only when the last result is an `Error` equal to `ok`, or
+  always when there is no `Error` result), `frame_exit`, `ret`.
+- **Contracts.** `requires` clauses are checked at entry (site kind
+  `requires`; the report's "called from" line is the caller's call site, so
+  the caller is blamed); `old(e)` values are computed at entry after the
+  requires clauses; `ensures` run in the epilogue (blaming the callee).
+  `audit` clauses and statements are lowered only when audits are enabled
+  (`ir_init(audits)`: default on, off with `--release` or `--audit=off`).
+- **Cleanups** at the end of each function: jump threading, `jmp` to a
+  bare `ret` becomes `ret`, a block whose only predecessor jumps to it is
+  merged, unreachable blocks and NOPs are dropped, blocks are renumbered
+  in creation order (so the dump is stable).
+
+## 6. Dump format (`w dump-ir`)
+
+```
+func NAME : TYPE
+  params N, regs M[, box B]
+  bK:
+    %D TYPE = op operands  !site-kind line:col ["condition"]
+```
+
+Stores, checks, jumps and calls without results print no `%D TYPE =`.
+Calls print `(%r1, %r2) = call f(%a, %b)`. Blobs print their bytes in hex
+and relocations as `@offset=…`. `w dump-ir` prints the root module's
+functions in declaration order (`--all`: every module), `--release` lowers
+without audits. Golden tests: `stage0/tests/cases/ir.txt` (runner mode `ir`).
+
+## 7. The interpreter (interp.c, host.c)
+
+### 7.1 Memory model
+
+The interpreter does not hand out host pointers. A W address is a 64-bit
+*virtual* address `segment << 32 | offset`; each segment is one host
+buffer of at most 4 GiB that only the interpreter points into (so it can be
+reallocated), and every access checks the offset against the segment's
+size — wrong unsafe code gets a trap (`invalid access`), never host memory
+corruption. This matters for compile-time execution (spec §13.1: "unsafe
+raw accesses are checked against the interpreter's allocations").
+
+| Segment | Contents |
+|---|---|
+| 0 | none: address 0 is never valid |
+| 1 code | no memory. A function value is `1 << 32 | IR function id`; id 0 is the poison function; `HOSTBIT | k` is host function k |
+| 2 static | [0, 16) the poison header (gen 0, STATIC\|POISON, size 64), 64 zero bytes, the static header at 80 (gen 0, STATIC), string data from 96 (`irm.data`) |
+| 3 frame | the frame region: a 1 MiB header pool, then a 64 MiB box stack (grown on demand) |
+| 4 host | objects made by the host (the System, capability structs, `args`, `env` results) under a static header |
+| 5… | one segment per heap allocation: header at offset 0, payload at max(16, align) |
+
+Headers, generations and flags are exactly those of spec §14.3; `free`
+bumps the generation, releases the payload and keeps the 16-byte header
+readable forever (I1, I4), so a stale reference into freed memory always
+finds a header whose generation differs. The frame region follows the
+recommended layout of spec §14.6 (`slot[depth]` → header; a retired header
+is replaced from the pool).
+
+### 7.2 Prepared code
+
+Each IR function is translated on its first call into prepared
+instructions (`XIns`: 16-bit op, 16-bit variant, five 32-bit operands):
+registers become byte offsets in the frame (integer and float registers
+take one 8-byte slot, aggregates their size rounded to 8), operand types
+become variants (integer kind = width + signedness, float width, byte
+size), constants are decoded and relocated, and jump targets become
+instruction indices. The main loop is a `switch` over prepared
+instructions with an explicit call stack: W recursion never recurses in C
+(only host functions that call back into W, e.g. `fs.list_dir` calling the
+allocator, nest). Frames live on a fixed 32 MiB value stack; more than
+100 000 frames or a full value stack trap with `stack overflow`. No
+per-instruction allocation happens.
+
+64-bit integers are `unsigned long` when that type is exactly 64 bits;
+otherwise (and with `-DW_EMULATE_I64`, tested by `make test-emul`) the
+`u64` module's two-halves emulation is used. Memory is little-endian
+target layout regardless of the host.
+
+### 7.3 Traps
+
+A trap formats the report of spec §17.2 and `longjmp`s to the innermost
+`interp_protect`:
+
+```
+trap: <kind>: <message>
+  at <file>:<line>:<col> in <function>
+  condition: <source text>          (assert, audit, requires, ensures)
+  called from <file>:<line>:<col>   (requires)
+```
+
+Files of std modules print as `std/<module>/<file>.w`. `w run` writes the
+report to stderr after flushing stdout and exits with status 134 (what
+`abort()` gives in a shell). Kinds beyond spec §17.1 that only the
+interpreter can produce: `invalid access` (unsafe code broke an
+invariant), `unsupported` (a generic function, which stage 0 cannot
+instantiate yet, or a `#foreign` function outside the fixed table) and
+`step limit` (compile time).
+
+### 7.4 The host System
+
+`w run` builds a `System` (spec §18.2) in the host segment. Every
+capability's `data` is an `any` with the reserved type id `0xFFFFFFF0`
+(`any_type_name` prints `host`) referring to a small host object; its
+function fields are host functions:
+
+- `alloc`: one segment per allocation (honours the allocator contract,
+  rejects bad alignment, traps `bad free` on double free, interior, static
+  or frame references);
+- `stdout`/`stderr`/`stdin`: C stdio; `fs`: `fopen`/`fread`/`fwrite`/
+  `fseek`/`remove`, directory listing through `osdir.c` (the POSIX hook);
+  `clock`: `clock_gettime` (C89 `clock`/`time` with `-DW_NO_POSIX`);
+  `process.env`: `getenv`.
+- `#foreign` calls use a fixed table: `strlen`, `memcpy`, `memset`,
+  `puts`, `putchar`, `abs` (a `"lib:"` prefix is ignored).
+
+`w test` runs each test of the root module in the same interpreter: a
+trap fails the test (and resets the call stack and frame region); the
+test `System` has empty `args`, captured `stdout`/`stderr` (printed only
+on failure) and a leak-checking `alloc`: allocations made through it and
+not freed when the test returns fail the test, listing the size and the
+allocation site in user code. Output: `test "name" ... ok|FAIL`, then
+`N passed, M failed`; exit status 1 if any test failed.
+
+## 8. Compile-time execution (hooks for stage 3b)
+
+- `ir_thunk(file, node, type)` lowers one expression (a `#run`
+  expression, a constant initialiser, a compile-time call with constant
+  arguments) into a nullary IR function returning it.
+- `interp_eval(I, irf, type, &val)` runs it and converts the result to a
+  checker value (`value.h`): integers, floats, bools, runes, enums,
+  errors, strings (copied into `vt`), structs, arrays, optionals, unions
+  and function values. References, slices, `any` and `rawptr` results
+  would point into compile-time memory and are rejected (-1); stage 3b can
+  extend `val_from_mem` with a slice value kind. Lowering materialises the
+  resulting values (`ir_val_blob`, strings into static data), so a
+  compile-time string becomes ordinary static data.
+- A function is executable as soon as it is checked: `ir_lower` returns 0
+  (and the checker `Func` it needs) for a function that is not checked
+  yet; the interpreter turns that into return code 2 with
+  `interp_need(I)` = the Func, so the checker's `ct_hook_call` can suspend
+  the job and retry after that function is checked. An `Interp` keeps its
+  memory between calls; one instance serves a whole compilation.
+  `interp_set_step_limit` bounds runaway compile-time loops.
+- Generic instantiation (3b) must lower each instantiation right after
+  checking it, because the checker reuses the annotations of the generic
+  body for every instantiation.
+- `w eval-consts` evaluates every root-module constant initialiser in the
+  interpreter with folding disabled and compares the result with the
+  checker's folded value — a differential test of the two evaluators
+  (`tests/run/eval_consts.w`).
+
+## 9. Notes for the other consumers
+
+- **C backend (stage 4).** One C local per register; `extract`/`insert`
+  become member accesses (the layouts are the C layouts) or `memcpy`;
+  each trapping instruction becomes a pre-check calling `w_trap(&site)`;
+  `frame_enter`/`frame_exit` call the runtime's frame region. Static data
+  becomes one C array behind the static and poison headers; blob
+  relocations become initialisers.
+- **Native backend (stage 7).** The fast tier allocates one stack slot per
+  register and emits each instruction as a short fixed sequence (spec
+  §14.5 shows `chkgen`); sites become entries of a static descriptor table
+  referenced by the trap stub.
+- **Self-hosted compiler (stage 6)** reimplements this IR in W with the
+  same instruction set and dump format, so the golden tests can be shared.

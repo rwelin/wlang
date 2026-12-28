@@ -3,14 +3,18 @@
 Strict C89 (`-std=c89 -pedantic-errors -Wall -Wextra -Werror`), C89 standard
 library only. Its job is to compile the self-hosted W compiler once
 (`docs/design.md` §13). Currently: lexer, parser, AST, diagnostics, module
-loading, the type table and layouts, and the v0 type checker (stage 2).
-Compile-time execution (stage 3) and code generation come next.
+loading, the type table and layouts, the v0 type checker (stage 2), and the
+IR, lowering, IR interpreter and host `System` (stage 3a): non-generic
+programs run with `w run` and test with `w test`. Generic instantiation and
+compile-time execution in the checker (stage 3b) and the C backend (stage 4)
+come next. The IR and the interpreter are specified in `../docs/ir.md`.
 
 ```
 make              build/w (-O2)
 make debug        build/w-debug (-O0 -g)
 make asan         build/w-asan (address + undefined sanitizers)
-make test         u64 tests + golden tests      make test-asan   same, sanitized
+make test         u64 tests + golden tests + ../tests/run corpus
+make test-asan    same, sanitized               make test-emul   same, emulated 64-bit integers
 make bench        1M-line synthetic files: lex+parse, and lex+parse+check
 make update-golden   rewrite expected outputs from the current build (review the diff!)
 
@@ -21,6 +25,15 @@ build/w check [opts] <dir|file.w> load, parse and type-check a program; exit 0/1
 build/w dump-types [opts] [--all] <dir|file.w>
                                   check, then print every declaration's type and
                                   value and every named type's layout
+build/w dump-ir [opts] [--all] [--release] [--stats] <dir|file.w>
+                                  lower to IR and print it (--stats: lowering time)
+build/w run [opts] [--release] [--audit=on|off] <dir|file.w> [args...]
+                                  run main in the interpreter; exit status = main's
+                                  result, 134 after a trap (report on stderr)
+build/w test [opts] [--release] [--audit=on|off] <dir|file.w>
+                                  run the root module's tests (leak-checked)
+build/w eval-consts [opts] <dir|file.w>
+                                  self-test: interpreter vs constant folder
   --std DIR    standard library root (default $W_STD, else <dir of w>/../../std)
   --root DIR   project root for imports (default: the root module's directory)
   --lib        do not require `main :: fn(sys: *System) -> int` (dump-types never does)
@@ -31,8 +44,8 @@ build/w dump-types [opts] [--all] <dir|file.w>
 A directory is the root module (all its `.w` files); a single file is a
 root module of its own. `x :: import "std/io"` resolves against the std
 root, other paths against the project root. The std library in `../std` is a
-set of **stubs** with the normative signatures of spec §18 (see
-`../std/README.md`).
+implements the non-generic part of spec §18 in W; generic functions are still
+stubs (see `../std/README.md`).
 
 Constructs that need compile-time execution — calls of generic functions
 (`$` parameters) and type functions, `#run`, calls of functions in constant
@@ -69,11 +82,18 @@ v0". If any file fails to parse, checking stops after the syntax errors.
 | `src/check_decl.c` | module and local constants, tests |
 | `src/purity.c` | inferred purity (spec §9.8) and the contract/assert check |
 | `src/dump.c` | `w dump-types` |
+| `src/ir.[ch]` | the IR (`docs/ir.md`): instruction set, module tables, static data, blobs, sites, dump |
+| `src/lower.c` | checked AST → IR (places, defers, contracts, cleanups); `ir_thunk` for compile-time expressions |
+| `src/interp.h`, `src/interpint.h` | interpreter API (`interp_main`, `interp_tests`, `interp_eval`) and internals |
+| `src/interp.c` | memory model (segments, headers, frame region, heap), prepared code, execution loop, traps, intrinsics, result conversion |
+| `src/host.c` | the host `System` (stdio, fs, clock, env, allocator), the test System, the `#foreign` table |
 | `src/main.c` | the `w` driver |
 | `tests/runner.c` | golden test runner; case-file format documented at the top |
 | `tests/cases/*.txt` | lexer, expression, function, statement, declaration and error cases; `check_*.txt`: checker cases (programs, possibly multi-module) |
 | `tests/examples/*.w` | every example of spec §22, with expected `.ast` and `w check` output (`.check`) |
 | `tests/programs/*/` | multi-module programs with expected `check.out` / `types.out` |
+| `tests/cases/ir.txt` | IR golden tests (`w dump-ir`) |
+| `../tests/run/` | run corpus: `w run`/`w test` programs with expected stdout, stderr, exit code (`../tests/run.sh`, `UPDATE=1` rewrites) |
 | `tests/u64_test.c` | known answers + native cross-checks (when `long` has 64 bits) |
 | `bench/gen.sh`, `bench/run.sh` | lex+parse benchmark generator and driver |
 | `bench/gen_check.sh`, `bench/run_check.sh` | lex+parse+check benchmark (a well-typed program) |
@@ -110,3 +130,20 @@ floats as source text.
 - **Purity**: each function records why it is locally impure and its direct
   callees; after all bodies, impurity propagates backwards over the call
   graph (worklist), then every call in a contract or assert is checked.
+
+## IR and interpreter in brief
+
+See `../docs/ir.md` for the full specification.
+
+- **IR**: typed virtual registers (not SSA), basic blocks, every check an
+  explicit instruction with a source *site*, static defers, byte offsets
+  from the type table, flat `irm` arrays. Functions are lowered on demand.
+- **Interpreter**: W addresses are `segment << 32 | offset` into
+  interpreter-owned buffers (static data, frame region, host objects, one
+  segment per heap allocation), every access bounds-checked; IR is
+  translated once per function into a compact register machine with an
+  explicit call stack. Traps print the report of spec §17.2 and exit 134.
+- **Benchmarks** (Raspberry Pi 5, `-O2`): `fib(32)` 0.37 s (≈ 60 M IR
+  instructions, ≈ 160 M/s), sieve of 100 000 ×20 0.42 s; lowering the
+  1M-line check benchmark: 0.42 s (40 843 functions, 2.8 M instructions)
+  after 0.75 s of lex+parse+check (`build/w dump-ir --stats`).
