@@ -299,3 +299,58 @@ F :: fn(f: fn(g: fn() -> int) -> fn() -> int) -> fn(n: int) -> fn() -> bool
         (result
           (fn-type (params (param n int))
             (results (result (fn-type (params) (results (result bool)))))))))))
+
+=== ast single_auto_semicolon_skip
+// blank and comment-only lines add no extra automatic ';'
+f :: fn() -> int
+
+    // the body follows
+{
+    return 1
+}
+g :: fn(x: int)
+    requires x > 0
+
+    ensures x < 10
+    // comment
+{
+}
+---
+(file
+  (const f ::
+    (fn (params) (results (result int))
+      (block
+        (return 1))))
+  (const g ::
+    (fn (params (param x int)) (requires (> x 0)) (ensures (< x 10))
+      (block))))
+
+=== ast explicit_semicolon_is_not_skipped
+main :: fn() {
+    // an explicit ';' ends the signature: x is a function type
+    x := fn() -> int; {
+    }
+    // in a declared type the fn is always a type, so '{' starts a block
+    w : fn() -> int
+    {
+    }
+}
+---
+(file
+  (const main ::
+    (fn (params)
+      (block
+        (define (lhs x) (rhs (fn-type (params) (results (result int)))))
+        (block)
+        (var w : (fn-type (params) (results (result int))))
+        (block)))))
+
+=== err explicit_semicolon_before_contract
+f :: fn(x: int); requires x > 0 {}
+---
+1:18: error: expected declaration, found keyword 'requires'
+
+=== err contract_then_explicit_semicolon
+f :: fn(x: int) requires x > 0; {}
+---
+1:6: error: function with contracts must have a body
