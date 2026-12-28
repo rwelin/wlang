@@ -11,7 +11,7 @@
 # idle machine, take the best total, multiply by 1.3 and update DEFAULT_MAX
 # (or set BENCH_CHECK_MAX in the environment).
 set -e
-DEFAULT_MAX=1.85
+DEFAULT_MAX=1.02    # measured best: 0.78 s (2026-12-28)
 w=${1:-build/w}
 max=${BENCH_CHECK_MAX:-$DEFAULT_MAX}
 best=

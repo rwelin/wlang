@@ -190,3 +190,9 @@ See `../docs/ir.md` for the full specification.
   instructions, ≈ 160 M/s), sieve of 100 000 ×20 0.42 s; lowering the
   1M-line check benchmark: 0.42 s (40 843 functions, 2.8 M instructions)
   after 0.75 s of lex+parse+check (`build/w dump-ir --stats`).
+- **`make bench-check`** runs the lex+parse+check benchmark three times and
+  fails if the best total exceeds `DEFAULT_MAX` in `bench/check.sh`
+  (1.02 s: 30% above the 0.78 s measured on an idle Raspberry Pi 5).
+  Recalibrate after an intended performance change or on another machine:
+  run `make bench-check` a few times on an idle machine, multiply the best
+  total by 1.3 and update `DEFAULT_MAX` (or set `BENCH_CHECK_MAX=SECS`).
