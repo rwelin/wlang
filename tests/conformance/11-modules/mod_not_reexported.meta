@@ -1,0 +1,3 @@
+rules: mod.vis.internal
+kind: compile-error
+flags: --lib

@@ -1,0 +1,3 @@
+rules: mod.vis.signatures conf.impl.accept
+kind: check
+flags: --lib

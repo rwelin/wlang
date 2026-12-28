@@ -1,0 +1,3 @@
+rules: lex.src.bom
+kind: compile-error
+flags: --lib

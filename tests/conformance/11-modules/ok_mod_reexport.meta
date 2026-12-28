@@ -1,0 +1,3 @@
+rules: mod.value.reexport conf.impl.accept
+kind: check
+flags: --lib

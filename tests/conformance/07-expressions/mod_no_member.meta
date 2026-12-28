@@ -1,0 +1,3 @@
+rules: expr.select.kinds
+kind: compile-error
+flags: --lib

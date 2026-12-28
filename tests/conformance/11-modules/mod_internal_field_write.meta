@@ -1,0 +1,3 @@
+rules: mod.vis.field_access
+kind: compile-error
+flags: --lib

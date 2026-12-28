@@ -1,0 +1,2 @@
+rules: entry.main.sig
+kind: compile-error

@@ -1,0 +1,3 @@
+rules: mod.import.self
+kind: compile-error
+flags: --lib

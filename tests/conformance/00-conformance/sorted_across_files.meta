@@ -1,0 +1,3 @@
+rules: diag.format.order diag.format.codes diag.loc.path diag.report.per_unit
+kind: compile-error
+flags: --lib

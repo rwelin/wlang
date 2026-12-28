@@ -1,0 +1,3 @@
+rules: decl.unique.module
+kind: compile-error
+flags: --lib

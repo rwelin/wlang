@@ -53,7 +53,7 @@ normalise() {
 # comment block, joined by spaces.
 header() {
     awk -v k="$2" '
-        !/^\/\// { exit }
+        FILENAME !~ /\.meta$/ && !/^\/\// { exit }
         { s = $0; sub(/^\/\/[ \t]*/, "", s)
           if (index(s, k ":") == 1) { s = substr(s, length(k) + 2); sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); out = out (out == "" ? "" : " ") s } }
         END { print out }' "$1"
@@ -62,7 +62,7 @@ header() {
 # list all tests: S/NAME.w (a file test) and S/NAME/ with S/NAME.meta
 tests=$(cd "$SUITE" && {
     for f in */*.w; do [ -f "$f" ] && echo "$f"; done
-    for m in */*.meta; do [ -f "$m" ] && echo "${m%.meta}/"; done
+    for m in */*.meta; do [ -d "${m%.meta}" ] && echo "${m%.meta}/"; done
 } | sort)
 
 FILTERS="$*"
@@ -80,7 +80,8 @@ for T in $tests; do
     selected || continue
     case $T in
     */) name=${T%/}; meta=$SUITE/$name.meta; prog=$(basename "$name") ;;
-    *)  name=${T%.w}; meta=$SUITE/$T; prog=$(basename "$T") ;;
+    *)  name=${T%.w}; meta=$SUITE/$T; prog=$(basename "$T")
+        [ -f "$SUITE/$name.meta" ] && meta=$SUITE/$name.meta ;;
     esac
     base=$SUITE/$name
     kind=$(header "$meta" kind)

@@ -1,0 +1,3 @@
+rules: mod.vis.field_literal expr.lit.struct_internal
+kind: compile-error
+flags: --lib

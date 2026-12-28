@@ -1,0 +1,3 @@
+rules: expr.select.module_only mod.value.select_only
+kind: compile-error
+flags: --lib

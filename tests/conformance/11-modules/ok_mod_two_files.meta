@@ -1,0 +1,3 @@
+rules: mod.dir.files conf.impl.accept
+kind: check
+flags: --lib

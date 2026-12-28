@@ -1,0 +1,3 @@
+rules: mod.import.cycles conf.impl.accept
+kind: check
+flags: --lib

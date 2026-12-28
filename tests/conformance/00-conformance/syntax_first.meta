@@ -1,0 +1,3 @@
+rules: diag.report.syntax_first
+kind: compile-error
+flags: --lib
