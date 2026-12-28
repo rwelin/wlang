@@ -1,4 +1,4 @@
-// rules: core.system.def core.system.args std.core.api
+// rules: core.system.def core.system.args std.core.api entry.sys.valid
 // kind: run
 // args: alpha beta
 fmt :: import "std/fmt"

@@ -154,6 +154,7 @@ typedef struct Func {
     U32 type;
     U32 module;
     U32 parent;         /* enclosing Func for nested literals, else 0 */
+    U32 owner;          /* parent == 0: the module-scope constant being checked, or 0 */
     U32 flags;
     U32 reason;         /* ImpureReason (local, or IMP_CALLS) */
     U32 rfile, roff;    /* where the local reason occurs */

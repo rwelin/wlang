@@ -1,4 +1,4 @@
-// rules: stmt.defer.trap trap.path.no_unwind
+// rules: stmt.defer.trap trap.path.no_unwind trap.path.flush trap.exit.status trap.path.runtime obs.behaviour.def
 // kind: trap
 io :: import "std/io"
 main :: fn(sys: *System) -> int {

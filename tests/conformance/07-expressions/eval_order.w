@@ -1,4 +1,4 @@
-// rules: expr.order.ltr expr.order.checks
+// rules: expr.order.ltr expr.order.checks obs.effect.def obs.behaviour.def conf.impl.behaviour
 // kind: run
 fmt :: import "std/fmt"
 io :: import "std/io"

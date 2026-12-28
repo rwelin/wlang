@@ -956,7 +956,7 @@ pub print :: fn(w: *Writer, format: string, args: ..any) -> Error
 sum       :: fn(xs: ..int) -> int
 ```
 
-- [fn.variadic.last] Only the **last** parameter may be variadic, written `name: ..T` (E0615 at the `..`). [fn.variadic.not_ct] It may not be a `$` parameter itself and `T` may not be `type` (E0615), but `T` may mention inferred variables (`xs: ..$T`).
+- [fn.variadic.last] Only the **last** parameter may be variadic, written `name: ..T` (E0615 at the `..`). [fn.variadic.not_ct] It may not be a `$` parameter itself and `T` may not be `type` (E0615 at the `..`), but `T` may mention inferred variables (`xs: ..$T`).
 - [fn.variadic.slice] Inside the callee `name` has type `[]T`. A variadic function's type is written the same way (`fn(xs: ..int) -> int`) and is distinct from `fn(xs: []int) -> int`.
 - [fn.variadic.listing] **Listing:** `sum(1, 2, 3)` — the arguments after the fixed parameters (zero or more) are each typed with expected type `T` and stored, in order, into a hidden array temporary in the **caller**; the callee receives a slice of it (the empty slice for zero arguments). The temporary is a boxed local of the caller (§14.6), one per call site, so the slice is valid for the rest of the caller's invocation and may escape safely; it is overwritten each time that call site executes.
 - [fn.variadic.spread] **Spreading:** `sum(..xs)` with `xs: []T` passes `xs` itself (no copy). [fn.variadic.spread_rules] A spread must be the last argument, of a call to a variadic function, and the only argument for the variadic parameter: `f(a, ..s)` is valid, `f(a, x, ..s)` is not; a spread in any other call (including builtins, variant constructors and `panic`/`assert` messages) is an error; its operand must be a slice (E0481 at the `..`).
@@ -2797,7 +2797,7 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0612 | message argument of a type that cannot be formatted | the argument | `assert.format.types` |
 | E0613 | `_` returned where not permitted | the `_` | `fn.placeholder.where` |
 | E0614 | `_` returned together with the literal `ok` | `ok` | `fn.placeholder.not_ok` |
-| E0615 | variadic parameter not last, `$`, or of type `type` | the `..` / the parameter | `fn.variadic.last`, `fn.variadic.not_ct` |
+| E0615 | variadic parameter not last, `$`, or of type `type` | the `..` | `fn.variadic.last`, `fn.variadic.not_ct` |
 | E0616 | duplicate result name, or result name equal to a parameter name | the result name | `fn.result.unique` |
 
 ### E07xx — memory, unsafe code, C interop

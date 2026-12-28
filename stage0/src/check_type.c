@@ -243,8 +243,15 @@ static void check_fn_patterns(U32 n, U32 ptype)
 void check_generic_patterns(U32 fn)
 {
     U32 params = ND(fn).a, i;
-    for (i = 0; i < LLEN(params); i++)
-        check_fn_patterns(ND(LAT(params, i)).b, ND(LAT(params, i)).b);
+    for (i = 0; i < LLEN(params); i++) {
+        U32 p = LAT(params, i);
+        /* fn.variadic.last, fn.variadic.not_ct: E0615 at the '..' */
+        if ((ND(p).flags & PARAM_VARIADIC) && i + 1 != LLEN(params))
+            cerr_tok(ND(p).tok + 2, 615, "only the last parameter can be variadic");
+        if ((ND(p).flags & PARAM_VARIADIC) && (ND(p).flags & PARAM_POLY))
+            cerr_tok(ND(p).tok + 2, 615, "a variadic parameter cannot be a compile-time parameter");
+        check_fn_patterns(ND(p).b, ND(p).b);
+    }
 }
 
 int fn_is_generic(U32 n)
@@ -295,6 +302,8 @@ U32 fn_signature(U32 n, int for_literal)
                 cerr_tok(ND(p).a, 305, "duplicate parameter name '%s'", nm(TOKNAME(ND(p).a)));
         }
         pt = eval_type(ND(p).b);
+        if (pt == TID_TYPE && (ND(p).flags & PARAM_VARIADIC))
+            cerr_tok(ND(p).tok + 2, 615, "a variadic parameter cannot have type 'type'");
         if (pt == TID_TYPE)
             cerr_tok(ND(p).a, 424, "parameter '%s' of type 'type' must be a compile-time parameter ('$%s: type')",
                       nm(TOKNAME(ND(p).a)), nm(TOKNAME(ND(p).a)));

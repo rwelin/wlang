@@ -1,0 +1,3 @@
+rules: mod.vis.fields mod.vis.field_literal
+kind: compile-error
+flags: --lib

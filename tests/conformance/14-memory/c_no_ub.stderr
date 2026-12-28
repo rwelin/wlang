@@ -1,0 +1,2 @@
+trap: overflow: result of + does not fit in i64
+  at c_no_ub.w:6:12 in main.main

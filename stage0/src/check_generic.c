@@ -651,7 +651,7 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
             }
             pt = eval_type(tn);
             if (pt == TID_TYPE)
-                cerr_node(tn, 615, "a variadic parameter cannot have type 'type'");
+                cerr_tok(ND(p).tok + 2, 615, "a variadic parameter cannot have type 'type'");
             if (nrtypes == caprtypes)
                 rtypes = (U32 *)grow_array(rtypes, &caprtypes, nrtypes + 1, sizeof(U32));
             rtypes[nrtypes++] = pt;

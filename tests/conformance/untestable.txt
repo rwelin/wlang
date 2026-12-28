@@ -1,0 +1,48 @@
+# [v0] rules that no conformance test can check: ID REASON (see README.md).
+# tools/coverage.sh counts these separately.
+conf.ids.form          about this document's notation; checked by tools/rule_ids.sh, not by programs
+conf.ids.pattern       about this document's notation; checked by tools/rule_ids.sh, not by programs
+conf.ids.scope         about this document's notation (which text a rule identifier governs)
+diag.format.human      the human-readable format is implementation-defined
+limit.ct.heap          v0 compile-time code has no allocator (the compile-time System is [later]), so no evaluation can allocate heap memory
+limit.ct.clause        whether a clause exceeds the step limit depends on the implementation's IR; either way the observable result is the same run-time check
+limit.ct.deterministic determinism of one implementation's step counting cannot be checked by a fixed expected output
+obs.unobservable       states what is not observable (timing, addresses, instrumentation output, backtraces)
+opt.byref.hidden       an optimisation permission; programs cannot distinguish whether it is used
+opt.result.location    an optimisation permission; programs cannot distinguish whether it is used
+opt.inline.allowed     an optimisation permission; programs cannot distinguish whether it is used
+opt.trap.motion        an optimisation permission; the report and the effects before it are tested by the trap tests
+opt.assert.facts       an optimisation permission; programs cannot distinguish whether it is used
+opt.check.dominated    an optimisation permission; programs cannot distinguish whether it is used
+assert.assume          an optimisation permission (opt.assert.facts)
+fn.result.abi          the internal calling convention is implementation-defined
+stmt.break.parallel    parallel for is [later]: a v0 implementation rejects it with E0001 (21-v0)
+ctarget.threads        parallel loops and tasks are [later]
+ctarget.stack          C stack exhaustion is outside this specification
+err.use.other_results  advice to programmers ("should not be used"); the values are unspecified
+generic.any.host       the dynamic type of runtime capability data is implementation-defined
+ct.materialise.no_memory  v0 compile-time code cannot allocate heap memory (no compile-time System), so nothing could become reachable
+ct.isolated            no v0 program can make one compile-time evaluation observe another (no shared heap, no compile-time System)
+ct.deterministic       a consequence of ct.isolated and the [later] compile-time System
+mem.safe.no_ub         a principle; each of its rules (bounds, generations, definite initialisation, unsafe) has its own tests
+mem.check.ptr_nobounds a consequence of how references are created; there is no check whose absence a program could observe
+mem.alloc.i1           an obligation on allocator implementations; violating it is undefined behaviour (mem.unsafe.ub)
+mem.alloc.i2           an obligation on allocator implementations; violating it is undefined behaviour (mem.unsafe.ub)
+mem.alloc.i3           an obligation on allocator implementations; violating it is undefined behaviour (mem.unsafe.ub)
+mem.alloc.i4           an obligation on allocator implementations; violating it is undefined behaviour (mem.unsafe.ub)
+mem.alloc.i5           an obligation on allocator implementations; violating it is undefined behaviour (mem.unsafe.ub)
+mem.unsafe.ub          undefined behaviour has no specified outcome
+trap.kinds.ub          undefined behaviour may or may not trap
+mem.target.frame_pointers  native targets are [later]; frame pointers are not observable behaviour
+ffi.memory.c           the v0 #foreign functions available to tests (abs, strlen, memcpy, memset, puts, putchar) return no C memory
+trap.report.backtrace  the backtrace is optional and not observable; the runner removes it (README, Normalisation)
+std.map.order          the key order is unspecified
+instr.buffer.runtime   the buffer is unreachable by construction; there is nothing a program can do to observe it
+instr.ordering         timestamps and the attribution of work near zone boundaries are not observable
+instr.flag.build       states what the executable does not contain; not observable behaviour
+instr.threads          threads are [later]
+instr.out.trace        the trace contains timestamps; the suite compares only the deterministic summary (23-instrumentation)
+# Diagnostic codes no conforming test can expect (lines starting with a code):
+E0290 limit.nest.syntax: an implementation may allow deeper nesting, so no program is guaranteed to exceed its limit (tests check 200 levels are accepted)
+E0490 limit.nest.type: as E0290, for nested type definitions
+E0903 limit.ct.heap: v0 compile-time code cannot allocate heap memory

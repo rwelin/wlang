@@ -1,0 +1,3 @@
+rules: mod.vis.fields mod.vis.field_access generic.typefn.memo
+kind: compile-error
+flags: --lib

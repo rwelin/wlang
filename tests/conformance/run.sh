@@ -110,10 +110,20 @@ for T in $tests; do
     compile-error) set -- ${cmd:-check} --diag-format=codes $flags "$prog" $args; want_code=1 ;;
     test)          set -- test $flags "$prog" ;;
     instr)         set -- ${cmd:-run} --instrument=zones --profile-summary="$TMP/summary" $flags "$prog" $args ;;
+    c-run)         set -- build --target=c -o "$TMP/prog.c" $flags "$prog" ;;
     *) echo "BAD  $T: unknown kind '$kind'"; fail=$((fail + 1)); failed_list="$failed_list $T"; continue ;;
     esac
     [ -f "$base.code" ] && want_code=$(cat "$base.code")
-    (cd "$TMP/work" && $TO "$W" "$@" < "$stdin" > "$TMP/out.raw" 2> "$TMP/err.raw")
+    if [ "$kind" = c-run ]; then
+        # build C, compile it as C89, run the executable
+        (cd "$TMP/work" && rm -f "$TMP/prog.c" "$TMP/prog" &&
+            $TO "$W" "$@" < /dev/null > "$TMP/out.raw" 2> "$TMP/err.raw" &&
+            ${W_CC:-cc} -std=c89 -pedantic-errors ${W_CFLAGS:-} -o "$TMP/prog" "$TMP/prog.c" -lm \
+                > "$TMP/out.raw" 2> "$TMP/err.raw" &&
+            $TO "$TMP/prog" $args < "$stdin" > "$TMP/out.raw" 2> "$TMP/err.raw")
+    else
+        (cd "$TMP/work" && $TO "$W" "$@" < "$stdin" > "$TMP/out.raw" 2> "$TMP/err.raw")
+    fi
     code=$?
     normalise "$TMP/out.raw" > "$TMP/out"
     normalise "$TMP/err.raw" > "$TMP/err"

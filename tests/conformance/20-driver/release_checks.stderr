@@ -1,0 +1,2 @@
+trap: overflow: result of + does not fit in i64
+  at release_checks.w:7:12 in main.main

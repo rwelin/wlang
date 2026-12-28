@@ -362,10 +362,14 @@ void func_display(U32 func, Buf *out)
         sym_canonical(fu->sym, out);
         return;
     }
-    if (fu->parent)
+    if (fu->parent) {
         func_display(fu->parent, out);
-    else
+    } else if (!fu->sym && fu->owner) {
+        /* a literal outside any function: the enclosing constant */
+        sym_canonical(fu->owner, out);
+    } else {
         buf_puts(out, module_display(fu->module));
+    }
     buf_putc(out, '.');
     if (fu->sym) {
         buf_puts(out, intern_str(&prog.ctx.names, prog.syms[fu->sym].name).p);

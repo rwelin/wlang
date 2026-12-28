@@ -1,0 +1,2 @@
+boolean integer float rune string array slice pointer optional record enumeration tagged function error_value any_value raw_pointer type_value integer 
+0 16

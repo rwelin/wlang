@@ -77,9 +77,10 @@ if [ -n "$(comm -23 "$tmp/used" "$tmp/known")" ]; then
 fi
 
 unt=$suite/untestable.txt
-: > "$tmp/untestable"
+: > "$tmp/untestable"; : > "$tmp/untcodes"
 if [ -f "$unt" ]; then
-    grep -v '^[[:space:]]*#' "$unt" | awk 'NF { print $1 }' | sort > "$tmp/untestable"
+    grep -v '^[[:space:]]*#' "$unt" | awk 'NF && $1 !~ /^E[0-9][0-9][0-9][0-9]$/ { print $1 }' | sort > "$tmp/untestable"
+    grep -v '^[[:space:]]*#' "$unt" | awk '$1 ~ /^E[0-9][0-9][0-9][0-9]$/ { print $1 }' | sort > "$tmp/untcodes"
     bad=$(comm -23 "$tmp/untestable" "$tmp/known")
     if [ -n "$bad" ]; then
         echo "error: untestable.txt lists unknown identifiers:"; echo "$bad" | sed 's/^/  /'
@@ -134,10 +135,19 @@ if [ -n "$badc" ]; then
     echo "error: .diag files expect codes that Appendix C does not define:"; echo "$badc" | sed 's/^/  /'
     status=1
 fi
-awk -F'\t' 'FILENAME == ARGV[1] { u[$1] = 1; next }
-    { if ($2 == "later") { L++; if (u[$1]) LC++; next } V++; if (u[$1]) C++; else miss = miss " " $1 }
-    END { printf "\ndiagnostic codes: [v0] %d, expected by some test %d (%.1f%%); [later] %d, tested %d\n", V, C, V ? 100 * C / V : 0, L, LC
-          if (miss != "") print "[v0] codes no test expects:" miss }' "$tmp/usedcodes" "$tmp/codes"
-nt=$(ls -d "$suite"/*/*.w "$suite"/*/*.meta 2>/dev/null | wc -l)
+badu=$(comm -23 "$tmp/untcodes" "$tmp/allcodes")
+if [ -n "$badu" ]; then
+    echo "error: untestable.txt lists codes that Appendix C does not define:"; echo "$badu" | sed 's/^/  /'
+    status=1
+fi
+awk -F'\t' 'FILENAME == ARGV[1] { u[$1] = 1; next } FILENAME == ARGV[2] { x[$1] = 1; next }
+    { if ($2 == "later") { L++; if (u[$1]) LC++; next } V++
+      if (u[$1]) C++; else if (x[$1]) { X++; xl = xl " " $1 } else miss = miss " " $1 }
+    END { printf "\ndiagnostic codes: [v0] %d, untestable %d, expected by some test %d (%.1f%% of testable); [later] %d, tested %d\n", V, X, C, V - X ? 100 * C / (V - X) : 0, L, LC
+          if (xl != "") print "[v0] untestable codes:" xl
+          if (miss != "") print "[v0] codes no test expects:" miss }' "$tmp/usedcodes" "$tmp/untcodes" "$tmp/codes"
+nt=$(for m in "$suite"/*/*.w "$suite"/*/*.meta; do
+    case $m in *.meta) [ -d "${m%.meta}" ] && echo "$m" ;; *) [ -f "$m" ] && echo "$m" ;; esac
+done | wc -l)
 echo "tests: $nt"
 exit $status

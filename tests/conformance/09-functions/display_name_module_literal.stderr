@@ -1,0 +1,2 @@
+trap: division: division by zero
+  at display_name_module_literal.w:4:41 in main.K.fn@4:14

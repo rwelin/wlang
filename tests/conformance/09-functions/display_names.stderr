@@ -1,0 +1,2 @@
+trap: division: division by zero
+  at display_names.w:5:42 in main.id(string).helper

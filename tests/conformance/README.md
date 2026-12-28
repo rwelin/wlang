@@ -65,7 +65,7 @@ are joined with spaces. Keys:
 | `rules:` | required; the rule identifiers (spec §0.3) the test covers, separated by spaces. Every one must exist in `docs/spec.md` (checked by `tools/coverage.sh`). Name a rule only if the test actually checks it. |
 | `kind:` | required; one of the kinds below |
 | `flags:` | driver flags placed before the program path |
-| `args:` | program arguments placed after the program path (`run`, `trap`, `instr`) |
+| `args:` | program arguments placed after the program path (`run`, `trap`, `instr`, `c-run`) |
 | `cmd:` | the driver command for `compile-error` (default `check`) and `instr` (default `run`) tests |
 | `stderr: ignore` | do not compare standard error (only for driver errors, whose text the spec leaves open) |
 
@@ -87,6 +87,7 @@ input is `NAME.stdin` or `/dev/null`. The command, per kind:
 | `compile-error` | `w CMD --diag-format=codes FLAGS PROG ARGS` (CMD from `cmd:`, default `check`) | 1 |
 | `test` | `w test FLAGS PROG` (output per §19) | 0 |
 | `instr` | `w CMD --instrument=zones --profile-summary=FILE FLAGS PROG ARGS` (CMD from `cmd:`, default `run`), where FILE is a fresh path outside the working directory | 0 |
+| `c-run` | `w build --target=c -o FILE.c FLAGS PROG`, then `$W_CC -std=c89 -pedantic-errors $W_CFLAGS -o FILE FILE.c -lm` (`W_CC` defaults to `cc`), then `FILE ARGS`; stdout/stderr/status are those of the first step that fails, else of the executable (§14.13) | 0 |
 
 The test passes iff the exit status equals `NAME.code` (or the default),
 the normalised standard output equals `NAME.stdout` (or is empty), the
@@ -148,7 +149,7 @@ summary; the exit status is 0 iff no test failed.
 
 `known-failures.txt` lists tests that the reference implementation is known
 to fail, one per line: the test path (`S/NAME.w` or `S/NAME/`), then the
-reason. A listed test that fails is counted as an expected failure; a
+reason (lines starting with `#` are comments). A listed test that fails is counted as an expected failure; a
 listed test that passes is an error (remove it from the list). Another
 implementation uses its own list (`XFAIL=...`), or `XFAIL=/dev/null` to
 run strictly.
@@ -160,3 +161,9 @@ test, the rules listed in `untestable.txt` (rules that cannot be checked
 black-box, each with a reason), and the uncovered rules; and which
 Appendix C codes some `compile-error` test expects. It fails if a test
 names a rule identifier that the spec does not define.
+
+`untestable.txt` has one entry per line, `ID REASON`; `#` starts a comment
+line. An entry whose first word is a diagnostic code (`E0290`) marks a
+[v0] code that no conforming test can expect (for example, exceeding an
+implementation limit that an implementation may set higher); such codes
+are reported separately from the codes no test expects.

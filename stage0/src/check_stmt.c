@@ -25,6 +25,8 @@ U32 new_func(U32 n, U32 sym, U32 type)
     fu->type = type;
     fu->module = ck.module;
     fu->parent = ck.fn ? ck.fn->func : 0;
+    if (!fu->parent && ck.job && ck.jobs[ck.job].kind == JOB_DECL)
+        fu->owner = ck.jobs[ck.job].sym;
     fu->ann = ck.ann;
     if (ND(n).kind == N_FN) {
         U32 cl = XL(ND(n).c);

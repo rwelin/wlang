@@ -1,0 +1,5 @@
+# Tests that stage0 is known to fail: PATH REASON (see README.md).
+14-memory/c_hello.w stage0 has no 'w build' (no c target yet)
+14-memory/c_layout.w stage0 has no 'w build' (no c target yet)
+14-memory/c_no_ub.w stage0 has no 'w build' (no c target yet)
+14-memory/c_foreign.w stage0 has no 'w build' (no c target yet)
