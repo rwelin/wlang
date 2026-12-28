@@ -277,6 +277,7 @@ typedef struct CheckOptions {
     const char *proj_root;  /* 0: the directory of path */
     int require_main;
     unsigned long ct_steps; /* compile-time step limit (0: 10^9, spec 13.5) */
+    int all_tests;          /* w test --all */
 } CheckOptions;
 
 /* Loads, parses and checks the whole program; returns 1 if there were no
@@ -286,6 +287,8 @@ int check_program(const CheckOptions *opt);
 void dump_types(Buf *out, int all_modules);
 /* A value as dump-types prints it. */
 void dump_val(Buf *out, U32 v);
+/* A value as a canonical instantiation argument (spec 5.20). */
+void canon_val(Buf *out, U32 v);
 void check_free(void);
 
 /* Helpers usable by later stages. */
@@ -293,6 +296,8 @@ U32 mod_lookup(U32 module, U32 name);
 const char *module_display(U32 m);  /* "main" for the root module */
 /* Canonical name of a module-scope symbol: "std/core.System", "main.f". */
 void sym_canonical(U32 s, Buf *out);
+/* The display name of a function (spec 9.9). */
+void func_display(U32 func, Buf *out);
 U32 error_id(U32 error_sym);        /* 1.. (numbered before checking); 0 for ok */
 /* Display name of an instantiation: "std/mem.new(int)". */
 void inst_name(U32 inst, Buf *out);

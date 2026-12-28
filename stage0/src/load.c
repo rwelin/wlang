@@ -183,6 +183,28 @@ static U32 find_module_dir(const char *dir)
     return 0;
 }
 
+/* diag.loc.path: relative to the project directory; std files as
+ * std/<module>/<file>.w. */
+static char *display_path(const char *path, U32 module)
+{
+    const char *base = strrchr(path, '/');
+    char *np, *r;
+    size_t rl;
+    base = base ? base + 1 : path;
+    if (prog.mods[module].is_std)
+        return path_join(prog.mods[module].path, base);
+    np = path_normalize(path);
+    rl = strlen(prog.proj_root);
+    if (strcmp(prog.proj_root, ".") == 0 && np[0] != '/' && strncmp(np, "../", 3) != 0)
+        return np;
+    if (strncmp(np, prog.proj_root, rl) == 0 && np[rl] == '/') {
+        r = str_dup(np + rl + 1);
+        free(np);
+        return r;
+    }
+    return np;
+}
+
 static U32 add_file(const char *path, U32 module)
 {
     File *f = (File *)xmalloc(sizeof(File));
@@ -196,6 +218,7 @@ static U32 add_file(const char *path, U32 module)
     prog.files[id] = f;
     prog.file_module[id] = module;
     f->path = str_dup(path);
+    f->dpath = display_path(f->path, module);
     return id;
 }
 
@@ -205,16 +228,16 @@ static void load_file(U32 id)
     File *f = prog.files[id];
     U8 *data;
     U32 len, i;
-    const char *path = f->path;
+    const char *path = f->path, *dpath = f->dpath;
     clock_t t0 = clock();
     if (!read_file(path, &data, &len)) {
-        fprintf(diag_out ? diag_out : stderr, "%s: error: cannot read file\n", path);
-        diag_errors++;
+        diag_plain("cannot read %s", path);
         f->broken = 1;
         f->src = 0;
         return;
     }
     file_init(f, path, data, len);
+    f->dpath = dpath;
     f->id = id;
     if (!lex_file(&prog.ctx, f) || !parse_file(&prog.ctx, f))
         f->broken = 1;
@@ -268,11 +291,11 @@ static int valid_import_path(Str s)
 static U32 resolve_import(U32 from_file, U32 node, Str path)
 {
     File *f = prog.files[from_file];
-    U32 off = f->toks[f->ast.nodes[node].tok].off, m, from = prog.file_module[from_file];
+    U32 off = f->toks[f->ast.nodes[node].tok + 1].off, m, from = prog.file_module[from_file];
     char *rel, *dir, *canon;
     int is_std;
     if (!valid_import_path(path)) {
-        diag_error(f, off, "invalid import path \"%.*s\" (segments of [a-z0-9_] separated by '/')",
+        diag_error(f, off, 318, "invalid import path \"%.*s\" (segments of [a-z0-9_] separated by '/')",
                    (int)path.len, path.p);
         return U32_MAX;
     }
@@ -289,7 +312,7 @@ static U32 resolve_import(U32 from_file, U32 node, Str path)
     if (m) {
         m--;
         if (m == from) {
-            diag_error(f, off, "module \"%s\" imports itself", canon);
+            diag_error(f, off, 320, "module \"%s\" imports itself", canon);
             free(dir);
             free(rel);
             return U32_MAX;
@@ -300,7 +323,7 @@ static U32 resolve_import(U32 from_file, U32 node, Str path)
     }
     m = add_module(canon, dir, is_std);
     if (load_dir_files(m, prog.mods[m].dir) == 0) {
-        diag_error(f, off, "cannot import \"%s\": %s is not a directory containing .w files",
+        diag_error(f, off, 319, "cannot import \"%s\": %s is not a directory containing .w files",
                    canon, prog.mods[m].dir);
         prog.mods[m].first_file = prog.nfiles;
         free(dir);
@@ -324,7 +347,7 @@ static void loc_of(U32 file, U32 off, char *buf)
 {
     U32 line, col;
     file_linecol(prog.files[file], off, &line, &col);
-    sprintf(buf, "%.200s:%lu:%lu", prog.files[file]->path, (unsigned long)line, (unsigned long)col);
+    sprintf(buf, "%.200s:%lu:%lu", FILE_DPATH(prog.files[file]), (unsigned long)line, (unsigned long)col);
 }
 
 /* Creates the module-scope symbols of module m and loads imported modules. */
@@ -341,7 +364,7 @@ static void collect_module(U32 m)
             U32 d = AST_LIST_AT(&f->ast, decls, i), s, name, prev;
             Node *nd = &f->ast.nodes[d];
             if (nd->kind == N_INSERT) {
-                diag_error(f, f->toks[nd->tok].off, "'#insert' is not supported in v0");
+                diag_error(f, f->toks[nd->tok].off, 1, "'#insert' is not supported in v0");
                 continue;
             }
             if (nd->kind == N_TEST) {
@@ -373,13 +396,13 @@ static void collect_module(U32 m)
                        !(m == prog.core_module &&
                          (name == ck.names_system || name == ck.names_allocator)) &&
                        !(prog.mods[m].is_std && strcmp(prog.mods[m].path, "std/c") == 0)) {
-                diag_error(f, f->toks[nd->a].off, "'%s' is a predeclared name and cannot be declared at module scope",
+                diag_error(f, f->toks[nd->a].off, 303, "'%s' is a predeclared name and cannot be declared at module scope",
                            intern_str(&prog.ctx.names, name).p);
                 prog.syms[s].state = SS_ERROR;
             } else if ((prev = mod_lookup(m, name)) != 0) {
                 char where[256];
                 loc_of(prog.syms[prev].file, prog.files[prog.syms[prev].file]->toks[prog.syms[prev].tok].off, where);
-                diag_error(f, f->toks[nd->a].off, "'%s' is already declared in this module (at %s)",
+                diag_error(f, f->toks[nd->a].off, 302, "'%s' is already declared in this module (at %s)",
                            intern_str(&prog.ctx.names, name).p, where);
                 prog.syms[s].state = SS_ERROR;
             } else {
@@ -389,7 +412,7 @@ static void collect_module(U32 m)
                 U32 target;
                 prog.syms[s].kind = SK_IMPORT;
                 if (nd->b) {
-                    diag_error(f, f->toks[f->ast.nodes[nd->b].tok].off, "an import cannot have a type annotation");
+                    diag_error(f, f->toks[ast_first_tok(&f->ast, nd->b)].off, 321, "an import cannot have a type annotation");
                     prog.syms[s].state = SS_ERROR;
                     continue;
                 }
@@ -433,8 +456,7 @@ int load_program(const CheckOptions *opt)
     }
     if (isdir) {
         if (load_dir_files(root, prog.mods[root].dir) == 0) {
-            fprintf(diag_out ? diag_out : stderr, "%s: error: no .w files in directory\n", opt->path);
-            diag_errors++;
+            diag_plain("no .w files in directory %s", opt->path);
             free(dir);
             return 0;
         }
@@ -455,9 +477,7 @@ int load_program(const CheckOptions *opt)
         } else {
             prog.core_module = add_module("std/core", cdir, 1);
             if (load_dir_files(prog.core_module, prog.mods[prog.core_module].dir) == 0) {
-                fprintf(diag_out ? diag_out : stderr,
-                        "error: cannot find std/core in %s (set the std root with --std)\n", prog.std_root);
-                diag_errors++;
+                diag_plain("cannot find std/core in %s (set the std root with --std)", prog.std_root);
                 free(cdir);
                 return 0;
             }

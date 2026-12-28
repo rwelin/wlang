@@ -21,7 +21,7 @@ f :: fn() {
     a := 2
 }
 ---
-a.w:3:5: error: no new variables on the left of ':=' (use '=' to assign)
+a.w:3:5: error[E0525]: no new variables on the left of ':=' (use '=' to assign)
 
 === cerr stmt_define_count
 g :: fn() -> (int, int) { return 1, 2 }
@@ -29,14 +29,14 @@ f :: fn() {
     a, b, c := g()
 }
 ---
-a.w:3:16: error: assignment mismatch: 3 variables but the right side produces 2 values
+a.w:3:5: error[E0526]: assignment mismatch: 3 variables but the right side produces 2 values
 
 === cerr stmt_define_values_count
 f :: fn() {
     a, b := 1
 }
 ---
-a.w:2:13: error: assignment mismatch: 2 variables but the right side produces 1 value
+a.w:2:5: error[E0526]: assignment mismatch: 2 variables but the right side produces 1 value
 
 === cerr stmt_define_reassign_type
 g :: fn() -> (int, Error) { return 1, ok }
@@ -46,14 +46,14 @@ f :: fn() {
     _ = err
 }
 ---
-a.w:4:5: error: cannot assign a value of type 'i64' to 'a' of type 'u8'
+a.w:4:15: error[E0450]: cannot assign a value of type 'i64' to 'a' of type 'u8'
 
 === cerr stmt_shadow_param
 f :: fn(x: int) {
     x := 2
 }
 ---
-a.w:2:5: error: 'x' is already declared in this function (at line 1); shadowing is not allowed
+a.w:2:5: error[E0304]: 'x' is already declared in this function (at line 1); shadowing is not allowed
 
 === cerr stmt_shadow_outer_block
 f :: fn() {
@@ -63,7 +63,7 @@ f :: fn() {
     }
 }
 ---
-a.w:4:9: error: 'x' is already declared in this function (at line 2); shadowing is not allowed
+a.w:4:9: error[E0304]: 'x' is already declared in this function (at line 2); shadowing is not allowed
 
 === cerr stmt_shadow_binding
 f :: fn(o: ?int) {
@@ -71,7 +71,7 @@ f :: fn(o: ?int) {
     if v := o { _ = v }
 }
 ---
-a.w:3:8: error: 'v' is already declared in this function (at line 2); shadowing is not allowed
+a.w:3:8: error[E0304]: 'v' is already declared in this function (at line 2); shadowing is not allowed
 
 === check stmt_shadow_module_ok
 x :: 3
@@ -97,7 +97,7 @@ f :: fn() {
     p : *int
 }
 ---
-a.w:2:9: error: variable 'p' needs an initial value: '*i64' has no zero value
+a.w:2:9: error[E0330]: variable 'p' needs an initial value: '*i64' has no zero value
 
 === cerr stmt_var_struct_nonzeroable
 S :: struct { f: fn() }
@@ -105,7 +105,7 @@ f :: fn() {
     s : S
 }
 ---
-a.w:3:9: error: variable 's' needs an initial value: 'main.S' has no zero value
+a.w:3:9: error[E0330]: variable 's' needs an initial value: 'main.S' has no zero value
 
 === check stmt_var_zeroable
 S :: struct { p: ?*int; n: int }
@@ -122,13 +122,13 @@ f :: fn() {
 g :: fn() -> Error { return ok }
 f :: fn() { g() }
 ---
-a.w:2:13: error: the 'Error' result of this call is ignored (check it, or discard it with '_ = ...')
+a.w:2:13: error[E0501]: the 'Error' result of this call is ignored (check it, or discard it with '_ = ...')
 
 === cerr stmt_error_ignored_multi
 g :: fn() -> (int, Error) { return 1, ok }
 f :: fn() { g() }
 ---
-a.w:2:13: error: the 'Error' result of this call is ignored (check it, or discard it with '_ = ...')
+a.w:2:13: error[E0501]: the 'Error' result of this call is ignored (check it, or discard it with '_ = ...')
 
 === check stmt_error_discarded
 g :: fn() -> Error { return ok }
@@ -147,7 +147,7 @@ f :: fn() -> int {
     return n
 }
 ---
-a.w:3:8: error: error value 'err' is never checked (read it, or discard it with '_ = err')
+a.w:3:8: error[E0502]: error value 'err' is never checked (read it, or discard it with '_ = err')
 
 === check stmt_error_var_read_once_is_enough
 g :: fn() -> Error { return ok }
@@ -171,7 +171,7 @@ f :: fn() -> Error {
 === cerr stmt_expr_stmt_not_call
 f :: fn(x: int) { x + 1 }
 ---
-a.w:1:19: error: expression is not a statement (only a call can be used as a statement)
+a.w:1:19: error[E0210]: expression is not a statement (only a call can be used as a statement)
 
 === check stmt_value_discarded_ok
 g :: fn() -> int { return 1 }
@@ -193,21 +193,21 @@ f :: fn(x: int) {
     if v := x { _ = v }
 }
 ---
-a.w:2:13: error: 'v := e' needs an optional value, not 'i64'
+a.w:2:13: error[E0504]: 'v := e' needs an optional value, not 'i64'
 
 === cerr stmt_if_cond_type
 f :: fn(x: int) {
     if x { }
 }
 ---
-a.w:2:8: error: the condition of 'if' must be 'bool', not 'i64'
+a.w:2:8: error[E0503]: the condition of 'if' must be 'bool', not 'i64'
 
 === cerr stmt_while_cond_type
 f :: fn(x: int) {
     while x { }
 }
 ---
-a.w:2:11: error: the condition of 'while' must be 'bool', not 'i64'
+a.w:2:11: error[E0503]: the condition of 'while' must be 'bool', not 'i64'
 
 === check stmt_for_forms
 f :: fn(a: [3]u8, s: []int, str: string, p: *[2]int) -> int {
@@ -233,35 +233,35 @@ f :: fn(s: string) {
     for &c in s { }
 }
 ---
-a.w:2:10: error: cannot take references to the characters of a string
+a.w:2:15: error[E0522]: cannot take references to the characters of a string
 
 === cerr stmt_for_ref_param_array
 f :: fn(a: [3]int) {
     for &e in a { }
 }
 ---
-a.w:2:15: error: 'for &x' over an array needs an array place (a variable), not a temporary value
+a.w:2:15: error[E0522]: 'for &x' over an array needs an array place (a variable), not a temporary value
 
 === cerr stmt_for_int
 f :: fn(n: int) {
     for i in n { }
 }
 ---
-a.w:2:14: error: cannot iterate over a value of type 'i64'
+a.w:2:14: error[E0521]: cannot iterate over a value of type 'i64'
 
 === cerr stmt_for_range_types
 f :: fn(a: u8, b: int) {
     for i in a..b { }
 }
 ---
-a.w:2:17: error: mismatched range bound types 'u8' and 'i64'
+a.w:2:17: error[E0524]: mismatched range bound types 'u8' and 'i64'
 
 === cerr stmt_for_binding_assign
 f :: fn(s: []int) {
     for x in s { x = 1 }
 }
 ---
-a.w:2:18: error: cannot assign to binding 'x' or a part of it (bindings are immutable)
+a.w:2:18: error[E0477]: cannot assign to binding 'x' or a part of it (bindings are immutable)
 
 === check stmt_labels
 f :: fn() {
@@ -281,14 +281,14 @@ f :: fn() {
 === cerr stmt_break_outside
 f :: fn() { break }
 ---
-a.w:1:13: error: 'break' outside a loop
+a.w:1:13: error[E0505]: 'break' outside a loop
 
 === cerr stmt_unknown_label
 f :: fn() {
     for i in 0..3 { break nope }
 }
 ---
-a.w:2:27: error: there is no enclosing loop labelled 'nope'
+a.w:2:27: error[E0506]: there is no enclosing loop labelled 'nope'
 
 === cerr stmt_duplicate_label
 f :: fn() {
@@ -297,7 +297,7 @@ f :: fn() {
     }
 }
 ---
-a.w:3:9: error: label 'a' is already used by an enclosing loop
+a.w:3:9: error[E0507]: label 'a' is already used by an enclosing loop
 
 === check stmt_switch_enum_exhaustive
 E :: enum { a; b; c }
@@ -320,7 +320,7 @@ f :: fn(e: E) -> int {
     return 0
 }
 ---
-a.w:3:5: error: switch on 'main.E' does not cover member 'b' (add the case or an 'else' clause)
+a.w:3:5: error[E0516]: switch on 'main.E' does not cover member 'b' (add the case or an 'else' clause)
 
 === cerr stmt_switch_dup_case
 E :: enum { a; b }
@@ -331,7 +331,7 @@ f :: fn(e: E) {
     }
 }
 ---
-a.w:5:10: error: duplicate case value
+a.w:5:10: error[E0515]: duplicate case value
 
 === cerr stmt_switch_int_no_else
 f :: fn(x: int) {
@@ -341,7 +341,7 @@ f :: fn(x: int) {
     }
 }
 ---
-a.w:2:5: error: a switch on 'i64' must have an 'else' clause
+a.w:2:5: error[E0516]: a switch on 'i64' must have an 'else' clause
 
 === check stmt_switch_int_else
 K :: 3
@@ -363,7 +363,7 @@ f :: fn(x: int, y: int) {
     }
 }
 ---
-a.w:3:10: error: 'y' is a parameter, not a compile-time constant
+a.w:3:10: error[E0486]: 'y' is a parameter, not a compile-time constant
 
 === cerr stmt_switch_dup_int
 f :: fn(x: u8) {
@@ -374,7 +374,7 @@ f :: fn(x: u8) {
     }
 }
 ---
-a.w:4:10: error: duplicate case value
+a.w:4:10: error[E0515]: duplicate case value
 
 === check stmt_switch_union
 U :: union { n: int; s: string; e }
@@ -403,7 +403,7 @@ f :: fn(u: U) {
     }
 }
 ---
-a.w:3:5: error: switch on 'main.U' does not cover variant 's' (add the case or an 'else' clause)
+a.w:3:5: error[E0516]: switch on 'main.U' does not cover variant 's' (add the case or an 'else' clause)
 
 === cerr stmt_switch_union_bind_no_payload
 U :: union { n: int; e }
@@ -414,7 +414,7 @@ f :: fn(u: U) {
     }
 }
 ---
-a.w:4:10: error: variant 'e' has no payload to bind
+a.w:4:10: error[E0519]: variant 'e' has no payload to bind
 
 === cerr stmt_switch_union_bind_multi
 U :: union { n: int; m: int }
@@ -424,7 +424,7 @@ f :: fn(u: U) {
     }
 }
 ---
-a.w:4:10: error: a case with several variants cannot bind a payload
+a.w:4:10: error[E0519]: a case with several variants cannot bind a payload
 
 === check stmt_switch_any
 S :: struct { x: int }
@@ -447,7 +447,7 @@ f :: fn(a: any) -> int {
     return 0
 }
 ---
-a.w:2:5: error: a switch on 'any' must have an 'else' clause
+a.w:2:5: error[E0516]: a switch on 'any' must have an 'else' clause
 
 === cerr stmt_switch_any_dup
 f :: fn(a: any) {
@@ -458,7 +458,7 @@ f :: fn(a: any) {
     }
 }
 ---
-a.w:4:10: error: type 'i64' appears in more than one case
+a.w:4:10: error[E0515]: type 'i64' appears in more than one case
 
 === cerr stmt_switch_string
 f :: fn(s: string) {
@@ -468,7 +468,7 @@ f :: fn(s: string) {
     }
 }
 ---
-a.w:2:12: error: 'switch' on strings is not supported in v0
+a.w:2:5: error[E0001]: 'switch' on strings is not supported in v0
 
 === check stmt_switch_bool
 f :: fn(b: bool) -> int {
@@ -499,7 +499,7 @@ f :: fn() {
     defer { return }
 }
 ---
-a.w:2:13: error: 'return' is not allowed in a 'defer' body
+a.w:2:13: error[E0510]: 'return' is not allowed in a 'defer' body
 
 === cerr stmt_defer_break
 f :: fn() {
@@ -508,7 +508,7 @@ f :: fn() {
     }
 }
 ---
-a.w:3:17: error: 'break' cannot leave a 'defer' body
+a.w:3:17: error[E0508]: 'break' cannot leave a 'defer' body
 
 === check stmt_return_placeholder
 S :: struct { p: *int }
@@ -523,32 +523,32 @@ f :: fn(x: int) -> (S, int, Error) {
 === cerr stmt_return_placeholder_no_error
 f :: fn() -> (int, int) { return _, 1 }
 ---
-a.w:1:34: error: '_' can only be returned when the function's last result is an 'Error'
+a.w:1:34: error[E0613]: '_' can only be returned when the function's last result is an 'Error'
 
 === cerr stmt_return_placeholder_error_slot
 f :: fn() -> (int, Error) { return 1, _ }
 ---
-a.w:1:39: error: '_' cannot be returned in place of the 'Error' result
+a.w:1:39: error[E0613]: '_' cannot be returned in place of the 'Error' result
 
 === cerr stmt_return_placeholder_ok
 f :: fn() -> (int, Error) { return _, ok }
 ---
-a.w:1:39: error: a 'return' with '_' cannot return 'ok' ('_' stands for a value on the error path)
+a.w:1:39: error[E0614]: a 'return' with '_' cannot return 'ok' ('_' stands for a value on the error path)
 
 === cerr stmt_return_count
 f :: fn() -> (int, int) { return 1 }
 ---
-a.w:1:27: error: wrong number of return values (expected 2, found 1)
+a.w:1:27: error[E0511]: wrong number of return values (expected 2, found 1)
 
 === cerr stmt_return_value_in_void
 f :: fn() { return 1 }
 ---
-a.w:1:20: error: this function has no results, so 'return' takes no values
+a.w:1:13: error[E0511]: this function has no results, so 'return' takes no values
 
 === cerr stmt_return_missing_value
 f :: fn() -> int { return }
 ---
-a.w:1:20: error: missing return value (the function returns 1 value)
+a.w:1:20: error[E0511]: missing return value (the function returns 1 value)
 
 === check stmt_return_forward_call
 g :: fn() -> (int, Error) { return 1, ok }
@@ -560,14 +560,14 @@ f :: fn() -> (int, Error) { return g() }
 g :: fn() -> (int, Error) { return 1, ok }
 f :: fn() -> (u8, Error) { return g() }
 ---
-a.w:2:35: error: the call returns '(i64, Error)' but the function returns '(u8, Error)'
+a.w:2:35: error[E0512]: the call returns '(i64, Error)' but the function returns '(u8, Error)'
 
 === cerr stmt_missing_return
 f :: fn(x: int) -> int {
     if x > 0 { return 1 }
 }
 ---
-a.w:3:1: error: missing return: function 'f' can reach the end of its body
+a.w:3:1: error[E0513]: missing return: function 'f' can reach the end of its body
 
 === check stmt_terminating_forms
 E :: enum { a; b }
@@ -600,14 +600,14 @@ f :: fn() -> int {
     while true { break }
 }
 ---
-a.w:3:1: error: missing return: function 'f' can reach the end of its body
+a.w:3:1: error[E0513]: missing return: function 'f' can reach the end of its body
 
 === cerr stmt_parallel_later
 f :: fn() {
     parallel(p) for i in 0..3 { }
 }
 ---
-a.w:2:5: error: 'parallel for' is not supported in v0
+a.w:2:5: error[E0001]: 'parallel for' is not supported in v0
 
 === cerr stmt_parallel_tasks_later
 f :: fn() {
@@ -615,21 +615,21 @@ f :: fn() {
 }
 g :: fn() {}
 ---
-a.w:2:5: error: 'parallel' task blocks are not supported in v0
+a.w:2:5: error[E0001]: 'parallel' task blocks are not supported in v0
 
 === cerr stmt_parallel_worker_later
 f :: fn() {
     parallel(p) for i in 0..3 worker(w, s) { }
 }
 ---
-a.w:2:5: error: 'parallel for' is not supported in v0
+a.w:2:5: error[E0001]: 'parallel for' is not supported in v0
 
 === cerr stmt_unchecked_later
 f :: fn() {
     #unchecked { }
 }
 ---
-a.w:2:5: error: '#unchecked' is not supported in v0
+a.w:2:5: error[E0001]: '#unchecked' is not supported in v0
 
 === check stmt_op_assign
 f :: fn() -> int {
@@ -650,7 +650,7 @@ f :: fn() {
     b %= 2
 }
 ---
-a.w:3:5: error: operator '%=' is not defined on 'f64'
+a.w:3:5: error[E0446]: operator '%=' is not defined on 'f64'
 
 === check stmt_op_assign_div_zero_traps_at_run_time
 f :: fn() {
@@ -681,13 +681,13 @@ f :: fn() {
     a = "x"
 }
 ---
-a.w:3:9: error: cannot use a value of type 'string' as 'i64' in assignment
+a.w:3:9: error[E0450]: cannot use a value of type 'string' as 'i64' in assignment
 
 === cerr stmt_assign_const
 K :: 1
 f :: fn() { K = 2 }
 ---
-a.w:2:13: error: cannot assign to constant 'K' or a part of it
+a.w:2:13: error[E0477]: cannot assign to constant 'K' or a part of it
 
 === check stmt_asserts
 f :: fn(x: int, s: string) {
@@ -703,7 +703,7 @@ f :: fn(x: int) {
     assert(x > 0, "x = % %", x)
 }
 ---
-a.w:2:19: error: the assert message has 2 placeholders but 1 argument is given
+a.w:2:19: error[E0611]: the assert message has 2 placeholders but 1 argument is given
 
 === cerr stmt_assert_format_type
 S :: struct { a: int }
@@ -711,18 +711,18 @@ f :: fn(s: S) {
     assert(s.a > 0, "s = %", s)
 }
 ---
-a.w:3:30: error: a value of type 'main.S' cannot be formatted in the assert message
+a.w:3:30: error[E0612]: a value of type 'main.S' cannot be formatted in the assert message
 
 === cerr stmt_assert_not_bool
 f :: fn(x: int) { assert(x) }
 ---
-a.w:1:26: error: an assert condition must be 'bool', not 'i64'
+a.w:1:26: error[E0609]: an assert condition must be 'bool', not 'i64'
 
 === cerr stmt_unsafe_call_outside
 g :: unsafe fn() {}
 f :: fn() { g() }
 ---
-a.w:2:13: error: calling an unsafe function requires an unsafe context ('unsafe { ... }')
+a.w:2:13: error[E0701]: calling an unsafe function requires an unsafe context ('unsafe { ... }')
 
 === check stmt_unsafe_call_inside
 g :: unsafe fn() {}

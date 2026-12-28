@@ -15,6 +15,7 @@
 #include <float.h>
 #include "interpint.h"
 #include "interp.h"
+#include "fltfmt.h"
 #include "check.h"
 #include "types.h"
 #include "value.h"
@@ -577,7 +578,7 @@ void format_site(Buf *b, U32 site)
         buf_putc(b, '/');
         buf_puts(b, base ? base + 1 : f->path);
     } else {
-        buf_puts(b, f->path);
+        buf_puts(b, FILE_DPATH(f));
     }
     buf_putc(b, ':');
     buf_putul(b, (unsigned long)line);
@@ -767,68 +768,10 @@ static void put_utf8(Buf *b, U32 r)
 /* Shortest decimal form of d that reads back as d (bits: 32 or 64), in
  * the format of fmt.write_float: integral values get ".0"; exponents are
  * written as e+NN / e-NN; nan, inf, -inf. */
+/* trap.format.float (exact; fltfmt.c) */
 static U32 fmt_float(char *out, double d, int bits)
 {
-    char t[64], dig[24], *o = out;
-    int p, e, nd, i;
-    if (d != d) {
-        strcpy(out, "nan");
-        return 3;
-    }
-    if (d > DBL_MAX || d < -DBL_MAX) {
-        strcpy(out, d < 0 ? "-inf" : "inf");
-        return (U32)strlen(out);
-    }
-    /* shortest digits that read back as d */
-    for (p = 1; p <= 17; p++) {
-        sprintf(t, "%.*e", p - 1, d);
-        if (bits == 32 ? (float)strtod(t, 0) == (float)d : strtod(t, 0) == d)
-            break;
-    }
-    /* t = [-]D[.DDD]e[+-]XX */
-    i = 0;
-    if (t[0] == '-') {
-        *o++ = '-';
-        i = 1;
-    }
-    nd = 0;
-    for (; t[i] && t[i] != 'e'; i++)
-        if (t[i] != '.')
-            dig[nd++] = t[i];
-    e = atoi(t + i + 1);
-    while (nd > 1 && dig[nd - 1] == '0')
-        nd--;
-    if (e >= -5 && e < 17) {
-        if (e < 0) {
-            *o++ = '0';
-            *o++ = '.';
-            for (i = -1; i > e; i--)
-                *o++ = '0';
-            for (i = 0; i < nd; i++)
-                *o++ = dig[i];
-        } else {
-            for (i = 0; i <= e; i++)
-                *o++ = i < nd ? dig[i] : '0';
-            *o++ = '.';
-            if (nd > e + 1)
-                for (i = e + 1; i < nd; i++)
-                    *o++ = dig[i];
-            else
-                *o++ = '0';
-        }
-    } else {
-        *o++ = dig[0];
-        *o++ = '.';
-        if (nd > 1)
-            for (i = 1; i < nd; i++)
-                *o++ = dig[i];
-        else
-            *o++ = '0';
-        sprintf(o, "e%c%02d", e < 0 ? '-' : '+', e < 0 ? -e : e);
-        o += strlen(o);
-    }
-    *o = 0;
-    return (U32)(o - out);
+    return (U32)flt_format(out, d, bits == 32 ? 32 : 64);
 }
 
 static void fmt_value(Buf *b, U32 t, const U8 *p)
@@ -1210,6 +1153,7 @@ static void prepare(Interp *I, XFunc *f)
             } else if (dc == RC_INT) {
                 x->op = X_FTOI;
                 x->x = (U16)kind_of(dt);
+                x->c = TYPE(type_base(st))->bits;
             } else {
                 x->op = X_FTOF;
                 x->c = TYPE(tb)->bits;
@@ -1798,7 +1742,7 @@ static double w_to_f(W64 v, unsigned x, U32 bits)
     return neg ? -d : d;
 }
 
-static W64 f_to_w(Interp *I, double d, unsigned x, U32 site)
+static W64 f_to_w(Interp *I, double d, unsigned x, U32 site, int fbits)
 {
     double t, lo, hi;
     W64 m;
@@ -1815,7 +1759,7 @@ static W64 f_to_w(Interp *I, double d, unsigned x, U32 site)
     }
     if (!(t >= lo && t < hi)) {
         char b[64];
-        sprintf(b, "%.17g", d);
+        fmt_float(b, d, fbits);
         itrap(I, "cast", site, "%s is out of range for %s", b, kname(x));
     }
     neg = t < 0;
@@ -2129,7 +2073,7 @@ static void exec(Interp *I, U32 stop)
             RF(in->d) = w_to_f(RW(in->a), in->x, in->c);
             break;
         case X_FTOI:
-            RW(in->d) = f_to_w(I, RF(in->a), in->x, in->e);
+            RW(in->d) = f_to_w(I, RF(in->a), in->x, in->e, (int)in->c);
             break;
         case X_FTOF:
             RF(in->d) = f_round(RF(in->a), in->c);
@@ -2752,6 +2696,21 @@ U32 interp_need(Interp *I)
     return I->need_func;
 }
 
+const char *interp_trap_kind(Interp *I)
+{
+    return I->trap_kind ? I->trap_kind : "";
+}
+
+const char *interp_trap_msg(Interp *I)
+{
+    return I->trap_msg;
+}
+
+U32 interp_trap_site(Interp *I)
+{
+    return I->trap_site;
+}
+
 void interp_set_ct(Interp *I)
 {
     I->ct = 1;
@@ -2974,19 +2933,41 @@ static U32 test_func(U32 sym)
     return 0;
 }
 
-int interp_tests(void)
+InstrOptions instr_opts;
+
+/* test.run.select: --all runs modules in canonical-path order, tests in
+ * source order within a module */
+static int cmp_test_order(const void *a, const void *b)
+{
+    U32 x = *(const U32 *)a, y = *(const U32 *)b;
+    U32 mx = prog.syms[prog.tests[x]].module, my = prog.syms[prog.tests[y]].module;
+    if (mx != my) {
+        int c = strcmp(module_display(mx), module_display(my));
+        if (c)
+            return c;
+        return mx < my ? -1 : 1;
+    }
+    return x < y ? -1 : x > y ? 1 : 0;
+}
+
+int interp_tests(int all)
 {
     Interp *I = interp_new();
-    U32 t, pass = 0, fail = 0;
+    U32 t, pass = 0, fail = 0, *order;
     Buf out;
     out.p = 0;
     out.n = out.cap = 0;
+    order = (U32 *)xmalloc((prog.ntests + 1) * sizeof(U32));
+    for (t = 0; t < prog.ntests; t++)
+        order[t] = t;
+    if (all)
+        qsort(order, prog.ntests, sizeof(U32), cmp_test_order);
     for (t = 0; t < prog.ntests; t++) {
-        U32 sym = prog.tests[t], func = test_func(sym), irf, owner;
+        U32 sym = prog.tests[order[t]], func = test_func(sym), irf, owner;
         int ok, leaked = 0;
         U8 sys[16];
         U8 *args[1];
-        if (!func || prog.syms[sym].module != 0)
+        if (!func || (all ? prog.mods[prog.syms[sym].module].is_std : prog.syms[sym].module != 0))
             continue;
         irf = ir_func_of(func);
         owner = ++I->owner;
@@ -3024,6 +3005,7 @@ int interp_tests(void)
         out.n = 0;
     }
     printf("%lu passed, %lu failed\n", (unsigned long)pass, (unsigned long)fail);
+    free(order);
     buf_free(&out);
     interp_free(I);
     return fail ? 1 : 0;

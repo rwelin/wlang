@@ -73,8 +73,7 @@ void purity_check_sites(void)
         fu = &prog.funcs[g];
         rf = prog.files[fu->rfile];
         file_linecol(rf, fu->roff, &line, &col);
-        base = strrchr(rf->path, '/');
-        base = base ? base + 1 : rf->path;
+        base = FILE_DPATH(rf);
         switch (fu->reason) {
         case IMP_UNSAFE_FN:
             sprintf(what, "is an unsafe function");
@@ -97,7 +96,7 @@ void purity_check_sites(void)
         default:
             sprintf(what, "is impure");
         }
-        diag_error(sf, sf->toks[ps->tok].off,
+        diag_error(sf, sf->toks[ps->tok].off, 602,
                    "a contract or assert can only call pure functions: '%s' is impure: '%s' %s at %s:%lu:%lu",
                    ps->caller_name ? nm(ps->caller_name) : func_name(ps->func), func_name(g), what, base,
                    (unsigned long)line, (unsigned long)col);

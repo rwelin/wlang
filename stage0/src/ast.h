@@ -103,6 +103,8 @@
  *   N_UNSAFE       a = block
  *   N_UNCHECKED    a = block                           ( #unchecked { } )
  *   N_INSERT       a = expr                            ( #insert e )
+ *   N_ZONE         tok = #zone, a = name expr, b = block  ( #zone N { } )
+ *   N_COUNTER      tok = #count, a = name expr, b = amount expr or 0
  *   N_ASSERT       tok = assert/audit, a = condition, b = message (N_STRING)
  *                  or 0, c = argument list; flags ASSERT_AUDIT
  *   N_EXPR_STMT    a = expr (always an N_CALL)
@@ -140,7 +142,7 @@ enum NodeKind {
     N_BLOCK, N_IF, N_COND_BIND, N_WHILE, N_FOR, N_PARALLEL, N_REDUCE,
     N_TASKS, N_WORKER,
     N_SWITCH, N_CASE, N_RETURN, N_BREAK, N_CONTINUE, N_DEFER,
-    N_UNSAFE, N_UNCHECKED, N_INSERT, N_ASSERT, N_EXPR_STMT,
+    N_UNSAFE, N_UNCHECKED, N_INSERT, N_ZONE, N_COUNTER, N_ASSERT, N_EXPR_STMT,
     N_DEFINE, N_ASSIGN, N_OP_ASSIGN, N_CONST, N_VAR,
     /* top level */
     N_TEST, N_FILE,

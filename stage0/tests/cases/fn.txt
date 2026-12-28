@@ -348,9 +348,9 @@ main :: fn() {
 === err explicit_semicolon_before_contract
 f :: fn(x: int); requires x > 0 {}
 ---
-1:18: error: expected declaration, found keyword 'requires'
+1:18: error[E0201]: expected declaration, found keyword 'requires'
 
 === err contract_then_explicit_semicolon
 f :: fn(x: int) requires x > 0; {}
 ---
-1:6: error: function with contracts must have a body
+1:6: error[E0220]: function with contracts must have a body

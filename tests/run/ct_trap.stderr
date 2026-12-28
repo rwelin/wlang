@@ -1,10 +1,10 @@
-ct_trap.w:9:6: error: compile-time trap: bounds: index 4 out of range for length 4
+ct_trap.w:9:6: error[E0901]: compile-time trap: bounds: index 4 out of range for length 4
   at ct_trap.w:6:21 in main.table
   compile-time call stack:
     main.table called at ct_trap.w:9:6
     T :: table(6)
          ^
-ct_trap.w:17:17: error: compile-time trap: step limit: compile-time execution exceeded 100000 steps
+ct_trap.w:17:17: error[E0902]: compile-time trap: step limit: compile-time execution exceeded 100000 steps
   compile-time call stack:
     main.spin called at ct_trap.w:17:17
         return #run spin()

@@ -495,43 +495,6 @@ U32 ir_val_blob(U32 t, U32 v)
 
 /* ---- functions ---- */
 
-static void func_name(U32 func, Buf *out)
-{
-    Func *fu = &prog.funcs[func];
-    if (fu->flags & FN_F_TEST) {
-        File *f = prog.files[fu->file];
-        Str s = f->strs[f->ast.nodes[f->ast.nodes[fu->node].a].a];
-        buf_puts(out, "test \"");
-        buf_putn(out, s.p, s.len);
-        buf_putc(out, '"');
-        return;
-    }
-    if (fu->flags & FN_F_INST) {
-        inst_name(fu->inst, out);
-        return;
-    }
-    if (fu->sym && (prog.syms[fu->sym].flags & SF_GLOBAL)) {
-        sym_canonical(fu->sym, out);
-        return;
-    }
-    if (fu->parent)
-        func_name(fu->parent, out);
-    else
-        buf_puts(out, module_display(fu->module));
-    buf_putc(out, '.');
-    if (fu->sym) {
-        buf_puts(out, intern_str(&prog.ctx.names, prog.syms[fu->sym].name).p);
-    } else {
-        File *f = prog.files[fu->file];
-        U32 line, col;
-        file_linecol(f, f->toks[f->ast.nodes[fu->node].tok].off, &line, &col);
-        buf_puts(out, "fn@");
-        buf_putul(out, (unsigned long)line);
-        buf_putc(out, ':');
-        buf_putul(out, (unsigned long)col);
-    }
-}
-
 U32 ir_new_func(U32 func, U32 type, const char *name, U32 nlen);
 U32 ir_new_func(U32 func, U32 type, const char *name, U32 nlen)
 {
@@ -561,7 +524,7 @@ U32 ir_func_of(U32 func)
         return irm.func_ir[func];
     b.p = 0;
     b.n = b.cap = 0;
-    func_name(func, &b);
+    func_display(func, &b);
     r = ir_new_func(func, prog.funcs[func].type, b.p, b.n);
     if (prog.funcs[func].flags & FN_F_TEST)
         irm.funcs[r].flags |= IRF_TEST;

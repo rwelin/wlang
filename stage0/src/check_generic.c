@@ -80,7 +80,7 @@ static U32 hpair(U32 a, U32 b)
 /* ---- generic context ---- */
 
 typedef struct GSave {
-    U32 file, module, ann, gbase, gtop, gcall_file, gcall_off;
+    U32 file, module, ann, gbase, gtop, gcall_file, gcall_off, gfile, gnode;
     File *f;
     Node *nodes;
     Token *toks;
@@ -88,15 +88,19 @@ typedef struct GSave {
     int gmode, const_ctx, pure, in_ensures, in_old;
 } GSave;
 
-static U32 g_site_file, g_site_off;
+static U32 g_site_file, g_site_off, g_fnode;
 
 static void g_enter(GSave *s, U32 file, U32 ann, U32 base)
 {
     File *f = prog.files[file];
     s->gcall_file = ck.gcall_file;
     s->gcall_off = ck.gcall_off;
+    s->gfile = ck.gfile;
+    s->gnode = ck.gnode;
     ck.gcall_file = g_site_file;
     ck.gcall_off = g_site_off;
+    ck.gfile = file;
+    ck.gnode = g_fnode;
     s->file = ck.file;
     s->module = ck.module;
     s->ann = ck.ann;
@@ -130,6 +134,8 @@ static void g_leave(GSave *s)
 {
     ck.gcall_file = s->gcall_file;
     ck.gcall_off = s->gcall_off;
+    ck.gfile = s->gfile;
+    ck.gnode = s->gnode;
     ck.file = s->file;
     ck.module = s->module;
     ann_enter(s->ann);
@@ -267,18 +273,45 @@ static int unbound(U32 n)
 }
 
 /* Where to report a failed match: the argument in the caller's file. */
-static U32 m_file, m_off, m_arg;
+static U32 m_file, m_off, m_arg, m_ptype;
 static const char *m_gname;
 
-static void mismatch(U32 at)
+static void mismatch_code(U32 at, int code)
 {
     char have[200];
     if (!at)
-        cerr_at(m_file, m_off, "argument %lu of the call to '%s' does not match its parameter type",
+        cerr_at(m_file, m_off, code, "argument %lu of the call to '%s' does not match its parameter type",
                 (unsigned long)m_arg + 1, m_gname);
     sprintf(have, "%.190s", type_str(at));
-    cerr_at(m_file, m_off, "argument %lu of the call to '%s' has type '%s', which does not match its parameter type",
+    cerr_at(m_file, m_off, code, "argument %lu of the call to '%s' has type '%s', which does not match its parameter type",
             (unsigned long)m_arg + 1, m_gname, have);
+}
+
+static void mismatch(U32 at)
+{
+    mismatch_code(at, 804);
+}
+
+/* Does type pattern n contain a `$`? */
+static int has_dollar(U32 n)
+{
+    U32 i;
+    n = strip_paren(n);
+    switch (ND(n).kind) {
+    case N_POLY:
+        return 1;
+    case N_PTR_TYPE: case N_OPT_TYPE: case N_SLICE_TYPE:
+        return has_dollar(ND(n).a);
+    case N_ARRAY_TYPE:
+        return has_dollar(ND(n).a) || has_dollar(ND(n).b);
+    case N_CALL:
+        for (i = 0; i < LLEN(ND(n).b); i++)
+            if (has_dollar(LAT(ND(n).b, i)))
+                return 1;
+        return 0;
+    default:
+        return 0;
+    }
 }
 
 /* The type function symbol a pattern F(...) calls (generic context). */
@@ -287,7 +320,7 @@ static U32 typefn_of(U32 callee)
     U32 s = 0;
     callee = strip_paren(callee);
     if (ND(callee).kind == N_IDENT)
-        s = lookup(TOKNAME(ND(callee).tok));
+        s = lookup_ident(callee, TOKNAME(ND(callee).tok));
     else if (ND(callee).kind == N_SELECT)
         s = resolve_select_sym(callee);
     if (s && prog.syms[s].kind == SK_CONST && (prog.syms[s].flags & SF_TYPEFN))
@@ -316,7 +349,7 @@ static void match_value(U32 pn, U32 v)
             return;
         }
         if (!val_equal(prog.syms[s].val, v))
-            mismatch(0);
+            mismatch_code(0, 805);
         return;
     }
     {
@@ -333,8 +366,10 @@ static void match(U32 pn, U32 a)
     pn = strip_paren(pn);
     nd = &ND(pn);
     if (!unbound(pn)) {
+        /* a `$T` already bound by an earlier parameter binds it again
+         * (generic.infer.twice, E0805) */
         if (eval_type(pn) != a)
-            mismatch(a);
+            mismatch_code(a, has_dollar(pn) ? 805 : 804);
         return;
     }
     switch (nd->kind) {
@@ -345,7 +380,7 @@ static void match(U32 pn, U32 a)
                 mismatch(a);
             bind(TOKNAME(nd->a), TID_TYPE, VAL_OF_TYPE(a), nd->a);
         } else if (prog.syms[s].val != VAL_OF_TYPE(a)) {
-            mismatch(a);
+            mismatch_code(a, 805);
         }
         return;
     }
@@ -395,7 +430,8 @@ static void match(U32 pn, U32 a)
     default:
         break;
     }
-    cerr_node(pn, "this parameter type cannot be inferred from an argument (patterns are $T, *P, ?P, []P, [N]P and type-function calls)");
+    (void)pn;
+    cerr_node(m_ptype, 803, "this parameter type cannot be inferred from an argument (patterns are $T, *P, ?P, []P, [N]P and type-function calls)");
 }
 
 /* ---- instantiation cache ---- */
@@ -460,7 +496,7 @@ void inst_name(U32 inst, Buf *out)
     for (i = 0; i < in->nargs; i++) {
         if (i)
             buf_puts(out, ", ");
-        dump_val(out, prog.iargs[in->args + i]);
+        canon_val(out, prog.iargs[in->args + i]);
     }
     buf_putc(out, ')');
 }
@@ -522,7 +558,7 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
     m_gname = gname;
     g = gsig_of(gfile, gnode);
     if (g->busy)
-        cerr_node(n, "'%s' is instantiated while its own signature is evaluated", gname);
+        cerr_node(n, 812, "'%s' is instantiated while its own signature is evaluated", gname);
     g->busy = 1;
     if (nbusy == capbusy)
         busy = (U32 *)grow_array(busy, &capbusy, nbusy + 1, sizeof(U32));
@@ -532,7 +568,7 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
     for (i = 0; i < nargs; i++)
         cargs[ncargs++] = LAT(args, i);
 #define CARG(k) (cargs[amark + (k)])
-#define G_ENTER() (g_site_file = cfile, g_site_off = coff, g_enter(&sv, gfile, g->ann, base))
+#define G_ENTER() (g_site_file = cfile, g_site_off = coff, g_fnode = gnode, g_enter(&sv, gfile, g->ann, base))
 
     {
         AnnSet *a = &prog.anns[g->ann];
@@ -541,7 +577,7 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
     }
     for (i = 0; i < nargs; i++)
         if (ND(CARG(i)).kind == N_SPREAD && i + 1 != nargs)
-            cerr_node(CARG(i), "a spread must be the last argument");
+            cerr_node(CARG(i), 481, "a spread must be the last argument");
 
     coff = node_off(n);
     G_ENTER();
@@ -559,25 +595,26 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
                 aoff = node_off(sp);
                 st = expr_value(ND(sp).a, 0);
                 if (TKIND(st) != TY_SLICE)
-                    cerr_node(sp, "a spread argument must be a slice, not '%s'", type_str(st));
+                    cerr_node(sp, 481, "a spread argument must be a slice, not '%s'", type_str(st));
                 ann_set(sp, st, 0);
                 G_ENTER();
                 m_file = cfile;
                 m_off = aoff;
                 m_arg = ai;
                 m_gname = gname;
+                m_ptype = tn;
                 match(tn, TYPE(st)->a);
                 pt = eval_type(tn);
                 if (TYPE(st)->a != pt) {
                     g_leave(&sv);
-                    cerr_node(sp, "cannot spread a '%s' as '..%s'", type_str(st), type_str(pt));
+                    cerr_node(sp, 481, "cannot spread a '%s' as '..%s'", type_str(st), type_str(pt));
                 }
                 ai++;
             } else {
                 for (j = 0; j < k; j++) {
                     a = CARG(ai);
                     if (ND(a).kind == N_SPREAD)
-                        cerr_node(a, "a spread must be the only argument for the variadic parameter");
+                        cerr_node(a, 481, "a spread must be the only argument for the variadic parameter");
                     G_ENTER();
                     if (unbound(tn)) {
                         U32 at;
@@ -589,6 +626,7 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
                         m_off = aoff;
                         m_arg = ai;
                         m_gname = gname;
+                        m_ptype = tn;
                         match(tn, at);
                         pt = eval_type(tn);
                         g_leave(&sv);
@@ -608,12 +646,12 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
                 G_ENTER();
                 if (unbound(tn)) {
                     g_leave(&sv);
-                    cerr_node(n, "cannot infer the compile-time parameters of '%s' from an empty variadic argument list", gname);
+                    cerr_node(n, 806, "cannot infer the compile-time parameters of '%s' from an empty variadic argument list", gname);
                 }
             }
             pt = eval_type(tn);
             if (pt == TID_TYPE)
-                cerr_node(tn, "a variadic parameter cannot have type 'type'");
+                cerr_node(tn, 615, "a variadic parameter cannot have type 'type'");
             if (nrtypes == caprtypes)
                 rtypes = (U32 *)grow_array(rtypes, &caprtypes, nrtypes + 1, sizeof(U32));
             rtypes[nrtypes++] = pt;
@@ -622,31 +660,31 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
         if (ai >= nargs) {
             int var = (ND(LAT(params, np - 1)).flags & PARAM_VARIADIC) != 0;
             g_leave(&sv);
-            cerr_node(n, "not enough arguments in the call to '%s' (expected %s%lu, found %lu)", gname,
+            cerr_node(n, 461, "not enough arguments in the call to '%s' (expected %s%lu, found %lu)", gname,
                       var ? "at least " : "", (unsigned long)(var ? np - 1 : np), (unsigned long)nargs);
         }
         a = CARG(ai);
         if (flags & PARAM_POLY) {
             U32 v, at;
             pt = eval_type(tn);
+            if (pt != TID_TYPE && const_type_bad(pt, 0))
+                cerr_node(tn, 813, "a compile-time parameter cannot have type '%s'", type_str(pt));
             g_leave(&sv);
             if (ND(a).kind == N_SPREAD)
-                cerr_node(a, "a spread argument is not allowed here");
+                cerr_node(a, 481, "a spread argument is not allowed here");
             arg_ctx(ctx, ai, callee);
             {
                 int saved = ck.const_ctx;
-                ck.const_ctx = 1;
+                ck.const_ctx = (int)a;
                 at = expr_to(a, pt, ctx);
                 ck.const_ctx = saved;
             }
             if (at == TID_TYPE) {
                 v = ANN_VAL(a);
                 if (!VAL_IS_TYPE(v))
-                    cerr_node(a, "the argument for '$%s' must be a type known at compile time",
+                    cerr_node(a, 486, "the argument for '$%s' must be a type known at compile time",
                               nm(prog.files[gfile]->toks[prog.files[gfile]->ast.nodes[p].a].aux));
             } else {
-                if (const_type_bad(pt, 0))
-                    cerr_node(a, "a compile-time argument cannot have type '%s'", type_str(pt));
                 v = ct_value(a, pt);
             }
             G_ENTER();
@@ -656,7 +694,7 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
         }
         if (ND(a).kind == N_SPREAD) {
             g_leave(&sv);
-            cerr_node(a, "a spread argument needs a variadic function");
+            cerr_node(a, 481, "a spread argument needs a variadic function");
         }
         if (unbound(tn)) {
             U32 at;
@@ -668,6 +706,7 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
             m_off = aoff;
             m_arg = ai;
             m_gname = gname;
+            m_ptype = tn;
             match(tn, at);
             pt = eval_type(tn);
             g_leave(&sv);
@@ -682,7 +721,7 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
             G_ENTER();
         }
         if (pt == TID_TYPE)
-            cerr_node(tn, "parameter '%s' of type 'type' must be a compile-time parameter ('$%s: type')",
+            cerr_tok(ND(p).a, 424, "parameter '%s' of type 'type' must be a compile-time parameter ('$%s: type')",
                       nm(TOKNAME(ND(p).a)), nm(TOKNAME(ND(p).a)));
         if (nrtypes == caprtypes)
             rtypes = (U32 *)grow_array(rtypes, &caprtypes, nrtypes + 1, sizeof(U32));
@@ -691,21 +730,21 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
     }
     if (ai < nargs) {
         g_leave(&sv);
-        cerr_node(CARG(ai), "too many arguments in the call to '%s' (expected %lu, found %lu)", gname,
+        cerr_node(CARG(ai), 460, "too many arguments in the call to '%s' (expected %lu, found %lu)", gname,
                   (unsigned long)np, (unsigned long)nargs);
     }
     /* results */
     results = ND(gnode).b;
     nr = LLEN(results);
     if (nr > 64)
-        cerr_node(gnode, "too many results");
+        cerr_node(gnode, 423, "too many results");
     for (i = 0; i < nr; i++)
         sig_types[i] = eval_type(ND(LAT(results, i)).b);
     if (typefn && (nr != 1 || sig_types[0] != TID_TYPE))
-        cerr_node(gnode, "a type function must have the single result 'type'");
+        cerr_node(gnode, 810, "a type function must have the single result 'type'");
     for (i = 0; !typefn && i < nr; i++)
         if (sig_types[i] == TID_TYPE)
-            cerr_node(ND(LAT(results, i)).b, "only a type function can return 'type' (and then only that)");
+            cerr_node(ND(LAT(results, i)).b, 423, "only a type function can return 'type' (and then only that)");
 
     /* the cache */
     h = inst_hash(gfile, gnode, bvals + bmark, nbind - bmark);
@@ -725,7 +764,7 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
             t = expr_value(e, TID_BOOL);
             ck.pure = PURE_NONE;
             if (TKIND(type_base(t)) != TY_BOOL)
-                cerr_node(e, "a contract must be a 'bool' expression, not '%s'", type_str(t));
+                cerr_node(e, 601, "a contract must be a 'bool' expression, not '%s'", type_str(t));
             v = ct_value(e, t);
             if (u64_is_zero(VAL(v)->u.i)) {
                 Buf b;
@@ -748,7 +787,7 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
                     sprintf(with, "%.*s", (int)(b.n > 390 ? 390 : b.n), b.p ? b.p : "");
                     buf_free(&b);
                     g_leave(&sv);
-                    cerr_node(n, "the call to '%s' does not satisfy its requirement '%s' (with %s)", gname, text, with);
+                    cerr_node(n, 607, "the call to '%s' does not satisfy its requirement '%s' (with %s)", gname, text, with);
                 }
             }
         }
@@ -762,7 +801,7 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
             }
             if (d >= 100) {
                 g_leave(&sv);
-                cerr_node(n, "instantiations of generic functions nested too deeply (100 levels): '%s' recurses with ever new compile-time arguments", gname);
+                cerr_node(n, 890, "instantiations of generic functions nested too deeply (100 levels): '%s' recurses with ever new compile-time arguments", gname);
             }
         }
         /* a new instantiation */
@@ -842,14 +881,14 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
             if (in->state == IS_FAILED)
                 silent_abort();
             if (in->job == ck.job)
-                cerr_node(n, "type function '%s' is used in its own definition", gname);
+                cerr_node(n, 907, "type function '%s' is used in its own definition", gname);
             suspend_job(in->job);
         }
     }
     {
         U32 ft = prog.funcs[func].type;
         if ((TYPE(ft)->flags & TFL_UNSAFE) && !in_unsafe())
-            cerr_node(n, "calling an unsafe function requires an unsafe context ('unsafe { ... }')");
+            cerr_node(n, 701, "calling an unsafe function requires an unsafe context ('unsafe { ... }')");
         ANN_REF(callee) = s;
         ann_set(callee, ft, val_simple(VK_FN, ft, func, 0));
         ANN_KIND(n) = RK_CALL_DIRECT;

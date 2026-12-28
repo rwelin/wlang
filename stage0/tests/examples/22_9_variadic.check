@@ -1,7 +1,7 @@
-tests/examples/22_9_variadic.w:30:21: error: undefined name 'Writer'
+22_9_variadic.w:30:21: error[E0301]: undefined name 'Writer'
     pub print :: fn(w: *Writer, format: string, args: ..any) -> Error
                         ^
-tests/examples/22_9_variadic.w:57:25: error: undefined name 'Writer'
+22_9_variadic.w:57:25: error[E0301]: undefined name 'Writer'
     pub write_any :: fn(w: *Writer, a: any) -> Error {
                             ^
 exit 1

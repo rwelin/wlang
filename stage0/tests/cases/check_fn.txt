@@ -16,39 +16,39 @@ f :: fn() -> int {
 g :: fn(a: int) {}
 f :: fn() { g(1, 2) }
 ---
-a.w:2:18: error: too many arguments in the call (expected 1, found 2)
+a.w:2:18: error[E0460]: too many arguments in the call (expected 1, found 2)
 
 === cerr fn_too_few_args
 g :: fn(a: int, b: int) {}
 f :: fn() { g(1) }
 ---
-a.w:2:13: error: not enough arguments in the call (expected 2, found 1)
+a.w:2:13: error[E0461]: not enough arguments in the call (expected 2, found 1)
 
 === cerr fn_arg_type
 g :: fn(a: string) {}
 f :: fn() { g(1) }
 ---
-a.w:2:15: error: cannot use a value of type 'i64' as 'string' in argument 1 of the call to 'g'
+a.w:2:15: error[E0450]: cannot use a value of type 'i64' as 'string' in argument 1 of the call to 'g'
 
 === cerr fn_call_non_function
 f :: fn(x: int) { x(1) }
 ---
-a.w:1:19: error: cannot call a value of type 'i64'
+a.w:1:19: error[E0459]: cannot call a value of type 'i64'
 
 === cerr fn_duplicate_param
 f :: fn(a: int, a: int) {}
 ---
-a.w:1:17: error: duplicate parameter name 'a'
+a.w:1:17: error[E0305]: duplicate parameter name 'a'
 
 === cerr fn_variadic_not_last
 f :: fn(a: ..int, b: int) {}
 ---
-a.w:1:9: error: only the last parameter can be variadic
+a.w:1:12: error[E0615]: only the last parameter can be variadic
 
 === cerr fn_type_param_not_comptime
 f :: fn(t: type) {}
 ---
-a.w:1:12: error: parameter 't' of type 'type' must be a compile-time parameter ('$t: type')
+a.w:1:9: error[E0424]: parameter 't' of type 'type' must be a compile-time parameter ('$t: type')
 
 === check fn_named_results
 divmod :: fn(a: int, b: int) -> (q: int, r: int)
@@ -77,25 +77,25 @@ f :: fn(s: []int, b: []u8) -> int {
 sum :: fn(xs: ..int) -> int { return 0 }
 f :: fn() -> int { return sum(1, "x") }
 ---
-a.w:2:34: error: cannot use a value of type 'string' as 'i64' in argument 2 of the call to 'sum'
+a.w:2:34: error[E0450]: cannot use a value of type 'string' as 'i64' in argument 2 of the call to 'sum'
 
 === cerr fn_spread_not_only
 sum :: fn(xs: ..int) -> int { return 0 }
 f :: fn(s: []int) -> int { return sum(1, ..s) }
 ---
-a.w:2:42: error: a spread must be the only argument for the variadic parameter
+a.w:2:42: error[E0481]: a spread must be the only argument for the variadic parameter
 
 === cerr fn_spread_non_variadic
 g :: fn(xs: []int) -> int { return 0 }
 f :: fn(s: []int) -> int { return g(..s) }
 ---
-a.w:2:37: error: a spread argument needs a variadic function
+a.w:2:37: error[E0481]: a spread argument needs a variadic function
 
 === cerr fn_spread_type
 sum :: fn(xs: ..int) -> int { return 0 }
 f :: fn(s: []u8) -> int { return sum(..s) }
 ---
-a.w:2:40: error: cannot use a value of type '[]u8' as '[]i64' in argument 1 of the call to 'sum'
+a.w:2:40: error[E0450]: cannot use a value of type '[]u8' as '[]i64' in argument 1 of the call to 'sum'
 
 === cerr fn_variadic_not_slice_type
 sum :: fn(xs: ..int) -> int { return 0 }
@@ -104,7 +104,7 @@ f :: fn() -> int {
     return 0
 }
 ---
-a.w:3:32: error: cannot use a value of type 'fn(..i64) -> i64' as 'fn([]i64) -> i64' in the initialiser
+a.w:3:32: error[E0450]: cannot use a value of type 'fn(..i64) -> i64' as 'fn([]i64) -> i64' in the initialiser
 
 === check fn_variadic_any
 count :: fn(args: ..any) -> int { return len(args) }
@@ -119,13 +119,13 @@ f :: fn(a: any, s: S) -> int {
 count :: fn(args: ..any) -> int { return len(args) }
 f :: fn() -> int { return count(int) }
 ---
-a.w:2:33: error: a value of type 'type' cannot be passed as 'any' (types exist only at compile time)
+a.w:2:33: error[E0485]: a value of type 'type' cannot be passed as 'any' (types exist only at compile time)
 
 === cerr fn_any_param_not_implicit
 g :: fn(a: any) {}
 f :: fn() { g(1) }
 ---
-a.w:2:15: error: cannot use a value of type 'i64' as 'any' in argument 1 of the call to 'g'
+a.w:2:15: error[E0450]: cannot use a value of type 'i64' as 'any' in argument 1 of the call to 'g'
 
 === check fn_requires_constant_args
 pos :: fn(x: int) -> bool { return x > 0 }
@@ -141,12 +141,12 @@ f :: fn() -> int { return g(3) }
 === cerr fn_contract_not_bool
 g :: fn(x: int) requires x {}
 ---
-a.w:1:26: error: a contract must be a 'bool' expression, not 'i64'
+a.w:1:26: error[E0601]: a contract must be a 'bool' expression, not 'i64'
 
 === cerr fn_contract_impure_fn_value
 g :: fn(f: fn() -> bool) requires f() {}
 ---
-a.w:1:35: error: a contract or assert cannot call through a function value (it might not be pure)
+a.w:1:35: error[E0603]: a contract or assert cannot call through a function value (it might not be pure)
 
 === cerr fn_contract_impure_write
 S :: struct { n: int }
@@ -156,7 +156,7 @@ bump :: fn(s: *S) -> bool {
 }
 g :: fn(s: *S) requires bump(s) {}
 ---
-a.w:6:25: error: a contract or assert can only call pure functions: 'bump' is impure: 'bump' writes through 's' at a.w:3:5
+a.w:6:25: error[E0602]: a contract or assert can only call pure functions: 'bump' is impure: 'bump' writes through 's' at a.w:3:5
 
 === cerr fn_contract_impure_transitive
 S :: struct { n: int }
@@ -167,7 +167,7 @@ bump :: fn(s: *S) -> bool {
 check :: fn(s: *S) -> bool { return bump(s) }
 g :: fn(s: *S) requires check(s) {}
 ---
-a.w:7:25: error: a contract or assert can only call pure functions: 'check' is impure: 'bump' writes through 's' at a.w:3:5
+a.w:7:25: error[E0602]: a contract or assert can only call pure functions: 'check' is impure: 'bump' writes through 's' at a.w:3:5
 
 === cerr fn_assert_impure_unsafe
 raw :: unsafe fn() -> bool { return true }
@@ -176,18 +176,18 @@ wrap :: fn() -> bool {
 }
 f :: fn() { assert(wrap()) }
 ---
-a.w:5:20: error: a contract or assert can only call pure functions: 'wrap' is impure: 'wrap' contains an unsafe block at a.w:3:5
+a.w:5:20: error[E0602]: a contract or assert can only call pure functions: 'wrap' is impure: 'wrap' contains an unsafe block at a.w:3:5
 
 === cerr fn_assert_impure_panic
 die :: fn() -> bool { panic("x") }
 f :: fn() { assert(die()) }
 ---
-a.w:2:20: error: a contract or assert can only call pure functions: 'die' is impure: 'die' calls 'panic' at a.w:1:23
+a.w:2:20: error[E0602]: a contract or assert can only call pure functions: 'die' is impure: 'die' calls 'panic' at a.w:1:23
 
 === cerr fn_assert_panic_direct
 f :: fn(x: int) { assert(x > 0, "%", panic("no")) }
 ---
-a.w:1:38: error: 'panic' cannot be called in a contract or assert
+a.w:1:38: error[E0604]: 'panic' cannot be called in a contract or assert
 
 === check fn_pure_local_writes
 S :: struct { a: [4]int; n: int }
@@ -221,7 +221,7 @@ inc :: fn(p: *int) -> bool {
 }
 g :: fn(p: *int) requires inc(p) {}
 ---
-a.w:6:27: error: a contract or assert can only call pure functions: 'inc' is impure: 'inc' writes through 'q' at a.w:3:5
+a.w:6:27: error[E0602]: a contract or assert can only call pure functions: 'inc' is impure: 'inc' writes through 'q' at a.w:3:5
 
 === cerr fn_pure_write_slice_element
 set :: fn(xs: []int) -> bool {
@@ -231,7 +231,7 @@ set :: fn(xs: []int) -> bool {
 }
 g :: fn(xs: []int) requires set(xs) {}
 ---
-a.w:6:29: error: a contract or assert can only call pure functions: 'set' is impure: 'set' writes through 'ys' at a.w:3:5
+a.w:6:29: error[E0602]: a contract or assert can only call pure functions: 'set' is impure: 'set' writes through 'ys' at a.w:3:5
 
 === check fn_old_in_ensures
 S :: struct { n: int }
@@ -251,7 +251,7 @@ f :: fn(x: int) -> int
     return x
 }
 ---
-a.w:2:17: error: 'old' cannot be nested
+a.w:2:17: error[E0606]: 'old' cannot be nested
 
 === cerr fn_ensures_result_name_in_requires
 f :: fn(x: int) -> (r: int)
@@ -260,7 +260,7 @@ f :: fn(x: int) -> (r: int)
     return x
 }
 ---
-a.w:2:14: error: undefined name 'r'
+a.w:2:14: error[E0301]: undefined name 'r'
 
 === check fn_literal_uses_consts
 K :: 10
@@ -278,7 +278,7 @@ f :: fn(a: int) -> int {
     return g()
 }
 ---
-a.w:2:31: error: 'a' is a parameter of an enclosing function; function literals cannot capture runtime values
+a.w:2:31: error[E0323]: 'a' is a parameter of an enclosing function; function literals cannot capture runtime values
 
 === check fn_foreign
 c :: import "std/c"
@@ -296,60 +296,63 @@ f :: fn(p: rawptr) -> u64 {
 === cerr fn_foreign_not_unsafe
 f :: #foreign "strlen" fn(s: rawptr) -> u64
 ---
-a.w:1:24: error: the type of a '#foreign' function must be an 'unsafe fn' type, not 'fn(rawptr) -> u64'
+a.w:1:24: error[E0704]: the type of a '#foreign' function must be an 'unsafe fn' type, not 'fn(rawptr) -> u64'
 
 === cerr fn_foreign_not_c_compatible
 f :: #foreign "g" unsafe fn(s: string) -> u64
 ---
-a.w:1:26: error: parameter 1 of a '#foreign' function has type 'string', which is not C-compatible
+a.w:1:32: error[E0705]: parameter 1 of a '#foreign' function has type 'string', which is not C-compatible
 
 === cerr fn_foreign_two_results
 f :: #foreign "g" unsafe fn() -> (i32, i32)
 ---
-a.w:1:26: error: a '#foreign' function can have at most one result
+a.w:1:40: error[E0706]: a '#foreign' function can have at most one result
 
 === cerr fn_foreign_call_safe
 strlen :: #foreign "strlen" unsafe fn(s: rawptr) -> u64
 f :: fn(p: rawptr) -> u64 { return strlen(p) }
 ---
-a.w:2:36: error: calling an unsafe function requires an unsafe context ('unsafe { ... }')
+a.w:2:36: error[E0701]: calling an unsafe function requires an unsafe context ('unsafe { ... }')
 
 === cerr fn_foreign_variadic
 printf :: #foreign "printf" unsafe fn(f: rawptr, xs: ..i32) -> i32
 ---
-a.w:1:36: error: C variadic functions cannot be declared in v0
+a.w:1:11: error[E0001]: C variadic functions cannot be declared in v0
 
 === cerr fn_foreign_at_compile_time
 strlen :: #foreign "strlen" unsafe fn(s: rawptr) -> u64
 N :: strlen(0)
 ---
-a.w:2:6: error: '#foreign' functions cannot be called at compile time
+a.w:2:6: error[E0904]: '#foreign' functions cannot be called at compile time
 
 === cerr fn_export_later
 f :: #export "f" fn() {}
 ---
-a.w:1:6: error: '#export' is not supported in v0
+a.w:1:6: error[E0001]: '#export' is not supported in v0
 
 === check fn_run_const
 f :: fn() -> int { return 1 }
 N :: #run f()
 ---
 
+
 === check fn_generic_call
 id :: fn(x: $T) -> T { return x }
 f :: fn() -> int { return id(3) }
 ---
+
 
 === check fn_type_function_param
 Pair :: fn($T: type) -> type { return struct { a: T; b: T } }
 f :: fn(p: Pair(int)) {}
 ---
 
+
 === cerr fn_generic_as_value
 id :: fn(x: $T) -> T { return x }
 f :: fn() { g := id }
 ---
-a.w:2:18: error: generic function 'id' cannot be used as a value (generic functions are not values)
+a.w:2:18: error[E0807]: generic function 'id' cannot be used as a value (generic functions are not values)
 
 === check fn_test_blocks
 add :: fn(a: int, b: int) -> int { return a + b }
@@ -366,17 +369,17 @@ test "with system" (sys: *System) {
 test "x" { }
 test "x" { }
 ---
-a.w:2:1: error: duplicate test name "x" in this module
+a.w:2:6: error[E0004]: duplicate test name "x" in this module
 
 === cerr fn_test_param_type
 test "x" (n: int) { }
 ---
-a.w:1:14: error: a test parameter must have type '*System', not 'i64'
+a.w:1:11: error[E0005]: a test parameter must have type '*System', not 'i64'
 
 === cerr fn_test_return_value
 test "x" { return 1 }
 ---
-a.w:1:19: error: this function has no results, so 'return' takes no values
+a.w:1:12: error[E0511]: this function has no results, so 'return' takes no values
 
 === check fn_main main
 main :: fn(sys: *System) -> int { return 0 }
@@ -386,17 +389,17 @@ main :: fn(sys: *System) -> int { return 0 }
 === cerr fn_main_missing main
 f :: fn() {}
 ---
-a.w:1:1: error: the root module must declare 'main :: fn(sys: *System) -> int'
+a.w:1:1: error[E0002]: the root module must declare 'main :: fn(sys: *System) -> int'
 
 === cerr fn_main_wrong_signature main
 main :: fn() -> int { return 0 }
 ---
-a.w:1:1: error: 'main' must have type 'fn(*std/core.System) -> i64' (declare it as 'main :: fn(sys: *System) -> int'), not 'fn() -> i64'
+a.w:1:1: error[E0003]: 'main' must have type 'fn(*std/core.System) -> i64' (declare it as 'main :: fn(sys: *System) -> int'), not 'fn() -> i64'
 
 === cerr fn_main_not_function main
 main :: 3
 ---
-a.w:1:1: error: 'main' must have type 'fn(*std/core.System) -> i64' (declare it as 'main :: fn(sys: *System) -> int'), not 'i64'
+a.w:1:1: error[E0003]: 'main' must have type 'fn(*std/core.System) -> i64' (declare it as 'main :: fn(sys: *System) -> int'), not 'i64'
 
 === cerr generic_requires_at_call_site
 Grid :: fn($W: int) -> type
@@ -406,22 +409,22 @@ Grid :: fn($W: int) -> type
 }
 f :: fn() { g: Grid(0) }
 ---
-a.w:6:16: error: the call to 'Grid' does not satisfy its requirement 'W > 0' (with W = 0)
+a.w:6:16: error[E0607]: the call to 'Grid' does not satisfy its requirement 'W > 0' (with W = 0)
 
 === cerr generic_infer_mismatch
 elems :: fn(xs: []$T) -> int { return len(xs) }
 f :: fn() -> int { return elems(5) }
 ---
-a.w:2:33: error: argument 1 of the call to 'elems' has type 'i64', which does not match its parameter type
+a.w:2:33: error[E0804]: argument 1 of the call to 'elems' has type 'i64', which does not match its parameter type
 
 === cerr ct_trap_is_compile_error
 f :: fn(x: int) -> int { return 10 / x }
 X :: f(0)
 ---
-a.w:2:6: error: compile-time trap: division: division by zero
+a.w:2:6: error[E0901]: compile-time trap: division: division by zero
 
 === cerr requires_constant_argument
 f :: fn(x: int) -> int requires x > 0 { return x }
 g :: fn() -> int { return f(0) }
 ---
-a.w:2:27: error: this call to 'f' violates its requirement 'x > 0' (spec 9.5: the arguments are known at compile time)
+a.w:2:27: error[E0608]: this call to 'f' violates its requirement 'x > 0' (spec 9.5: the arguments are known at compile time)

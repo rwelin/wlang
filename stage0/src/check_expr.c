@@ -231,11 +231,11 @@ static U32 fold_arith(int op, U32 t, U32 x, U32 y, U32 ytype, U32 node)
         int rc = vint_binop(op, VAL(x)->u.i, VAL(y)->u.i, TYPE(b)->bits,
                             (TYPE(b)->flags & TFL_SIGNED) != 0, ytype ? type_is_signed(ytype) : 0, &r);
         if (rc == VOP_OVERFLOW)
-            cerr_node(node, "constant expression overflows '%s'", type_str(t));
+            cerr_node(node, 441, "constant expression overflows '%s'", type_str(t));
         if (rc == VOP_DIVZERO)
-            cerr_node(node, "division by zero in a constant expression");
+            cerr_node(node, 441, "division by zero in a constant expression");
         if (rc == VOP_SHIFT)
-            cerr_node(node, "shift count out of range for '%s' in a constant expression", type_str(t));
+            cerr_node(node, 441, "shift count out of range for '%s' in a constant expression", type_str(t));
         return val_int(t, r);
     }
     return 0;
@@ -268,13 +268,13 @@ static U32 lit_eval(U32 n, U32 t)
         U64 x = ck.f->ints[nd->a];
         if (k == TY_INT) {
             if (!vint_fits(x, 0, bits, sgn))
-                cerr_node(n, "%s does not fit in '%s'", lit_desc(n, buf), type_str(t));
+                cerr_node(n, 440, "%s does not fit in '%s'", lit_desc(n, buf), type_str(t));
             v = val_int(t, x);
         } else if (k == TY_FLOAT) {
             v = val_float(t, round_float(t, u64_to_double(x, 0)));
         } else {
             if (!is_scalar_value(x))
-                cerr_node(n, "%s is not a Unicode scalar value", lit_desc(n, buf));
+                cerr_node(n, 440, "%s is not a Unicode scalar value", lit_desc(n, buf));
             v = val_int(t, x);
         }
         break;
@@ -282,7 +282,7 @@ static U32 lit_eval(U32 n, U32 t)
     case N_CHAR: {
         U64 x = u64_from_ul((unsigned long)nd->a);
         if (k == TY_INT && !vint_fits(x, 0, bits, sgn))
-            cerr_node(n, "%s does not fit in '%s'", lit_desc(n, buf), type_str(t));
+            cerr_node(n, 440, "%s does not fit in '%s'", lit_desc(n, buf), type_str(t));
         v = val_int(t, x);
         break;
     }
@@ -295,20 +295,20 @@ static U32 lit_eval(U32 n, U32 t)
     case N_UNARY: {
         U32 inner = strip_paren(nd->a);
         if (k == TY_RUNE)
-            cerr_node(n, "operator '-' is not defined on 'rune'");
+            cerr_node(n, 446, "operator '-' is not defined on 'rune'");
         if (k == TY_INT && ND(inner).kind == N_INT) {
             /* -literal: the magnitude may be one more than the type's max */
             U64 x = ck.f->ints[ND(inner).a], r;
             if (!sgn) {
                 if (!u64_is_zero(x))
-                    cerr_node(n, "negative value does not fit in '%s'", type_str(t));
+                    cerr_node(n, 440, "negative value does not fit in '%s'", type_str(t));
                 r = U64_ZERO;
             } else {
                 if (!u64_fits_bits(x, 63) && !u64_eq(x, I64_MIN))
-                    cerr_node(n, "value does not fit in '%s'", type_str(t));
+                    cerr_node(n, 440, "value does not fit in '%s'", type_str(t));
                 r = i64_neg(x);
                 if (!i64_fits_bits(r, (unsigned)bits))
-                    cerr_node(n, "value does not fit in '%s'", type_str(t));
+                    cerr_node(n, 440, "value does not fit in '%s'", type_str(t));
             }
             ann_set(inner, t, 0);
             {
@@ -326,7 +326,7 @@ static U32 lit_eval(U32 n, U32 t)
             } else {
                 U64 r;
                 if (vint_neg(VAL(x)->u.i, bits, sgn, &r) != VOP_OK)
-                    cerr_node(n, "negative value does not fit in '%s'", type_str(t));
+                    cerr_node(n, 440, "negative value does not fit in '%s'", type_str(t));
                 v = val_int(t, r);
             }
         }
@@ -336,14 +336,14 @@ static U32 lit_eval(U32 n, U32 t)
         U32 x, y;
         int op = nd->op;
         if (k == TY_RUNE)
-            cerr_node(n, "operator '%s' is not defined on 'rune'", op_name(op));
+            cerr_node(n, 446, "operator '%s' is not defined on 'rune'", op_name(op));
         if (k == TY_FLOAT && op != T_PLUS && op != T_MINUS && op != T_STAR && op != T_SLASH)
-            cerr_node(n, "operator '%s' is not defined on '%s'", op_name(op), type_str(t));
+            cerr_node(n, 446, "operator '%s' is not defined on '%s'", op_name(op), type_str(t));
         x = lit_eval(nd->a, t);
         y = lit_eval(nd->b, t);
         v = fold_arith(op, t, x, y, t, n);
         if (!v)
-            cerr_node(n, "division by zero in a constant expression");
+            cerr_node(n, 441, "division by zero in a constant expression");
     }
     }
     ann_set(n, t, v);
@@ -374,7 +374,7 @@ void coerce(U32 n, U32 from, U32 want, const char *ctx)
         ANN_CONV(n) = CONV_WRAP;
         return;
     }
-    cerr_node(n, "cannot use a value of type '%s' as '%s'%s%s", type_str(from), type_str(want),
+    cerr_node(n, 450, "cannot use a value of type '%s' as '%s'%s%s", type_str(from), type_str(want),
               ctx && ctx[0] ? " in " : "", ctx ? ctx : "");
 }
 
@@ -382,9 +382,9 @@ U32 expr_value(U32 n, U32 want)
 {
     U32 t = expr(n, want);
     if (t == TID_VOID)
-        cerr_node(n, "this call does not produce a value");
+        cerr_node(n, 463, "this call does not produce a value");
     if (TKIND(t) == TY_TUPLE)
-        cerr_node(n, "a call with %lu results cannot be used as a single value",
+        cerr_node(n, 462, "a call with %lu results cannot be used as a single value",
                   (unsigned long)LIST_LEN(TYPE(t)->a));
     return t;
 }
@@ -411,7 +411,7 @@ U32 try_module(U32 n)
 {
     n = strip_paren(n);
     if (ND(n).kind == N_IDENT) {
-        U32 s = lookup(TOKNAME(ND(n).tok));
+        U32 s = lookup_ident(n, TOKNAME(ND(n).tok));
         if (s && prog.syms[s].kind == SK_IMPORT) {
             if (prog.syms[s].state == SS_ERROR)
                 silent_abort();
@@ -449,9 +449,9 @@ U32 resolve_select_sym(U32 n)
         return 0;
     s = mod_lookup(m - 1, TOKNAME(ND(n).b));
     if (!s)
-        cerr_tok(ND(n).b, "module '%s' has no declaration named '%s'", module_display(m - 1), nm(TOKNAME(ND(n).b)));
+        cerr_tok(ND(n).b, 312, "module '%s' has no declaration named '%s'", module_display(m - 1), nm(TOKNAME(ND(n).b)));
     if (!(prog.syms[s].flags & SF_PUB) && m - 1 != ck.module)
-        cerr_tok(ND(n).b, "'%s' is internal to module '%s' (it is not declared 'pub')",
+        cerr_tok(ND(n).b, 313, "'%s' is internal to module '%s' (it is not declared 'pub')",
                  nm(TOKNAME(ND(n).b)), module_display(m - 1));
     ANN_KIND(n) = RK_MODULE;
     ANN_REF(n) = s;
@@ -477,12 +477,12 @@ static U32 sym_ref(U32 n, U32 s)
     switch (sy->kind) {
     case SK_VAR: case SK_PARAM: case SK_BIND: case SK_RESULT:
         if (!ck.fn || sy->func != ck.fn->func)
-            cerr_node(n, "'%s' is a %s of an enclosing function; function literals cannot capture runtime values",
+            cerr_node(n, 323, "'%s' is a %s of an enclosing function; function literals cannot capture runtime values",
                       nm(sy->name), sym_what(sy));
         if (ck.const_ctx)
-            cerr_node(n, "'%s' is a %s, not a compile-time constant", nm(sy->name), sym_what(sy));
+            cerr_node(ck.const_ctx > 1 ? (U32)ck.const_ctx : n, 486, "'%s' is a %s, not a compile-time constant", nm(sy->name), sym_what(sy));
         if (sy->kind == SK_RESULT && ck.in_old)
-            cerr_node(n, "'old' cannot refer to the result '%s'", nm(sy->name));
+            cerr_node(n, 606, "'old' cannot refer to the result '%s'", nm(sy->name));
         if (ck.req_track && sy->kind == SK_PARAM)
             req_note_param(s);
         sy->flags |= SF_READ;
@@ -492,18 +492,18 @@ static U32 sym_ref(U32 n, U32 s)
         need_sym(s, n);
         sy = &prog.syms[s];
         if (sy->flags & (SF_GENERIC | SF_TYPEFN))
-            cerr_node(n, "%s '%s' cannot be used as a value (generic functions are not values)",
+            cerr_node(n, 807, "%s '%s' cannot be used as a value (generic functions are not values)",
                       (sy->flags & SF_TYPEFN) ? "type function" : "generic function", nm(sy->name));
         ann_set(n, sy->type, sy->val);
         return sy->type;
     case SK_IMPORT:
-        cerr_node(n, "module '%s' can only be used to select a declaration ('%s.name')", nm(sy->name), nm(sy->name));
+        cerr_node(n, 311, "module '%s' can only be used to select a declaration ('%s.name')", nm(sy->name), nm(sy->name));
         return 0;
     case SK_BUILTIN:
-        cerr_node(n, "builtin '%s' can only be called", nm(sy->name));
+        cerr_node(n, 465, "builtin '%s' can only be called", nm(sy->name));
         return 0;
     default:
-        cerr_node(n, "'%s' cannot be used here", nm(sy->name));
+        cerr_node(n, 301, "'%s' cannot be used here", nm(sy->name));
         return 0;
     }
 }
@@ -512,10 +512,10 @@ static U32 check_ident(U32 n)
 {
     U32 name = TOKNAME(ND(n).tok), s;
     if (name == ck.names_blank)
-        cerr_node(n, "'_' cannot be used as a value");
-    s = lookup(name);
+        cerr_node(n, 324, "'_' cannot be used as a value");
+    s = lookup_ident(n, name);
     if (!s)
-        cerr_node(n, "undefined name '%s'", nm(name));
+        cerr_node(n, 301, "undefined name '%s'", nm(name));
     if (prog.syms[s].state == SS_ERROR)
         silent_abort();
     return sym_ref(n, s);
@@ -530,18 +530,18 @@ static U32 implicit_sel(U32 n, U32 want)
         tw = TYPE(tw)->a;
     b = tw ? type_base(tw) : 0;
     if (!b || (TKIND(b) != TY_ENUM && TKIND(b) != TY_UNION))
-        cerr_node(n, "'.%s' needs an enum or union type from the context", nm(name));
+        cerr_node(n, 451, "'.%s' needs an enum or union type from the context", nm(name));
     require_complete(b, n);
     f = find_field(b, name);
     if (f == U32_MAX)
-        cerr_node(n, "'%s' has no %s named '%s'", type_str(tw), TKIND(b) == TY_ENUM ? "member" : "variant", nm(name));
+        cerr_tok(ND(n).a, 453, "'%s' has no %s named '%s'", type_str(tw), TKIND(b) == TY_ENUM ? "member" : "variant", nm(name));
     if (TKIND(b) == TY_ENUM) {
         ANN_KIND(n) = RK_MEMBER;
         ANN_REF(n) = f - TYPE(b)->a;
         ann_set(n, tw, val_int(tw, tt.fields[f].val));
     } else {
         if (tt.fields[f].type)
-            cerr_node(n, "variant '%s' of '%s' has a payload: write '.%s(value)'", nm(name), type_str(tw), nm(name));
+            cerr_tok(ND(n).a, 455, "variant '%s' of '%s' has a payload: write '.%s(value)'", nm(name), type_str(tw), nm(name));
         ANN_KIND(n) = RK_VARIANT;
         ANN_REF(n) = f - TYPE(b)->a;
         ann_set(n, tw, val_simple(VK_UNION, tw, f - TYPE(b)->a, 0));
@@ -611,24 +611,25 @@ static int place_of(U32 n, Place *pl)
 static void not_place(U32 n, const char *what)
 {
     U32 s = strip_paren(n), r;
+    int code = what[0] == 't' ? 478 : 477;  /* & (expr.addr.forbidden) / assignment */
     if (ND(s).kind == N_INDEX && ANN_KIND(s) == RK_INDEX_STRING)
-        cerr_node(n, "cannot %s a byte of a string (strings are immutable)", what);
+        cerr_node(n, code, "cannot %s a byte of a string (strings are immutable)", what);
     if (ND(s).kind == N_SELECT && (ANN_KIND(s) == RK_PAYLOAD || ANN_KIND(s) == RK_PAYLOAD_DEREF))
-        cerr_node(n, "cannot %s a union payload (copy it out, change the copy and assign the whole union)", what);
+        cerr_node(n, code, "cannot %s a union payload (copy it out, change the copy and assign the whole union)", what);
     if (ND(s).kind == N_LITERAL)
-        cerr_node(n, "cannot %s a composite literal", what);
+        cerr_node(n, code, "cannot %s a composite literal", what);
     r = root_ident(n);
     if (r && ANN_REF(r)) {
         Sym *sy = &prog.syms[ANN_REF(r)];
         if (sy->kind == SK_PARAM)
-            cerr_node(n, "cannot %s parameter '%s' or a part of it (parameters are immutable; copy it into a local variable)",
+            cerr_node(n, code, "cannot %s parameter '%s' or a part of it (parameters are immutable; copy it into a local variable)",
                       what, nm(sy->name));
         if (sy->kind == SK_BIND)
-            cerr_node(n, "cannot %s binding '%s' or a part of it (bindings are immutable)", what, nm(sy->name));
+            cerr_node(n, code, "cannot %s binding '%s' or a part of it (bindings are immutable)", what, nm(sy->name));
         if (sy->kind == SK_CONST)
-            cerr_node(n, "cannot %s constant '%s' or a part of it", what, nm(sy->name));
+            cerr_node(n, code, "cannot %s constant '%s' or a part of it", what, nm(sy->name));
     }
-    cerr_node(n, "cannot %s this expression (it is not a place)", what);
+    cerr_node(n, code, "cannot %s this expression (it is not a place)", what);
 }
 
 U32 check_place(U32 n, Place *pl, int reading, const char *what)
@@ -640,10 +641,10 @@ U32 check_place(U32 n, Place *pl, int reading, const char *what)
         U32 name = TOKNAME(ND(s).tok), sym;
         Sym *sy;
         if (name == ck.names_blank)
-            cerr_node(n, "cannot %s '_'", what);
-        sym = lookup(name);
+            cerr_node(n, what[0] == 't' ? 478 : 477, "cannot %s '_'", what);
+        sym = lookup_ident(s, name);
         if (!sym)
-            cerr_node(n, "undefined name '%s'", nm(name));
+            cerr_node(n, 301, "undefined name '%s'", nm(name));
         sy = &prog.syms[sym];
         if (sy->kind != SK_VAR) {
             if (sy->kind == SK_CONST)
@@ -652,7 +653,7 @@ U32 check_place(U32 n, Place *pl, int reading, const char *what)
             not_place(n, what);
         }
         if (!ck.fn || sy->func != ck.fn->func)
-            cerr_node(n, "'%s' is a variable of an enclosing function; function literals cannot capture runtime values",
+            cerr_node(n, 323, "'%s' is a variable of an enclosing function; function literals cannot capture runtime values",
                       nm(name));
         if (reading)
             sy->flags |= SF_READ;
@@ -749,10 +750,10 @@ static U32 check_binary(U32 n, U32 want)
     if (op == T_ANDAND || op == T_OROR) {
         ta = expr_value(a, TID_BOOL);
         if (TKIND(type_base(ta)) != TY_BOOL)
-            cerr_node(a, "operator '%s' needs 'bool' operands, not '%s'", op_name(op), type_str(ta));
+            cerr_node(n, 446, "operator '%s' needs 'bool' operands, not '%s'", op_name(op), type_str(ta));
         tb = expr_value(b, ta);
         if (tb != ta)
-            cerr_node(b, "mismatched types '%s' and '%s' for '%s'", type_str(ta), type_str(tb), op_name(op));
+            cerr_node(n, 445, "mismatched types '%s' and '%s' for '%s'", type_str(ta), type_str(tb), op_name(op));
         if (ANN_VAL(a) && ANN_VAL(b))
             v = val_bool(op == T_ANDAND ? !u64_is_zero(VAL(ANN_VAL(a))->u.i) && !u64_is_zero(VAL(ANN_VAL(b))->u.i)
                                         : !u64_is_zero(VAL(ANN_VAL(a))->u.i) || !u64_is_zero(VAL(ANN_VAL(b))->u.i));
@@ -768,19 +769,19 @@ static U32 check_binary(U32 n, U32 want)
             tb = expr_value(b, ta);
         }
         if (ta != tb)
-            cerr_node(n, "mismatched types '%s' and '%s' for '%s'", type_str(ta), type_str(tb), op_name(op));
+            cerr_node(n, 445, "mismatched types '%s' and '%s' for '%s'", type_str(ta), type_str(tb), op_name(op));
         if (TKIND(ta) == TY_OPT) {
             if (op != T_EQ && op != T_NE)
-                cerr_node(n, "operator '%s' is not defined on optionals", op_name(op));
+                cerr_node(n, 446, "operator '%s' is not defined on optionals", op_name(op));
             if (!is_none_lit(a) && !is_none_lit(b))
-                cerr_node(n, "optionals can only be compared with 'none' (unwrap them with 'if v := x' first)");
+                cerr_node(n, 446, "optionals can only be compared with 'none' (unwrap them with 'if v := x' first)");
         } else if (op == T_EQ || op == T_NE) {
             if (!types_comparable(ta))
-                cerr_node(n, "operator '%s' is not defined on '%s'", op_name(op), type_str(ta));
+                cerr_node(n, 446, "operator '%s' is not defined on '%s'", op_name(op), type_str(ta));
         } else {
             base = TKIND(type_base(ta));
             if (base != TY_INT && base != TY_FLOAT && base != TY_RUNE)
-                cerr_node(n, "operator '%s' is not defined on '%s'", op_name(op), type_str(ta));
+                cerr_node(n, 446, "operator '%s' is not defined on '%s'", op_name(op), type_str(ta));
         }
         v = fold_compare(op, ta, ANN_VAL(a), ANN_VAL(b));
         ann_set(n, TID_BOOL, v);
@@ -791,9 +792,9 @@ static U32 check_binary(U32 n, U32 want)
         ta = expr_value(a, lw);
         tb = expr_value(b, 0);
         if (!type_is_integer(ta))
-            cerr_node(a, "operator '%s' needs an integer left operand, not '%s'", op_name(op), type_str(ta));
+            cerr_node(n, 446, "operator '%s' needs an integer left operand, not '%s'", op_name(op), type_str(ta));
         if (!type_is_integer(tb))
-            cerr_node(b, "shift count must be an integer, not '%s'", type_str(tb));
+            cerr_node(n, 446, "shift count must be an integer, not '%s'", type_str(tb));
         v = fold_arith(op, ta, ANN_VAL(a), ANN_VAL(b), tb, n);
         ann_set(n, ta, v);
         return ta;
@@ -807,16 +808,16 @@ static U32 check_binary(U32 n, U32 want)
         tb = expr_value(b, ta);
     }
     if (ta != tb)
-        cerr_node(n, "mismatched types '%s' and '%s' for '%s'", type_str(ta), type_str(tb), op_name(op));
+        cerr_node(n, 445, "mismatched types '%s' and '%s' for '%s'", type_str(ta), type_str(tb), op_name(op));
     base = TKIND(type_base(ta));
     switch (op) {
     case T_PLUS: case T_MINUS: case T_STAR: case T_SLASH:
         if (base != TY_INT && base != TY_FLOAT)
-            cerr_node(n, "operator '%s' is not defined on '%s'", op_name(op), type_str(ta));
+            cerr_node(n, 446, "operator '%s' is not defined on '%s'", op_name(op), type_str(ta));
         break;
     default:
         if (base != TY_INT)
-            cerr_node(n, "operator '%s' is not defined on '%s'%s", op_name(op), type_str(ta),
+            cerr_node(n, 446, "operator '%s' is not defined on '%s'%s", op_name(op), type_str(ta),
                       op == T_PERCENT && base == TY_FLOAT ? " (use math.fmod)" : "");
     }
     v = fold_arith(op, ta, ANN_VAL(a), ANN_VAL(b), tb, n);
@@ -834,7 +835,7 @@ static U32 check_unary(U32 n, U32 want)
         t = expr_value(a, want);
         k = TKIND(type_base(t));
         if (!(k == TY_FLOAT || (k == TY_INT && type_is_signed(t))))
-            cerr_node(n, "unary '-' needs a signed integer or float operand, not '%s'", type_str(t));
+            cerr_node(n, 446, "unary '-' needs a signed integer or float operand, not '%s'", type_str(t));
         x = ANN_VAL(a);
         if (x && !VAL_IS_TYPE(x)) {
             if (k == TY_FLOAT) {
@@ -842,7 +843,7 @@ static U32 check_unary(U32 n, U32 want)
             } else {
                 U64 r;
                 if (vint_neg(VAL(x)->u.i, type_int_bits(t), 1, &r) != VOP_OK)
-                    cerr_node(n, "constant expression overflows '%s'", type_str(t));
+                    cerr_node(n, 441, "constant expression overflows '%s'", type_str(t));
                 v = val_int(t, r);
             }
         }
@@ -850,7 +851,7 @@ static U32 check_unary(U32 n, U32 want)
     case T_BANG:
         t = expr_value(a, TID_BOOL);
         if (TKIND(type_base(t)) != TY_BOOL)
-            cerr_node(n, "operator '!' needs a 'bool' operand, not '%s'", type_str(t));
+            cerr_node(n, 446, "operator '!' needs a 'bool' operand, not '%s'", type_str(t));
         x = ANN_VAL(a);
         if (x)
             v = val_bool(u64_is_zero(VAL(x)->u.i));
@@ -858,7 +859,7 @@ static U32 check_unary(U32 n, U32 want)
     case T_TILDE:
         t = expr_value(a, want && type_is_integer(want) ? want : 0);
         if (!type_is_integer(t))
-            cerr_node(n, "operator '~' needs an integer operand, not '%s'", type_str(t));
+            cerr_node(n, 446, "operator '~' needs an integer operand, not '%s'", type_str(t));
         x = ANN_VAL(a);
         if (x)
             v = val_int(t, vint_not(VAL(x)->u.i, type_int_bits(t), type_is_signed(t)));
@@ -868,7 +869,7 @@ static U32 check_unary(U32 n, U32 want)
         Place pl;
         U32 s = strip_paren(a);
         if (ND(s).kind == N_LITERAL)
-            cerr_node(n, "cannot take the address of a composite literal (allocate it, or store it in a variable first)");
+            cerr_node(a, 478, "cannot take the address of a composite literal (allocate it, or store it in a variable first)");
         t = check_place(a, &pl, 1, "take the address of");
         if (pl.root && pl.local_rooted)
             prog.syms[pl.root].flags |= SF_BOXED;
@@ -897,22 +898,22 @@ static U32 check_select(U32 n)
     if (ta == TID_TYPE) {
         U32 tv;
         if (!VAL_IS_TYPE(ANN_VAL(a)))
-            cerr_node(a, "type is not known at compile time");
+            cerr_node(a, 486, "type is not known at compile time");
         tv = VAL_TYPE_OF(ANN_VAL(a));
         b = type_base(tv);
         if (TKIND(b) != TY_ENUM && TKIND(b) != TY_UNION)
-            cerr_tok(nd->b, "type '%s' has no member '%s'", type_str(tv), nm(name));
+            cerr_tok(nd->b, 453, "type '%s' has no member '%s'", type_str(tv), nm(name));
         require_complete(b, n);
         f = find_field(b, name);
         if (f == U32_MAX)
-            cerr_tok(nd->b, "'%s' has no %s named '%s'", type_str(tv), TKIND(b) == TY_ENUM ? "member" : "variant", nm(name));
+            cerr_tok(nd->b, 453, "'%s' has no %s named '%s'", type_str(tv), TKIND(b) == TY_ENUM ? "member" : "variant", nm(name));
         ANN_REF(n) = f - TYPE(b)->a;
         if (TKIND(b) == TY_ENUM) {
             ANN_KIND(n) = RK_MEMBER;
             ann_set(n, tv, val_int(tv, tt.fields[f].val));
         } else {
             if (tt.fields[f].type)
-                cerr_tok(nd->b, "variant '%s' of '%s' has a payload: write '%s.%s(value)'",
+                cerr_tok(nd->b, 455, "variant '%s' of '%s' has a payload: write '%s.%s(value)'",
                          nm(name), type_str(tv), type_str(tv), nm(name));
             ANN_KIND(n) = RK_VARIANT;
             ann_set(n, tv, val_simple(VK_UNION, tv, f - TYPE(b)->a, 0));
@@ -929,9 +930,9 @@ static U32 check_select(U32 n)
         require_complete(b, n);
         f = find_field(b, name);
         if (f == U32_MAX)
-            cerr_tok(nd->b, "'%s' has no field named '%s'", type_str(deref ? TYPE(type_base(ta))->a : ta), nm(name));
+            cerr_tok(nd->b, 453, "'%s' has no field named '%s'", type_str(deref ? TYPE(type_base(ta))->a : ta), nm(name));
         if (!tt.fields[f].pub && TYPE(b)->module != ck.module)
-            cerr_tok(nd->b, "field '%s' of '%s' is internal to module '%s'", nm(name), type_str(b),
+            cerr_tok(nd->b, 314, "field '%s' of '%s' is internal to module '%s'", nm(name), type_str(b),
                      module_display(TYPE(b)->module));
         ft = tt.fields[f].type;
         ANN_KIND(n) = (U8)(deref ? RK_FIELD_DEREF : RK_FIELD);
@@ -951,12 +952,12 @@ static U32 check_select(U32 n)
         require_complete(b, n);
         f = find_field(b, name);
         if (f == U32_MAX)
-            cerr_tok(nd->b, "'%s' has no variant named '%s'", type_str(b), nm(name));
+            cerr_tok(nd->b, 453, "'%s' has no variant named '%s'", type_str(b), nm(name));
         pt = tt.fields[f].type;
         if (!pt)
-            cerr_tok(nd->b, "variant '%s' of '%s' has no payload (test for it with a switch)", nm(name), type_str(b));
+            cerr_tok(nd->b, 455, "variant '%s' of '%s' has no payload (test for it with a switch)", nm(name), type_str(b));
         if (TKIND(pt) == TY_OPT)
-            cerr_tok(nd->b, "variant '%s' of '%s' has an optional payload; inspect it with a switch", nm(name), type_str(b));
+            cerr_tok(nd->b, 455, "variant '%s' of '%s' has an optional payload; inspect it with a switch", nm(name), type_str(b));
         ot = type_opt(pt);
         ANN_KIND(n) = (U8)(deref ? RK_PAYLOAD_DEREF : RK_PAYLOAD);
         ANN_REF(n) = f - TYPE(b)->a;
@@ -964,28 +965,30 @@ static U32 check_select(U32 n)
         return ot;
     }
     if (TKIND(b) == TY_PTR)
-        cerr_tok(nd->b, "cannot select '%s' through two levels of pointers (dereference with '.*' first)", nm(name));
-    cerr_tok(nd->b, "a value of type '%s' has no field '%s'", type_str(ta), nm(name));
+        cerr_tok(nd->b, 454, "cannot select '%s' through two levels of pointers (dereference with '.*' first)", nm(name));
+    cerr_tok(nd->b, 453, "a value of type '%s' has no field '%s'", type_str(ta), nm(name));
     return 0;
 }
 
-static void const_index_check(U32 idx, U32 ti, U64 len, int have_len, U32 t, int folding)
+/* type.array.index_ct / ct.known.fold: a comptime-known index into an
+ * array (or *[N]T, or a comptime-known string) is checked at compile time;
+ * E0442 at the first token of the indexing expression n (spec 17.3). */
+static void const_index_check(U32 n, U32 idx, U32 ti, U64 len, int have_len, U32 t)
 {
     U32 v = ANN_VAL(idx);
     U64 x;
-    char num[32];
-    /* only when the whole indexing is folded: a constant index into a
-     * run-time value is checked (and traps) at run time (spec 7.4) */
-    if (!v || VAL_IS_TYPE(v) || !folding)
+    char num[32], lnum[32];
+    if (!v || VAL_IS_TYPE(v) || !have_len)
         return;
     x = VAL(v)->u.i;
+    u64_to_dec(len, lnum);
     if (type_is_signed(ti) && i64_is_neg(x)) {
         i64_to_dec(x, num);
-        cerr_node(idx, "index %s is out of range", num);
+        cerr_node(n, 442, "index %s out of range for length %s ('%s')", num, lnum, type_str(t));
     }
-    if (have_len && u64_cmp(x, len) >= 0) {
+    if (u64_cmp(x, len) >= 0) {
         u64_to_dec(x, num);
-        cerr_node(idx, "index %s is out of range for '%s'", num, type_str(t));
+        cerr_node(n, 442, "index %s out of range for length %s ('%s')", num, lnum, type_str(t));
     }
 }
 
@@ -1025,13 +1028,13 @@ static U32 check_index(U32 n)
         }
         /* fall through */
     default:
-        cerr_node(nd->a, "cannot index a value of type '%s'", type_str(ta));
+        cerr_node(nd->a, 456, "cannot index a value of type '%s'", type_str(ta));
         return 0;
     }
     ti = expr_value(nd->b, 0);
     if (!type_is_integer(ti))
-        cerr_node(nd->b, "index must be an integer, not '%s'", type_str(ti));
-    const_index_check(nd->b, ti, len, have_len, ta, av && !VAL_IS_TYPE(av));
+        cerr_node(nd->b, 457, "index must be an integer, not '%s'", type_str(ti));
+    const_index_check(n, nd->b, ti, len, have_len, ta);
     ANN_KIND(n) = (U8)kind;
     if (av && !VAL_IS_TYPE(av) && ANN_VAL(nd->b)) {
         U32 i = (U32)u64_to_ul(VAL(ANN_VAL(nd->b))->u.i);
@@ -1066,7 +1069,7 @@ static U32 check_slice(U32 n)
     case TY_ARRAY: {
         Place pl;
         if (!place_of(nd->a, &pl))
-            cerr_node(nd->a, "cannot slice an array that is not a place (store it in a variable first)");
+            cerr_node(nd->a, 458, "cannot slice an array that is not a place (store it in a variable first)");
         if (pl.root && pl.local_rooted)
             prog.syms[pl.root].flags |= SF_BOXED;
         rt = type_slice(TYPE(b)->a);
@@ -1086,33 +1089,23 @@ static U32 check_slice(U32 n)
         }
         /* fall through */
     default:
-        cerr_node(nd->a, "cannot slice a value of type '%s'", type_str(ta));
+        cerr_node(nd->a, 456, "cannot slice a value of type '%s'", type_str(ta));
         return 0;
     }
     if (nd->b) {
         tl = expr_value(nd->b, 0);
         if (!type_is_integer(tl))
-            cerr_node(nd->b, "slice bound must be an integer, not '%s'", type_str(tl));
-        if (ANN_VAL(nd->b) && type_is_signed(tl) && i64_is_neg(VAL(ANN_VAL(nd->b))->u.i))
-            cerr_node(nd->b, "slice bound is out of range");
+            cerr_node(nd->b, 457, "slice bound must be an integer, not '%s'", type_str(tl));
     }
     if (nd->c) {
         th = expr_value(nd->c, 0);
         if (!type_is_integer(th))
-            cerr_node(nd->c, "slice bound must be an integer, not '%s'", type_str(th));
-        if (ANN_VAL(nd->c) && type_is_signed(th) && i64_is_neg(VAL(ANN_VAL(nd->c))->u.i))
-            cerr_node(nd->c, "slice bound is out of range");
+            cerr_node(nd->c, 457, "slice bound must be an integer, not '%s'", type_str(th));
     }
-    if (have_len) {
-        U64 lo = U64_ZERO, hi = len;
-        if (nd->b && ANN_VAL(nd->b))
-            lo = VAL(ANN_VAL(nd->b))->u.i;
-        if (nd->c && ANN_VAL(nd->c))
-            hi = VAL(ANN_VAL(nd->c))->u.i;
-        if (u64_cmp(hi, len) > 0 || u64_cmp(lo, hi) > 0)
-            if ((!nd->b || ANN_VAL(nd->b)) && (!nd->c || ANN_VAL(nd->c)))
-                cerr_node(n, "slice bounds are out of range for '%s'", type_str(ta));
-    }
+    /* slicing is never comptime-known (ct.known.def): constant bounds are
+     * checked at run time (expr.slice.trap) */
+    (void)have_len;
+    (void)len;
     ANN_KIND(n) = (U8)kind;
     ann_set(n, rt, 0);
     return rt;
@@ -1122,9 +1115,9 @@ static U32 check_deref(U32 n)
 {
     U32 t = expr_value(ND(n).a, 0), b = type_base(t);
     if (TKIND(b) == TY_RAWPTR)
-        cerr_node(n, "cannot dereference a 'rawptr' (use raw.load in unsafe code)");
+        cerr_node(n, 446, "cannot dereference a 'rawptr' (use raw.load in unsafe code)");
     if (TKIND(b) != TY_PTR)
-        cerr_node(n, "cannot dereference a value of type '%s'", type_str(t));
+        cerr_node(n, 446, "cannot dereference a value of type '%s'", type_str(t));
     ann_set(n, TYPE(b)->a, 0);
     return TYPE(b)->a;
 }
@@ -1139,7 +1132,7 @@ static U32 literal_type(U32 tn, U32 count)
         if (ND(ln).kind == N_IDENT && TOKNAME(ND(ln).tok) == ck.names_blank) {
             U32 elem = eval_type(ND(s).b), t = type_array(elem, u64_from_ul(count));
             if (type_contains_type(elem))
-                cerr_node(ND(s).b, "'type' cannot be used as an array element type");
+                cerr_node(ND(s).b, 485, "'type' cannot be used as an array element type");
             ann_set(s, TID_TYPE, VAL_OF_TYPE(t));
             ann_set(tn, TID_TYPE, VAL_OF_TYPE(t));
             return t;
@@ -1157,14 +1150,14 @@ static U32 check_literal(U32 n, U32 want)
         t = literal_type(nd->a, cnt);
     } else {
         if (!want)
-            cerr_node(n, "a composite literal without a type needs an expected type (write 'T.{...}')");
+            cerr_node(n, 451, "a composite literal without a type needs an expected type (write 'T.{...}')");
         t = want;
         if (TKIND(t) == TY_OPT && cnt > 0)
             t = TYPE(t)->a;
     }
     if (cnt == 0) {
         if (!zeroable(t, n))
-            cerr_node(n, "'%s' has no zero value, so '%s.{}' is not allowed", type_str(t), type_str(t));
+            cerr_node(n, 473, "'%s' has no zero value, so '%s.{}' is not allowed", type_str(t), type_str(t));
         ann_set(n, t, val_simple(VK_ZERO, t, 0, 0));
         return t;
     }
@@ -1180,12 +1173,12 @@ static U32 check_literal(U32 n, U32 want)
         for (i = 0; i < cnt; i++) {
             U32 e = LAT(elems, i), f, ft;
             if (ND(e).kind != N_FIELD_INIT)
-                cerr_node(e, "struct literal elements must be written 'field = value'");
+                cerr_node(e, 469, "struct literal elements must be written 'field = value'");
             f = find_field(b, TOKNAME(ND(e).a));
             if (f == U32_MAX)
-                cerr_tok(ND(e).a, "'%s' has no field named '%s'", type_str(t), nm(TOKNAME(ND(e).a)));
+                cerr_tok(ND(e).a, 453, "'%s' has no field named '%s'", type_str(t), nm(TOKNAME(ND(e).a)));
             if (ck.scratch[mark + (f - first)])
-                cerr_tok(ND(e).a, "field '%s' is given twice", nm(TOKNAME(ND(e).a)));
+                cerr_tok(ND(e).a, 470, "field '%s' is given twice", nm(TOKNAME(ND(e).a)));
             ft = tt.fields[f].type;
             expr_to(ND(e).b, ft, "struct literal field");
             ck.scratch[mark + (f - first)] = ND(e).b;
@@ -1194,14 +1187,14 @@ static U32 check_literal(U32 n, U32 want)
         if (TYPE(b)->module != ck.module) {
             for (i = 0; i < nf; i++)
                 if (!tt.fields[first + i].pub)
-                    cerr_node(n, "cannot build a literal of '%s' outside module '%s' because field '%s' is internal (only '%s.{}' is allowed)",
+                    cerr_node(n, 315, "cannot build a literal of '%s' outside module '%s' because field '%s' is internal (only '%s.{}' is allowed)",
                               type_str(t), module_display(TYPE(b)->module), nm(tt.fields[first + i].name), type_str(t));
         }
         for (i = 0; i < nf; i++) {
             U32 e = ck.scratch[mark + i], ft = tt.fields[first + i].type;
             if (!e) {
                 if (!zeroable(ft, n))
-                    cerr_node(n, "field '%s' of '%s' must be given a value (its type '%s' has no zero value)",
+                    cerr_node(n, 472, "field '%s' of '%s' must be given a value (its type '%s' has no zero value)",
                               nm(tt.fields[first + i].name), type_str(t), type_str(ft));
                 ck.scratch[mark + i] = val_simple(VK_ZERO, ft, 0, 0);
             } else {
@@ -1221,13 +1214,13 @@ static U32 check_literal(U32 n, U32 want)
         char num[32];
         if (!u64_eq(TYPE(b)->len, u64_from_ul(cnt))) {
             u64_to_dec(TYPE(b)->len, num);
-            cerr_node(n, "an array literal of '%s' needs %s elements (or none), found %lu", type_str(t), num,
+            cerr_node(n, 471, "an array literal of '%s' needs %s elements (or none), found %lu", type_str(t), num,
                       (unsigned long)cnt);
         }
         for (i = 0; i < cnt; i++) {
             U32 e = LAT(elems, i), ev;
             if (ND(e).kind == N_FIELD_INIT)
-                cerr_node(e, "array literal elements are positional (no 'name = value')");
+                cerr_node(e, 469, "array literal elements are positional (no 'name = value')");
             expr_to(e, et, "array literal element");
             ev = val_after(e, et);
             if (!ev)
@@ -1240,10 +1233,10 @@ static U32 check_literal(U32 n, U32 want)
         break;
     }
     case TY_UNION:
-        cerr_node(n, "unions are built with variant constructors ('%s.v(payload)'), not literals", type_str(t));
+        cerr_node(n, 474, "unions are built with variant constructors ('%s.v(payload)'), not literals", type_str(t));
         break;
     default:
-        cerr_node(n, "a literal of type '%s' must be empty ('%s.{}')", type_str(t), type_str(t));
+        cerr_node(n, 475, "a literal of type '%s' must be empty ('%s.{}')", type_str(t), type_str(t));
     }
     ann_set(n, t, v);
     return t;
@@ -1260,7 +1253,7 @@ static U32 check_fn_expr(U32 n)
         return TID_TYPE;
     }
     if (fn_is_generic(n) || fn_is_typefn(n))
-        cerr_node(n, "a generic function or type function literal must be the value of a constant declaration");
+        cerr_node(n, 808, "a generic function or type function literal must be the value of a constant declaration");
     if (ck.fn) {
         func = check_fn_literal(n, 0);
     } else {
@@ -1276,17 +1269,31 @@ static U32 check_fn_expr(U32 n)
     return t;
 }
 
+/* Node of parameter i (results: i | 0x80000000) of a #foreign type, or the
+ * whole type expression if it is not written as a function type. */
+static U32 foreign_part(U32 tn, U32 i)
+{
+    U32 fn = strip_paren(tn), list;
+    if (ND(fn).kind != N_FN)
+        return tn;
+    list = (i & 0x80000000UL) ? ND(fn).b : ND(fn).a;
+    i &= 0x7FFFFFFFUL;
+    if (i >= LLEN(list))
+        return tn;
+    return ND(LAT(list, i)).b;
+}
+
 static U32 check_foreign(U32 n)
 {
     U32 t = eval_type(ND(n).b), blocker = 0, s;
     Str name = ck.f->strs[ND(n).a];
     int rc;
     if (TKIND(t) != TY_FN || !(TYPE(t)->flags & TFL_UNSAFE))
-        cerr_node(ND(n).b, "the type of a '#foreign' function must be an 'unsafe fn' type, not '%s'", type_str(t));
+        cerr_node(ND(n).b, 704, "the type of a '#foreign' function must be an 'unsafe fn' type, not '%s'", type_str(t));
     if (TYPE(t)->flags & TFL_VARIADIC)
-        cerr_node(ND(n).b, "C variadic functions cannot be declared in v0");
+        cerr_node(n, 1, "C variadic functions cannot be declared in v0");
     if (LIST_LEN(TYPE(t)->b) > 1)
-        cerr_node(ND(n).b, "a '#foreign' function can have at most one result");
+        cerr_node(foreign_part(ND(n).b, 0x80000001UL), 706, "a '#foreign' function can have at most one result");
     for (;;) {
         rc = type_ccompat(t, &blocker);
         if (rc >= 0)
@@ -1297,13 +1304,13 @@ static U32 check_foreign(U32 n)
         U32 i, l = TYPE(t)->a;
         for (i = 0; i < LIST_LEN(l); i++)
             if (type_ccompat(LIST_AT(l, i), &blocker) != 1)
-                cerr_node(ND(n).b, "parameter %lu of a '#foreign' function has type '%s', which is not C-compatible",
+                cerr_node(foreign_part(ND(n).b, i), 705, "parameter %lu of a '#foreign' function has type '%s', which is not C-compatible",
                           (unsigned long)i + 1, type_str(LIST_AT(l, i)));
-        cerr_node(ND(n).b, "the result type '%s' of a '#foreign' function is not C-compatible",
+        cerr_node(foreign_part(ND(n).b, 0x80000000UL), 705, "the result type '%s' of a '#foreign' function is not C-compatible",
                   type_str(LIST_AT(TYPE(t)->b, 0)));
     }
     if (name.len == 0)
-        cerr_node(n, "the foreign symbol name cannot be empty");
+        cerr_tok(ND(n).tok + 1, 707, "the foreign symbol name cannot be empty");
     s = val_string(name);
     ann_set(n, t, val_simple(VK_FOREIGN, t, VAL(s)->u.r.a, 0));
     return t;
@@ -1328,7 +1335,7 @@ U32 expr(U32 n, U32 want)
         return TID_BOOL;
     case N_NONE:
         if (!want || TKIND(want) != TY_OPT)
-            cerr_node(n, "'none' needs an optional type from the context");
+            cerr_node(n, 451, "'none' needs an optional type from the context");
         ann_set(n, want, val_simple(VK_NULL, want, 0, 0));
         return want;
     case N_IMPLICIT_SEL:
@@ -1371,13 +1378,13 @@ U32 expr(U32 n, U32 want)
     case N_RUN: {
         int saved = ck.const_ctx;
         U32 v = 0;
-        ck.const_ctx = 1;
+        ck.const_ctx = (int)nd->a;
         t = expr(nd->a, want);
         ck.const_ctx = saved;
         if (TKIND(t) == TY_TUPLE)
-            cerr_node(n, "'#run' of a call with several results is not supported");
+            cerr_node(nd->a, 462, "'#run' of a call with several results is not supported");
         if (t != TID_VOID && t != TID_TYPE && const_type_bad(t, 0))
-            cerr_node(n, "a '#run' result of type '%s' cannot cross into the program (it contains pointers, slices, 'any' or 'rawptr')",
+            cerr_node(nd->a, 906, "a '#run' result of type '%s' cannot cross into the program (it contains pointers, slices, 'any' or 'rawptr')",
                       type_str(t));
         if (t == TID_VOID)
             (void)ct_run(ir_thunk(ck.file, ck.ann, nd->a, TID_VOID), TID_VOID, nd->a, "'#run'");
@@ -1394,28 +1401,28 @@ U32 expr(U32 n, U32 want)
                 return prog.syms[s].type;
             }
         }
-        cerr_node(n, "'$%s' is only allowed in the type of a parameter of a generic function", nm(TOKNAME(nd->a)));
+        cerr_node(n, 801, "'$%s' is only allowed in the type of a parameter of a generic function", nm(TOKNAME(nd->a)));
         return 0;
     case N_IMPORT:
-        cerr_node(n, "'import' must be the entire value of a module-scope constant ('name :: import \"path\"')");
+        cerr_node(n, 317, "'import' must be the entire value of a module-scope constant ('name :: import \"path\"')");
         return 0;
     case N_ERROR_DECL:
-        cerr_node(n, "'error \"...\"' must be the entire value of a module-scope constant without a type");
+        cerr_node(n, 325, "'error \"...\"' must be the entire value of a module-scope constant without a type");
         return 0;
     case N_HASH_SYSTEM:
-        cerr_node(n, "'#system' is not supported in v0");
+        cerr_node(n, 1, "'#system' is not supported in v0");
         return 0;
     case N_EXPORT:
-        cerr_node(n, "'#export' is not supported in v0");
+        cerr_node(n, 1, "'#export' is not supported in v0");
         return 0;
     case N_SPREAD:
-        cerr_node(n, "a spread '..x' is only allowed as the last argument of a call to a variadic function");
+        cerr_node(n, 481, "a spread '..x' is only allowed as the last argument of a call to a variadic function");
         return 0;
     case N_FIELD_INIT:
-        cerr_node(n, "'name = value' is only allowed in a struct literal");
+        cerr_node(n, 469, "'name = value' is only allowed in a struct literal");
         return 0;
     default:
-        cerr_node(n, "expected an expression");
+        cerr_node(n, 401, "expected an expression");
         return 0;
     }
 }

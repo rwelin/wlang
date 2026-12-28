@@ -125,7 +125,7 @@ U32 check_fn_body(U32 func)
             }
             t = expr_value(ND(c).a, TID_BOOL);
             if (TKIND(type_base(t)) != TY_BOOL)
-                cerr_node(ND(c).a, "a contract must be a 'bool' expression, not '%s'", type_str(t));
+                cerr_node(ND(c).a, 601, "a contract must be a 'bool' expression, not '%s'", type_str(t));
             if (ck.req_track) {
                 /* for the constant-argument pass (spec 9.5) */
                 if (ck.req_var_refs != ck.req_var_len)
@@ -147,8 +147,8 @@ U32 check_fn_body(U32 func)
     if (!fc.is_test && LIST_LEN(TYPE(ft)->b) > 0 && !term) {
         U32 close = closing_brace(ND(body).tok);
         if (fu->sym)
-            cerr_tok(close, "missing return: function '%s' can reach the end of its body", nm(prog.syms[fu->sym].name));
-        cerr_tok(close, "missing return: the function can reach the end of its body");
+            cerr_tok(close, 513, "missing return: function '%s' can reach the end of its body", nm(prog.syms[fu->sym].name));
+        cerr_tok(close, 513, "missing return: the function can reach the end of its body");
     }
     scope_pop(mark);
     ck.fn = saved_fn;
@@ -192,9 +192,9 @@ static int has_error(U32 t)
 static void runtime_var_type(U32 t, U32 node, U32 name)
 {
     if (t == TID_VOID)
-        cerr_node(node, "this call does not produce a value");
+        cerr_node(node, 463, "this call does not produce a value");
     if (type_contains_type(t))
-        cerr_node(node, "variable '%s' cannot have type '%s' (types exist only at compile time; use a constant)",
+        cerr_node(node, 485, "variable '%s' cannot have type '%s' (types exist only at compile time; use a constant)",
                   nm(name), type_str(t));
 }
 
@@ -237,23 +237,23 @@ static void check_define(U32 n)
     if (nr == 1 && nl > 1) {
         U32 t = expr(LAT(rhs, 0), 0);
         if (TKIND(t) != TY_TUPLE || LIST_LEN(TYPE(t)->a) != nl)
-            cerr_node(LAT(rhs, 0), "assignment mismatch: %lu variables but the right side produces %lu value%s",
+            cerr_node(LAT(lhs, 0), 526, "assignment mismatch: %lu variables but the right side produces %lu value%s",
                       (unsigned long)nl, (unsigned long)(TKIND(t) == TY_TUPLE ? LIST_LEN(TYPE(t)->a) : t == TID_VOID ? 0 : 1),
                       TKIND(t) == TY_TUPLE || t == TID_VOID ? "s" : "");
         tup = t;
     } else if (nr != nl) {
-        cerr_node(n, "assignment mismatch: %lu variables but %lu values", (unsigned long)nl, (unsigned long)nr);
+        cerr_node(LAT(lhs, 0), 526, "assignment mismatch: %lu variables but %lu values", (unsigned long)nl, (unsigned long)nr);
     }
     for (i = 0; i < nl; i++) {
         U32 l = LAT(lhs, i), name = TOKNAME(ND(l).tok), old = 0, t;
         if (name != ck.names_blank)
             old = in_this_block(name);
         if (old && prog.syms[old].kind != SK_VAR)
-            cerr_node(l, "'%s' is not a variable and cannot be assigned", nm(name));
+            cerr_node(l, 477, "'%s' is not a variable and cannot be assigned", nm(name));
         if (tup) {
             t = LIST_AT(TYPE(tup)->a, i);
             if (old && t != prog.syms[old].type)
-                cerr_node(l, "cannot assign a value of type '%s' to '%s' of type '%s'", type_str(t), nm(name),
+                cerr_node(LAT(rhs, 0), 450, "cannot assign a value of type '%s' to '%s' of type '%s'", type_str(t), nm(name),
                           type_str(prog.syms[old].type));
         } else if (old) {
             t = expr_to(LAT(rhs, i), prog.syms[old].type, "assignment");
@@ -286,7 +286,7 @@ static void check_define(U32 n)
     }
     ck.nscratch = mark;
     if (!anynew)
-        cerr_node(n, "no new variables on the left of ':=' (use '=' to assign)");
+        cerr_node(LAT(lhs, 0), 525, "no new variables on the left of ':=' (use '=' to assign)");
 }
 
 static void write_place(U32 l, Place *pl)
@@ -310,17 +310,17 @@ static void check_assign(U32 n)
     if (nr == 1 && nl > 1) {
         U32 t = expr(LAT(rhs, 0), 0);
         if (TKIND(t) != TY_TUPLE || LIST_LEN(TYPE(t)->a) != nl)
-            cerr_node(LAT(rhs, 0), "assignment mismatch: %lu places but the right side produces %lu value%s",
+            cerr_node(LAT(lhs, 0), 526, "assignment mismatch: %lu places but the right side produces %lu value%s",
                       (unsigned long)nl, (unsigned long)(TKIND(t) == TY_TUPLE ? LIST_LEN(TYPE(t)->a) : t == TID_VOID ? 0 : 1),
                       TKIND(t) == TY_TUPLE || t == TID_VOID ? "s" : "");
         for (i = 0; i < nl; i++) {
             U32 lt = ck.scratch[mark + i], et = LIST_AT(TYPE(t)->a, i);
             if (lt && lt != et)
-                cerr_node(LAT(lhs, i), "cannot assign a value of type '%s' to a place of type '%s'", type_str(et),
+                cerr_node(LAT(rhs, 0), 450, "cannot assign a value of type '%s' to a place of type '%s'", type_str(et),
                           type_str(lt));
         }
     } else if (nr != nl) {
-        cerr_node(n, "assignment mismatch: %lu places but %lu values", (unsigned long)nl, (unsigned long)nr);
+        cerr_node(LAT(lhs, 0), 526, "assignment mismatch: %lu places but %lu values", (unsigned long)nl, (unsigned long)nr);
     } else {
         for (i = 0; i < nl; i++) {
             U32 lt = ck.scratch[mark + i], r = LAT(rhs, i);
@@ -329,7 +329,7 @@ static void check_assign(U32 n)
             } else {
                 U32 t = expr_value(r, 0);
                 if (type_contains_type(t))
-                    cerr_node(r, "a value of type '%s' cannot be used at run time", type_str(t));
+                    cerr_node(r, 485, "a value of type '%s' cannot be used at run time", type_str(t));
             }
         }
     }
@@ -355,17 +355,17 @@ static void check_op_assign(U32 n)
     if (bop == T_SHL || bop == T_SHR) {
         rt = expr_value(ND(n).b, 0);
         if (k != TY_INT)
-            cerr_node(n, "operator '%s' is not defined on '%s'", tok_names[op], type_str(lt));
+            cerr_node(n, 446, "operator '%s' is not defined on '%s'", tok_names[op], type_str(lt));
         if (!type_is_integer(rt))
-            cerr_node(ND(n).b, "shift count must be an integer, not '%s'", type_str(rt));
+            cerr_node(n, 446, "shift count must be an integer, not '%s'", type_str(rt));
         return;
     }
     expr_to(ND(n).b, lt, "compound assignment");
     if (bop == T_PLUS || bop == T_MINUS || bop == T_STAR || bop == T_SLASH) {
         if (k != TY_INT && k != TY_FLOAT)
-            cerr_node(n, "operator '%s' is not defined on '%s'", tok_names[op], type_str(lt));
+            cerr_node(n, 446, "operator '%s' is not defined on '%s'", tok_names[op], type_str(lt));
     } else if (k != TY_INT) {
-        cerr_node(n, "operator '%s' is not defined on '%s'", tok_names[op], type_str(lt));
+        cerr_node(n, 446, "operator '%s' is not defined on '%s'", tok_names[op], type_str(lt));
     }
 }
 
@@ -376,7 +376,7 @@ static void check_var(U32 n)
     if (ND(n).c) {
         expr_to(ND(n).c, t, "the initialiser");
     } else if (!zeroable(t, ND(n).b)) {
-        cerr_node(ND(n).b, "variable '%s' needs an initial value: '%s' has no zero value", nm(name), type_str(t));
+        cerr_node(ND(n).b, 330, "variable '%s' needs an initial value: '%s' has no zero value", nm(name), type_str(t));
     }
     s = sym_new(SK_VAR, name, ND(n).a, n, t);
     declare_local(s);
@@ -389,7 +389,7 @@ static U32 bind_cond(U32 c)
 {
     U32 t = expr_value(ND(c).b, 0), s;
     if (TKIND(t) != TY_OPT)
-        cerr_node(ND(c).b, "'%s := e' needs an optional value, not '%s'", nm(TOKNAME(ND(c).a)), type_str(t));
+        cerr_node(ND(c).b, 504, "'%s := e' needs an optional value, not '%s'", nm(TOKNAME(ND(c).a)), type_str(t));
     s = sym_new(SK_BIND, TOKNAME(ND(c).a), ND(c).a, c, TYPE(t)->a);
     declare_local(s);
     ANN_REF(c) = s;
@@ -401,7 +401,7 @@ static void bool_cond(U32 c, const char *what)
 {
     U32 t = expr_value(c, TID_BOOL);
     if (TKIND(type_base(t)) != TY_BOOL)
-        cerr_node(c, "the condition of '%s' must be 'bool', not '%s'", what, type_str(t));
+        cerr_node(c, 503, "the condition of '%s' must be 'bool', not '%s'", what, type_str(t));
 }
 
 static int check_if(U32 n)
@@ -425,7 +425,7 @@ static void push_loop(U32 node, U32 label_tok)
     if (label) {
         for (i = ck.fn->loop_base; i < ck.nloops; i++)
             if (ck.loops[i].label == label)
-                cerr_tok(label_tok, "label '%s' is already used by an enclosing loop", nm(label));
+                cerr_tok(label_tok, 507, "label '%s' is already used by an enclosing loop", nm(label));
     }
     if (ck.nloops == ck.caploops)
         ck.loops = (Loop *)grow_array(ck.loops, &ck.caploops, ck.nloops + 1, sizeof(Loop));
@@ -461,9 +461,9 @@ static int check_for(U32 n)
     if (hi) {
         U32 ta, tb;
         if (ref)
-            cerr_tok(t1, "'for &x' needs an array, slice or pointer to an array, not a range");
+            cerr_node(e, 522, "'for &x' needs an array, slice or pointer to an array, not a range");
         if (t2)
-            cerr_tok(t2, "a range loop has only one binding");
+            cerr_tok(t2, 523, "a range loop has only one binding");
         if (is_untyped_lit(e) && !is_untyped_lit(hi)) {
             tb = expr_value(hi, 0);
             ta = expr_value(e, tb);
@@ -472,9 +472,9 @@ static int check_for(U32 n)
             tb = expr_value(hi, ta);
         }
         if (ta != tb)
-            cerr_node(hi, "mismatched range bound types '%s' and '%s'", type_str(ta), type_str(tb));
+            cerr_node(hi, 524, "mismatched range bound types '%s' and '%s'", type_str(ta), type_str(tb));
         if (!type_is_integer(ta))
-            cerr_node(e, "range bounds must be integers, not '%s'", type_str(ta));
+            cerr_node(e, 524, "range bounds must be integers, not '%s'", type_str(ta));
         xt = ta;
         kind = RK_FOR_RANGE;
     } else {
@@ -486,7 +486,7 @@ static int check_for(U32 n)
             if (ref) {
                 Place pl;
                 if (!place_of_checked(e, &pl))
-                    cerr_node(e, "'for &x' over an array needs an array place (a variable), not a temporary value");
+                    cerr_node(e, 522, "'for &x' over an array needs an array place (a variable), not a temporary value");
                 if (pl.root && pl.local_rooted)
                     prog.syms[pl.root].flags |= SF_BOXED;
             }
@@ -497,7 +497,7 @@ static int check_for(U32 n)
             break;
         case TY_STRING:
             if (ref)
-                cerr_tok(t1, "cannot take references to the characters of a string");
+                cerr_node(e, 522, "cannot take references to the characters of a string");
             xt = TID_RUNE;
             kind = RK_FOR_STRING;
             break;
@@ -509,7 +509,7 @@ static int check_for(U32 n)
             }
             /* fall through */
         default:
-            cerr_node(e, "cannot iterate over a value of type '%s'", type_str(t));
+            cerr_node(e, 521, "cannot iterate over a value of type '%s'", type_str(t));
             return 0;
         }
         if (ref)
@@ -537,11 +537,11 @@ static void check_jump(U32 n)
     const char *what = is_break ? "break" : "continue";
     U32 label = ND(n).a ? TOKNAME(ND(n).a) : 0, i;
     if (!ck.fn)
-        cerr_node(n, "'%s' outside a loop", what);
+        cerr_node(n, 505, "'%s' outside a loop", what);
     for (i = ck.nloops; i > ck.fn->loop_base; i--) {
         Loop *l = &ck.loops[i - 1];
         if (!l->node)
-            cerr_node(n, "'%s' cannot leave a 'defer' body", what);
+            cerr_node(n, 508, "'%s' cannot leave a 'defer' body", what);
         if (!label || l->label == label) {
             if (is_break)
                 l->broken = 1;
@@ -550,8 +550,8 @@ static void check_jump(U32 n)
         }
     }
     if (label)
-        cerr_tok(ND(n).a, "there is no enclosing loop labelled '%s'", nm(label));
-    cerr_node(n, "'%s' outside a loop", what);
+        cerr_tok(ND(n).a, 506, "there is no enclosing loop labelled '%s'", nm(label));
+    cerr_node(n, 505, "'%s' outside a loop", what);
 }
 
 static int is_ok_lit(U32 e)
@@ -566,39 +566,39 @@ static void check_return(U32 n)
     U32 exprs = ND(n).a, ne = LLEN(exprs), rl = TYPE(ck.fn->type)->b, nres = LIST_LEN(rl), i;
     int has_blank = 0, last_err;
     if (ck.fn->defer_depth > 0)
-        cerr_node(n, "'return' is not allowed in a 'defer' body");
+        cerr_node(n, 510, "'return' is not allowed in a 'defer' body");
     if (nres == 0) {
         if (ne > 0)
-            cerr_node(LAT(exprs, 0), "this function has no results, so 'return' takes no values");
+            cerr_node(n, 511, "this function has no results, so 'return' takes no values");
         return;
     }
     if (ne == 0)
-        cerr_node(n, "missing return value%s (the function returns %lu value%s)", nres == 1 ? "" : "s",
+        cerr_node(n, 511, "missing return value%s (the function returns %lu value%s)", nres == 1 ? "" : "s",
                   (unsigned long)nres, nres == 1 ? "" : "s");
     if (ne == 1 && nres > 1) {
         U32 e = LAT(exprs, 0), t;
         if (ND(strip_paren(e)).kind != N_CALL)
-            cerr_node(n, "wrong number of return values (expected %lu, found 1)", (unsigned long)nres);
+            cerr_node(n, 511, "wrong number of return values (expected %lu, found 1)", (unsigned long)nres);
         t = expr(e, 0);
         if (TKIND(t) != TY_TUPLE || LIST_LEN(TYPE(t)->a) != nres)
-            cerr_node(e, "wrong number of return values (expected %lu, the call produces %lu)", (unsigned long)nres,
+            cerr_node(n, 511, "wrong number of return values (expected %lu, the call produces %lu)", (unsigned long)nres,
                       (unsigned long)(TKIND(t) == TY_TUPLE ? LIST_LEN(TYPE(t)->a) : t == TID_VOID ? 0 : 1));
         for (i = 0; i < nres; i++)
             if (LIST_AT(TYPE(t)->a, i) != LIST_AT(rl, i))
-                cerr_node(e, "the call returns '%s' but the function returns '%s'", type_str(t),
+                cerr_node(e, 512, "the call returns '%s' but the function returns '%s'", type_str(t),
                           type_str(type_tuple(&tt.lists[rl + 1], nres)));
         return;
     }
     if (ne != nres)
-        cerr_node(n, "wrong number of return values (expected %lu, found %lu)", (unsigned long)nres, (unsigned long)ne);
+        cerr_node(n, 511, "wrong number of return values (expected %lu, found %lu)", (unsigned long)nres, (unsigned long)ne);
     last_err = LIST_AT(rl, nres - 1) == TID_ERROR;
     for (i = 0; i < ne; i++) {
         U32 e = LAT(exprs, i), rt = LIST_AT(rl, i);
         if (is_blank(e)) {
             if (!last_err)
-                cerr_node(e, "'_' can only be returned when the function's last result is an 'Error'");
+                cerr_node(e, 613, "'_' can only be returned when the function's last result is an 'Error'");
             if (i == nres - 1)
-                cerr_node(e, "'_' cannot be returned in place of the 'Error' result");
+                cerr_node(e, 613, "'_' cannot be returned in place of the 'Error' result");
             ann_set(e, rt, 0);
             ANN_CONV(e) = CONV_POISON;
             has_blank = 1;
@@ -607,7 +607,7 @@ static void check_return(U32 n)
         expr_to(e, rt, "the return value");
     }
     if (has_blank && is_ok_lit(LAT(exprs, ne - 1)))
-        cerr_node(LAT(exprs, ne - 1), "a 'return' with '_' cannot return 'ok' ('_' stands for a value on the error path)");
+        cerr_node(LAT(exprs, ne - 1), 614, "a 'return' with '_' cannot return 'ok' ('_' stands for a value on the error path)");
 }
 
 static int check_defer(U32 n)
@@ -626,7 +626,7 @@ static void check_assert(U32 n)
     ck.pure = PURE_ASSERT;
     t = expr_value(ND(n).a, TID_BOOL);
     if (TKIND(type_base(t)) != TY_BOOL)
-        cerr_node(ND(n).a, "an assert condition must be 'bool', not '%s'", type_str(t));
+        cerr_node(ND(n).a, 609, "an assert condition must be 'bool', not '%s'", type_str(t));
     if (ND(n).b)
         check_format(ND(n).b, ND(n).c, (ND(n).flags & ASSERT_AUDIT) ? "audit" : "assert");
     ck.pure = PURE_NONE;
@@ -636,7 +636,7 @@ static int check_expr_stmt(U32 n)
 {
     U32 call = ND(n).a, t = expr(call, 0);
     if (has_error(t))
-        cerr_node(call, "the 'Error' result of this call is ignored (check it, or discard it with '_ = ...')");
+        cerr_node(call, 501, "the 'Error' result of this call is ignored (check it, or discard it with '_ = ...')");
     return ANN_KIND(call) == RK_CALL_BUILTIN && ANN_REF(call) == BI_PANIC;
 }
 
@@ -661,10 +661,10 @@ static int check_switch(U32 n)
                TKIND(b) == TY_ERROR) {
         kind = RK_SWITCH_VALUE;
     } else if (TKIND(b) == TY_STRING) {
-        cerr_node(subj, "'switch' on strings is not supported in v0");
+        cerr_node(n, 1, "'switch' on strings is not supported in v0");
         return 0;
     } else {
-        cerr_node(subj, "cannot switch on a value of type '%s'", type_str(t));
+        cerr_node(subj, 514, "cannot switch on a value of type '%s'", type_str(t));
         return 0;
     }
     ANN_KIND(n) = (U8)kind;
@@ -682,7 +682,7 @@ static int check_switch(U32 n)
         int term;
         if (ND(c).flags & CASE_ELSE) {
             if (has_else)
-                cerr_node(c, "a switch can have only one 'else' clause");
+                cerr_node(c, 517, "a switch can have only one 'else' clause");
             has_else = 1;
         }
         for (j = 0; j < ne; j++) {
@@ -690,19 +690,19 @@ static int check_switch(U32 n)
             if (kind == RK_SWITCH_VALUE) {
                 U32 v;
                 int saved = ck.const_ctx;
-                ck.const_ctx = 1;
+                ck.const_ctx = (int)e;
                 expr_to(e, t, "a case value");
                 ck.const_ctx = saved;
                 v = ANN_VAL(e);
                 if (!v)
                     v = ct_value(e, t);
                 if (!v || VAL_IS_TYPE(v))
-                    cerr_node(e, "a case value must be known at compile time");
+                    cerr_node(e, 486, "a case value must be known at compile time");
                 for (k = mark; k < ck.nscratch; k++) {
                     Val *p = VAL(ck.scratch[k]), *q = VAL(v);
                     if ((q->kind == VK_ERROR && p->u.r.a == q->u.r.a) ||
                         (q->kind != VK_ERROR && u64_eq(p->u.i, q->u.i)))
-                        cerr_node(e, "duplicate case value");
+                        cerr_node(e, 515, "duplicate case value");
                 }
                 push_scratch(v);
                 covered++;
@@ -711,7 +711,7 @@ static int check_switch(U32 n)
                 if (ND(ce).kind == N_CALL && LLEN(ND(ce).b) == 1 && ND(LAT(ND(ce).b, 0)).kind == N_IDENT) {
                     int saved = ck.const_ctx;
                     U32 ct;
-                    ck.const_ctx = 1;
+                    ck.const_ctx = (int)ND(ce).a;
                     ct = expr_value(ND(ce).a, 0);
                     ck.const_ctx = saved;
                     if (ct == TID_TYPE && VAL_IS_TYPE(ANN_VAL(ND(ce).a))) {
@@ -724,17 +724,17 @@ static int check_switch(U32 n)
                     ty = eval_type(e);
                 }
                 if (type_contains_type(ty))
-                    cerr_node(e, "'%s' values never occur at run time", type_str(ty));
+                    cerr_node(e, 520, "'%s' values never occur at run time", type_str(ty));
                 for (k = mark; k < ck.nscratch; k++)
                     if (ck.scratch[k] == ty)
-                        cerr_node(e, "type '%s' appears in more than one case", type_str(ty));
+                        cerr_node(e, 515, "type '%s' appears in more than one case", type_str(ty));
                 push_scratch(ty);
                 type_mark_id(ty);
                 ann_set(e, TID_TYPE, VAL_OF_TYPE(ty));
                 if (bindn) {
                     U32 s;
                     if (ne != 1)
-                        cerr_node(e, "a case with several types cannot bind a value");
+                        cerr_node(e, 520, "a case with several types cannot bind a value");
                     ann_set(ND(ce).a, TID_TYPE, VAL_OF_TYPE(ty));
                     s = sym_new(SK_BIND, TOKNAME(ND(bindn).tok), ND(bindn).tok, bindn, ty);
                     declare_local(s);
@@ -746,20 +746,20 @@ static int check_switch(U32 n)
                 U32 ce = strip_paren(e), sel = ce, bindn = 0, f, vi, name;
                 if (ND(ce).kind == N_CALL) {
                     if (LLEN(ND(ce).b) != 1 || ND(LAT(ND(ce).b, 0)).kind != N_IDENT)
-                        cerr_node(e, "a union case binding must be a single name: '.variant(name)'");
+                        cerr_node(e, 519, "a union case binding must be a single name: '.variant(name)'");
                     sel = strip_paren(ND(ce).a);
                     bindn = LAT(ND(ce).b, 0);
                 }
                 if (ND(sel).kind != N_IMPLICIT_SEL)
-                    cerr_node(e, "a union case must be '.variant' or '.variant(name)'");
+                    cerr_node(e, 519, "a union case must be '.variant' or '.variant(name)'");
                 name = TOKNAME(ND(sel).a);
                 f = find_field(b, name);
                 if (f == U32_MAX)
-                    cerr_node(sel, "'%s' has no variant named '%s'", type_str(t), nm(name));
+                    cerr_tok(ND(sel).a, 453, "'%s' has no variant named '%s'", type_str(t), nm(name));
                 vi = f - TYPE(b)->a;
                 for (k = mark; k < ck.nscratch; k++)
                     if (ck.scratch[k] == vi)
-                        cerr_node(e, "variant '%s' appears in more than one case", nm(name));
+                        cerr_node(e, 515, "variant '%s' appears in more than one case", nm(name));
                 push_scratch(vi);
                 covered++;
                 ANN_KIND(sel) = RK_VARIANT;
@@ -768,9 +768,9 @@ static int check_switch(U32 n)
                 if (bindn) {
                     U32 pt = tt.fields[f].type, s;
                     if (!pt)
-                        cerr_node(e, "variant '%s' has no payload to bind", nm(name));
+                        cerr_node(e, 519, "variant '%s' has no payload to bind", nm(name));
                     if (ne != 1)
-                        cerr_node(e, "a case with several variants cannot bind a payload");
+                        cerr_node(e, 519, "a case with several variants cannot bind a payload");
                     s = sym_new(SK_BIND, TOKNAME(ND(bindn).tok), ND(bindn).tok, bindn, pt);
                     declare_local(s);
                     ANN_REF(bindn) = s;
@@ -789,11 +789,11 @@ static int check_switch(U32 n)
     ck.nscratch = mark;
     if (!has_else) {
         if (total == 0)
-            cerr_node(n, "a switch on '%s' must have an 'else' clause", type_str(t));
+            cerr_node(n, 516, "a switch on '%s' must have an 'else' clause", type_str(t));
         if (covered < total) {
             /* name the first missing member/variant */
             if (TKIND(b) == TY_BOOL)
-                cerr_node(n, "switch on 'bool' does not cover both values (add the missing case or an 'else' clause)");
+                cerr_node(n, 516, "switch on 'bool' does not cover both values (add the missing case or an 'else' clause)");
             for (i = 0; i < total; i++) {
                 U32 f = TYPE(b)->a + i, k, found = 0;
                 for (k = 0; k < nc && !found; k++) {
@@ -812,7 +812,7 @@ static int check_switch(U32 n)
                     }
                 }
                 if (!found)
-                    cerr_node(n, "switch on '%s' does not cover %s '%s' (add the case or an 'else' clause)",
+                    cerr_node(n, 516, "switch on '%s' does not cover %s '%s' (add the case or an 'else' clause)",
                               type_str(t), TKIND(b) == TY_ENUM ? "member" : "variant", nm(tt.fields[f].name));
             }
         }
@@ -872,19 +872,19 @@ static int stmt(U32 n)
         check_assert(n);
         return 0;
     case N_PARALLEL:
-        cerr_node(n, "'parallel for' is not supported in v0");
+        cerr_node(n, 1, "'parallel for' is not supported in v0");
         return 0;
     case N_TASKS:
-        cerr_node(n, "'parallel' task blocks are not supported in v0");
+        cerr_node(n, 1, "'parallel' task blocks are not supported in v0");
         return 0;
     case N_UNCHECKED:
-        cerr_node(n, "'#unchecked' is not supported in v0");
+        cerr_node(n, 1, "'#unchecked' is not supported in v0");
         return 0;
     case N_INSERT:
-        cerr_node(n, "'#insert' is not supported in v0");
+        cerr_node(n, 1, "'#insert' is not supported in v0");
         return 0;
     default:
-        cerr_node(n, "unexpected statement");
+        cerr_node(n, 1, "unexpected statement");
         return 0;
     }
 }

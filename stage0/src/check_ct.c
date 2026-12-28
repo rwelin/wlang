@@ -146,11 +146,11 @@ void ct_need_func(U32 func, U32 node)
         return;
     }
     if (!j || (fu->flags & FN_F_DEAD))
-        cerr_node(node, "this compile-time evaluation needs a function that cannot be checked first");
+        cerr_node(node, 907, "this compile-time evaluation needs a function that cannot be checked first");
     if (j == ck.job) {
         if (fu->sym)
-            cerr_node(node, "'%s' is called at compile time while it is being checked", nm(prog.syms[fu->sym].name));
-        cerr_node(node, "a function is called at compile time while it is being checked");
+            cerr_node(node, 907, "'%s' is called at compile time while it is being checked", nm(prog.syms[fu->sym].name));
+        cerr_node(node, 907, "a function is called at compile time while it is being checked");
     }
     if (ck.jobs[j].state == JS_DONE || ck.jobs[j].state == JS_ERROR)
         silent_abort();     /* its body has errors (reported) */
@@ -175,9 +175,21 @@ U32 ct_run(U32 irf, U32 t, U32 n, const char *what)
         rep = interp_report(I, &len);
         while (len && rep[len - 1] == '\n')
             len--;
-        if (rc == 0)
-            cerr_node(n, "compile-time %.*s", (int)len, rep);
-        cerr_node(n, "%s: %.*s", what, (int)len, rep);
+        if (rc == 0) {
+            const char *kind = interp_trap_kind(I);
+            U32 site = interp_trap_site(I);
+            if (strcmp(kind, "step limit") == 0)
+                cerr_node(n, 902, "compile-time %.*s", (int)len, rep);
+            if (strcmp(kind, "out of memory") == 0)
+                cerr_node(n, 903, "compile-time %.*s", (int)len, rep);
+            if (site && strcmp(kind, "unsupported") == 0 && strstr(interp_trap_msg(I), "foreign"))
+                cerr_at(irm.sites[site].file, irm.sites[site].off, 904,
+                        "a #foreign function cannot be called at compile time:\n%.*s", (int)len, rep);
+            if (site && strncmp(interp_trap_msg(I), "type_id is not available", 24) == 0)
+                cerr_at(irm.sites[site].file, irm.sites[site].off, 905, "compile-time %.*s", (int)len, rep);
+            cerr_node(n, 901, "compile-time %.*s", (int)len, rep);
+        }
+        cerr_node(n, 906, "%s: %.*s", what, (int)len, rep);
     }
 }
 
@@ -410,14 +422,10 @@ void ct_requires_pass(void)
                         else {
                             r = 2;
                             rep = interp_report(I, &len);
-                            if (rc == 0 && !(len > 16 && memcmp(rep, "trap: step limit", 16) == 0)) {
-                                /* the clause itself traps: the runtime check would too */
-                                while (len && rep[len - 1] == '\n')
-                                    len--;
-                                diag_error(cf, cf->toks[cf->ast.nodes[pc->node].tok].off,
-                                           "evaluating a requirement of this call at compile time trapped:\n%.*s",
-                                           (int)len, rep);
-                            }
+                            /* a clause that traps or exceeds limit.ct.clause is
+                             * left to the run-time check (spec 9.5) */
+                            (void)rep;
+                            (void)len;
                         }
                         req_insert(pc->func, c, kv, n, vl, h, r);
                     }
@@ -436,7 +444,7 @@ void ct_requires_pass(void)
                         buf_puts(&b, "the function");
                     buf_putc(&b, 0);
                     ir_expr_text(gf, gf->ast.nodes[c].a, &tp, &tl);
-                    diag_error(cf, cf->toks[ast_first_tok(&cf->ast, pc->node)].off,
+                    diag_error(cf, cf->toks[ast_first_tok(&cf->ast, pc->node)].off, 608,
                                "this call to '%s' violates its requirement '%.*s' (spec 9.5: the arguments are known at compile time)",
                                b.p, (int)tl, tp);
                     buf_free(&b);

@@ -29,7 +29,7 @@ const char *const node_kind_names[] = {
     "block", "if", "bind", "while", "for", "parallel", "reduce",
     "tasks", "worker",
     "switch", "case", "return", "break", "continue", "defer",
-    "unsafe", "unchecked", "insert", "assert", "expr",
+    "unsafe", "unchecked", "insert", "zone", "count", "assert", "expr",
     "define", "assign", "op-assign", "const", "var",
     "test", "file"
 };
@@ -146,6 +146,11 @@ static const char *collect(Dumper *d, const Item *it)
         return unary_name(n->op);
     case N_IMPORT: case N_ERROR_DECL:
         add(d, IT_STR, n->a, 0);
+        return node_kind_names[n->kind];
+    case N_ZONE: case N_COUNTER:
+        add(d, IT_NODE, n->a, 0);
+        if (n->b)
+            add(d, IT_NODE, n->b, 0);
         return node_kind_names[n->kind];
     case N_ARRAY_TYPE: case N_INDEX:
         add(d, IT_NODE, n->a, 0);

@@ -1,9 +1,9 @@
-requires_const.w:11:9: error: this call to 'print' violates its requirement 'placeholders(format) == len(args)' (spec 9.5: the arguments are known at compile time)
+requires_const.w:11:9: error[E0608]: this call to 'print' violates its requirement 'placeholders(format) == len(args)' (spec 9.5: the arguments are known at compile time)
         _ = fmt.print(sys.stdout, "% and %\n", 1)
             ^
-requires_const.w:13:16: error: this call to 'std/mem.make(i64)' violates its requirement 'n >= 0' (spec 9.5: the arguments are known at compile time)
+requires_const.w:13:16: error[E0608]: this call to 'std/mem.make(i64)' violates its requirement 'n >= 0' (spec 9.5: the arguments are known at compile time)
         xs, err := mem.make(int, sys.alloc, -4)
                    ^
-requires_const.w:16:12: error: this call to 'pct' violates its requirement 'x >= 0 && x <= 100' (spec 9.5: the arguments are known at compile time)
+requires_const.w:16:12: error[E0608]: this call to 'pct' violates its requirement 'x >= 0 && x <= 100' (spec 9.5: the arguments are known at compile time)
         return pct(101) + pct(k)
                ^

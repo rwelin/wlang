@@ -79,92 +79,92 @@ types
 === cerr decl_overflow_add
 A : u8 : 200 + 100
 ---
-a.w:1:10: error: constant expression overflows 'u8'
+a.w:1:10: error[E0441]: constant expression overflows 'u8'
 
 === cerr decl_overflow_mul
 A :: 9223372036854775807 * 2
 ---
-a.w:1:6: error: constant expression overflows 'i64'
+a.w:1:6: error[E0441]: constant expression overflows 'i64'
 
 === cerr decl_overflow_neg
 A : i8 : -(-128)
 ---
-a.w:1:10: error: negative value does not fit in 'i8'
+a.w:1:10: error[E0440]: negative value does not fit in 'i8'
 
 === cerr decl_div_zero
 A :: 1 / 0
 ---
-a.w:1:6: error: division by zero in a constant expression
+a.w:1:6: error[E0441]: division by zero in a constant expression
 
 === cerr decl_shift_range
 A : u8 : 1 << 8
 ---
-a.w:1:10: error: shift count out of range for 'u8' in a constant expression
+a.w:1:10: error[E0441]: shift count out of range for 'u8' in a constant expression
 
 === cerr decl_literal_too_big
 A : i8 : 200
 ---
-a.w:1:10: error: integer literal 200 does not fit in 'i8'
+a.w:1:10: error[E0440]: integer literal 200 does not fit in 'i8'
 
 === cerr decl_negative_unsigned
 A : u32 : -1
 ---
-a.w:1:11: error: negative value does not fit in 'u32'
+a.w:1:11: error[E0440]: negative value does not fit in 'u32'
 
 === cerr decl_cast_out_of_range
 A :: cast(u8, 256)
 ---
-a.w:1:15: error: constant value 256 does not fit in 'u8'
+a.w:1:6: error[E0443]: 256 does not fit in u8
 
 === cerr decl_float_to_int_literal
 A : int : 1.5
 ---
-a.w:1:11: error: cannot use a value of type 'f64' as 'i64' in the constant initialiser
+a.w:1:11: error[E0450]: cannot use a value of type 'f64' as 'i64' in the constant initialiser
 
 === cerr decl_self_reference
 A :: A + 1
 ---
-a.w:1:6: error: the value of 'A' depends on itself
+a.w:1:1: error[E0309]: the value of 'A' depends on itself
 
 === cerr decl_cycle
 A :: B + 1
 B :: C + 1
 C :: A + 1
 ---
-a.w:1:1: error: cycle in the definitions of constants or types: 'A' -> 'B' -> 'C' -> 'A'
+a.w:1:1: error[E0309]: cycle in the definitions of constants or types: 'A' -> 'B' -> 'C' -> 'A'
 
 === cerr decl_type_cycle_array_len
 T :: [len(x)]int
 x :: T.{}
 ---
-a.w:1:1: error: cycle in the definitions of constants or types: 'T' -> 'x' -> 'T'
+a.w:1:1: error[E0309]: cycle in the definitions of constants or types: 'T' -> 'x' -> 'T'
 
 === cerr decl_duplicate
 A :: 1
 A :: 2
 ---
-a.w:2:1: error: 'A' is already declared in this module (at a.w:1:1)
+a.w:2:1: error[E0302]: 'A' is already declared in this module (at a.w:1:1)
 
 === cerr decl_universe_name
 int :: i32
 ---
-a.w:1:1: error: 'int' is a predeclared name and cannot be declared at module scope
+a.w:1:1: error[E0303]: 'int' is a predeclared name and cannot be declared at module scope
 
 === cerr decl_universe_name_ok
 ok :: 3
 ---
-a.w:1:1: error: 'ok' is a predeclared name and cannot be declared at module scope
+a.w:1:1: error[E0303]: 'ok' is a predeclared name and cannot be declared at module scope
 
 === cerr decl_const_pointer_type
 S :: struct { p: ?*int }
 X :: S.{}
 ---
-a.w:2:6: error: constant 'X' cannot have type 'main.S' (constants cannot contain pointers, slices, 'any' or 'rawptr')
+a.w:2:1: error[E0327]: constant 'X' cannot have type 'main.S' (constants cannot contain pointers, slices, 'any' or 'rawptr')
 
 === cerr decl_const_slice
 X : []u8 : .{}
 ---
-a.w:1:12: error: constant 'X' cannot have type '[]u8' (constants cannot contain pointers, slices, 'any' or 'rawptr')
+a.w:1:1: error[E0327]: constant 'X' cannot have type '[]u8' (constants cannot contain pointers, slices, 'any' or 'rawptr')
 
 === check decl_const_string_ok
 X :: "hello"
@@ -178,34 +178,35 @@ f :: fn() -> int { return 1 }
 X :: f()
 ---
 
+
 === cerr decl_error_empty
 E :: error ""
 ---
-a.w:1:6: error: an error message cannot be empty
+a.w:1:12: error[E0326]: an error message cannot be empty
 
 === cerr decl_error_typed
 E : Error : error "x"
 ---
-a.w:1:5: error: an error declaration cannot have a type annotation
+a.w:1:13: error[E0325]: an error declaration cannot have a type annotation
 
 === cerr decl_error_in_expr
 E :: (error "x")
 ---
-a.w:1:6: error: 'error "..."' must be the entire value of the declaration
+a.w:1:7: error[E0325]: 'error "..."' must be the entire value of the declaration
 
 === cerr decl_error_local
 f :: fn() {
     E :: error "x"
 }
 ---
-a.w:2:10: error: error declarations are only allowed at module scope
+a.w:2:10: error[E0325]: error declarations are only allowed at module scope
 
 === cerr decl_import_local
 f :: fn() {
     io :: import "std/io"
 }
 ---
-a.w:2:11: error: imports are only allowed at module scope
+a.w:2:11: error[E0316]: imports are only allowed at module scope
 
 === types decl_errors_numbered
 B :: error "second"
@@ -226,18 +227,18 @@ A :: undefined_a
 B :: 1
 C :: undefined_c
 ---
-a.w:1:6: error: undefined name 'undefined_a'
-a.w:3:6: error: undefined name 'undefined_c'
+a.w:1:6: error[E0301]: undefined name 'undefined_a'
+a.w:3:6: error[E0301]: undefined name 'undefined_c'
 
 === cerr decl_type_annotation_mismatch
 A : string : 3
 ---
-a.w:1:14: error: cannot use a value of type 'i64' as 'string' in the constant initialiser
+a.w:1:14: error[E0450]: cannot use a value of type 'i64' as 'string' in the constant initialiser
 
 === cerr decl_fn_type_mismatch
 f : fn(x: int) -> int : fn(x: int) -> bool { return true }
 ---
-a.w:1:25: error: cannot use a function of type 'fn(i64) -> bool' as 'fn(i64) -> i64'
+a.w:1:25: error[E0450]: cannot use a function of type 'fn(i64) -> bool' as 'fn(i64) -> i64'
 
 === types decl_typed_fn
 f : fn(x: int) -> int : fn(y: int) -> int { return y }
@@ -249,72 +250,72 @@ types
 === cerr decl_insert_not_supported
 #insert "x :: 1"
 ---
-a.w:1:1: error: '#insert' is not supported in v0
+a.w:1:1: error[E0001]: '#insert' is not supported in v0
 
 === cerr decl_enum_dup_value
 E :: enum { a = 1; b = 1 }
 ---
-a.w:1:20: error: enum member 'b' has the same value as 'a'
+a.w:1:20: error[E0417]: enum member 'b' has the same value as 'a'
 
 === cerr decl_enum_overflow
 E :: enum u8 { a = 255; b }
 ---
-a.w:1:25: error: the value of enum member 'b' (previous + 1) does not fit in 'u8'
+a.w:1:25: error[E0416]: the value of enum member 'b' (previous + 1) does not fit in 'u8'
 
 === cerr decl_enum_backing
 E :: enum f32 { a }
 ---
-a.w:1:11: error: the backing type of an enum must be an integer type, not 'f32'
+a.w:1:11: error[E0414]: the backing type of an enum must be an integer type, not 'f32'
 
 === cerr decl_struct_dup_field
 S :: struct { a: int; a: u8 }
 ---
-a.w:1:23: error: duplicate field name 'a'
+a.w:1:23: error[E0410]: duplicate field name 'a'
 
 === cerr decl_union_dup_variant
 U :: union { a; a: int }
 ---
-a.w:1:17: error: duplicate variant name 'a'
+a.w:1:17: error[E0412]: duplicate variant name 'a'
 
 === cerr decl_array_negative
 T :: [-1]int
 ---
-a.w:1:7: error: array length cannot be negative
+a.w:1:7: error[E0408]: array length cannot be negative
 
 === cerr decl_array_not_const
 f :: fn(n: int) {
     x : [n]int
 }
 ---
-a.w:2:10: error: 'n' is a parameter, not a compile-time constant
+a.w:2:10: error[E0486]: 'n' is a parameter, not a compile-time constant
 
 === cerr decl_array_infer_in_type
 T :: [_]int
 ---
-a.w:1:6: error: '[_]' is only allowed as the type of a composite literal
+a.w:1:6: error[E0405]: '[_]' is only allowed as the type of a composite literal
 
 === cerr decl_value_as_type
 X :: 3
 v :: fn(x: X) {}
 ---
-a.w:2:12: error: expected a type, found a value of type 'i64'
+a.w:2:12: error[E0401]: expected a type, found a value of type 'i64'
 
 === cerr decl_type_as_value
 f :: fn() -> int { return int }
 ---
-a.w:1:27: error: cannot use a value of type 'type' as 'i64' in the return value
+a.w:1:27: error[E0450]: cannot use a value of type 'type' as 'i64' in the return value
 
 === cerr decl_used_before_complete
 S :: struct { a: [size_of(S)]u8 }
 ---
-a.w:1:27: error: type 'main.S' is used before its definition is complete
+a.w:1:1: error[E0309]: type 'main.S' is used before its definition is complete
 
 === cerr decl_local_const_self
 f :: fn() {
     X :: X + 1
 }
 ---
-a.w:2:10: error: the value of 'X' depends on itself
+a.w:2:5: error[E0309]: the value of 'X' depends on itself
 
 === check decl_local_fn_recursion
 f :: fn() -> int {
@@ -334,7 +335,7 @@ f :: fn() -> int {
     return g()
 }
 ---
-a.w:3:31: error: 'x' is a variable of an enclosing function; function literals cannot capture runtime values
+a.w:3:31: error[E0323]: 'x' is a variable of an enclosing function; function literals cannot capture runtime values
 
 === check decl_local_fn_uses_const
 f :: fn() -> int {

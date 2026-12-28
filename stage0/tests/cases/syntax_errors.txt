@@ -4,228 +4,228 @@ Expected: the first diagnostic line.
 === err module_variable
 x : int = 1
 ---
-1:1: error: module-level variables are not allowed (declare a constant with '::' or 'x : T : value')
+1:1: error[E0221]: module-level variables are not allowed (declare a constant with '::' or 'x : T : value')
 
 === err module_variable_no_init
 x : int
 ---
-1:1: error: module-level variables are not allowed (declare a constant with '::' or 'x : T : value')
+1:1: error[E0221]: module-level variables are not allowed (declare a constant with '::' or 'x : T : value')
 
 === err top_level_assignment
 x = 1
 ---
-1:3: error: expected '::' or ':' after declaration name, found '='
+1:3: error[E0201]: expected '::' or ':' after declaration name, found '='
 
 === err top_level_expression
 f()
 ---
-1:2: error: expected '::' or ':' after declaration name, found '('
+1:2: error[E0201]: expected '::' or ':' after declaration name, found '('
 
 === err pub_test
 pub test "x" {}
 ---
-1:5: error: expected declaration name after 'pub', found keyword 'test'
+1:5: error[E0201]: expected declaration name after 'pub', found keyword 'test'
 
 === err pub_number
 pub 1 :: 2
 ---
-1:5: error: expected declaration name after 'pub', found integer literal
+1:5: error[E0201]: expected declaration name after 'pub', found integer literal
 
 === err number_declaration
 1 :: 2
 ---
-1:1: error: expected declaration, found integer literal
+1:1: error[E0201]: expected declaration, found integer literal
 
 === err missing_semicolon_top
 x :: 1 y :: 2
 ---
-1:8: error: expected ';' or newline after declaration, found identifier 'y'
+1:8: error[E0201]: expected ';' or newline after declaration, found identifier 'y'
 
 === err top_level_fn
 fn() {}
 ---
-1:1: error: expected declaration, found keyword 'fn'
+1:1: error[E0201]: expected declaration, found keyword 'fn'
 
 === err operator_on_next_line
 x :: 1
     + 2
 ---
-2:5: error: expected declaration, found '+'
+2:5: error[E0201]: expected declaration, found '+'
 
 === err expr_stmt_not_call
 main :: fn() {
     x
 }
 ---
-2:5: error: expression is not a statement (only a call can be used as a statement)
+2:5: error[E0210]: expression is not a statement (only a call can be used as a statement)
 
 === err expr_stmt_binary
 main :: fn() {
     x + 1
 }
 ---
-2:5: error: expression is not a statement (only a call can be used as a statement)
+2:5: error[E0210]: expression is not a statement (only a call can be used as a statement)
 
 === err expr_stmt_paren_call
 main :: fn() {
     (f())
 }
 ---
-2:5: error: expression is not a statement (only a call can be used as a statement)
+2:5: error[E0210]: expression is not a statement (only a call can be used as a statement)
 
 === err expr_list_stmt
 main :: fn() {
     f(), g()
 }
 ---
-2:5: error: an expression list is not a statement
+2:5: error[E0210]: an expression list is not a statement
 
 === err two_expressions
 main :: fn() {
     x y
 }
 ---
-2:7: error: expected ';' or newline after expression, found identifier 'y'
+2:5: error[E0210]: expression is not a statement (only a call can be used as a statement)
 
 === err define_non_ident
 main :: fn() {
     a.b := 1
 }
 ---
-2:5: error: left side of ':=' must be identifiers
+2:5: error[E0211]: left side of ':=' must be identifiers
 
 === err define_call
 main :: fn() {
     x, f() := 1, 2
 }
 ---
-2:8: error: left side of ':=' must be identifiers
+2:8: error[E0211]: left side of ':=' must be identifiers
 
 === err op_assign_two
 main :: fn() {
     a, b += 1
 }
 ---
-2:10: error: compound assignment takes exactly one operand on the left
+2:8: error[E0212]: compound assignment takes exactly one operand on the left
 
 === err op_assign_list_rhs
 main :: fn() {
     a += 1, 2
 }
 ---
-2:11: error: expected ';' or newline after statement, found ','
+2:11: error[E0201]: expected ';' or newline after statement, found ','
 
 === err const_two_names
 main :: fn() {
     a, b :: 1
 }
 ---
-2:8: error: constant declaration takes exactly one identifier on the left
+2:8: error[E0212]: constant declaration takes exactly one identifier on the left
 
 === err const_non_ident
 main :: fn() {
     a.b :: 1
 }
 ---
-2:5: error: constant declaration needs an identifier on the left
+2:5: error[E0213]: constant declaration needs an identifier on the left
 
 === err var_non_ident
 main :: fn() {
     p.x : int = 1
 }
 ---
-2:5: error: declaration needs an identifier on the left
+2:5: error[E0213]: declaration needs an identifier on the left
 
 === err var_two_names
 main :: fn() {
     a, b : int
 }
 ---
-2:8: error: declaration takes exactly one identifier on the left
+2:8: error[E0212]: declaration takes exactly one identifier on the left
 
 === err label_non_ident
 main :: fn() {
     a.b: for x in xs {}
 }
 ---
-2:5: error: loop label needs an identifier on the left
+2:5: error[E0213]: loop label needs an identifier on the left
 
 === err label_number
 main :: fn() {
     1: while true {}
 }
 ---
-2:5: error: loop label needs an identifier on the left
+2:5: error[E0213]: loop label needs an identifier on the left
 
 === err cond_bind_non_ident
 main :: fn() {
     if a.b := f() {}
 }
 ---
-2:8: error: left side of ':=' in a condition must be an identifier
+2:8: error[E0214]: left side of ':=' in a condition must be an identifier
 
 === err while_bind_non_ident
 main :: fn() {
     while f() := g() {}
 }
 ---
-2:11: error: left side of ':=' in a condition must be an identifier
+2:11: error[E0214]: left side of ':=' in a condition must be an identifier
 
 === err chained_comparison
 x :: a < b < c
 ---
-1:12: error: comparison operators cannot be chained; use parentheses or '&&'
+1:12: error[E0201]: comparison operators cannot be chained; use parentheses or '&&'
 
 === err chained_equality
 x :: a == b == c
 ---
-1:13: error: comparison operators cannot be chained; use parentheses or '&&'
+1:13: error[E0201]: comparison operators cannot be chained; use parentheses or '&&'
 
 === err chained_mixed
 x :: a < b + c > d
 ---
-1:16: error: comparison operators cannot be chained; use parentheses or '&&'
+1:16: error[E0201]: comparison operators cannot be chained; use parentheses or '&&'
 
 === err results_mixed_named
 f :: fn() -> (a: int, Error) {}
 ---
-1:23: error: either all results must be named or none
+1:23: error[E0218]: either all results must be named or none
 
 === err results_mixed_unnamed_first
 f :: fn() -> (int, err: Error) {}
 ---
-1:20: error: either all results must be named or none
+1:20: error[E0218]: either all results must be named or none
 
 === err result_name_not_ident
 f :: fn() -> (a.b: int) {}
 ---
-1:15: error: result name must be an identifier
+1:15: error[E0219]: result name must be an identifier
 
 === err empty_result_list
 f :: fn() -> () {}
 ---
-1:15: error: expected type, found ')'
+1:15: error[E0201]: expected type, found ')'
 
 === err contracts_without_body
 f :: fn(x: int) requires x > 0
 g :: 1
 ---
-1:6: error: function with contracts must have a body
+1:6: error[E0220]: function with contracts must have a body
 
 === err unnamed_parameter
 F :: fn(int) -> bool
 ---
-1:12: error: expected ':' after parameter name, found ')'
+1:12: error[E0201]: expected ':' after parameter name, found ')'
 
 === err parameter_missing_colon
 f :: fn(x int) {}
 ---
-1:11: error: expected ':' after parameter name, found identifier 'int'
+1:11: error[E0201]: expected ':' after parameter name, found identifier 'int'
 
 === err literal_field_not_ident
 x :: T.{ a.b = 1 }
 ---
-1:10: error: field name in a composite literal must be an identifier
+1:10: error[E0217]: field name in a composite literal must be an identifier
 
 === err missing_trailing_comma_call
 x :: f(
@@ -233,7 +233,7 @@ x :: f(
     b
 )
 ---
-3:6: error: expected ',' or ')' in argument list, found newline (if the list continues on the next line, end this line with a comma)
+3:6: error[E0201]: expected ',' or ')' in argument list, found newline (if the list continues on the next line, end this line with a comma)
 
 === err missing_trailing_comma_literal
 x :: T.{
@@ -241,7 +241,7 @@ x :: T.{
     b = 2
 }
 ---
-3:10: error: expected ',' or '}' in composite literal, found newline (if the list continues on the next line, end this line with a comma)
+3:10: error[E0201]: expected ',' or '}' in composite literal, found newline (if the list continues on the next line, end this line with a comma)
 
 === err missing_trailing_comma_params
 f :: fn(
@@ -249,7 +249,7 @@ f :: fn(
     b: int
 ) {}
 ---
-3:11: error: expected ',' or ')' in parameter list, found newline (if the list continues on the next line, end this line with a comma)
+3:11: error[E0201]: expected ',' or ')' in parameter list, found newline (if the list continues on the next line, end this line with a comma)
 
 === err else_on_next_line
 main :: fn() {
@@ -259,320 +259,320 @@ main :: fn() {
     }
 }
 ---
-4:5: error: expected statement, found keyword 'else'
+4:5: error[E0201]: expected statement, found keyword 'else'
 
 === err else_without_block
 main :: fn() {
     if x {} else x
 }
 ---
-2:18: error: expected 'if' or '{' after 'else', found identifier 'x'
+2:18: error[E0201]: expected 'if' or '{' after 'else', found identifier 'x'
 
 === err if_without_block
 main :: fn() {
     if x f()
 }
 ---
-2:10: error: expected '{', found identifier 'f'
+2:10: error[E0201]: expected '{', found identifier 'f'
 
 === err switch_statement_before_case
 main :: fn() {
     switch x { f() }
 }
 ---
-2:16: error: expected 'case', 'else' or '}' in switch, found identifier 'f'
+2:16: error[E0201]: expected 'case', 'else' or '}' in switch, found identifier 'f'
 
 === err case_missing_colon
 main :: fn() {
     switch x { case 1 f() }
 }
 ---
-2:23: error: expected ':' after case, found identifier 'f'
+2:23: error[E0201]: expected ':' after case, found identifier 'f'
 
 === err else_after_if_in_case_clause
 main :: fn() {
     switch x { case 1: if a {} else: g() }
 }
 ---
-2:36: error: expected 'if' or '{' after 'else', found ':'
+2:36: error[E0201]: expected 'if' or '{' after 'else', found ':'
 
 === err reduce_bad_operator
 main :: fn() {
     parallel(p) for i in 0..n reduce(-) x {}
 }
 ---
-2:38: error: expected reduction operator (+ * & | ^ min max), found '-'
+2:38: error[E0201]: expected reduction operator (+ * & | ^ min max), found '-'
 
 === err reduce_bad_name
 main :: fn() {
     parallel(p) for i in 0..n reduce(sum) x {}
 }
 ---
-2:38: error: reduction operator must be one of + * & | ^ min max
+2:38: error[E0216]: reduction operator must be one of + * & | ^ min max
 
 === err parallel_without_for
 main :: fn() {
     parallel(p) while true {}
 }
 ---
-2:17: error: expected 'for', 'worker' or '{' after 'parallel(...)', found keyword 'while'
+2:17: error[E0201]: expected 'for', 'worker' or '{' after 'parallel(...)', found keyword 'while'
 
 === err parallel_label_on_tasks
 main :: fn() {
     l: parallel(p) { f() }
 }
 ---
-2:5: error: a label is only allowed on a parallel loop ('parallel(...) for ...'), not on a task block
+2:5: error[E0215]: a label is only allowed on a parallel loop ('parallel(...) for ...'), not on a task block
 
 === err parallel_label_on_tasks_worker
 main :: fn() {
     l: parallel(p) worker(w, s) { f() }
 }
 ---
-2:5: error: a label is only allowed on a parallel loop ('parallel(...) for ...'), not on a task block
+2:5: error[E0215]: a label is only allowed on a parallel loop ('parallel(...) for ...'), not on a task block
 
 === err worker_missing_comma
 main :: fn() {
     parallel(p) for i in 0..n worker(w s) {}
 }
 ---
-2:40: error: expected ',' after the worker context name, found identifier 's'
+2:40: error[E0201]: expected ',' after the worker context name, found identifier 's'
 
 === err worker_missing_name
 main :: fn() {
     parallel(p) worker(1, s) {}
 }
 ---
-2:24: error: expected worker context name, found integer literal
+2:24: error[E0201]: expected worker context name, found integer literal
 
 === err worker_after_block_start
 main :: fn() {
     parallel(p) for i in 0..n worker(w, s) reduce(+) t {}
 }
 ---
-2:44: error: expected '{', found keyword 'reduce'
+2:44: error[E0201]: expected '{', found keyword 'reduce'
 
 === err worker_is_keyword
 main :: fn() {
     worker := 1
 }
 ---
-2:5: error: expected statement, found keyword 'worker'
+2:5: error[E0201]: expected statement, found keyword 'worker'
 
 === err for_missing_in
 main :: fn() {
     for x xs {}
 }
 ---
-2:11: error: expected 'in', found identifier 'xs'
+2:11: error[E0201]: expected 'in', found identifier 'xs'
 
 === err for_number_variable
 main :: fn() {
     for 1 in xs {}
 }
 ---
-2:9: error: expected loop variable name, found integer literal
+2:9: error[E0201]: expected loop variable name, found integer literal
 
 === err for_without_block
 main :: fn() {
     for x in xs f(x)
 }
 ---
-2:17: error: expected '{', found identifier 'f'
+2:17: error[E0201]: expected '{', found identifier 'f'
 
 === err unsafe_fn_statement
 main :: fn() {
     unsafe fn() {}()
 }
 ---
-2:12: error: expected '{' after 'unsafe' (an 'unsafe fn' expression cannot start a statement), found keyword 'fn'
+2:12: error[E0201]: expected '{' after 'unsafe' (an 'unsafe fn' expression cannot start a statement), found keyword 'fn'
 
 === err unchecked_without_block
 main :: fn() {
     #unchecked f()
 }
 ---
-2:16: error: expected '{' after '#unchecked', found identifier 'f'
+2:16: error[E0201]: expected '{' after '#unchecked', found identifier 'f'
 
 === err assert_message_not_string
 main :: fn() {
     assert(x, y)
 }
 ---
-2:15: error: expected message string literal, found identifier 'y'
+2:15: error[E0201]: expected message string literal, found identifier 'y'
 
 === err assert_without_parens
 main :: fn() {
     assert x
 }
 ---
-2:12: error: expected '(' after 'assert', found identifier 'x'
+2:12: error[E0201]: expected '(' after 'assert', found identifier 'x'
 
 === err assert_two_conditions_missing_paren
 main :: fn() {
     assert(x, "m", a b)
 }
 ---
-2:22: error: expected ',' or ')', found identifier 'b'
+2:22: error[E0201]: expected ',' or ')', found identifier 'b'
 
 === err break_number
 main :: fn() {
     while true { break 1 }
 }
 ---
-2:24: error: expected ';' or newline after statement, found integer literal
+2:24: error[E0201]: expected ';' or newline after statement, found integer literal
 
 === err unclosed_block
 main :: fn() {
     f()
 ---
-3:1: error: expected '}', found end of file
+3:1: error[E0201]: expected '}', found end of file
 
 === err unclosed_paren
 x :: g(1
 ---
-1:9: error: expected ',' or ')' in argument list, found newline (if the list continues on the next line, end this line with a comma)
+1:9: error[E0201]: expected ',' or ')' in argument list, found newline (if the list continues on the next line, end this line with a comma)
 
 === err unclosed_index
 x :: a[1
 ---
-1:9: error: expected ']', found newline
+1:9: error[E0201]: expected ']', found newline
 
 === err select_number
 x :: a.1
 ---
-1:8: error: expected field name after '.', found integer literal
+1:8: error[E0201]: expected field name after '.', found integer literal
 
 === err lone_dot
 x :: .
 ---
-2:1: error: expected identifier after '.', found end of file
+2:1: error[E0201]: expected identifier after '.', found end of file
 
 === err import_without_string
 x :: import foo
 ---
-1:13: error: expected module path string after 'import', found identifier 'foo'
+1:13: error[E0201]: expected module path string after 'import', found identifier 'foo'
 
 === err error_without_string
 x :: error 1
 ---
-1:12: error: expected message string after 'error', found integer literal
+1:12: error[E0201]: expected message string after 'error', found integer literal
 
 === err struct_field_missing_colon
 S :: struct { a int }
 ---
-1:17: error: expected ':' after field name, found identifier 'int'
+1:17: error[E0201]: expected ':' after field name, found identifier 'int'
 
 === err struct_comma_separated
 S :: struct { a: int, b: int }
 ---
-1:21: error: expected ';', newline or '}' after field, found ','
+1:21: error[E0201]: expected ';', newline or '}' after field, found ','
 
 === err enum_comma_separated
 E :: enum { A, B }
 ---
-1:14: error: expected ';', newline or '}' after enum member, found ','
+1:14: error[E0201]: expected ';', newline or '}' after enum member, found ','
 
 === err union_missing_separator
 U :: union { a: int b: int }
 ---
-1:21: error: expected ';', newline or '}' after union variant, found identifier 'b'
+1:21: error[E0201]: expected ';', newline or '}' after union variant, found identifier 'b'
 
 === err array_missing_bracket
 x :: [3 int
 ---
-1:9: error: expected ']' after array length, found identifier 'int'
+1:9: error[E0201]: expected ']' after array length, found identifier 'int'
 
 === err star_alone
 x :: *
 ---
-2:1: error: expected expression, found end of file
+2:1: error[E0201]: expected expression, found end of file
 
 === err fn_eof
 x :: fn(
 ---
-2:1: error: expected parameter name, found end of file
+2:1: error[E0201]: expected parameter name, found end of file
 
 === err unsafe_not_fn
 x :: unsafe 1
 ---
-1:13: error: expected 'fn' after 'unsafe' in an expression, found integer literal
+1:13: error[E0201]: expected 'fn' after 'unsafe' in an expression, found integer literal
 
 === err pub_insert
 pub #insert f()
 ---
-1:5: error: expected declaration name after 'pub', found '#insert'
+1:5: error[E0201]: expected declaration name after 'pub', found '#insert'
 
 === err test_without_name
 test foo {}
 ---
-1:6: error: expected test name string after 'test', found identifier 'foo'
+1:6: error[E0201]: expected test name string after 'test', found identifier 'foo'
 
 === err test_two_params
 test "x" (a: int, b: int) {}
 ---
-1:17: error: expected ')' after test parameter, found ','
+1:17: error[E0201]: expected ')' after test parameter, found ','
 
 === err test_without_block
 test "x"
 ---
-1:9: error: expected '{', found newline
+1:9: error[E0201]: expected '{', found newline
 
 === err eof_after_operator nonl
 x :: 1 +
 ---
-1:9: error: expected expression, found end of file
+1:9: error[E0201]: expected expression, found end of file
 
 === err missing_expression
 main :: fn() {
     x := }
 ---
-2:10: error: expected expression, found '}'
+2:10: error[E0201]: expected expression, found '}'
 
 === err statement_starts_with_operator
 main :: fn() {
     := 1
 }
 ---
-2:5: error: expected statement, found ':='
+2:5: error[E0201]: expected statement, found ':='
 
 === err case_outside_switch
 main :: fn() {
     case 1:
 }
 ---
-2:5: error: expected statement, found keyword 'case'
+2:5: error[E0201]: expected statement, found keyword 'case'
 
 === err keyword_as_name
 fn :: 1
 ---
-1:1: error: expected declaration, found keyword 'fn'
+1:1: error[E0201]: expected declaration, found keyword 'fn'
 
 === err keyword_as_field_name
 x :: a.if
 ---
-1:8: error: expected field name after '.', found keyword 'if'
+1:8: error[E0201]: expected field name after '.', found keyword 'if'
 
 === err double_pub
 pub pub x :: 1
 ---
-1:5: error: expected declaration name after 'pub', found keyword 'pub'
+1:5: error[E0201]: expected declaration name after 'pub', found keyword 'pub'
 
 === err local_pub
 main :: fn() {
     pub x :: 1
 }
 ---
-2:5: error: expected statement, found keyword 'pub'
+2:5: error[E0201]: expected statement, found keyword 'pub'
 
 === err test_in_function
 main :: fn() {
     test "x" {}
 }
 ---
-2:5: error: expected statement, found keyword 'test'
+2:5: error[E0201]: expected statement, found keyword 'test'
 
 === err in_outside_for
 x :: a in b
 ---
-1:8: error: expected ';' or newline after declaration, found keyword 'in'
+1:8: error[E0201]: expected ';' or newline after declaration, found keyword 'in'

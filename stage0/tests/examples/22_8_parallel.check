@@ -1,16 +1,16 @@
-tests/examples/22_8_parallel.w:8:5: error: 'parallel for' is not supported in v0
+22_8_parallel.w:8:5: error[E0001]: 'parallel for' is not supported in v0
         parallel(pool) for i in 0..len(a) reduce(+) total {
         ^
-tests/examples/22_8_parallel.w:17:5: error: 'parallel for' is not supported in v0
+22_8_parallel.w:17:5: error[E0001]: 'parallel for' is not supported in v0
         parallel(pool) for i in 0..len(xs) {
         ^
-tests/examples/22_8_parallel.w:22:36: error: undefined name 'Tree'
+22_8_parallel.w:22:36: error[E0301]: undefined name 'Tree'
     pub Parsed :: struct { pub tree: ?*Tree; pub err: Error }
                                        ^
-tests/examples/22_8_parallel.w:26:58: error: module 'std/thread' has no declaration named 'Scratch'
+22_8_parallel.w:26:58: error[E0312]: module 'std/thread' has no declaration named 'Scratch'
     pub parse_all :: fn(pool: *thread.Pool, scratch: *thread.Scratch, texts: []string, out: []Parsed)
                                                              ^
-tests/examples/22_8_parallel.w:44:5: error: 'parallel' task blocks are not supported in v0
+22_8_parallel.w:44:5: error[E0001]: 'parallel' task blocks are not supported in v0
         parallel(pool) {
         ^
 exit 1

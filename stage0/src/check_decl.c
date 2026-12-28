@@ -39,7 +39,7 @@ static void const_value(U32 sym, U32 tnode, U32 v, U32 *type, U32 *val)
 {
     U32 t, x;
     int saved = ck.const_ctx;
-    ck.const_ctx = 1;
+    ck.const_ctx = (int)v;
     if (tnode) {
         U32 want = eval_type(tnode);
         t = expr_value(v, want);
@@ -54,11 +54,11 @@ static void const_value(U32 sym, U32 tnode, U32 v, U32 *type, U32 *val)
     }
     ck.const_ctx = saved;
     if (t == TID_VOID)
-        cerr_node(v, "the initialiser of constant '%s' does not produce a value", nm(prog.syms[sym].name));
+        cerr_node(v, 463, "the initialiser of constant '%s' does not produce a value", nm(prog.syms[sym].name));
     if (t != TID_TYPE)
         require_complete(type_base(t), v);
     if (const_type_bad(t, 0))
-        cerr_node(v, "constant '%s' cannot have type '%s' (constants cannot contain pointers, slices, 'any' or 'rawptr')",
+        cerr_tok(prog.syms[sym].tok, 327, "constant '%s' cannot have type '%s' (constants cannot contain pointers, slices, 'any' or 'rawptr')",
                   nm(prog.syms[sym].name), type_str(t));
     if (!x)
         x = ct_value(v, t);
@@ -74,11 +74,11 @@ void run_decl(U32 s)
     switch (ND(vs).kind) {
     case N_ERROR_DECL:
         if (tnode)
-            cerr_node(tnode, "an error declaration cannot have a type annotation");
+            cerr_node(vs, 325, "an error declaration cannot have a type annotation");
         if (vs != v)
-            cerr_node(v, "'error \"...\"' must be the entire value of the declaration");
+            cerr_node(vs, 325, "'error \"...\"' must be the entire value of the declaration");
         if (ck.f->strs[ND(vs).a].len == 0)
-            cerr_node(vs, "an error message cannot be empty");
+            cerr_tok(ND(vs).tok + 1, 326, "an error message cannot be empty");
         sy->type = TID_ERROR;
         sy->val = val_simple(VK_ERROR, TID_ERROR, s, 0);
         ann_set(vs, TID_ERROR, sy->val);
@@ -88,7 +88,7 @@ void run_decl(U32 s)
             break;
         if (fn_is_generic(vs) || fn_is_typefn(vs)) {
             if (tnode)
-                cerr_node(tnode, "a generic function or type function cannot have a declared type");
+                cerr_tok(ND(node).a, 809, "a generic function or type function cannot have a declared type");
             sy->flags |= fn_is_typefn(vs) ? SF_TYPEFN : SF_GENERIC;
             sy->type = 0;
             sy->val = 0;
@@ -98,7 +98,7 @@ void run_decl(U32 s)
         if (tnode) {
             U32 want = eval_type(tnode);
             if (want != t)
-                cerr_node(v, "cannot use a function of type '%s' as '%s'", type_str(t), type_str(want));
+                cerr_node(v, 450, "cannot use a function of type '%s' as '%s'", type_str(t), type_str(want));
         }
         {
             U32 func = new_func(vs, s, t);
@@ -117,7 +117,7 @@ void run_decl(U32 s)
             if (tnode) {
                 U32 want = eval_type(tnode);
                 if (want != TID_TYPE)
-                    cerr_node(tnode, "a type declaration can only have the declared type 'type'");
+                    cerr_node(v, 450, "a type declaration can only have the declared type 'type'");
             }
             t = type_expr(vs, s);
             sy = &prog.syms[s];
@@ -145,16 +145,19 @@ void check_local_const(U32 n)
     ANN_REF(n) = s;
     switch (ND(vs).kind) {
     case N_IMPORT:
-        cerr_node(vs, "imports are only allowed at module scope");
+        cerr_node(vs, 316, "imports are only allowed at module scope");
         return;
     case N_ERROR_DECL:
-        cerr_node(vs, "error declarations are only allowed at module scope");
+        cerr_node(vs, 325, "error declarations are only allowed at module scope");
         return;
     case N_FN:
         if (ND(vs).flags & FN_TYPE)
             break;
         declare_local(s);
         if (fn_is_generic(vs) || fn_is_typefn(vs)) {
+            local_generic_note(vs);
+            if (tnode)
+                cerr_tok(ND(n).a, 809, "a generic function or type function cannot have a declared type");
             prog.syms[s].flags |= fn_is_typefn(vs) ? SF_TYPEFN : SF_GENERIC;
             prog.syms[s].state = SS_DONE;
             return;
@@ -162,7 +165,7 @@ void check_local_const(U32 n)
         if (tnode) {
             U32 want = eval_type(tnode), st = fn_signature(vs, 1);
             if (want != st)
-                cerr_node(v, "cannot use a function of type '%s' as '%s'", type_str(st), type_str(want));
+                cerr_node(v, 450, "cannot use a function of type '%s' as '%s'", type_str(st), type_str(want));
         }
         check_fn_literal(vs, s);
         return;
@@ -192,14 +195,14 @@ void run_test(U32 s)
     if (p) {
         U32 sys = mod_lookup(prog.core_module, ck.names_system), pt, want;
         if (!sys)
-            cerr_node(p, "a test parameter needs 'System' from std/core");
+            cerr_node(p, 5, "a test parameter needs 'System' from std/core");
         need_sym(sys, p);
         if (ND(p).flags & (PARAM_POLY | PARAM_VARIADIC))
-            cerr_node(p, "a test parameter must be 'name: *System'");
+            cerr_node(p, 5, "a test parameter must be 'name: *System'");
         pt = eval_type(ND(p).b);
         want = type_ptr(VAL_TYPE_OF(prog.syms[sys].val));
         if (pt != want)
-            cerr_node(ND(p).b, "a test parameter must have type '*System', not '%s'", type_str(pt));
+            cerr_node(p, 5, "a test parameter must have type '*System', not '%s'", type_str(pt));
         t = type_fn(&pt, 1, 0, 0, 0);
     } else {
         t = type_fn(0, 0, 0, 0, 0);

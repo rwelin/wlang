@@ -27,8 +27,12 @@ typedef struct Parser {
     U32 pos;            /* index of the current token */
     U32 *scratch;
     U32 nscratch, capscratch;
+    U32 depth;          /* nesting of blocks, operands and type prefixes */
     jmp_buf jb;
 } Parser;
+
+/* limit.nest.syntax (spec 0.5): at least 256 */
+#define MAX_NEST 1000
 
 #define CUR(p) ((p)->toks[(p)->pos].kind)
 #define CURTOK(p) (&(p)->toks[(p)->pos])
@@ -89,11 +93,11 @@ static const char *describe(Parser *p, U32 t, char *buf)
     }
 }
 
-static void perr(Parser *p, U32 tok, const char *fmt, ...)
+static void perr(Parser *p, U32 tok, int code, const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    diag_verror(p->f, p->toks[tok].off, fmt, ap);
+    diag_verror(p->f, p->toks[tok].off, code, fmt, ap);
     va_end(ap);
     longjmp(p->jb, 1);
 }
@@ -102,7 +106,7 @@ static void perr(Parser *p, U32 tok, const char *fmt, ...)
 static void expected(Parser *p, const char *what)
 {
     char buf[80];
-    perr(p, p->pos, "expected %s, found %s", what, describe(p, p->pos, buf));
+    perr(p, p->pos, 201, "expected %s, found %s", what, describe(p, p->pos, buf));
 }
 
 /* Like expected(), for the closing token of a multi-line list: an automatic
@@ -111,8 +115,8 @@ static void expected_in_list(Parser *p, const char *what)
 {
     char buf[80];
     if (CUR(p) == T_SEMI && (CURTOK(p)->flags & TF_AUTO))
-        perr(p, p->pos, "expected %s, found newline (if the list continues on the next line, end this line with a comma)", what);
-    perr(p, p->pos, "expected %s, found %s", what, describe(p, p->pos, buf));
+        perr(p, p->pos, 201, "expected %s, found newline (if the list continues on the next line, end this line with a comma)", what);
+    perr(p, p->pos, 201, "expected %s, found %s", what, describe(p, p->pos, buf));
 }
 
 /* ---- tokens ---- */
@@ -228,6 +232,7 @@ U32 ast_first_tok(const Ast *ast, U32 n)
 
 static U32 parse_expr(Parser *p, int tctx);
 static U32 parse_unary(Parser *p, int tctx);
+static void nest_in(Parser *p);
 static U32 parse_block(Parser *p);
 static U32 parse_simple(Parser *p);
 
@@ -254,7 +259,7 @@ static U32 parse_literal(Parser *p, U32 type)
         if (CUR(p) == T_ASSIGN) {
             U32 name;
             if (NODE(p, e).kind != N_IDENT)
-                perr(p, ast_first_tok(p->ast, e), "field name in a composite literal must be an identifier");
+                perr(p, ast_first_tok(p->ast, e), 217, "field name in a composite literal must be an identifier");
             name = NODE(p, e).tok;
             advance(p);
             e = mk(p, N_FIELD_INIT, name, name, parse_expr(p, 0), 0);
@@ -298,7 +303,7 @@ static U32 parse_result(Parser *p, int *named)
     U32 first = p->pos, type = parse_expr(p, 1), name;
     if (CUR(p) == T_COLON) {
         if (NODE(p, type).kind != N_IDENT)
-            perr(p, first, "result name must be an identifier");
+            perr(p, first, 219, "result name must be an identifier");
         name = NODE(p, type).tok;
         advance(p);
         *named = 1;
@@ -345,7 +350,7 @@ static U32 parse_fn(Parser *p, int tctx, int is_unsafe)
                 if (first_named < 0)
                     first_named = named;
                 else if (named != first_named)
-                    perr(p, NODE(p, r).tok, "either all results must be named or none");
+                    perr(p, NODE(p, r).tok, 218, "either all results must be named or none");
                 push(p, r);
                 if (CUR(p) != T_COMMA)
                     break;
@@ -395,7 +400,7 @@ static U32 parse_fn(Parser *p, int tctx, int is_unsafe)
         if (CUR(p) == T_LBRACE)
             body = parse_block(p);
         else if (p->nscratch != mark)
-            perr(p, t, "function with contracts must have a body");
+            perr(p, t, 220, "function with contracts must have a body");
         else
             flags |= FN_TYPE;
     }
@@ -654,8 +659,11 @@ static U32 parse_suffixes(Parser *p, U32 e, int full)
 /* TypePrefix = TypeOp ( TypePrefix | Operand { PlainSuffix } ) */
 static U32 parse_type_prefix(Parser *p, int tctx)
 {
-    U32 t = advance(p), len = 0, inner;
-    int k = p->toks[t].kind, kind;
+    U32 t, len = 0, inner;
+    int k, kind;
+    nest_in(p);
+    t = advance(p);
+    k = p->toks[t].kind;
     if (k == T_STAR) {
         kind = N_PTR_TYPE;
     } else if (k == T_QUESTION) {
@@ -673,26 +681,37 @@ static U32 parse_type_prefix(Parser *p, int tctx)
         inner = parse_type_prefix(p, tctx);
     else
         inner = parse_suffixes(p, parse_operand(p, tctx), 0);
+    p->depth--;
     if (kind == N_ARRAY_TYPE)
         return mk(p, N_ARRAY_TYPE, t, len, inner, 0);
     return mk(p, kind, t, inner, 0, 0);
+}
+
+static void nest_in(Parser *p)
+{
+    if (++p->depth > MAX_NEST)
+        perr(p, p->pos, 290, "nested too deeply (more than %d levels)", MAX_NEST);
 }
 
 static U32 parse_unary(Parser *p, int tctx)
 {
     U32 t, n;
     int k = CUR(p);
+    nest_in(p);
     switch (k) {
     case T_MINUS: case T_BANG: case T_TILDE: case T_AMP:
         t = advance(p);
         n = mk(p, N_UNARY, t, parse_unary(p, tctx), 0, 0);
         NODE(p, n).op = (U16)k;
-        return n;
+        break;
     case T_STAR: case T_QUESTION: case T_LBRACK:
-        return parse_suffixes(p, parse_type_prefix(p, tctx), 1);
+        n = parse_suffixes(p, parse_type_prefix(p, tctx), 1);
+        break;
     default:
-        return parse_suffixes(p, parse_operand(p, tctx), 1);
+        n = parse_suffixes(p, parse_operand(p, tctx), 1);
     }
+    p->depth--;
+    return n;
 }
 
 /* Precedence climbing over levels 1..5 of spec 4. */
@@ -709,7 +728,7 @@ static U32 parse_binary(Parser *p, int minprec, int tctx)
         lhs = mk(p, N_BINARY, t, lhs, rhs, 0);
         NODE(p, lhs).op = (U16)k;
         if (prec == 3 && binprec[CUR(p)] == 3)
-            perr(p, p->pos, "comparison operators cannot be chained; use parentheses or '&&'");
+            perr(p, p->pos, 201, "comparison operators cannot be chained; use parentheses or '&&'");
     }
 }
 
@@ -757,9 +776,12 @@ static U32 parse_stmt_list(Parser *p, int in_case)
 
 static U32 parse_block(Parser *p)
 {
-    U32 t = expect(p, T_LBRACE, "'{'"), list;
+    U32 t, list;
+    nest_in(p);
+    t = expect(p, T_LBRACE, "'{'");
     list = parse_stmt_list(p, 0);
     expect(p, T_RBRACE, "'}'");
+    p->depth--;
     return mk(p, N_BLOCK, t, list, 0, 0);
 }
 
@@ -770,7 +792,7 @@ static U32 parse_cond(Parser *p)
     if (CUR(p) != T_DEFINE)
         return e;
     if (NODE(p, e).kind != N_IDENT)
-        perr(p, ast_first_tok(p->ast, e), "left side of ':=' in a condition must be an identifier");
+        perr(p, ast_first_tok(p->ast, e), 214, "left side of ':=' in a condition must be an identifier");
     name = NODE(p, e).tok;
     advance(p);
     return mk(p, N_COND_BIND, name, name, parse_expr(p, 0), 0);
@@ -869,7 +891,7 @@ static U32 parse_parallel(Parser *p, U32 label)
     if (CUR(p) == T_WORKER || CUR(p) == T_LBRACE) {
         U32 w = 0;
         if (label)
-            perr(p, label, "a label is only allowed on a parallel loop ('parallel(...) for ...'), not on a task block");
+            perr(p, label, 215, "a label is only allowed on a parallel loop ('parallel(...) for ...'), not on a task block");
         if (CUR(p) == T_WORKER)
             w = parse_worker(p);
         body = parse_block(p);
@@ -891,7 +913,7 @@ static U32 parse_parallel(Parser *p, U32 label)
         } else if (k == T_IDENT) {
             optok = advance(p);
             if (!is_name(p, optok, "min") && !is_name(p, optok, "max"))
-                perr(p, optok, "reduction operator must be one of + * & | ^ min max");
+                perr(p, optok, 216, "reduction operator must be one of + * & | ^ min max");
         } else {
             expected(p, "reduction operator (+ * & | ^ min max)");
         }
@@ -980,9 +1002,9 @@ static U32 single_ident(Parser *p, U32 mark, const char *what)
 {
     U32 e = p->scratch[mark];
     if (p->nscratch - mark != 1)
-        perr(p, ast_first_tok(p->ast, p->scratch[mark + 1]), "%s takes exactly one identifier on the left", what);
+        perr(p, ast_first_tok(p->ast, p->scratch[mark + 1]), 212, "%s takes exactly one identifier on the left", what);
     if (NODE(p, e).kind != N_IDENT)
-        perr(p, ast_first_tok(p->ast, e), "%s needs an identifier on the left", what);
+        perr(p, ast_first_tok(p->ast, e), 213, "%s needs an identifier on the left", what);
     p->nscratch = mark;
     return NODE(p, e).tok;
 }
@@ -1005,7 +1027,7 @@ static U32 parse_simple(Parser *p)
     case T_DEFINE:
         for (i = mark; i < p->nscratch; i++)
             if (NODE(p, p->scratch[i]).kind != N_IDENT)
-                perr(p, ast_first_tok(p->ast, p->scratch[i]), "left side of ':=' must be identifiers");
+                perr(p, ast_first_tok(p->ast, p->scratch[i]), 211, "left side of ':=' must be identifiers");
         t = advance(p);
         lhs = finish_list(p, mark);
         return mk(p, N_DEFINE, t, lhs, parse_expr_list(p), 0);
@@ -1018,7 +1040,7 @@ static U32 parse_simple(Parser *p)
     case T_MINUSPCT_ASSIGN: case T_STARPCT_ASSIGN: case T_AMP_ASSIGN:
     case T_PIPE_ASSIGN: case T_CARET_ASSIGN: case T_SHL_ASSIGN: case T_SHR_ASSIGN:
         if (p->nscratch - mark != 1)
-            perr(p, p->pos, "compound assignment takes exactly one operand on the left");
+            perr(p, ast_first_tok(p->ast, p->scratch[mark + 1]), 212, "compound assignment takes exactly one operand on the left");
         p->nscratch = mark;
         t = advance(p);
         n = mk(p, N_OP_ASSIGN, t, first, parse_expr(p, 0), 0);
@@ -1054,14 +1076,12 @@ static U32 parse_simple(Parser *p)
         }
     default:
         if (p->nscratch - mark != 1)
-            perr(p, ast_first_tok(p->ast, first), "an expression list is not a statement");
+            perr(p, ast_first_tok(p->ast, first), 210, "an expression list is not a statement");
         p->nscratch = mark;
         if (NODE(p, first).kind != N_CALL) {
-            if (first_expr[k] || k == T_LBRACE) {
-                char buf[80];
-                perr(p, p->pos, "expected ';' or newline after expression, found %s", describe(p, p->pos, buf));
-            }
-            perr(p, ast_first_tok(p->ast, first), "expression is not a statement (only a call can be used as a statement)");
+            /* the shape error (at the expression) precedes any syntax
+             * error after it in source order */
+            perr(p, ast_first_tok(p->ast, first), 210, "expression is not a statement (only a call can be used as a statement)");
         }
         return mk(p, N_EXPR_STMT, NODE(p, first).tok, first, 0, 0);
     }
@@ -1107,6 +1127,24 @@ static U32 parse_stmt(Parser *p)
     case T_HASH_INSERT:
         t = advance(p);
         return mk(p, N_INSERT, t, parse_expr(p, 0), 0, 0);
+    case T_HASH_ZONE: {
+        /* ZoneStmt = "#zone" Expr Block; the name ends before '{' */
+        U32 name;
+        t = advance(p);
+        name = parse_expr(p, 0);
+        return mk(p, N_ZONE, t, name, parse_block(p), 0);
+    }
+    case T_HASH_COUNT: {
+        /* CountStmt = "#count" Expr [ "," Expr ] */
+        U32 name, amount = 0;
+        t = advance(p);
+        name = parse_expr(p, 0);
+        if (CUR(p) == T_COMMA) {
+            advance(p);
+            amount = parse_expr(p, 0);
+        }
+        return mk(p, N_COUNTER, t, name, amount, 0);
+    }
     case T_ASSERT:
     case T_AUDIT:
         return parse_assert(p);
@@ -1158,7 +1196,7 @@ static U32 parse_top(Parser *p)
         type = parse_expr(p, 1);
         if (CUR(p) != T_COLON) {
             if (CUR(p) == T_ASSIGN || CUR(p) == T_SEMI)
-                perr(p, name, "module-level variables are not allowed (declare a constant with '::' or 'x : T : value')");
+                perr(p, name, 221, "module-level variables are not allowed (declare a constant with '::' or 'x : T : value')");
             expected(p, "':' after the declared type");
         }
         advance(p);

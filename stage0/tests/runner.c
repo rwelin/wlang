@@ -28,9 +28,12 @@
  *         the leading "path:", must equal the expected line
  *         ("LINE:COL: error: message")
  *   check `w check --lib` must succeed without output (expected: empty)
- *   cerr  `w check --lib` must fail; its error lines ("FILE:LINE:COL: error:
- *         message", caret lines dropped, FILE relative to the case
- *         directory) must equal the expected lines
+ *   cerr  `w check --lib` must fail; its error lines ("FILE:LINE:COL:
+ *         error[CODE]: message", caret lines dropped, FILE relative to the
+ *         case directory) must equal the expected lines
+ *   codes `w check --lib --diag-format=codes` must fail; its whole standard
+ *         error ("FILE:LINE:COL: CODE" lines, spec 0.4) must equal the
+ *         expected lines
  *   types `w dump-types` must succeed and print the expected output
  *   ir    `w dump-ir` (flag `release`: `w dump-ir --release`) must succeed
  *         and print the expected IR of the root module
@@ -259,10 +262,12 @@ static void run_case(const char *where, const char *mode, const char *name, cons
     out.p = err.p = 0;
     out.n = out.cap = err.n = err.cap = 0;
     if (strcmp(mode, "check") == 0 || strcmp(mode, "cerr") == 0 || strcmp(mode, "types") == 0 ||
-        strcmp(mode, "ir") == 0) {
+        strcmp(mode, "ir") == 0 || strcmp(mode, "codes") == 0) {
         char dir[1024], pre[1100];
         const char *cmd = strcmp(mode, "types") == 0 ? "dump-types"
                         : strcmp(mode, "ir") == 0 ? (strstr(flags, "release") ? "dump-ir --release" : "dump-ir")
+                        : strcmp(mode, "codes") == 0 ? (strstr(flags, "main") ? "check --diag-format=codes"
+                                                                              : "check --lib --diag-format=codes")
                         : strstr(flags, "main") ? "check" : "check --lib";
         Text tmp;
         tmp.p = 0;
@@ -277,16 +282,27 @@ static void run_case(const char *where, const char *mode, const char *name, cons
             return;
         }
         ok = run_w(cmd, dir, &out, &err);
-        if (strcmp(mode, "cerr") == 0) {
+        if (strcmp(mode, "codes") == 0) {
+            strip_prefix_all(actual, err.p, pre);
+            trim_trailing_newlines(actual);
+            if (ok)
+                report_fail(where, name, "expected a check error, but checking succeeded", 0, 0);
+            else if (!update && strcmp(actual->p, expected) != 0)
+                report_fail(where, name, "wrong diagnostics", expected, actual->p);
+            else
+                npass++;
+        } else if (strcmp(mode, "cerr") == 0) {
             /* keep the error lines only */
             char *s = err.p, *e;
             strip_prefix_all(&tmp, err.p, pre);
             s = tmp.p;
             while (*s) {
+                char *k;
                 e = strchr(s, '\n');
                 if (!e)
                     e = s + strlen(s);
-                if (strstr(s, ": error: ") && strstr(s, ": error: ") < e) {
+                k = strstr(s, ": error");
+                if (k && k < e && (k[7] == ':' || k[7] == '[')) {
                     t_putn(actual, s, (size_t)(e - s));
                     t_puts(actual, "\n");
                 }

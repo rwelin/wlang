@@ -318,11 +318,11 @@ s := `a\r\nb`\r\nt := 1\r\n
 1:1 ident s
 1:3 :=
 1:6 string "a\nb"
-2:4 ; auto
+2:3 ; auto
 3:1 ident t
 3:3 :=
 3:6 int 1
-3:8 ; auto
+3:7 ; auto
 4:1 eof
 
 === lex comments
@@ -333,11 +333,11 @@ z // UTF-8 in a comment: é € 😀 and control chars: \x01
 w
 ---
 1:1 ident x
-1:13 ; auto
+1:2 ; auto
 2:1 ident y
 2:2 ,
 3:1 ident z
-3:61 ; auto
+3:2 ; auto
 5:1 ident w
 5:2 ; auto
 6:1 eof
@@ -346,7 +346,7 @@ w
 x // control \x01\x7f in comment
 ---
 1:1 ident x
-1:27 ; auto
+1:2 ; auto
 2:1 eof
 
 === lex asi_triggers
@@ -494,13 +494,13 @@ a := 1\r\nb := 2\r\n// comment\r\nc\r\n
 1:1 ident a
 1:3 :=
 1:6 int 1
-1:8 ; auto
+1:7 ; auto
 2:1 ident b
 2:3 :=
 2:6 int 2
-2:8 ; auto
+2:7 ; auto
 4:1 ident c
-4:3 ; auto
+4:2 ; auto
 5:1 eof
 
 === lex tabs esc
@@ -509,7 +509,7 @@ a := 1\r\nb := 2\r\n// comment\r\nc\r\n
 1:2 ident x
 1:4 :=
 1:7 int 1
-1:15 ; auto
+1:8 ; auto
 2:1 eof
 
 === lex dollar

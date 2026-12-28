@@ -87,6 +87,7 @@ typedef struct Type {
     U32 inst;       /* nominal: the instantiation whose body created it, or 0 */
     U32 name_inst;  /* nominal: named after this instantiation (List(int)) */
     U32 typeid;     /* runtime type id (spec 12.5), 0 = none assigned */
+    U32 cname;      /* block-scope nominal: interned canonical name, or 0 */
 } Type;
 
 typedef struct Field {

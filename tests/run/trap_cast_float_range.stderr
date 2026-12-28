@@ -1,2 +1,2 @@
-trap: cast: 1e+19 is out of range for i64
+trap: cast: 1.0e+19 is out of range for i64
   at trap_cast_float_range.w:3:12 in main.main

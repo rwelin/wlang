@@ -44,12 +44,15 @@ static void usage(void)
     fputs("usage: w lex <file.w>\n"
           "       w parse [--stats] <file.w>\n"
           "       w dump-ast <file.w>\n"
-          "       w check [--std DIR] [--root DIR] [--lib] [--stats] [--ct-steps N] <file-or-dir>\n"
-          "       w dump-types [--std DIR] [--root DIR] [--all] <file-or-dir>\n", stderr);
-    fputs("       w dump-ir [--std DIR] [--root DIR] [--all] [--release] [--stats] <file-or-dir>\n"
-          "       w run [--std DIR] [--root DIR] [--release] [--audit=on|off] <file-or-dir> [args...]\n"
-          "       w test [--std DIR] [--root DIR] [--release] [--audit=on|off] <file-or-dir>\n"
-          "       w eval-consts [--std DIR] [--root DIR] <file-or-dir>\n", stderr);
+          "       w check [FLAGS] [--lib] [--stats] <file-or-dir>\n"
+          "       w dump-types [FLAGS] [--all] <file-or-dir>\n", stderr);
+    fputs("       w dump-ir [FLAGS] [--all] [--stats] <file-or-dir>\n"
+          "       w run [FLAGS] <file-or-dir> [args...]\n"
+          "       w test [FLAGS] [--all] <file-or-dir>\n"
+          "       w eval-consts [FLAGS] <file-or-dir>\n", stderr);
+    fputs("FLAGS (each --name=value or --name value):\n"
+          "  --std DIR  --root DIR  --diag-format codes|human  --release  --audit on|off\n"
+          "  --ct-steps N  --instrument off|zones  --trace-out PATH  --profile-summary PATH|-\n", stderr);
     exit(2);
 }
 
@@ -79,37 +82,98 @@ static char *default_std(const char *argv0)
 
 enum { M_CHECK, M_DUMP_TYPES, M_DUMP_IR, M_RUN, M_TEST, M_EVAL_CONSTS };
 
+/* build.driver.flag_order: "--name=value" or "--name value".  If argv[*i]
+ * is flag `name`, returns its value (consuming the next argument for the
+ * second form; a missing value is a usage error) and 0 otherwise. */
+static const char *flag_value(int argc, char **argv, int *i, const char *name)
+{
+    const char *a = argv[*i];
+    size_t n = strlen(name);
+    if (strncmp(a, name, n) != 0)
+        return 0;
+    if (a[n] == '=')
+        return a + n + 1;
+    if (a[n] != 0)
+        return 0;
+    if (*i + 1 >= argc)
+        usage();
+    return argv[++*i];
+}
+
+/* A driver error (not a diagnostic of the program): exit status 1. */
+static int driver_error(int code, const char *fmt, const char *arg)
+{
+    if (code)
+        fprintf(stderr, "w: error[E%04d]: ", code);
+    else
+        fputs("w: error: ", stderr);
+    fprintf(stderr, fmt, arg);
+    fputc('\n', stderr);
+    return 1;
+}
+
 static int run_check(int argc, char **argv, int mode)
 {
     CheckOptions opt;
-    const char *std = 0;
+    const char *std = 0, *v;
     char *defstd = 0;
     int i, all = 0, stats = 0, ok, audits = 1, dump = mode == M_DUMP_TYPES, rc = 0;
     int prog_argc = 0;
     char **prog_argv = 0;
     clock_t t0, t1;
+    InstrOptions io;
     memset(&opt, 0, sizeof opt);
+    memset(&io, 0, sizeof io);
     opt.require_main = mode == M_CHECK || mode == M_RUN;
     for (i = 2; i < argc; i++) {
-        if (strcmp(argv[i], "--std") == 0 && i + 1 < argc)
-            std = argv[++i];
-        else if (strcmp(argv[i], "--root") == 0 && i + 1 < argc)
-            opt.proj_root = argv[++i];
+        if ((v = flag_value(argc, argv, &i, "--std")) != 0)
+            std = v;
+        else if ((v = flag_value(argc, argv, &i, "--root")) != 0)
+            opt.proj_root = v;
         else if (strcmp(argv[i], "--lib") == 0)
             opt.require_main = 0;
-        else if (strcmp(argv[i], "--all") == 0 && (dump || mode == M_DUMP_IR))
+        else if (strcmp(argv[i], "--all") == 0 && (dump || mode == M_DUMP_IR || mode == M_TEST))
             all = 1;
         else if (strcmp(argv[i], "--stats") == 0)
             stats = 1;
-        else if (strcmp(argv[i], "--ct-steps") == 0 && i + 1 < argc)
-            opt.ct_steps = strtoul(argv[++i], 0, 10);
+        else if ((v = flag_value(argc, argv, &i, "--ct-steps")) != 0)
+            opt.ct_steps = strtoul(v, 0, 10);
         else if (strcmp(argv[i], "--release") == 0)
             audits = 0;
-        else if (strcmp(argv[i], "--audit=on") == 0)
-            audits = 2;
-        else if (strcmp(argv[i], "--audit=off") == 0)
-            audits = -1;
-        else if (argv[i][0] == '-' && argv[i][1] && !opt.path)
+        else if ((v = flag_value(argc, argv, &i, "--audit")) != 0) {
+            if (strcmp(v, "on") == 0)
+                audits = 2;
+            else if (strcmp(v, "off") == 0)
+                audits = -1;
+            else
+                usage();
+        } else if ((v = flag_value(argc, argv, &i, "--diag-format")) != 0) {
+            if (strcmp(v, "codes") == 0)
+                diag_codes = 1;
+            else if (strcmp(v, "human") == 0)
+                diag_codes = 0;
+            else
+                usage();
+        } else if ((v = flag_value(argc, argv, &i, "--instrument")) != 0) {
+            if (strcmp(v, "zones") == 0)
+                io.enabled = 1;
+            else if (strcmp(v, "off") == 0)
+                io.enabled = 0;
+            else if (strcmp(v, "functions") == 0)
+                return driver_error(1, "%s is not supported in v0", "--instrument=functions");
+            else
+                usage();
+        } else if ((v = flag_value(argc, argv, &i, "--trace-out")) != 0)
+            io.trace_out = v;
+        else if ((v = flag_value(argc, argv, &i, "--profile-summary")) != 0)
+            io.summary_out = v;
+        else if ((v = flag_value(argc, argv, &i, "--profile-compiler")) != 0) {
+            (void)v;
+            return driver_error(1, "%s is not supported in v0", "--profile-compiler");
+        } else if ((v = flag_value(argc, argv, &i, "--profile")) != 0) {
+            (void)v;
+            return driver_error(1, "%s is not supported in v0", "--profile");
+        } else if (argv[i][0] == '-' && argv[i][1] && !opt.path)
             usage();
         else if (!opt.path) {
             opt.path = argv[i];
@@ -121,6 +185,8 @@ static int run_check(int argc, char **argv, int mode)
         } else
             usage();
     }
+    instr_opts = io;
+    opt.all_tests = mode == M_TEST && all;
     audits = audits == 2 ? 1 : audits == -1 ? 0 : audits;
     if (!opt.path)
         usage();
@@ -172,7 +238,7 @@ static int run_check(int argc, char **argv, int mode)
     }
     if (ok && mode == M_TEST) {
         ir_init(audits);
-        rc = interp_tests();
+        rc = interp_tests(all);
         ir_free();
     }
     if (stats) {

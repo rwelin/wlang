@@ -21,6 +21,7 @@ typedef struct Ctx {
 
 typedef struct File {
     const char *path;
+    const char *dpath;  /* display path (spec diag.loc.path); 0: path */
     const U8 *src;    /* source bytes; src[len] == 0 (sentinel) */
     U32 len;
 
@@ -46,6 +47,9 @@ typedef struct File {
     int broken;       /* lexing or parsing failed */
     U32 id;           /* position in the program's file list (sorts diagnostics) */
 } File;
+
+/* The display path of a file (diagnostics and traps). */
+#define FILE_DPATH(f) ((f)->dpath ? (f)->dpath : (f)->path)
 
 void ctx_init(Ctx *ctx);
 void ctx_free(Ctx *ctx);

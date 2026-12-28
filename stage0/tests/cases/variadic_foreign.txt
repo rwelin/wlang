@@ -117,78 +117,78 @@ main :: fn() {
 === err spread_outside_call
 x :: ..xs
 ---
-1:6: error: expected expression, found '..'
+1:6: error[E0201]: expected expression, found '..'
 
 === err spread_in_literal
 x :: T.{ ..xs }
 ---
-1:10: error: expected expression, found '..'
+1:10: error[E0201]: expected expression, found '..'
 
 === err spread_in_index
 x :: a[..b..]
 ---
-1:11: error: expected ']', found '..'
+1:11: error[E0201]: expected ']', found '..'
 
 === err double_spread_token
 main :: fn() {
     f(.. ..xs)
 }
 ---
-2:10: error: expected expression, found '..'
+2:10: error[E0201]: expected expression, found '..'
 
 === err spread_as_statement
 main :: fn() {
     ..f()
 }
 ---
-2:5: error: expected statement, found '..'
+2:5: error[E0201]: expected statement, found '..'
 
 === err spread_in_return
 f :: fn() { return ..xs }
 ---
-1:20: error: expected ';' or newline after statement, found '..'
+1:20: error[E0201]: expected ';' or newline after statement, found '..'
 
 === err variadic_marker_in_type
 x : ..int : 1
 ---
-1:5: error: expected type, found '..'
+1:5: error[E0201]: expected type, found '..'
 
 === err variadic_marker_in_result
 f :: fn() -> ..int {}
 ---
-1:14: error: expected type, found '..'
+1:14: error[E0201]: expected type, found '..'
 
 === err variadic_marker_before_colon
 f :: fn(..xs: int) {}
 ---
-1:9: error: expected parameter name, found '..'
+1:9: error[E0201]: expected parameter name, found '..'
 
 === err variadic_field
 S :: struct { a: ..int }
 ---
-1:18: error: expected type, found '..'
+1:18: error[E0201]: expected type, found '..'
 
 === err foreign_without_name
 x :: #foreign strlen fn()
 ---
-1:15: error: expected foreign symbol name string after '#foreign', found identifier 'strlen'
+1:15: error[E0201]: expected foreign symbol name string after '#foreign', found identifier 'strlen'
 
 === err foreign_without_type
 x :: #foreign "x"
 ---
-1:18: error: expected type, found newline
+1:18: error[E0201]: expected type, found newline
 
 === err export_without_name
 x :: #export fn() {}
 ---
-1:14: error: expected exported symbol name string after '#export', found keyword 'fn'
+1:14: error[E0201]: expected exported symbol name string after '#export', found keyword 'fn'
 
 === err export_not_fn
 x :: #export "x" struct {}
 ---
-1:18: error: expected 'fn' after '#export "name"', found keyword 'struct'
+1:18: error[E0201]: expected 'fn' after '#export "name"', found keyword 'struct'
 
 === err export_unsafe_fn
 x :: #export "x" unsafe fn() {}
 ---
-1:18: error: expected 'fn' after '#export "name"', found keyword 'unsafe'
+1:18: error[E0201]: expected 'fn' after '#export "name"', found keyword 'unsafe'

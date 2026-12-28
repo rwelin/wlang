@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "checkint.h"
+#include "fltfmt.h"
 
 int in_unsafe(void)
 {
@@ -47,7 +48,7 @@ static void not_fit(U32 node, U32 v, U32 from, U32 to)
         i64_to_dec(VAL(v)->u.i, num);
     else
         u64_to_dec(VAL(v)->u.i, num);
-    cerr_node(node, "constant value %s does not fit in '%s'", num, type_str(to));
+    cerr_node(node, 443, "%s does not fit in %s", num, type_str(to));
 }
 
 U32 fold_cast(U32 to, U32 from, U32 v, U32 node)
@@ -72,7 +73,13 @@ U32 fold_cast(U32 to, U32 from, U32 v, U32 node)
     if (kt == TY_INT && kf == TY_FLOAT) {
         U64 r;
         if (!double_to_int(x->u.f, TYPE(bt)->bits, type_is_signed(bt), &r))
-            cerr_node(node, "constant value %g is out of range for '%s'", x->u.f, type_str(to));
+        {
+            char fb[40];
+            if (x->u.f != x->u.f)
+                cerr_node(node, 443, "NaN cannot be converted to %s", type_str(to));
+            flt_format(fb, x->u.f, TYPE(bf)->bits);
+            cerr_node(node, 443, "%s is out of range for %s", fb, type_str(to));
+        }
         return val_int(to, r);
     }
     if (kt == TY_ENUM && kf == TY_INT) {
@@ -84,7 +91,9 @@ U32 fold_cast(U32 to, U32 from, U32 v, U32 node)
                 i64_to_dec(x->u.i, num);
             else
                 u64_to_dec(x->u.i, num);
-            cerr_node(node, "constant value %s is not a member of enum '%s'", num, type_str(to));
+            if (!vint_fits(x->u.i, type_is_signed(bf), TYPE(back)->bits, type_is_signed(back)))
+                cerr_node(node, 443, "%s does not fit in %s", num, type_str(to));
+            cerr_node(node, 443, "%s is not a value of enum %s", num, type_str(to));
         }
         return val_int(to, x->u.i);
     }
@@ -93,7 +102,14 @@ U32 fold_cast(U32 to, U32 from, U32 v, U32 node)
         unsigned long cv;
         if ((type_is_signed(bf) && i64_is_neg(c)) || !u64_fits_bits(c, 21) ||
             (cv = u64_to_ul(c)) > 0x10FFFFUL || (cv >= 0xD800UL && cv <= 0xDFFFUL))
-            cerr_node(node, "constant value is not a Unicode scalar value");
+        {
+            char num[32];
+            if (type_is_signed(bf))
+                i64_to_dec(c, num);
+            else
+                u64_to_dec(c, num);
+            cerr_node(node, 443, "%s is not a Unicode scalar value", num);
+        }
         return val_int(to, c);
     }
     if (x->kind == VK_INT || x->kind == VK_FLOAT || x->kind == VK_BOOL) {
@@ -101,6 +117,55 @@ U32 fold_cast(U32 to, U32 from, U32 v, U32 node)
         return nv;
     }
     return 0;
+}
+
+/* The host's byte order for an n-byte object (n = 4 or 8): ord[i] is the
+ * significance (0 = least) of byte i.  IEEE floats use the integer order. */
+static void host_order(int n, int *ord)
+{
+    unsigned long one = 1;
+    int little = *(unsigned char *)&one == 1, i;
+    for (i = 0; i < n; i++)
+        ord[i] = little ? i : n - 1 - i;
+}
+
+/* bitcast of a constant: reinterprets the bits (spec 7.9). */
+static U32 fold_bitcast(U32 to, U32 from, U32 v)
+{
+    Val *x = VAL(v);
+    int kt = TKIND(type_base(to)), kf = TKIND(type_base(from)), bits = TYPE(type_base(to))->bits;
+    int n = bits / 8, ord[8], i;
+    unsigned char by[8];
+    if (kf == kt) {
+        if (kt == TY_FLOAT)
+            return val_float(to, x->u.f);
+        return val_int(to, vint_norm(x->u.i, bits, type_is_signed(to)));
+    }
+    host_order(n, ord);
+    if (kf == TY_FLOAT) {
+        U64 r = U64_ZERO;
+        if (n == 4) {
+            float g = (float)x->u.f;
+            memcpy(by, &g, 4);
+        } else {
+            double d = x->u.f;
+            memcpy(by, &d, 8);
+        }
+        for (i = 0; i < n; i++)
+            r = u64_or(r, u64_shl(u64_from_ul((unsigned long)by[i]), (unsigned)(8 * ord[i])));
+        return val_int(to, vint_norm(r, bits, type_is_signed(to)));
+    }
+    for (i = 0; i < n; i++)
+        by[i] = (unsigned char)(u64_to_ul(u64_shr(x->u.i, (unsigned)(8 * ord[i]))) & 0xFF);
+    if (n == 4) {
+        float g;
+        memcpy(&g, by, 4);
+        return val_float(to, (double)g);
+    } else {
+        double d;
+        memcpy(&d, by, 8);
+        return val_float(to, d);
+    }
 }
 
 static int distinct_related(U32 a, U32 b)
@@ -127,7 +192,7 @@ static U32 check_cast(U32 n, U32 to, U32 arg)
     if ((kt == TY_RAWPTR && kf == TY_INT && TYPE(bf)->bits == 64 && !type_is_signed(bf)) ||
         (kf == TY_RAWPTR && kt == TY_INT && TYPE(bt)->bits == 64 && !type_is_signed(bt))) {
         if (!in_unsafe())
-            cerr_node(n, "a cast between 'rawptr' and 'uint' requires an unsafe context");
+            cerr_node(n, 702, "a cast between 'rawptr' and 'uint' requires an unsafe context");
         ann_set(n, to, 0);
         return to;
     }
@@ -140,10 +205,10 @@ static U32 check_cast(U32 n, U32 to, U32 arg)
     else if (distinct_related(to, from))
         ok = 1;
     if (!ok)
-        cerr_node(n, "cannot cast a value of type '%s' to '%s'", type_str(from), type_str(to));
+        cerr_node(arg, 467, "cannot cast a value of type '%s' to '%s'", type_str(from), type_str(to));
     if (kt == TY_ENUM)
         require_complete(bt, n);
-    v = fold_cast(to, from, ANN_VAL(arg), arg);
+    v = fold_cast(to, from, ANN_VAL(arg), n);
     if (!v && ANN_VAL(arg) && distinct_related(to, from)) {
         U32 x = ANN_VAL(arg);
         if (!VAL_IS_TYPE(x)) {
@@ -173,18 +238,18 @@ void check_format(U32 msg, U32 args, const char *what)
     }
     ann_set(msg, TID_STRING, val_string(s));
     if (holes != n)
-        cerr_node(msg, "the %s message has %lu placeholder%s but %lu argument%s given", what,
+        cerr_node(msg, 611, "the %s message has %lu placeholder%s but %lu argument%s given", what,
                   (unsigned long)holes, holes == 1 ? "" : "s", (unsigned long)n, n == 1 ? " is" : "s are");
     for (i = 0; i < n; i++) {
         U32 a = LAT(args, i), t;
         int k;
         if (ND(a).kind == N_SPREAD)
-            cerr_node(a, "a spread is not allowed in the %s message", what);
+            cerr_node(a, 481, "a spread is not allowed in the %s message", what);
         t = expr_value(a, 0);
         k = TKIND(type_base(t));
         if (!(k == TY_INT || k == TY_FLOAT || k == TY_BOOL || k == TY_RUNE || k == TY_STRING ||
               k == TY_ENUM || k == TY_ERROR))
-            cerr_node(a, "a value of type '%s' cannot be formatted in the %s message", type_str(t), what);
+            cerr_node(a, 612, "a value of type '%s' cannot be formatted in the %s message", type_str(t), what);
     }
 }
 
@@ -202,12 +267,15 @@ static const char *const bi_names[] = {
 static void nargs_is(U32 n, U32 bi, U32 want)
 {
     U32 args = ND(n).b, i;
-    if (LLEN(args) != want)
-        cerr_node(n, "builtin '%s' takes %lu argument%s, found %lu", bi_names[bi], (unsigned long)want,
+    if (LLEN(args) > want)
+        cerr_node(LAT(args, want), 460, "builtin '%s' takes %lu argument%s, found %lu", bi_names[bi], (unsigned long)want,
+                  want == 1 ? "" : "s", (unsigned long)LLEN(args));
+    if (LLEN(args) < want)
+        cerr_node(n, 461, "builtin '%s' takes %lu argument%s, found %lu", bi_names[bi], (unsigned long)want,
                   want == 1 ? "" : "s", (unsigned long)LLEN(args));
     for (i = 0; i < LLEN(args); i++)
         if (ND(LAT(args, i)).kind == N_SPREAD)
-            cerr_node(LAT(args, i), "a spread argument is not allowed for builtin '%s'", bi_names[bi]);
+            cerr_node(LAT(args, i), 481, "a spread argument is not allowed for builtin '%s'", bi_names[bi]);
 }
 
 static U32 type_kind_value(U32 t)
@@ -255,7 +323,7 @@ static U32 two_same(U32 n, U32 want, U32 *tb_out)
         tb = expr_value(b, ta);
     }
     if (ta != tb)
-        cerr_node(n, "mismatched argument types '%s' and '%s'", type_str(ta), type_str(tb));
+        cerr_node(b, 467, "mismatched argument types '%s' and '%s'", type_str(ta), type_str(tb));
     *tb_out = tb;
     return ta;
 }
@@ -284,7 +352,7 @@ U32 check_builtin(U32 n, U32 bi, U32 want)
             if (ANN_VAL(a0) && VAL(ANN_VAL(a0))->kind == VK_STRING)
                 v = val_int(TID_I64, u64_from_ul(vt.strs[VAL(ANN_VAL(a0))->u.r.a].len));
         } else if (TKIND(x) != TY_SLICE)
-            cerr_node(a0, "'len' needs an array, a pointer to an array, a slice or a string, not '%s'", type_str(t));
+            cerr_node(a0, 467, "'len' needs an array, a pointer to an array, a slice or a string, not '%s'", type_str(t));
         r = TID_I64;
         break;
     case BI_CAST:
@@ -296,9 +364,9 @@ U32 check_builtin(U32 n, U32 bi, U32 want)
         to = eval_type(a0);
         t = expr_value(a1, 0);
         if (!type_is_integer(to) || !type_is_integer(t))
-            cerr_node(n, "'truncate' converts between integer types, not from '%s' to '%s'", type_str(t), type_str(to));
+            cerr_node(a1, 467, "'truncate' converts between integer types, not from '%s' to '%s'", type_str(t), type_str(to));
         if (type_int_bits(to) > type_int_bits(t))
-            cerr_node(n, "'truncate' cannot widen '%s' to '%s' (use cast)", type_str(t), type_str(to));
+            cerr_node(a1, 467, "'truncate' cannot widen '%s' to '%s' (use cast)", type_str(t), type_str(to));
         if ((x = ANN_VAL(a1)) != 0)
             v = val_int(to, vint_norm(VAL(x)->u.i, type_int_bits(to), type_is_signed(to)));
         r = to;
@@ -313,8 +381,10 @@ U32 check_builtin(U32 n, U32 bi, U32 want)
         bf = type_base(t);
         if (!((TKIND(bt) == TY_INT || TKIND(bt) == TY_FLOAT) && (TKIND(bf) == TY_INT || TKIND(bf) == TY_FLOAT) &&
               TYPE(bt)->bits == TYPE(bf)->bits && TYPE(bt)->bits >= 32))
-            cerr_node(n, "'bitcast' converts between f32/i32/u32 or f64/i64/u64, not from '%s' to '%s'",
+            cerr_node(a1, 467, "'bitcast' converts between f32/i32/u32 or f64/i64/u64, not from '%s' to '%s'",
                       type_str(t), type_str(to));
+        if ((x = ANN_VAL(a1)) != 0 && !VAL_IS_TYPE(x))
+            v = fold_bitcast(to, t, x);
         r = to;
         break;
     }
@@ -322,7 +392,7 @@ U32 check_builtin(U32 n, U32 bi, U32 want)
         nargs_is(n, bi, 1);
         t = expr_value(a0, 0);
         if (TKIND(t) != TY_PTR)
-            cerr_node(a0, "'to_any' needs a pointer, not '%s'", type_str(t));
+            cerr_node(a0, 467, "'to_any' needs a pointer, not '%s'", type_str(t));
         type_mark_id(TYPE(t)->a);
         r = TID_ANY;
         break;
@@ -330,7 +400,7 @@ U32 check_builtin(U32 n, U32 bi, U32 want)
         nargs_is(n, bi, 2);
         t = eval_type(a0);
         if (type_contains_type(t))
-            cerr_node(a0, "'type' values cannot be referenced at run time");
+            cerr_node(a0, 485, "'type' values cannot be referenced at run time");
         expr_to(a1, TID_ANY, "argument 2 of 'from_any'");
         type_mark_id(t);
         r = type_ptr(t);
@@ -366,12 +436,12 @@ U32 check_builtin(U32 n, U32 bi, U32 want)
         nargs_is(n, bi, 1);
         t = expr_value(a0, 0);
         if (TKIND(t) != TY_OPT)
-            cerr_node(a0, "'unwrap' needs an optional, not '%s'", type_str(t));
+            cerr_node(a0, 467, "'unwrap' needs an optional, not '%s'", type_str(t));
         r = TYPE(t)->a;
         if ((x = ANN_VAL(a0)) != 0 && VAL(x)->kind == VK_SOME)
             v = VAL(x)->u.r.a;
         else if (x && VAL(x)->kind == VK_NULL)
-            cerr_node(n, "'unwrap' of a constant 'none'");
+            cerr_node(n, 444, "unwrap of none");
         break;
     case BI_MIN: case BI_MAX: {
         U32 tb;
@@ -379,7 +449,7 @@ U32 check_builtin(U32 n, U32 bi, U32 want)
         t = two_same(n, want, &tb);
         k = TKIND(type_base(t));
         if (k != TY_INT && k != TY_FLOAT && k != TY_RUNE)
-            cerr_node(n, "'%s' needs integer, float or rune arguments, not '%s'", bi_names[bi], type_str(t));
+            cerr_node(a0, 467, "'%s' needs integer, float or rune arguments, not '%s'", bi_names[bi], type_str(t));
         if (ANN_VAL(a0) && ANN_VAL(a1)) {
             Val *p = VAL(ANN_VAL(a0)), *q = VAL(ANN_VAL(a1));
             int c = k == TY_FLOAT ? (p->u.f < q->u.f ? -1 : p->u.f > q->u.f) :
@@ -394,14 +464,14 @@ U32 check_builtin(U32 n, U32 bi, U32 want)
         t = expr_value(a0, want && type_is_numeric(want) ? want : 0);
         k = TKIND(type_base(t));
         if (!(k == TY_FLOAT || (k == TY_INT && type_is_signed(t))))
-            cerr_node(a0, "'abs' needs a signed integer or float, not '%s'", type_str(t));
+            cerr_node(a0, 467, "'abs' needs a signed integer or float, not '%s'", type_str(t));
         if ((x = ANN_VAL(a0)) != 0) {
             if (k == TY_FLOAT) {
                 v = val_float(t, VAL(x)->u.f < 0 ? -VAL(x)->u.f : VAL(x)->u.f);
             } else if (i64_is_neg(VAL(x)->u.i)) {
                 U64 res;
                 if (vint_neg(VAL(x)->u.i, type_int_bits(t), 1, &res) != VOP_OK)
-                    cerr_node(n, "constant expression overflows '%s'", type_str(t));
+                    cerr_node(n, 441, "result of abs does not fit in %s", type_str(t));
                 v = val_int(t, res);
             } else {
                 v = x;
@@ -414,7 +484,7 @@ U32 check_builtin(U32 n, U32 bi, U32 want)
         nargs_is(n, bi, 2);
         t = two_same(n, 0, &tb);
         if (!type_is_integer(t))
-            cerr_node(n, "'%s' needs integer arguments, not '%s'", bi_names[bi], type_str(t));
+            cerr_node(a0, 467, "'%s' needs integer arguments, not '%s'", bi_names[bi], type_str(t));
         el[0] = t;
         el[1] = TID_BOOL;
         r = type_tuple(el, 2);
@@ -424,7 +494,7 @@ U32 check_builtin(U32 n, U32 bi, U32 want)
         nargs_is(n, bi, 1);
         t = eval_type(a0);
         if (type_contains_type(t))
-            cerr_node(a0, "'%s' cannot be applied to '%s' (it exists only at compile time)", bi_names[bi], type_str(t));
+            cerr_node(a0, 467, "'%s' cannot be applied to '%s' (it exists only at compile time)", bi_names[bi], type_str(t));
         require_layout(t, a0);
         v = val_int(TID_I64, bi == BI_SIZE_OF ? TYPE(t)->size : u64_from_ul(TYPE(t)->align));
         r = TID_I64;
@@ -452,7 +522,7 @@ U32 check_builtin(U32 n, U32 bi, U32 want)
         nargs_is(n, bi, 1);
         t = eval_type(a0);
         if (type_contains_type(t))
-            cerr_node(a0, "'type' values have no runtime type id");
+            cerr_node(a0, 467, "'type' values have no runtime type id");
         type_mark_id(t);
         r = TID_U32;
         break;
@@ -475,10 +545,12 @@ U32 check_builtin(U32 n, U32 bi, U32 want)
         r = TID_STRING;
         break;
     case BI_PANIC:
-        if (LLEN(args) == 0 || ND(a0).kind != N_STRING)
-            cerr_node(n, "'panic' needs a message string literal as its first argument");
+        if (LLEN(args) == 0)
+            cerr_node(n, 461, "'panic' needs a message string literal as its first argument");
+        if (ND(a0).kind != N_STRING)
+            cerr_node(a0, 610, "'panic' needs a message string literal as its first argument");
         if (ck.pure)
-            cerr_node(n, "'panic' cannot be called in a contract or assert");
+            cerr_node(n, 604, "'panic' cannot be called in a contract or assert");
         {
             /* the format arguments follow the message */
             U32 i, cnt = LLEN(args) - 1, mark = ck.nscratch, l;
@@ -493,19 +565,19 @@ U32 check_builtin(U32 n, U32 bi, U32 want)
                 }
             ann_set(a0, TID_STRING, val_string(s));
             if (holes != cnt)
-                cerr_node(a0, "the panic message has %lu placeholder%s but %lu argument%s given",
+                cerr_node(a0, 611, "the panic message has %lu placeholder%s but %lu argument%s given",
                           (unsigned long)holes, holes == 1 ? "" : "s", (unsigned long)cnt, cnt == 1 ? " is" : "s are");
             (void)mark;
             (void)l;
             for (i = 1; i < LLEN(args); i++) {
                 U32 a = LAT(args, i);
                 if (ND(a).kind == N_SPREAD)
-                    cerr_node(a, "a spread is not allowed in a panic message");
+                    cerr_node(a, 481, "a spread is not allowed in a panic message");
                 t = expr_value(a, 0);
                 k = TKIND(type_base(t));
                 if (!(k == TY_INT || k == TY_FLOAT || k == TY_BOOL || k == TY_RUNE || k == TY_STRING ||
                       k == TY_ENUM || k == TY_ERROR))
-                    cerr_node(a, "a value of type '%s' cannot be formatted in a panic message", type_str(t));
+                    cerr_node(a, 612, "a value of type '%s' cannot be formatted in a panic message", type_str(t));
             }
         }
         mark_impure(IMP_PANIC, n, 0);
@@ -514,16 +586,16 @@ U32 check_builtin(U32 n, U32 bi, U32 want)
     case BI_OLD:
         nargs_is(n, bi, 1);
         if (!ck.in_ensures)
-            cerr_node(n, "'old' can only be used in an 'ensures' clause");
+            cerr_node(n, 605, "'old' can only be used in an 'ensures' clause");
         if (ck.in_old)
-            cerr_node(n, "'old' cannot be nested");
+            cerr_node(n, 606, "'old' cannot be nested");
         ck.in_old = 1;
         r = expr_value(a0, want);
         ck.in_old = 0;
         v = 0;
         break;
     default:
-        cerr_node(n, "builtin '%s' is not supported in v0", bi_names[bi]);
+        cerr_node(n, 1, "builtin '%s' is not supported in v0", bi_names[bi]);
     }
     ann_set(n, r, v);
     return r;
@@ -531,19 +603,33 @@ U32 check_builtin(U32 n, U32 bi, U32 want)
 
 /* ---- calls ---- */
 
+/* The token of the variant name in the callee of a constructor call. */
+static U32 variant_name_tok(U32 n)
+{
+    U32 c = strip_paren(ND(n).a);
+    if (ND(c).kind == N_SELECT)
+        return ND(c).b;
+    if (ND(c).kind == N_IMPLICIT_SEL)
+        return ND(c).a;
+    return ast_first_tok(&ck.f->ast, n);
+}
+
 static U32 variant_ctor(U32 n, U32 ut, U32 vidx)
 {
     U32 args = ND(n).b, b = type_base(ut), f = TYPE(b)->a + vidx, pt = tt.fields[f].type, arg, v = 0;
     char ctx[128];
     if (!pt)
-        cerr_node(n, "variant '%s' of '%s' has no payload: write it without parentheses",
+        cerr_tok(variant_name_tok(n), 455, "variant '%s' of '%s' has no payload: write it without parentheses",
                   nm(tt.fields[f].name), type_str(ut));
+    if (LLEN(args) > 1)
+        cerr_node(LAT(args, 1), 460, "variant constructor '%s' takes exactly one payload value, found %lu",
+                  nm(tt.fields[f].name), (unsigned long)LLEN(args));
     if (LLEN(args) != 1)
-        cerr_node(n, "variant constructor '%s' takes exactly one payload value, found %lu",
+        cerr_node(n, 461, "variant constructor '%s' takes exactly one payload value, found %lu",
                   nm(tt.fields[f].name), (unsigned long)LLEN(args));
     arg = LAT(args, 0);
     if (ND(arg).kind == N_SPREAD)
-        cerr_node(arg, "a spread is not allowed in a variant constructor");
+        cerr_node(arg, 481, "a spread is not allowed in a variant constructor");
     sprintf(ctx, "the payload of variant '%.60s'", nm(tt.fields[f].name));
     expr_to(arg, pt, ctx);
     if (ANN_VAL(arg)) {
@@ -566,10 +652,10 @@ static U32 raw_block_type(U32 s, U32 n)
 {
     U32 b = mod_lookup(prog.syms[s].module, intern_cstr(&prog.ctx.names, "Block"));
     if (!b)
-        cerr_node(n, "std/raw has no 'Block' type");
+        cerr_node(n, 301, "std/raw has no 'Block' type");
     need_sym(b, n);
     if (!VAL_IS_TYPE(prog.syms[b].val))
-        cerr_node(n, "'raw.Block' is not a type");
+        cerr_node(n, 301, "'raw.Block' is not a type");
     return VAL_TYPE_OF(prog.syms[b].val);
 }
 
@@ -577,7 +663,7 @@ static U32 raw_type_arg(U32 a)
 {
     U32 t = eval_type(a);
     if (type_contains_type(t))
-        cerr_node(a, "'type' values exist only at compile time");
+        cerr_node(a, 485, "'type' values exist only at compile time");
     require_layout(t, a);
     return t;
 }
@@ -588,10 +674,10 @@ static U32 check_raw_generic(U32 n, U32 s)
     U32 args = ND(n).b, nargs = LLEN(args), i, r = TID_VOID, t, blk;
     for (i = 0; i < nargs; i++)
         if (ND(LAT(args, i)).kind == N_SPREAD)
-            cerr_node(LAT(args, i), "a spread argument is not allowed here");
+            cerr_node(LAT(args, i), 481, "a spread argument is not allowed here");
     if (!in_unsafe())
-        cerr_node(n, "calling an unsafe function requires an unsafe context ('unsafe { ... }')");
-#define RAW_NARGS(k) if (nargs != (k)) cerr_node(n, "'raw.%s' takes %d argument%s, found %lu", name, (k), (k) == 1 ? "" : "s", (unsigned long)nargs)
+        cerr_node(n, 701, "calling an unsafe function requires an unsafe context ('unsafe { ... }')");
+#define RAW_NARGS(k) if (nargs != (k)) cerr_node(nargs > (k) ? LAT(args, (k)) : n, nargs > (k) ? 460 : 461, "'raw.%s' takes %d argument%s, found %lu", name, (k), (k) == 1 ? "" : "s", (unsigned long)nargs)
     if (strcmp(name, "load") == 0) {
         RAW_NARGS(2);
         r = raw_type_arg(LAT(args, 0));
@@ -601,7 +687,7 @@ static U32 check_raw_generic(U32 n, U32 s)
         expr_to(LAT(args, 0), TID_RAWPTR, "argument 1 of 'raw.store'");
         t = expr_value(LAT(args, 1), 0);
         if (type_contains_type(t))
-            cerr_node(LAT(args, 1), "'type' values exist only at compile time");
+            cerr_node(LAT(args, 1), 485, "'type' values exist only at compile time");
         require_layout(t, LAT(args, 1));
     } else if (strcmp(name, "make_ptr") == 0) {
         RAW_NARGS(2);
@@ -621,11 +707,11 @@ static U32 check_raw_generic(U32 n, U32 s)
         RAW_NARGS(1);
         t = expr_value(LAT(args, 0), 0);
         if (TKIND(t) != (want_ptr ? TY_PTR : TY_SLICE))
-            cerr_node(LAT(args, 0), "'raw.%s' needs a %s, not '%s'", name, want_ptr ? "pointer" : "slice", type_str(t));
+            cerr_node(LAT(args, 0), 467, "'raw.%s' needs a %s, not '%s'", name, want_ptr ? "pointer" : "slice", type_str(t));
         require_layout(TYPE(t)->a, LAT(args, 0));
         r = raw_block_type(s, n);
     } else {
-        cerr_node(n, "calling generic function '%s' requires compile-time execution (not yet implemented)", name);
+        cerr_node(n, 1, "calling generic function '%s' requires compile-time execution (not yet implemented)", name);
     }
 #undef RAW_NARGS
     ANN_KIND(n) = RK_CALL_RAW;
@@ -648,18 +734,18 @@ U32 check_call(U32 n, U32 want)
             tw = TYPE(tw)->a;
         b = tw ? type_base(tw) : 0;
         if (!b || TKIND(b) != TY_UNION)
-            cerr_node(c, "'.%s(...)' needs a union type from the context", nm(name));
+            cerr_node(c, 451, "'.%s(...)' needs a union type from the context", nm(name));
         require_complete(b, c);
         f = find_field(b, name);
         if (f == U32_MAX)
-            cerr_node(c, "'%s' has no variant named '%s'", type_str(tw), nm(name));
+            cerr_tok(ND(c).a, 453, "'%s' has no variant named '%s'", type_str(tw), nm(name));
         ANN_KIND(c) = RK_VARIANT;
         ANN_REF(c) = f - TYPE(b)->a;
         ann_set(c, tw, 0);
         return variant_ctor(n, tw, f - TYPE(b)->a);
     }
     if (ND(c).kind == N_IDENT) {
-        s = lookup(TOKNAME(ND(c).tok));
+        s = lookup_ident(c, TOKNAME(ND(c).tok));
         if (s && prog.syms[s].kind == SK_BUILTIN) {
             ANN_REF(c) = s;
             return check_builtin(n, prog.syms[s].val, want);
@@ -677,7 +763,7 @@ U32 check_call(U32 n, U32 want)
                     require_complete(b, c);
                     f = find_field(b, TOKNAME(ND(c).b));
                     if (f == U32_MAX)
-                        cerr_tok(ND(c).b, "'%s' has no variant named '%s'", type_str(tv), nm(TOKNAME(ND(c).b)));
+                        cerr_tok(ND(c).b, 453, "'%s' has no variant named '%s'", type_str(tv), nm(TOKNAME(ND(c).b)));
                     ANN_KIND(c) = RK_VARIANT;
                     ANN_REF(c) = f - TYPE(b)->a;
                     ann_set(c, tv, 0);
@@ -695,10 +781,10 @@ U32 check_call(U32 n, U32 want)
     }
     ct = expr_value(callee, 0);
     if (ct == TID_TYPE)
-        cerr_node(n, "a type cannot be called; conversions are written 'cast(T, x)'");
+        cerr_node(n, 464, "a type cannot be called; conversions are written 'cast(T, x)'");
     ft = type_base(ct);
     if (TKIND(ft) != TY_FN)
-        cerr_node(callee, "cannot call a value of type '%s'", type_str(ct));
+        cerr_node(callee, 459, "cannot call a value of type '%s'", type_str(ct));
     if (s && prog.syms[s].kind == SK_CONST && prog.syms[s].val && !VAL_IS_TYPE(prog.syms[s].val)) {
         Val *sv = VAL(prog.syms[s].val);
         if (sv->kind == VK_FN) {
@@ -715,13 +801,13 @@ U32 check_call(U32 n, U32 want)
     if (!direct) {
         ANN_KIND(n) = RK_CALL_VALUE;
         if (ck.pure)
-            cerr_node(n, "a contract or assert cannot call through a function value (it might not be pure)");
+            cerr_node(n, 603, "a contract or assert cannot call through a function value (it might not be pure)");
         mark_impure(IMP_FNVALUE, n, 0);
     }
     if (direct == 2 && (ck.const_ctx || !ck.fn))
-        cerr_node(n, "'#foreign' functions cannot be called at compile time");
+        cerr_node(n, 904, "'#foreign' functions cannot be called at compile time");
     if ((TYPE(ft)->flags & TFL_UNSAFE) && !in_unsafe())
-        cerr_node(n, "calling an unsafe function requires an unsafe context ('unsafe { ... }')");
+        cerr_node(n, 701, "calling an unsafe function requires an unsafe context ('unsafe { ... }')");
     pl = TYPE(ft)->a;
     np = LIST_LEN(pl);
     variadic = (TYPE(ft)->flags & TFL_VARIADIC) != 0;
@@ -732,9 +818,9 @@ U32 check_call(U32 n, U32 want)
         if (ND(a).kind == N_SPREAD) {
             U32 st, et;
             if (!variadic)
-                cerr_node(a, "a spread argument needs a variadic function");
+                cerr_node(a, 481, "a spread argument needs a variadic function");
             if (i != nfixed || i + 1 != nargs)
-                cerr_node(a, "a spread must be the only argument for the variadic parameter");
+                cerr_node(a, 481, "a spread must be the only argument for the variadic parameter");
             et = LIST_AT(pl, np - 1);
             st = type_slice(et);
             expr_to(ND(a).a, st, ctx);
@@ -751,12 +837,12 @@ U32 check_call(U32 n, U32 want)
                 expr_to(a, et, ctx);
             }
         } else {
-            cerr_node(a, "too many arguments in the call (expected %lu, found %lu)", (unsigned long)np,
+            cerr_node(a, 460, "too many arguments in the call (expected %lu, found %lu)", (unsigned long)np,
                       (unsigned long)nargs);
         }
     }
     if (nargs < nfixed)
-        cerr_node(n, "not enough arguments in the call (expected %s%lu, found %lu)", variadic ? "at least " : "",
+        cerr_node(n, 461, "not enough arguments in the call (expected %s%lu, found %lu)", variadic ? "at least " : "",
                   (unsigned long)nfixed, (unsigned long)nargs);
     if (direct == 1)
         return finish_direct_call(n, func, ft);
@@ -770,7 +856,7 @@ void check_any_arg(U32 a)
 {
     U32 t = expr_value(a, 0);
     if (type_contains_type(t))
-        cerr_node(a, "a value of type '%s' cannot be passed as 'any' (types exist only at compile time)",
+        cerr_node(a, 485, "a value of type '%s' cannot be passed as 'any' (types exist only at compile time)",
                   type_str(t));
     if (t != TID_ANY) {
         ANN_CONV(a) = CONV_ANY;

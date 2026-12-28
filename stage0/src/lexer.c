@@ -50,15 +50,15 @@ typedef struct Lexer {
     jmp_buf jb;
 } Lexer;
 
-static void lex_fail(Lexer *L, const U8 *at, const char *msg)
+static void lex_fail(Lexer *L, const U8 *at, int code, const char *msg)
 {
-    diag_error(L->f, (U32)(at - L->src), "%s", msg);
+    diag_error(L->f, (U32)(at - L->src), code, "%s", msg);
     longjmp(L->jb, 1);
 }
 
-static void lex_failc(Lexer *L, const U8 *at, const char *fmt, int c)
+static void lex_failc(Lexer *L, const U8 *at, int code, const char *fmt, int c)
 {
-    diag_error(L->f, (U32)(at - L->src), fmt, c);
+    diag_error(L->f, (U32)(at - L->src), code, fmt, c);
     longjmp(L->jb, 1);
 }
 
@@ -75,6 +75,14 @@ static void emit(Lexer *L, int kind, const U8 *start, U32 len, U32 aux, int flag
     t->kind = (U8)kind;
     t->flags = (U8)flags;
     L->last = (U8)kind;
+}
+
+/* An automatic ';' is positioned just after the last byte of the token
+ * that caused it (lex.semi.position). */
+static void emit_auto_semi(Lexer *L)
+{
+    const Token *last = &L->f->toks[L->f->ntoks - 1];
+    emit(L, T_SEMI, L->src + last->off + last->len, 0, 0, TF_AUTO);
 }
 
 /* Decodes one UTF-8 sequence at p (p < end).  Returns its length (1-4) and
@@ -144,7 +152,7 @@ static const U8 *skip_utf8(Lexer *L, const U8 *p)
     U32 cp;
     int n = utf8_decode(p, L->end, &cp);
     if (!n)
-        lex_fail(L, p, "invalid UTF-8 sequence");
+        lex_fail(L, p, 101, "invalid UTF-8 sequence");
     return p + n;
 }
 
@@ -174,36 +182,36 @@ static const U8 *lex_escape(Lexer *L, const U8 *p, U32 *cp)
     case '"': *cp = '"'; return q + 1;
     case 'x':
         if (!(cls[q[1]] & C_HEX) || !(cls[q[2]] & C_HEX))
-            lex_fail(L, p, "\\x escape needs exactly two hex digits");
+            lex_fail(L, p, 125, "\\x escape needs exactly two hex digits");
         v = (U32)(hexval(q[1]) * 16 + hexval(q[2]));
         if (v > 0x7F)
-            lex_fail(L, p, "\\x escape must be at most \\x7F (use \\u{...} for non-ASCII)");
+            lex_fail(L, p, 125, "\\x escape must be at most \\x7F (use \\u{...} for non-ASCII)");
         *cp = v;
         return q + 3;
     case 'u':
         if (q[1] != '{')
-            lex_fail(L, p, "\\u escape must have the form \\u{XXXX}");
+            lex_fail(L, p, 126, "\\u escape must have the form \\u{XXXX}");
         q += 2;
         v = 0;
         n = 0;
         while (cls[*q] & C_HEX) {
             if (++n > 6)
-                lex_fail(L, p, "\\u{...} escape has more than 6 hex digits");
+                lex_fail(L, p, 126, "\\u{...} escape has more than 6 hex digits");
             v = v * 16 + (U32)hexval(*q);
             q++;
         }
         if (n == 0 || *q != '}')
-            lex_fail(L, p, "\\u escape must have the form \\u{XXXX} with 1 to 6 hex digits");
+            lex_fail(L, p, 126, "\\u escape must have the form \\u{XXXX} with 1 to 6 hex digits");
         if (v > 0x10FFFF || (v >= 0xD800 && v <= 0xDFFF))
-            lex_fail(L, p, "\\u{...} escape is not a Unicode scalar value");
+            lex_fail(L, p, 126, "\\u{...} escape is not a Unicode scalar value");
         *cp = v;
         return q + 1;
     default:
         if (*q == '\n' || (q >= L->end))
-            lex_fail(L, p, "unterminated escape sequence");
+            lex_fail(L, p, 124, "unterminated escape sequence");
         if (*q >= 0x20 && *q < 0x7F)
-            lex_failc(L, p, "unknown escape sequence '\\%c'", *q);
-        lex_fail(L, p, "unknown escape sequence");
+            lex_failc(L, p, 124, "unknown escape sequence '\\%c'", *q);
+        lex_fail(L, p, 124, "unknown escape sequence");
     }
     return q; /* not reached */
 }
@@ -219,13 +227,15 @@ static void add_str(Lexer *L, const U8 *tokstart, U32 toklen, const char *val, U
     f->nstrs++;
 }
 
-/* "..." string literal; p at the opening quote.  Returns the end. */
+/* "..." string literal; p at the opening quote.  Returns the end.
+ * Errors are reported in source order: an unterminated literal at its
+ * opening quote (E0120) before anything inside it. */
 static const U8 *lex_string(Lexer *L, const U8 *p)
 {
-    const U8 *q = p + 1, *body = q;
+    const U8 *q = p + 1, *body = q, *r;
     int escapes = 0;
     U32 cp;
-    /* pass 1: find the end, validate bytes */
+    /* pass 1: find the closing quote */
     for (;;) {
         U8 c = *q;
         if (c == '"')
@@ -233,33 +243,36 @@ static const U8 *lex_string(Lexer *L, const U8 *p)
         if (c == '\\') {
             escapes = 1;
             if (q[1] == '\n' || q + 1 >= L->end)
-                lex_fail(L, p, "unterminated string literal");
-            if (q[1] >= 0x80 || q[1] == 0)
-                q++;    /* let the decode pass report it */
-            else
-                q += 2;
+                lex_fail(L, p, 120, "unterminated string literal");
+            q += 2;
             continue;
         }
         if (c == '\n' || (c == '\r' && q[1] == '\n'))
-            lex_fail(L, p, "unterminated string literal (a string may not contain a newline; use \\n or a raw string)");
-        if (c == 0) {
-            if (q >= L->end)
-                lex_fail(L, p, "unterminated string literal");
-            lex_fail(L, q, "NUL byte in source");
-        }
-        if (c == '\r')
-            lex_fail(L, q, "carriage return not followed by line feed");
-        if (c >= 0x80)
-            q = skip_utf8(L, q);
+            lex_fail(L, p, 120, "unterminated string literal (a string may not contain a newline; use \\n or a raw string)");
+        if (c == 0 && q >= L->end)
+            lex_fail(L, p, 120, "unterminated string literal");
+        q++;
+    }
+    /* pass 2: validate the contents */
+    for (r = body; r < q;) {
+        U8 c = *r;
+        if (c == '\\')
+            r = lex_escape(L, r, &cp);
+        else if (c == 0)
+            lex_fail(L, r, 103, "NUL byte in source");
+        else if (c == '\r')
+            lex_fail(L, r, 104, "carriage return not followed by line feed");
+        else if (c >= 0x80)
+            r = skip_utf8(L, r);
         else
-            q++;
+            r++;
     }
     if (!escapes) {
         add_str(L, p, (U32)(q + 1 - p), (const char *)body, (U32)(q - body));
     } else {
-        /* pass 2: decode; the value is never longer than the source text */
+        /* pass 3: decode; the value is never longer than the source text */
         U8 *out = (U8 *)arena_alloc(&L->f->arena, (size_t)(q - body) + 1), *o = out;
-        const U8 *r = body;
+        r = body;
         while (r < q) {
             if (*r == '\\') {
                 r = lex_escape(L, r, &cp);
@@ -277,32 +290,34 @@ static const U8 *lex_string(Lexer *L, const U8 *p)
 /* `...` raw string; p at the opening backtick. */
 static const U8 *lex_raw_string(Lexer *L, const U8 *p)
 {
-    const U8 *q = p + 1, *body = q;
+    const U8 *q = p + 1, *body = q, *r;
     int crs = 0;
     for (;;) {
         U8 c = *q;
         if (c == '`')
             break;
-        if (c == 0) {
-            if (q >= L->end)
-                lex_fail(L, p, "unterminated raw string literal");
-            lex_fail(L, q, "NUL byte in source");
-        }
+        if (c == 0 && q >= L->end)
+            lex_fail(L, p, 121, "unterminated raw string literal");
+        q++;
+    }
+    for (r = body; r < q;) {
+        U8 c = *r;
+        if (c == 0)
+            lex_fail(L, r, 103, "NUL byte in source");
         if (c == '\r') {
-            if (q[1] != '\n')
-                lex_fail(L, q, "carriage return not followed by line feed");
+            if (r[1] != '\n')
+                lex_fail(L, r, 104, "carriage return not followed by line feed");
             crs = 1;
         }
         if (c >= 0x80)
-            q = skip_utf8(L, q);
+            r = skip_utf8(L, r);
         else
-            q++;
+            r++;
     }
     if (!crs) {
         add_str(L, p, (U32)(q + 1 - p), (const char *)body, (U32)(q - body));
     } else {
         U8 *out = (U8 *)arena_alloc(&L->f->arena, (size_t)(q - body) + 1), *o = out;
-        const U8 *r;
         for (r = body; r < q; r++)
             if (!(*r == '\r' && r[1] == '\n'))
                 *o++ = *r;
@@ -319,17 +334,19 @@ static const U8 *lex_char(Lexer *L, const U8 *p)
     U32 cp;
     U8 c = *q;
     if (c == '\'')
-        lex_fail(L, p, "empty character literal");
+        lex_fail(L, p, 122, "empty character literal");
     if (c == '\n' || c == '\r' || (c == 0 && q >= L->end))
-        lex_fail(L, p, "unterminated character literal");
+        lex_fail(L, p, 123, "unterminated character literal");
     if (c == 0)
-        lex_fail(L, q, "NUL byte in source");
+        lex_fail(L, q, 103, "NUL byte in source");
     if (c == '\\') {
+        if (q[1] == '\n' || (q[1] == '\r' && q[2] == '\n') || q + 1 >= L->end)
+            lex_fail(L, p, 123, "unterminated character literal");
         q = lex_escape(L, q, &cp);
     } else if (c >= 0x80) {
         int n = utf8_decode(q, L->end, &cp);
         if (!n)
-            lex_fail(L, q, "invalid UTF-8 sequence");
+            lex_fail(L, q, 101, "invalid UTF-8 sequence");
         q += n;
     } else {
         cp = c;
@@ -337,8 +354,8 @@ static const U8 *lex_char(Lexer *L, const U8 *p)
     }
     if (*q != '\'') {
         if (*q == '\n' || (*q == 0 && q >= L->end))
-            lex_fail(L, p, "unterminated character literal");
-        lex_fail(L, p, "character literal must contain exactly one character");
+            lex_fail(L, p, 123, "unterminated character literal");
+        lex_fail(L, p, 122, "character literal must contain exactly one character");
     }
     emit(L, T_CHAR, p, (U32)(q + 1 - p), cp, 0);
     return q + 1;
@@ -346,7 +363,7 @@ static const U8 *lex_char(Lexer *L, const U8 *p)
 
 /* Scans digits of the given class allowing single '_' between digits.
  * p points at the first digit (already known to be valid). */
-static const U8 *scan_digits(Lexer *L, const U8 *p, int base)
+static const U8 *scan_digits(Lexer *L, const U8 *start, const U8 *p, int base)
 {
     for (;;) {
         int c = *p, ok;
@@ -354,7 +371,7 @@ static const U8 *scan_digits(Lexer *L, const U8 *p, int base)
             int d = p[1];
             ok = base == 16 ? (cls[d] & C_HEX) != 0 : (d >= '0' && d < '0' + (base < 10 ? base : 10));
             if (!ok)
-                lex_fail(L, p, "'_' in a number literal must be between two digits");
+                lex_fail(L, start, 110, "'_' in a number literal must be between two digits");
             p += 2;
             continue;
         }
@@ -389,40 +406,42 @@ static const U8 *lex_number(Lexer *L, const U8 *p)
                base == 8 ? "expected an octal digit after '0o'" :
                "expected a binary digit after '0b'";
         q = p + 2;
+        if (*q == '_')
+            lex_fail(L, p, 110, "'_' in a number literal must be between two digits");
         if (!(base == 16 ? (cls[*q] & C_HEX) : (*q >= '0' && *q < '0' + base)))
-            lex_fail(L, q, what);
-        q = scan_digits(L, q, base);
+            lex_fail(L, p, 112, what);
+        q = scan_digits(L, p, q, base);
         if (cls[*q] & C_IDENT)
-            lex_fail(L, q, "invalid character in number literal");
+            lex_fail(L, p, 112, "invalid character in number literal");
         rc = u64_parse((const char *)p + 2, (unsigned long)(q - p - 2), (unsigned)base, &v);
         if (rc)
-            lex_fail(L, p, "integer literal too large (the maximum is 2^64-1)");
+            lex_fail(L, p, 113, "integer literal too large (the maximum is 2^64-1)");
         add_int(L, p, q, v);
         return q;
     }
 
-    q = scan_digits(L, p, 10);
+    q = scan_digits(L, p, p, 10);
     if (*q == '.' && (cls[q[1]] & C_DIGIT)) {
         isfloat = 1;
-        q = scan_digits(L, q + 1, 10);
+        q = scan_digits(L, p, q + 1, 10);
     }
     if (*q == 'e' || *q == 'E') {
         const U8 *e = q + 1;
         if (*e == '+' || *e == '-')
             e++;
         if (!(cls[*e] & C_DIGIT))
-            lex_fail(L, e, "expected a digit in the exponent of a float literal");
+            lex_fail(L, p, 114, "expected a digit in the exponent of a float literal");
         isfloat = 1;
-        q = scan_digits(L, e, 10);
+        q = scan_digits(L, p, e, 10);
     }
     if (cls[*q] & C_IDENT)
-        lex_fail(L, q, "invalid character in number literal");
+        lex_fail(L, p, 112, "invalid character in number literal");
     if (isfloat) {
         emit(L, T_FLOAT, p, (U32)(q - p), 0, 0);
         return q;
     }
     if (p[0] == '0' && q - p > 1)
-        lex_fail(L, p, "decimal literal may not have a leading zero (use 0o for octal)");
+        lex_fail(L, p, 111, "decimal literal may not have a leading zero (use 0o for octal)");
     if (q - p <= 9) {
         /* fast path: fits in 32 bits */
         unsigned long acc = 0;
@@ -434,7 +453,7 @@ static const U8 *lex_number(Lexer *L, const U8 *p)
     } else {
         rc = u64_parse((const char *)p, (unsigned long)(q - p), 10, &v);
         if (rc)
-            lex_fail(L, p, "integer literal too large (the maximum is 2^64-1)");
+            lex_fail(L, p, 113, "integer literal too large (the maximum is 2^64-1)");
     }
     add_int(L, p, q, v);
     return q;
@@ -453,11 +472,11 @@ static const U8 *lex_comment(Lexer *L, const U8 *p)
         if (c == 0) {
             if (p >= L->end)
                 return p;
-            lex_fail(L, p, "NUL byte in source");
+            lex_fail(L, p, 103, "NUL byte in source");
         }
         if (c == '\r') {
             if (p[1] != '\n')
-                lex_fail(L, p, "carriage return not followed by line feed");
+                lex_fail(L, p, 104, "carriage return not followed by line feed");
             p++;
             continue;
         }
@@ -477,7 +496,7 @@ static const U8 *lex_directive(Lexer *L, const U8 *p)
         q++;
     n = (U32)(q - p - 1);
     if (n == 0 || !(cls[p[1]] & C_ALPHA))
-        lex_fail(L, p, "expected a directive name after '#'");
+        lex_fail(L, p, 107, "expected a directive name after '#'");
     if (n == 3 && memcmp(p + 1, "run", 3) == 0)
         kind = T_HASH_RUN;
     else if (n == 9 && memcmp(p + 1, "unchecked", 9) == 0)
@@ -490,8 +509,12 @@ static const U8 *lex_directive(Lexer *L, const U8 *p)
         kind = T_HASH_FOREIGN;
     else if (n == 6 && memcmp(p + 1, "export", 6) == 0)
         kind = T_HASH_EXPORT;
+    else if (n == 4 && memcmp(p + 1, "zone", 4) == 0)
+        kind = T_HASH_ZONE;
+    else if (n == 5 && memcmp(p + 1, "count", 5) == 0)
+        kind = T_HASH_COUNT;
     else {
-        diag_error(L->f, (U32)(p - L->src), "unknown directive '#%.*s'", (int)n, (const char *)p + 1);
+        diag_error(L->f, (U32)(p - L->src), 106, "unknown directive '#%.*s'", (int)n, (const char *)p + 1);
         longjmp(L->jb, 1);
     }
     emit(L, kind, p, (U32)(q - p), 0, 0);
@@ -508,7 +531,7 @@ static void lex_run(Lexer *L)
     Interner *names = &L->ctx->names;
 
     if (L->end - p >= 3 && p[0] == 0xEF && p[1] == 0xBB && p[2] == 0xBF)
-        lex_fail(L, p, "byte-order mark is not permitted");
+        lex_fail(L, p, 102, "byte-order mark is not permitted");
 
     for (;;) {
         U8 c = *p;
@@ -521,22 +544,22 @@ static void lex_run(Lexer *L)
             continue;
         case '\n':
             if (asi[L->last])
-                emit(L, T_SEMI, p, 0, 0, TF_AUTO);
+                emit_auto_semi(L);
             p++;
             continue;
         case '\r':
             if (p[1] != '\n')
-                lex_fail(L, p, "carriage return not followed by line feed");
+                lex_fail(L, p, 104, "carriage return not followed by line feed");
             p++;
             continue;
         case 0:
             if (p >= L->end) {
                 if (asi[L->last])
-                    emit(L, T_SEMI, p, 0, 0, TF_AUTO);
+                    emit_auto_semi(L);
                 emit(L, T_EOF, p, 0, 0, 0);
                 return;
             }
-            lex_fail(L, p, "NUL byte in source");
+            lex_fail(L, p, 103, "NUL byte in source");
             break;
 
         case 'a': case 'b': case 'c': case 'd': case 'e': case 'f': case 'g':
@@ -557,7 +580,7 @@ static void lex_run(Lexer *L)
             id = intern_hashed(names, (const char *)p, (U32)(q - p), h);
             if (id <= NUM_KEYWORDS) {
                 if (L->last == T_DOLLAR)
-                    lex_fail(L, p, "expected an identifier after '$', found a keyword");
+                    lex_fail(L, p - 1, 108, "expected an identifier after '$', found a keyword");
                 emit(L, (int)(T_KW_FIRST + id - 1), p, (U32)(q - p), 0, 0);
             } else {
                 emit(L, T_IDENT, p, (U32)(q - p), id, 0);
@@ -603,7 +626,7 @@ static void lex_run(Lexer *L)
         case '~': OP1(T_TILDE); break;
         case '$':
             if (!(cls[p[1]] & C_ALPHA))
-                lex_fail(L, p, "expected an identifier immediately after '$'");
+                lex_fail(L, p, 108, "expected an identifier immediately after '$'");
             OP1(T_DOLLAR);
             break;
         case ':':
@@ -672,11 +695,15 @@ static void lex_run(Lexer *L)
             break;
 
         default:
-            if (c >= 0x80)
-                lex_fail(L, p, "non-ASCII character outside a comment or literal");
+            if (c >= 0x80) {
+                U32 cp;
+                if (!utf8_decode(p, L->end, &cp))
+                    lex_fail(L, p, 101, "invalid UTF-8 sequence");
+                lex_fail(L, p, 105, "non-ASCII character outside a comment or literal");
+            }
             if (c < 0x20 || c == 0x7F)
-                lex_failc(L, p, "invalid control character 0x%02X in source", c);
-            lex_failc(L, p, "unexpected character '%c'", c);
+                lex_failc(L, p, 105, "invalid control character 0x%02X in source", c);
+            lex_failc(L, p, 105, "unexpected character '%c'", c);
         }
         emit(L, kind, p, (U32)len, 0, 0);
         p += len;

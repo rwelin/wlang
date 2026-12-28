@@ -21,7 +21,7 @@ SRCS = src/base.c src/arena.c src/intern.c src/u64.c src/token.c src/file.c \
        src/value.c src/load.c src/check.c src/check_type.c src/check_expr.c \
        src/check_call.c src/check_stmt.c src/check_decl.c src/check_ct.c \
        src/check_generic.c src/purity.c \
-       src/dump.c src/ir.c src/lower.c src/interp.c src/host.c src/main.c
+       src/fltfmt.c src/dump.c src/ir.c src/lower.c src/interp.c src/host.c src/main.c
 LIBS = -lm
 HDRS = $(wildcard src/*.h)
 
@@ -45,6 +45,12 @@ $(BUILD)/w-emul: $(SRCS) $(HDRS) | $(BUILD)
 $(BUILD)/u64_test: tests/u64_test.c src/u64.c src/u64.h | $(BUILD)
 	$(CC) $(STRICT) -O2 -o $@ tests/u64_test.c src/u64.c
 
+$(BUILD)/fltfmt_test: tests/fltfmt_test.c src/fltfmt.c src/fltfmt.h | $(BUILD)
+	$(CC) $(STRICT) -O2 -o $@ tests/fltfmt_test.c src/fltfmt.c -lm
+
+$(BUILD)/fltfmt_test_san: tests/fltfmt_test.c src/fltfmt.c src/fltfmt.h | $(BUILD)
+	$(CC) $(STRICT) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -o $@ tests/fltfmt_test.c src/fltfmt.c -lm
+
 $(BUILD)/runner: tests/runner.c | $(BUILD)
 	$(CC) $(STRICT) -O2 -o $@ tests/runner.c
 
@@ -60,15 +66,17 @@ endef
 debug: $(BUILD)/w-debug
 asan: $(BUILD)/w-asan
 
-test: $(BUILD)/w $(BUILD)/u64_test $(BUILD)/runner
+test: $(BUILD)/w $(BUILD)/u64_test $(BUILD)/fltfmt_test $(BUILD)/runner
 	$(BUILD)/u64_test
+	$(BUILD)/fltfmt_test
 	mkdir -p $(BUILD)/tests
 	$(BUILD)/runner $(BUILD)/w $(BUILD)/tests $(TESTS)
 	$(RUNTESTS) $(BUILD)/w
 	$(call run_std_tests,$(BUILD)/w)
 
-test-asan: $(BUILD)/w-asan $(BUILD)/u64_test $(BUILD)/runner
+test-asan: $(BUILD)/w-asan $(BUILD)/u64_test $(BUILD)/fltfmt_test_san $(BUILD)/runner
 	$(BUILD)/u64_test
+	$(BUILD)/fltfmt_test_san
 	mkdir -p $(BUILD)/tests
 	$(BUILD)/runner $(BUILD)/w-asan $(BUILD)/tests $(TESTS)
 	$(RUNTESTS) $(BUILD)/w-asan

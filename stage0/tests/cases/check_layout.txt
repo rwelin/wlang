@@ -283,25 +283,25 @@ types
 === cerr layout_self_by_value
 S :: struct { s: S }
 ---
-a.w:1:1: error: type 'main.S' contains itself by value (use a pointer, slice or optional pointer)
+a.w:1:1: error[E0419]: type 'main.S' contains itself by value (use a pointer, slice or optional pointer)
 
 === cerr layout_mutual_by_value
 A :: struct { b: B }
 B :: struct { a: [2]A }
 ---
-a.w:1:1: error: type 'main.A' contains itself by value (use a pointer, slice or optional pointer)
+a.w:1:1: error[E0419]: type 'main.A' contains itself by value (use a pointer, slice or optional pointer)
 
 === cerr layout_union_by_value
 U :: union { a: U; b }
 ---
-a.w:1:1: error: type 'main.U' contains itself by value (use a pointer, slice or optional pointer)
+a.w:1:1: error[E0419]: type 'main.U' contains itself by value (use a pointer, slice or optional pointer)
 
 === cerr layout_optional_by_value
 S :: struct { o: ?S }
 ---
-a.w:1:1: error: type 'main.S' contains itself by value (use a pointer, slice or optional pointer)
+a.w:1:1: error[E0419]: type 'main.S' contains itself by value (use a pointer, slice or optional pointer)
 
 === cerr layout_double_optional
 OI :: ??int
 ---
-a.w:1:7: error: an optional of an optional ('??T') is not allowed
+a.w:1:7: error[E0403]: an optional of an optional ('??T') is not allowed

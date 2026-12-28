@@ -15,7 +15,7 @@ A :: 1
 @@@ b.w
 A :: 2
 ---
-b.w:1:1: error: 'A' is already declared in this module (at a.w:1:1)
+b.w:1:1: error[E0302]: 'A' is already declared in this module (at a.w:1:1)
 
 === types mod_import_pub
 u :: import "util"
@@ -50,7 +50,7 @@ X :: u.secret
 @@@ util/u.w
 secret :: 1
 ---
-a.w:2:8: error: 'secret' is internal to module 'util' (it is not declared 'pub')
+a.w:2:8: error[E0313]: 'secret' is internal to module 'util' (it is not declared 'pub')
 
 === cerr mod_internal_field_read
 u :: import "util"
@@ -58,7 +58,7 @@ f :: fn(b: u.Box) -> int { return b.n }
 @@@ util/u.w
 pub Box :: struct { n: int }
 ---
-a.w:2:37: error: field 'n' of 'util.Box' is internal to module 'util'
+a.w:2:37: error[E0314]: field 'n' of 'util.Box' is internal to module 'util'
 
 === cerr mod_internal_field_write
 u :: import "util"
@@ -69,7 +69,7 @@ f :: fn() {
 @@@ util/u.w
 pub Box :: struct { n: int }
 ---
-a.w:4:7: error: field 'n' of 'util.Box' is internal to module 'util'
+a.w:4:7: error[E0314]: field 'n' of 'util.Box' is internal to module 'util'
 
 === cerr mod_internal_field_literal
 u :: import "util"
@@ -77,7 +77,7 @@ f :: fn() -> u.Box { return u.Box.{ n = 1 } }
 @@@ util/u.w
 pub Box :: struct { n: int; pub m: int }
 ---
-a.w:2:29: error: cannot build a literal of 'util.Box' outside module 'util' because field 'n' is internal (only 'util.Box.{}' is allowed)
+a.w:2:29: error[E0315]: cannot build a literal of 'util.Box' outside module 'util' because field 'n' is internal (only 'util.Box.{}' is allowed)
 
 === cerr mod_internal_field_literal_pub_only
 u :: import "util"
@@ -85,7 +85,7 @@ f :: fn() -> u.Box { return u.Box.{ m = 1 } }
 @@@ util/u.w
 pub Box :: struct { n: int; pub m: int }
 ---
-a.w:2:29: error: cannot build a literal of 'util.Box' outside module 'util' because field 'n' is internal (only 'util.Box.{}' is allowed)
+a.w:2:29: error[E0315]: cannot build a literal of 'util.Box' outside module 'util' because field 'n' is internal (only 'util.Box.{}' is allowed)
 
 === check mod_opaque_zero_and_copy
 u :: import "util"
@@ -158,7 +158,7 @@ pub Y :: b.W
 a :: import "a"
 pub W :: a.Y
 ---
-a/a.w:2:5: error: cycle in the definitions of constants or types: 'Y' -> 'W' -> 'Y'
+a/a.w:2:5: error[E0309]: cycle in the definitions of constants or types: 'Y' -> 'W' -> 'Y'
 
 === check mod_reexport
 u :: import "util"
@@ -178,17 +178,17 @@ inner :: import "util/inner"
 @@@ util/inner/i.w
 pub V :: 7
 ---
-a.w:2:8: error: 'inner' is internal to module 'util' (it is not declared 'pub')
+a.w:2:8: error[E0313]: 'inner' is internal to module 'util' (it is not declared 'pub')
 
 === cerr mod_missing
 m :: import "nope"
 ---
-a.w:1:6: error: cannot import "nope": nope is not a directory containing .w files
+a.w:1:13: error[E0319]: cannot import "nope": nope is not a directory containing .w files
 
 === cerr mod_bad_path
 m :: import "Bad/Path"
 ---
-a.w:1:6: error: invalid import path "Bad/Path" (segments of [a-z0-9_] separated by '/')
+a.w:1:13: error[E0318]: invalid import path "Bad/Path" (segments of [a-z0-9_] separated by '/')
 
 === cerr mod_self_import
 me :: import "sub"
@@ -197,7 +197,7 @@ X :: me.Y
 me :: import "sub"
 pub Y :: 1
 ---
-sub/s.w:1:7: error: module "sub" imports itself
+sub/s.w:1:14: error[E0320]: module "sub" imports itself
 
 === cerr mod_value_use
 u :: import "util"
@@ -205,7 +205,7 @@ f :: fn() { x := u }
 @@@ util/u.w
 pub V :: 1
 ---
-a.w:2:18: error: module 'u' can only be used to select a declaration ('u.name')
+a.w:2:18: error[E0311]: module 'u' can only be used to select a declaration ('u.name')
 
 === cerr mod_value_compare
 u :: import "util"
@@ -213,7 +213,7 @@ B :: u == u
 @@@ util/u.w
 pub V :: 1
 ---
-a.w:2:6: error: module 'u' can only be used to select a declaration ('u.name')
+a.w:2:6: error[E0311]: module 'u' can only be used to select a declaration ('u.name')
 
 === cerr mod_no_member
 u :: import "util"
@@ -221,14 +221,14 @@ X :: u.missing
 @@@ util/u.w
 pub V :: 1
 ---
-a.w:2:8: error: module 'util' has no declaration named 'missing'
+a.w:2:8: error[E0312]: module 'util' has no declaration named 'missing'
 
 === cerr mod_pub_local
 f :: fn() {
     pub x := 1
 }
 ---
-a.w:2:5: error: expected statement, found keyword 'pub'
+a.w:2:5: error[E0201]: expected statement, found keyword 'pub'
 
 === check mod_std_imports
 io :: import "std/io"
@@ -270,4 +270,4 @@ f :: fn(sys: *System) -> int {
     return b.n
 }
 ---
-a.w:4:14: error: field 'n' of 'std/str.Builder' is internal to module 'std/str'
+a.w:4:14: error[E0314]: field 'n' of 'std/str.Builder' is internal to module 'std/str'

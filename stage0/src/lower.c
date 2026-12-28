@@ -120,7 +120,7 @@ static struct {
 
 static void lfatal(U32 n, const char *msg)
 {
-    diag_error(L.f, L.f->toks[ast_first_tok(&L.f->ast, n)].off, "internal error in lowering: %s", msg);
+    diag_error(L.f, L.f->toks[ast_first_tok(&L.f->ast, n)].off, 0, "internal error in lowering: %s", msg);
     fatal("lowering failed");
 }
 
@@ -390,9 +390,25 @@ static void cond_text(U32 s, U32 n)
         last = t;
     }
     {
-        U32 a = toks[ast_first_tok(&L.f->ast, n)].off, b = toks[last].off + toks[last].len;
-        irm.sites[s].cond = ir_data_str((const char *)L.f->src + a, b - a);
-        irm.sites[s].cond_len = b - a;
+        /* trap.report.condition: each line break and the indentation after
+         * it become one space */
+        U32 a = toks[ast_first_tok(&L.f->ast, n)].off, b = toks[last].off + toks[last].len, i, k = 0;
+        const char *src = (const char *)L.f->src;
+        char *t = (char *)xmalloc(b - a + 1);
+        for (i = a; i < b; i++) {
+            if (src[i] == '\r' && i + 1 < b && src[i + 1] == '\n')
+                continue;
+            if (src[i] == '\n') {
+                while (i + 1 < b && (src[i + 1] == ' ' || src[i + 1] == '\t'))
+                    i++;
+                t[k++] = ' ';
+            } else {
+                t[k++] = src[i];
+            }
+        }
+        irm.sites[s].cond = ir_data_str(t, k);
+        irm.sites[s].cond_len = k;
+        free(t);
     }
 }
 

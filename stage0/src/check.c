@@ -19,29 +19,29 @@ U32 node_off(U32 n)
     return ck.toks[ast_first_tok(&ck.f->ast, n)].off;
 }
 
-void cerr_at(U32 file, U32 off, const char *fmt, ...)
+void cerr_at(U32 file, U32 off, int code, const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    diag_verror(prog.files[file], off, fmt, ap);
+    diag_verror(prog.files[file], off, code, fmt, ap);
     va_end(ap);
     longjmp(ck.jb, JR_ERROR);
 }
 
-void cerr_tok(U32 tok, const char *fmt, ...)
+void cerr_tok(U32 tok, int code, const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    diag_verror(ck.f, ck.toks[tok].off, fmt, ap);
+    diag_verror(ck.f, ck.toks[tok].off, code, fmt, ap);
     va_end(ap);
     longjmp(ck.jb, JR_ERROR);
 }
 
-void cerr_node(U32 n, const char *fmt, ...)
+void cerr_node(U32 n, int code, const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    diag_verror(ck.f, node_off(n), fmt, ap);
+    diag_verror(ck.f, node_off(n), code, fmt, ap);
     va_end(ap);
     longjmp(ck.jb, JR_ERROR);
 }
@@ -101,7 +101,10 @@ void need_sym(U32 s, U32 use_node)
     case SS_RUNNING:
         if (sy->flags & SF_PUBLISHED)
             return;
-        cerr_node(use_node, "the value of '%s' depends on itself", nm(sy->name));
+        (void)use_node;
+        /* decl.order.cycle: E0309 at the name of the declaration */
+        cerr_at(sy->file, prog.files[sy->file]->toks[sy->tok].off, 309, "the value of '%s' depends on itself",
+                nm(sy->name));
         return;
     default:
         if (sy->flags & SF_PUBLISHED)
@@ -130,6 +133,92 @@ U32 lookup(U32 name)
         return s;
     }
     return 0;
+}
+
+/* generic.local.scope: for each local generic (file, N_FN node), the
+ * block-scope names of its enclosing function(s) visible at its
+ * declaration (its own name included).  Few local generics exist, so a
+ * linear list suffices. */
+typedef struct LGen {
+    U32 file, node, names, n;
+} LGen;
+static LGen *lgens;
+static U32 nlgens, caplgens;
+static U32 *lgnames;
+static U32 nlgnames, caplgnames;
+
+void local_generic_note(U32 fnode)
+{
+    U32 i, start = nlgnames;
+    for (i = 0; i < nlgens; i++)
+        if (lgens[i].file == ck.file && lgens[i].node == fnode)
+            return;
+    for (i = 0; i < ck.nss; i++) {
+        U32 name = ck.ss[i].name;
+        U32 j;
+        if (!ck.bind[name])
+            continue;
+        for (j = start; j < nlgnames; j++)
+            if (lgnames[j] == name)
+                break;
+        if (j < nlgnames)
+            continue;
+        if (nlgnames == caplgnames)
+            lgnames = (U32 *)grow_array(lgnames, &caplgnames, nlgnames + 1, sizeof(U32));
+        lgnames[nlgnames++] = name;
+    }
+    if (nlgens == caplgens)
+        lgens = (LGen *)grow_array(lgens, &caplgens, nlgens + 1, sizeof(LGen));
+    lgens[nlgens].file = ck.file;
+    lgens[nlgens].node = fnode;
+    lgens[nlgens].names = start;
+    lgens[nlgens].n = nlgnames - start;
+    nlgens++;
+}
+
+void local_generic_free(void)
+{
+    free(lgens);
+    free(lgnames);
+    lgens = 0;
+    lgnames = 0;
+    nlgens = caplgens = nlgnames = caplgnames = 0;
+}
+
+/* Is name a forbidden enclosing name for generic (file, node)? */
+static int lgen_forbidden(U32 file, U32 node, U32 name)
+{
+    U32 i, j;
+    for (i = 0; i < nlgens; i++)
+        if (lgens[i].file == file && lgens[i].node == node) {
+            for (j = 0; j < lgens[i].n; j++)
+                if (lgnames[lgens[i].names + j] == name)
+                    return 1;
+            return 0;
+        }
+    return 0;
+}
+
+U32 lookup_ident(U32 n, U32 name)
+{
+    if (nlgens) {
+        U32 gf = 0, gn = 0, own;
+        if (ck.gmode) {
+            gf = ck.gfile;
+            gn = ck.gnode;
+            own = gscope_find(name);
+        } else if (ck.inst) {
+            gf = prog.insts[ck.inst].file;
+            gn = prog.insts[ck.inst].node;
+            own = name < prog.univ_cap ? ck.bind[name] : 0;
+        } else {
+            own = 1;
+        }
+        if (!own && lgen_forbidden(gf, gn, name))
+            cerr_node(n, 811, "'%s' is declared in the function enclosing this local generic, which cannot refer to it",
+                      nm(name));
+    }
+    return lookup(name);
 }
 
 static void ss_push(U32 name, U32 prev)
@@ -164,7 +253,7 @@ void scope_pop(U32 mark)
         Sym *sy = &prog.syms[s];
         if (sy->kind == SK_VAR && sy->type == TID_ERROR && !(sy->flags & SF_READ)) {
             ck.bind[e->name] = e->prev;
-            cerr_tok(sy->tok, "error value '%s' is never checked (read it, or discard it with '_ = %s')",
+            cerr_tok(sy->tok, 502, "error value '%s' is never checked (read it, or discard it with '_ = %s')",
                      nm(sy->name), nm(sy->name));
         }
         ck.bind[e->name] = e->prev;
@@ -189,7 +278,7 @@ void declare_local(U32 s)
     if (prev && ck.fn && prog.syms[prev].func == ck.fn->func) {
         U32 line, col;
         file_linecol(prog.files[prog.syms[prev].file], prog.files[prog.syms[prev].file]->toks[prog.syms[prev].tok].off, &line, &col);
-        cerr_tok(sy->tok, "'%s' is already declared in this function (at line %lu); shadowing is not allowed",
+        cerr_tok(sy->tok, 304, "'%s' is already declared in this function (at line %lu); shadowing is not allowed",
                  nm(sy->name), (unsigned long)line);
     }
     scope_push_sym(s);
@@ -253,11 +342,51 @@ void sym_canonical(U32 s, Buf *out)
     buf_puts(out, nm(prog.syms[s].name));
 }
 
+/* fn.name.display (spec 9.9) */
+void func_display(U32 func, Buf *out)
+{
+    Func *fu = &prog.funcs[func];
+    if (fu->flags & FN_F_TEST) {
+        File *f = prog.files[fu->file];
+        Str s = f->strs[f->ast.nodes[f->ast.nodes[fu->node].a].a];
+        buf_puts(out, "test \"");
+        buf_putn(out, s.p, s.len);
+        buf_putc(out, '"');
+        return;
+    }
+    if (fu->flags & FN_F_INST) {
+        inst_name(fu->inst, out);
+        return;
+    }
+    if (fu->sym && (prog.syms[fu->sym].flags & SF_GLOBAL)) {
+        sym_canonical(fu->sym, out);
+        return;
+    }
+    if (fu->parent)
+        func_display(fu->parent, out);
+    else
+        buf_puts(out, module_display(fu->module));
+    buf_putc(out, '.');
+    if (fu->sym) {
+        buf_puts(out, intern_str(&prog.ctx.names, prog.syms[fu->sym].name).p);
+    } else {
+        File *f = prog.files[fu->file];
+        U32 line, col;
+        file_linecol(f, f->toks[f->ast.nodes[fu->node].tok].off, &line, &col);
+        buf_puts(out, "fn@");
+        buf_putul(out, (unsigned long)line);
+        buf_putc(out, ':');
+        buf_putul(out, (unsigned long)col);
+    }
+}
+
 static void name_hook(U32 t, Buf *out)
 {
     Type *ty = TYPE(t);
     if (ty->name_inst) {
         inst_name(ty->name_inst, out);
+    } else if (ty->cname) {
+        buf_puts(out, intern_str(&prog.ctx.names, ty->cname).p);
     } else if (ty->inst && ty->sym) {
         /* a named type of a generic body: per instantiation */
         inst_name(ty->inst, out);
@@ -268,18 +397,16 @@ static void name_hook(U32 t, Buf *out)
     } else {
         File *f = prog.files[ty->file];
         U32 line, col;
-        const char *base = strrchr(f->path, '/');
         static const char *const kinds[] = { "struct", "enum", "union", "distinct" };
         int k = ty->kind == TY_STRUCT ? 0 : ty->kind == TY_ENUM ? 1 : ty->kind == TY_UNION ? 2 : 3;
         file_linecol(f, f->toks[f->ast.nodes[ty->node].tok].off, &line, &col);
-        if (ty->inst)
-            inst_name(ty->inst, out);
-        else
-            buf_puts(out, module_display(ty->module));
+        /* type.name.canonical: anonymous types by module path and the
+         * keyword's position */
+        buf_puts(out, module_display(ty->module));
         buf_puts(out, ".<");
         buf_puts(out, kinds[k]);
         buf_putc(out, ' ');
-        buf_puts(out, base ? base + 1 : f->path);
+        buf_puts(out, FILE_DPATH(f));
         buf_putc(out, ':');
         buf_putul(out, (unsigned long)line);
         buf_putc(out, ':');
@@ -547,8 +674,18 @@ static int break_cycles(void)
             job_label(start, &b);
             buf_putc(&b, '\'');
             buf_putc(&b, 0);
+            /* located at the cycle's first declaration in source order */
             fid = job_pos(start, &off);
-            diag_error(prog.files[fid], off, all_decl ? "cycle in the definitions of constants or types: %s"
+            x = start;
+            do {
+                U32 xoff, xfid = job_pos(x, &xoff);
+                if (xfid < fid || (xfid == fid && xoff < off)) {
+                    fid = xfid;
+                    off = xoff;
+                }
+                x = ck.jobs[x].wait;
+            } while (x != start);
+            diag_error(prog.files[fid], off, all_decl ? 309 : 907, all_decl ? "cycle in the definitions of constants or types: %s"
                                                       : "cycle in compile-time evaluation: %s", b.p);
             buf_free(&b);
             x = start;
@@ -694,7 +831,7 @@ static void check_test_names(void)
             Sym *b = &prog.syms[prog.tests[j]];
             File *fb = prog.files[b->file];
             if (b->module == a->module && same_str(na, fb->strs[fb->ast.nodes[fb->ast.nodes[b->node].a].a])) {
-                diag_error(fa, fa->toks[a->tok].off, "duplicate test name \"%.*s\" in this module",
+                diag_error(fa, fa->toks[fa->ast.nodes[fa->ast.nodes[a->node].a].tok].off, 4, "duplicate test name \"%.*s\" in this module",
                            (int)na.len, na.p);
                 a->state = SS_ERROR;
                 break;
@@ -725,10 +862,11 @@ static void layout_all(void)
             if (!bt->file)
                 continue;
             if (rc == LAY_CYCLE)
-                diag_error(f, off, "type '%s' contains itself by value (use a pointer, slice or optional pointer)",
+                diag_error(f, off, 419, "type '%s' contains itself by value (use a pointer, slice or optional pointer)",
                            type_str(blocker));
             else
-                diag_error(f, off, "type '%s' is too large", type_str(blocker));
+                diag_error(f, f->toks[f->ast.nodes[bt->node].tok].off, 420, "type '%s' is too large",
+                           type_str(blocker));
             /* stop it from being reported again */
             TYPE(blocker)->flags |= TFL_LAYOUT;
             if (bt->sym)
@@ -744,7 +882,7 @@ static void check_main(const CheckOptions *opt)
     if (!opt->require_main)
         return;
     if (!s) {
-        diag_error(f, 0, "the root module must declare 'main :: fn(sys: *System) -> int'");
+        diag_error(f, 0, 2, "the root module must declare 'main :: fn(sys: *System) -> int'");
         return;
     }
     if (prog.syms[s].state != SS_DONE)
@@ -758,7 +896,7 @@ static void check_main(const CheckOptions *opt)
     }
     if (prog.syms[s].type != want) {
         File *mf = prog.files[prog.syms[s].file];
-        diag_error(mf, mf->toks[prog.syms[s].tok].off,
+        diag_error(mf, mf->toks[prog.syms[s].tok].off, 3,
                    "'main' must have type 'fn(*std/core.System) -> i64' (declare it as 'main :: fn(sys: *System) -> int'), not '%s'",
                    prog.syms[s].flags & SF_GENERIC ? "generic function" : type_str(prog.syms[s].type));
     }
@@ -966,6 +1104,7 @@ void check_free(void)
     free(prog.itab);
     free(ck.gsyms);
     generic_free();
+    local_generic_free();
     free(prog.mtab);
     free(prog.univ);
     free(prog.tests);

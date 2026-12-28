@@ -113,7 +113,8 @@ typedef struct Checker {
     int pure;           /* PURE_*: checking a contract or assert expression */
     int in_ensures, in_old;
     U32 wait_job;       /* JR_SUSPEND: the job waited for */
-    int const_ctx;      /* evaluating a constant initialiser / type position */
+    int const_ctx;      /* evaluating a constant initialiser / type position:
+                         * the node of that position (1: none known) */
 
     /* the current annotation set (see check.h) */
     U32 ann, alo;
@@ -129,6 +130,8 @@ typedef struct Checker {
      * module scope and the universe (no locals) */
     int gmode;
     U32 gcall_file, gcall_off;  /* gmode: the call being instantiated */
+    U32 gfile, gnode;           /* gmode: the generic N_FN whose signature
+                                   is evaluated */
     U32 *gsyms;
     U32 ngs, capgs, gbase, gtop;
 
@@ -165,13 +168,13 @@ typedef struct Checker {
 extern Checker ck;
 
 /* ---- check.c: jobs, symbols, diagnostics ---- */
-void cerr_tok(U32 tok, const char *fmt, ...);
+void cerr_tok(U32 tok, int code, const char *fmt, ...);
 void suspend_job(U32 j);
 void ann_enter(U32 ann);
 U32 ann_new(U32 file, U32 lo, U32 n);
 U32 fn_first_node(U32 fnode);           /* first node of an N_FN subtree */
-void cerr_node(U32 n, const char *fmt, ...);
-void cerr_at(U32 file, U32 off, const char *fmt, ...);
+void cerr_node(U32 n, int code, const char *fmt, ...);
+void cerr_at(U32 file, U32 off, int code, const char *fmt, ...);
 void silent_abort(void);
 void suspend_on(U32 sym);
 void need_sym(U32 s, U32 use_node);
@@ -179,6 +182,14 @@ U32 sym_new(int kind, U32 name, U32 tok, U32 node, U32 type);
 const char *nm(U32 name);               /* interned name as a C string */
 #define TOKNAME(t) (ck.toks[(t)].aux)
 U32 lookup(U32 name);                   /* local, module, universe */
+/* lookup of the identifier node n (N_IDENT or a name token's node):
+ * reports E0811 for a reference from a local generic to a block-scope
+ * name of its enclosing function (generic.local.scope). */
+U32 lookup_ident(U32 n, U32 name);
+/* Records the block-scope names visible at the declaration of the local
+ * generic (or type function) N_FN fnode of the current file. */
+void local_generic_note(U32 fnode);
+void local_generic_free(void);
 void scope_push_sym(U32 s);             /* binds the symbol's name */
 U32 scope_mark(void);
 void scope_pop(U32 mark);

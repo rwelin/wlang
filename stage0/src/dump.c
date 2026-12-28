@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "checkint.h"
+#include "fltfmt.h"
 
 static void put_str(Buf *out, Str s)
 {
@@ -46,6 +47,17 @@ void dump_val(Buf *out, U32 v)
     put_val(out, v);
 }
 
+/* type.name.canonical: values as instantiation arguments (enum values as
+ * Type.member, floats in the trap float format). */
+static int canon_mode;
+
+void canon_val(Buf *out, U32 v)
+{
+    canon_mode = 1;
+    put_val(out, v);
+    canon_mode = 0;
+}
+
 static void put_val(Buf *out, U32 v)
 {
     Val *x;
@@ -66,6 +78,8 @@ static void put_val(Buf *out, U32 v)
         if (TKIND(b) == TY_ENUM) {
             for (i = 0; i < TYPE(b)->b; i++)
                 if (u64_eq(tt.fields[TYPE(b)->a + i].val, x->u.i)) {
+                    if (canon_mode)
+                        type_print(x->type, out);
                     buf_putc(out, '.');
                     buf_puts(out, nm(tt.fields[TYPE(b)->a + i].name));
                     return;
@@ -79,6 +93,11 @@ static void put_val(Buf *out, U32 v)
         }
         return;
     case VK_FLOAT:
+        if (canon_mode) {
+            flt_format(num, x->u.f, TYPE(b)->bits == 32 ? 32 : 64);
+            buf_puts(out, num);
+            return;
+        }
         sprintf(num, "%.17g", x->u.f);
         buf_puts(out, num);
         if (!strchr(num, '.') && !strchr(num, 'e') && !strchr(num, 'n') && !strchr(num, 'i'))
