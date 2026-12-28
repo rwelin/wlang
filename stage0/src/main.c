@@ -20,6 +20,7 @@
  *            --lib        do not require 'main' (library / test-only)
  *            --stats      print timing (check)
  *            --ct-steps N the step limit of each compile-time evaluation
+ *            --run-steps N (stage0 only) step limit of w run, for fuzzing
  *                         (default 10^9, spec 13.5)
  *
  * Exit status: 0 success, 1 compile error, 2 usage or I/O error.
@@ -52,7 +53,8 @@ static void usage(void)
           "       w eval-consts [FLAGS] <file-or-dir>\n", stderr);
     fputs("FLAGS (each --name=value or --name value):\n"
           "  --std DIR  --root DIR  --diag-format codes|human  --release  --audit on|off\n"
-          "  --ct-steps N  --instrument off|zones  --trace-out PATH  --profile-summary PATH|-\n", stderr);
+          "  --ct-steps N  --instrument off|zones  --trace-out PATH  --profile-summary PATH|-\n"
+          "  --run-steps N (stage0 only: step limit of run/test, for fuzzing)\n", stderr);
     exit(2);
 }
 
@@ -138,6 +140,8 @@ static int run_check(int argc, char **argv, int mode)
             stats = 1;
         else if ((v = flag_value(argc, argv, &i, "--ct-steps")) != 0)
             opt.ct_steps = strtoul(v, 0, 10);
+        else if ((v = flag_value(argc, argv, &i, "--run-steps")) != 0)
+            interp_run_steps = strtoul(v, 0, 10);
         else if (strcmp(argv[i], "--release") == 0)
             audits = 0;
         else if ((v = flag_value(argc, argv, &i, "--audit")) != 0) {

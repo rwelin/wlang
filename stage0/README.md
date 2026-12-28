@@ -18,6 +18,10 @@ make test         u64 tests + golden tests + ../tests/conformance suite
 make test-asan    same, sanitized               make test-emul   same, emulated 64-bit integers
 make bench        1M-line synthetic files: lex+parse, and lex+parse+check;
                   a heavy-generic program (17000 instantiations)
+make bench-check  fail if lex+parse+check of the 1M-line benchmark exceeds
+                  the threshold in bench/check.sh (see "Benchmarks" below)
+make fuzz         mutation + grammar fuzzing of build/w-asan (tests/fuzz.c);
+                  FUZZ_SEED, FUZZ_ITERS (default 2000), FUZZ_TIMEOUT
 make update-golden   rewrite expected outputs from the current build (review the diff!)
 
 build/w lex <file.w>              token dump ("; auto" = inserted semicolon)
@@ -42,6 +46,8 @@ build/w eval-consts [opts] <dir|file.w>
   --all        dump-types: include the std modules
   --stats      check: print lines and timings (and the instantiation count)
   --ct-steps N step limit of each compile-time evaluation (default 10^9)
+  --run-steps N  run/test: step limit of the execution (stage0 only, for the fuzzer;
+               exceeding it traps with kind "step limit")
 ```
 
 A directory is the root module (all its `.w` files); a single file is a
@@ -132,6 +138,8 @@ The design is described in `src/checkint.h` (overview), `src/check.h`
 | `bench/gen.sh`, `bench/run.sh` | lex+parse benchmark generator and driver |
 | `bench/gen_check.sh`, `bench/run_check.sh` | lex+parse+check benchmark (a well-typed program) |
 | `bench/gen_generic.sh`, `bench/run_generic.sh` | heavy-generic checker benchmark |
+| `bench/check.sh` | `make bench-check`: best of three lex+parse+check runs against a threshold |
+| `tests/fuzz.c` | `make fuzz`: mutates the conformance sources and generates random programs; fails on crashes, sanitizer reports, hangs and exit statuses outside the spec's set |
 
 ## AST in brief
 

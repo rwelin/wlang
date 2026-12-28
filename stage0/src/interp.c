@@ -1801,7 +1801,7 @@ static U64 dbl_bits(double d)
 
 static void step_limit(Interp *I, U32 site)
 {
-    itrap(I, "step limit", site, "compile-time execution exceeded %lu steps", I->max_steps);
+    itrap(I, "step limit", site, "%s execution exceeded %lu steps", I->ct ? "compile-time" : "run-time", I->max_steps);
 }
 
 static void push_frame(Interp *I, XFunc *g, U32 base, U32 site)
@@ -2747,6 +2747,8 @@ void interp_set_ct(Interp *I)
     I->ct = 1;
 }
 
+unsigned long interp_run_steps;
+
 void interp_set_step_limit(Interp *I, unsigned long steps)
 {
     I->max_steps = steps;
@@ -2901,6 +2903,7 @@ int interp_main(int argc, char **argv)
         fatal("no main function");
     irf = ir_func_of(func);
     I = interp_new();
+    interp_set_step_limit(I, interp_run_steps);
     instr_begin();
     if (!protected_system(I, argc, argv, 0, sys))
         return fail_run(I);
@@ -2990,6 +2993,7 @@ int interp_tests(int all)
     Interp *I = interp_new();
     U32 t, pass = 0, fail = 0, *order;
     Buf out;
+    interp_set_step_limit(I, interp_run_steps);
     out.p = 0;
     out.n = out.cap = 0;
     order = (U32 *)xmalloc((prog.ntests + 1) * sizeof(U32));

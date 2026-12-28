@@ -10,6 +10,15 @@
 #   make update-golden  rewrite expected test outputs (review the diff)
 #   make bench      generate large files and report lex+parse and
 #                   lex+parse+check throughput
+#   make bench-check  fail if lex+parse+check of the 1M-line benchmark
+#                   exceeds the threshold (bench/check.sh)
+#   make fuzz       mutate the conformance sources and generate random
+#                   programs; run them through build/w-asan (check, then run
+#                   with a step limit); fail on crashes, sanitizer reports,
+#                   hangs or exit statuses outside the spec's set.
+#                   FUZZ_SEED=N (default 1), FUZZ_ITERS=N (default 2000,
+#                   about 1.5 minutes), FUZZ_TIMEOUT=SECS (default 10);
+#                   findings are saved in build/fuzz-findings/
 
 CC       = gcc
 STRICT   = -std=c89 -pedantic-errors -Wall -Wextra -Werror
@@ -56,6 +65,9 @@ $(BUILD)/trace_check: tests/trace_check.c | $(BUILD)
 
 $(BUILD)/runner: tests/runner.c | $(BUILD)
 	$(CC) $(STRICT) -O2 -o $@ tests/runner.c
+
+$(BUILD)/fuzz: tests/fuzz.c | $(BUILD)
+	$(CC) $(STRICT) -O2 -o $@ tests/fuzz.c
 
 TESTS = tests/cases/*.txt tests/examples/*.w $(wildcard tests/programs/*/)
 # the conformance suite (../tests/conformance, independent of stage0) and the
@@ -111,7 +123,21 @@ bench: $(BUILD)/w
 	sh bench/run_check.sh $(BUILD)/w
 	sh bench/run_generic.sh $(BUILD)/w
 
+# fails if lex+parse+check of the 1M-line benchmark is slower than the
+# threshold in bench/check.sh (BENCH_CHECK_MAX=SECS overrides it)
+bench-check: $(BUILD)/w
+	sh bench/check.sh $(BUILD)/w
+
+FUZZ_SEED    ?= 1
+FUZZ_ITERS   ?= 2000
+FUZZ_TIMEOUT ?= 10
+fuzz: $(BUILD)/w-asan $(BUILD)/fuzz
+	find ../tests/conformance -name '*.w' -size -64k | LC_ALL=C sort > $(BUILD)/fuzz-corpus.txt
+	rm -rf $(BUILD)/fuzz-work
+	ASAN_OPTIONS=detect_leaks=1 $(BUILD)/fuzz -s $(FUZZ_SEED) -n $(FUZZ_ITERS) -t $(FUZZ_TIMEOUT) \
+	    -d $(BUILD)/fuzz-work -o $(BUILD)/fuzz-findings $(CURDIR)/$(BUILD)/w-asan $(BUILD)/fuzz-corpus.txt
+
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all debug asan test test-asan test-emul update-golden bench clean
+.PHONY: all debug asan test test-asan test-emul update-golden bench bench-check fuzz clean

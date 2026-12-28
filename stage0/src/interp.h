@@ -41,6 +41,9 @@ const char *interp_trap_msg(Interp *I);
 U32 interp_trap_site(Interp *I);
 /* Optional step limit for compile-time execution (0 = none). */
 void interp_set_step_limit(Interp *I, unsigned long steps);
+/* w run --run-steps N (stage0 only, for fuzzing): step limit of the run
+   (0 = none); exceeding it traps with kind "step limit". */
+extern unsigned long interp_run_steps;
 /* Marks I as the compiler's interpreter: trap reports show the
  * compile-time call stack. */
 void interp_set_ct(Interp *I);

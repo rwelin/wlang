@@ -1,0 +1,28 @@
+# Top-level checks for the W repository.
+#
+#   make check-all   everything below, in order; fails on the first failure
+#
+#   stage0 build and `make test` (golden tests, the conformance suite
+#   tests/conformance against build/w, std tests); `make test-asan` (the
+#   same against the sanitizer build, so the conformance suite runs on the
+#   normal and the asan build) and `make test-emul`
+#   tools/rule_ids.sh (the spec's rule identifiers are well-formed and unique)
+#   tools/coverage.sh (informational, but fails on unknown rule identifiers
+#                      or codes named by tests)
+#   tools/extract_examples.sh --check (spec section 22 matches the tests)
+#   stage0 `make fuzz` (short default run) and `make bench-check`
+
+MAKE_STAGE0 = $(MAKE) -C stage0
+check-all:
+	$(MAKE_STAGE0)
+	$(MAKE_STAGE0) test
+	$(MAKE_STAGE0) test-asan
+	$(MAKE_STAGE0) test-emul
+	sh tools/rule_ids.sh > /dev/null
+	sh tools/coverage.sh
+	sh tools/extract_examples.sh --check
+	$(MAKE_STAGE0) fuzz
+	$(MAKE_STAGE0) bench-check
+	@echo "check-all: all checks passed"
+
+.PHONY: check-all
