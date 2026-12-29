@@ -1952,7 +1952,7 @@ test "divmod" {
 | `--ct-steps=N` | step limit of each compile-time evaluation (`limit.ct.steps`) |
 | `--lib` | (`check`) do not require `main` |
 | `--all` | (`test`) run the tests of every project module |
-| `--target=c\|linux-aarch64\|linux-x86_64` | (`build`) target; v0 implementations support `c` [later: the others] |
+| `--target=c\|linux-aarch64\|linux-x86_64` | (`build`) target; v0 implementations support `c`; `linux-aarch64` is optional (w1 has it, `mem.target.native_foreign`) [later: `linux-x86_64`] |
 | `-o PATH` | (`build`) output file |
 | `--instrument=off\|zones\|functions` | instrumentation (§23.4); default `off`; `functions` is [later] |
 | `--trace-out=PATH` | where to write the trace (§23.6) |

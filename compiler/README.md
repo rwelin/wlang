@@ -19,7 +19,8 @@ same compiler, and its output must equal `bootstrap/w1.c`.
 ```
 make -C compiler              build/w1
 make -C compiler test         unit tests + conformance + parse-all + check-valid + check-self
-                              + test-c + test-c-emul + self + bootstrap-fresh
+                              + test-c + test-c-emul + test-native + self + self-native
+                              + bootstrap-fresh
 make -C compiler test-c       the C target: whole conformance suite, std and unit tests as C
 make -C compiler test-c-emul  the same with -DW_EMULATE_I64 -DW_NO_POSIX (a C89-only host)
 make -C compiler bootstrap-fresh  ../bootstrap/w1.c is what the current src and std give
@@ -27,6 +28,9 @@ make -C compiler test-c-asan  the same with ASan + UBSan (run by the top-level c
 make -C compiler self         stage2 (w1 built by w1) builds itself; stage3.c == stage2.c
 make -C compiler check-asan   stage0's ASan build over the sources (bug 001)
 make -C compiler bench        lex+parse and check throughput, w1 vs stage0; the C target
+make -C compiler test-native  the native target: conformance suite, std and unit tests natively
+make -C compiler self-native  build/w1n (w1 built natively) builds itself identically
+make -C compiler bench-native native executables vs C -O2, w1n vs gcc -O2 builds of w1
 ```
 
 ## Commands (milestone 6d)
@@ -42,6 +46,8 @@ w1 lex <file.w>                                        token dump
 w1 dump-ast <file.w>                                   syntax tree as s-expressions
 w1 build --target=c [-o OUT.c] [--test [--all] | --lib] [flags] <dir|file.w>
                                                        the program as one strict-C89 file
+w1 build --target=linux-aarch64 [-o OUT] [--test [--all]] [flags] <dir|file.w>
+                                                       a static aarch64 Linux executable
 ```
 
 `build` (spec §20, stage0's CLI) needs `--target=c`: w1 cannot run a C
@@ -52,6 +58,14 @@ prog OUT.c -lm`. `--test` builds the test runner (tests of the root module,
 module's functions with external linkage and no `main`. It takes the flags
 of `check` and the instrumentation flags (`--instrument=zones`,
 `--trace-out`, `--profile-summary`: baked into the program).
+
+`--target=linux-aarch64` (milestone 7a, [docs/native-aarch64.md](../docs/native-aarch64.md))
+writes a static ELF executable (default name: the program's name) with
+w1's own code generator, encoder and ELF writer, and the runtime in W
+(`std/rt`) — no C compiler, assembler, linker or libc. `chmod +x` it
+before running (the v0 `Fs` cannot set permissions). `#foreign` is
+rejected on this target (`mem.target.native_foreign`); `--lib` is not
+supported.
 
 `run` and `test` take the flags of `check` plus `--instrument=zones`,
 `--trace-out=PATH` and `--profile-summary=PATH|-` (spec §23); `run --stats`
@@ -148,6 +162,7 @@ as `name :: import "name"`.
 | `driver` | 6c-1 | `dump-ir`, `run`, `test` on a checked program |
 | `ct` | 6c-2 | compile-time execution behind `check.CtHooks`: the compile-time IR module, thunks, results → checker values |
 | `cgen` | 6d | IR → C89 (the C target) |
+| `native` | 7a | IR → A64 machine code and a static ELF (the linux-aarch64 target): `a64.w` encoder, `func.w` code generation, `ra.w` register allocation, `elf.w`, `native.w` (tables, linking) |
 | `main.w` | all | the driver (§20.2): flags, commands, reporting |
 
 ### Milestones
@@ -164,6 +179,10 @@ as `name :: import "name"`.
 - **6e** (done): bootstrap: the C of w1 built by w1 is committed as
   `bootstrap/w1.c`, a fixpoint (w1 built from it regenerates it byte for
   byte); stage0 is no longer needed to build W.
+- **7a** (done): the linux-aarch64 target (`w1 build --target=linux-aarch64`):
+  own A64 encoder and ELF writer, runtime `std/rt` in W, linear-scan
+  register allocation; the whole conformance suite passes natively (except
+  `#foreign`), and w1 built natively builds itself identically.
 
 ### The checker (milestone 6b)
 
@@ -509,6 +528,16 @@ the work.)
   stack the probe allows; `ctarget.stack`).
 - **Self-build**: `make self` (stage2 builds itself identically, and checks
   the sources).
+- **Native target**: `make test-native` (`tests/native_tests.sh`) runs the
+  whole conformance suite with `W_BACKEND=native` (executables built with
+  `w1 build --target=linux-aarch64`), the std tests of `list`, `map`,
+  `mem`, `pool` and the compiler's unit tests as native executables, and
+  checks the `#foreign` diagnostic. Known failures:
+  [conformance-known-failures-native.txt](conformance-known-failures-native.txt)
+  (the three `#foreign` programs). `make self-native`
+  (`tests/self_native.sh`): build/w1n is w1 built natively; it builds itself
+  into an identical executable, writes the same C for `src/` as build/w1,
+  checks the sources and passes the conformance subset.
 - **Conformance subset**: `make conformance` runs `tests/conformance/run.sh`
   with build/w1 on the tests of [conformance-scope.txt](conformance-scope.txt)
   (known failures: [conformance-known-failures.txt](conformance-known-failures.txt),
@@ -530,6 +559,45 @@ the work.)
   formatting); conformance covers the checker, lowering and interpreter.
 
 ## Performance
+
+### The native target (milestone 7a)
+
+`make bench-native` (`tests/native_bench.sh`), Raspberry Pi 5
+(Cortex-A76), best of 3 wall times, ms. Programs, native vs the C target
+compiled with gcc 14 -O2:
+
+| program | native | C -O2 |
+|---|---|---|
+| tests/bench/fib.w | 25 | 18 |
+| tests/bench/loop.w | 43 | 26 |
+| stage0/bench/c/maps.w | 117 | 94 |
+| stage0/bench/c/sieve.w | 97 | 72 |
+| stage0/bench/c/strings.w | 189 | 71 |
+| stage0/bench/c/tables.w | 78 | 26 |
+| stage0/bench/ptrsize/binary_trees.w | 2920 | 1180 |
+| stage0/bench/ptrsize/graph.w | 2009 | 1715 |
+| stage0/bench/ptrsize/linked_list.w | 1157 | 599 |
+| stage0/bench/ptrsize/tree_map.w | 1382 | 1067 |
+
+w1 itself: w1n (built natively) vs w1boot (bootstrap/w1.c, gcc -O2):
+
+| workload | w1n | w1boot | build/w1 (stage0's C, -O2) |
+|---|---|---|---|
+| `check --lib` of the 1M-line check benchmark | 3279 | 2026 | 2862 |
+| `check src` | 161 | 104 | 149 |
+| `build --target=linux-aarch64 src` | 612 | 368 | 563 |
+| `run tests/bench/fib.w` (interpreter) | 1205 | 694 | 722 |
+| `run tests/bench/loop.w` (interpreter) | 5056 | 2552 | 2532 |
+
+Building w1 (35.8k lines of `src` and `std`) natively takes 0.63 s
+(57k lines/s); `gcc -O2` on `bootstrap/w1.c` takes 54.7 s. Native code is
+1.2–3× slower than gcc -O2 (1.6–2× on the compiler): the code generator
+works instruction by instruction with a linear-scan allocator and no
+inlining (the runtime's small helpers, the allocator path), no loop-invariant
+hoisting of checks and no instruction scheduling. Before register
+allocation and the local combinations of `docs/native-aarch64.md` §7 the
+same programs were 2–10× slower (loop.w 244 ms, binary_trees 12.3 s, w1n
+check 1M lines 6.3 s).
 
 ### The C target (milestone 6d)
 
