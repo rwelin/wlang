@@ -2,9 +2,9 @@
 # compiler/tests/gen_scope.sh). All of their programs still lex and parse ('make
 # parse-all'); the valid programs among them are also checked by 'make check-valid'.
 # Format: TEST REASON
-14-memory/c_foreign.w needs 'w1 build' (kind c-run)
-14-memory/c_hello.w needs 'w1 build' (kind c-run)
-14-memory/c_layout.w needs 'w1 build' (kind c-run)
-14-memory/c_libc.w needs 'w1 build' (kind c-run)
-14-memory/c_names/ needs 'w1 build' (kind c-run)
-14-memory/c_no_ub.w needs 'w1 build' (kind c-run)
+14-memory/c_foreign.w kind c-run: the C target, run by 'make test-c'
+14-memory/c_hello.w kind c-run: the C target, run by 'make test-c'
+14-memory/c_layout.w kind c-run: the C target, run by 'make test-c'
+14-memory/c_libc.w kind c-run: the C target, run by 'make test-c'
+14-memory/c_names/ kind c-run: the C target, run by 'make test-c'
+14-memory/c_no_ub.w kind c-run: the C target, run by 'make test-c'

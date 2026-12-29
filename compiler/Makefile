@@ -14,8 +14,17 @@
 #   make check-valid  w1 check accepts every valid program of the suite (run,
 #                     trap, test, instr tests) without any diagnostic
 #   make check-self   w1 check accepts the compiler sources and all of std
-#   make bench        lex+parse and check throughput of w1 and stage0, and the
-#                     interpreter's (w1 run --stats on tests/bench/*.w)
+#   make test-c       the C target (w1 build --target=c): the whole conformance
+#                     suite with W_BACKEND=c, the std tests and the compiler's
+#                     own tests as C programs (gcc -O2 -Wall -Wextra -Werror)
+#   make test-c-emul  the same, generated C compiled with -DW_EMULATE_I64
+#   make test-c-asan  the same, generated C compiled with ASan + UBSan
+#   make self         stage2: build/w1 builds itself (build/stage2.c, gcc -O2);
+#                     stage2 builds itself again and the C must be identical
+#   make bench        lex+parse and check throughput of w1 and stage0, the
+#                     interpreter's (w1 run --stats on tests/bench/*.w), and the
+#                     C target's (tests/c_bench.sh: w1's C vs stage0's C, w1
+#                     built by w1 vs w1 built by stage0)
 #
 # Variables: CC (default gcc), CFLAGS (default -O2), W0 (the stage0 driver).
 
@@ -39,7 +48,7 @@ build/w1.c: $(SRC) $(W0)
 build/w1: build/w1.c
 	$(CC) $(W1CFLAGS) -o build/w1 build/w1.c -lm
 
-test: unit conformance parse-all check-valid check-self
+test: unit conformance parse-all check-valid check-self test-c test-c-emul self
 
 unit: $(W0)
 	cd src && ../$(W0) test --all .
@@ -58,15 +67,42 @@ check-self: build/w1
 	build/w1 check --lib tests/std_all
 	@echo "check-self: ok"
 
+CWARN = -Wall -Wextra -Werror
+CSAN  = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+
+src/cgen/rt.w: rt/head.h rt/body.c rt/embed.sh
+	sh rt/embed.sh
+
+test-c: build/w1
+	CC=$(CC) sh tests/c_tests.sh build/w1 build/c "-O2 $(CWARN)"
+
+test-c-emul: build/w1
+	CC=$(CC) sh tests/c_tests.sh build/w1 build/c-emul "-O2 -DW_EMULATE_I64 $(CWARN)"
+
+test-c-asan: build/w1
+	CC=$(CC) sh tests/c_tests.sh build/w1 build/c-asan "$(CSAN) $(CWARN)" asan
+
+# The generated C is not committed (build/ only).
+build/stage2: build/w1
+	build/w1 build --target=c -o build/stage2.c src
+	$(CC) -std=c89 -pedantic-errors $(CWARN) -fno-omit-frame-pointer $(CFLAGS) -o build/stage2 build/stage2.c -lm
+
+self: build/stage2
+	W_STD=$(CURDIR)/$(ROOT)/std build/stage2 build --target=c -o build/stage3.c src
+	cmp build/stage2.c build/stage3.c
+	W_STD=$(CURDIR)/$(ROOT)/std build/stage2 check src
+	@echo "self: stage2 builds itself; stage3.c == stage2.c"
+
 check-asan:
 	$(MAKE) -C $(ROOT)/stage0 asan
 	cd src && ../$(W0ASAN) check . && ../$(W0ASAN) test --all . > /dev/null
 
-bench: build/w1
+bench: build/w1 build/stage2
 	sh tests/bench.sh build/w1 $(W0)
 	sh tests/interp_bench.sh build/w1 $(W0)
+	CC=$(CC) sh tests/c_bench.sh build/w1 build/stage2 $(W0)
 
 clean:
 	rm -rf build
 
-.PHONY: all test unit conformance parse-all check-valid check-self check-asan bench clean
+.PHONY: all test unit conformance parse-all check-valid check-self test-c test-c-emul test-c-asan self check-asan bench clean

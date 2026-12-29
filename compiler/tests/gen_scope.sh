@@ -60,7 +60,7 @@ while read -r T; do
         test) lib=--lib ;;
         *) echo "$T needs 'w1 $cmd' (compile-error test of the $cmd command)" >> "$OUT"; continue ;;
         esac ;;
-    *) echo "$T needs 'w1 build' (kind $kind)" >> "$OUT"; continue ;;
+    *) echo "$T kind $kind: the C target, run by 'make test-c'" >> "$OUT"; continue ;;
     esac
     rm -rf "$TMP/work"; mkdir "$TMP/work"
     cp -R "${T%/}" "$TMP/work/"
