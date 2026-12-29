@@ -471,7 +471,7 @@ now runs `ls -1a DIR/.` through `system()` when built with `-DW_NO_POSIX`
 
 ## Milestone 6e (bootstrap)
 
-### G38 — expected type for untyped arguments of `min`, `max` (and `abs`) (open)
+### G38 — expected type for untyped arguments of `min`, `max` (and `abs`) (RESOLVED)
 
 `x : u8 = min(3, 4)`, `E : u8 : max(1, 2)` and `D : f32 : min(0.5, 0.25)`:
 stage0 accepts them (the expected type reaches the untyped arguments),
@@ -482,3 +482,14 @@ positions. Found while writing `A-builtins/minmax_float`, which avoids the
 question; to be settled in the spec (either add the arguments of `min`,
 `max`, `abs` to `expr.expected.positions`, or say that they are not, and
 fix stage0).
+- **Resolution:** **RESOLVED** (`builtin.minmax.expected`, milestone 7a): the
+  expected type of the call reaches the untyped arguments, as for a binary
+  operator. `min`, `max` and `abs` return their argument type, so this is
+  the same rule that already makes `x : u8 = 200 + 50` a `u8` sum, and the
+  order of typing is the binary operators' (a typed second argument types an
+  untyped first one; otherwise the first argument is typed with the call's
+  expected type and passes its type on). An expected type an argument cannot
+  take is ignored (`expr.untyped.default`), so `max(1, 2.5)` without one is
+  still E0467. stage0 already behaved so; w1 now passes the expected type to
+  the first argument of `min`/`max` (it did for `abs`). Tests:
+  `A-builtins/minmax_expected`, `minmax_expected_fit`, `minmax_expected_mixed`.

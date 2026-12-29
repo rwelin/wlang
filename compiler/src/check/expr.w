@@ -864,7 +864,11 @@ is_cmp :: fn(op: Tok) -> bool {
 
 // Checks the two operands of a binary operator: an operand that needs an
 // expected type gets the other's type.
-operands :: fn(c: *Checker, a: u32, b: u32) -> (Opnd, Opnd) {
+operands :: fn(c: *Checker, a: u32, b: u32) -> (Opnd, Opnd) { return operands_exp(c, a, b, 0) }
+
+// operands with an expected type for the first operand when it is typed
+// first (the arguments of min and max, builtin.minmax.expected).
+operands_exp :: fn(c: *Checker, a: u32, b: u32, expected: u32) -> (Opnd, Opnd) {
     if needs_expected(c, a) && !needs_expected(c, b) {
         y := rvalue(c, expr(c, b, 0), b)
         if y.mode == .err { return y, y }
@@ -873,7 +877,7 @@ operands :: fn(c: *Checker, a: u32, b: u32) -> (Opnd, Opnd) {
         x := rvalue(c, expr(c, a, exp), a)
         return x, y
     }
-    x := expr(c, a, 0)
+    x := expr(c, a, expected)
     if x.mode != .type_ { x = rvalue(c, x, a) }
     if x.mode == .err { return x, x }
     exp: u32 = 0

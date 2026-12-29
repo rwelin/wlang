@@ -815,7 +815,9 @@ builtin_call :: fn(c: *Checker, n: u32, nd: ast.Node, id: u32, expected: u32) ->
         return value_opnd(elem_of(c, o.ty), v)
     case .min, .max:
         if !nargs(c, nd, 2) { return err_opnd() }
-        x, y := operands(c, arg_n(c, nd, 0), arg_n(c, nd, 1))
+        exp := expected
+        if exp == T_TYPE { exp = 0 }
+        x, y := operands_exp(c, arg_n(c, nd, 0), arg_n(c, nd, 1), exp)
         if x.mode == .err { return x }
         if y.mode == .err { return y }
         if x.mode == .type_ { return bad_arg(c, arg_n(c, nd, 0), "a value is expected here") }

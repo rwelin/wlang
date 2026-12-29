@@ -983,4 +983,7 @@
 A-builtins/expr_builtin_arity.w
 A-builtins/expr_len_int.w
 A-builtins/expr_unwrap_non_optional.w
+A-builtins/minmax_expected.w
+A-builtins/minmax_expected_fit.w
+A-builtins/minmax_expected_mixed.w
 A-builtins/minmax_float.w
