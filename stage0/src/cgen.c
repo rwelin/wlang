@@ -787,6 +787,14 @@ static int lower_reachable(void)
     return 1;
 }
 
+/* C names of W functions (docs/design.md 13.1): FN_PREFIX + the sanitized
+ * display name, plus "_N" for uniqueness.  No identifier of the prelude,
+ * the runtime or the float formatter begins with FN_PREFIX ("make
+ * check-c-names" verifies it), and the other generated names (w_/W_
+ * names, types t<N>_..., locals rN, labels bN) cannot begin with it, so
+ * no W declaration's name can collide with them (stage0 bug 002). */
+#define FN_PREFIX "wf_"
+
 static void name_funcs(void)
 {
     U32 k;
@@ -797,9 +805,9 @@ static void name_funcs(void)
         U32 base;
         b.p = 0;
         b.n = b.cap = 0;
-        buf_puts(&b, "w_");
+        buf_puts(&b, FN_PREFIX);
         sanitize(&b, (const char *)irm.data + fn->name, fn->name_len, 48);
-        if (b.n == 2)
+        if (b.n == sizeof FN_PREFIX - 1)
             buf_puts(&b, "f");
         base = b.n;
         while (!nameset_add(&G.names, b.p)) {

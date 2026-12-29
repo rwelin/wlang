@@ -26,3 +26,24 @@ cd compiler/stage0-bugs/002-c-name-collision
 
 **Workaround in w1:** the checker's block function is named `check_block`
 (src/check/stmt.w).
+
+## Status: FIXED (stage0)
+
+**Fix:** the collision was not specific to `check`: every W function was
+named `w_<module>_<name>`, in the same `w_` namespace as the prelude and
+runtime (`w_buf_puts`, `w_ck_add_s64`, `w_e_add`, …), so many module/name
+pairs collided. stage0's C target now names W functions `wf_<sanitized
+display name>[_N]` (`src/cgen.c`, `FN_PREFIX`), a prefix that no prelude,
+runtime or float-formatter identifier uses; `make test-c` (and its emul/asan
+variants) first runs `make check-c-names`, which fails if one ever does. The
+other generated names (`w_`/`W_` tables and temporaries, types `t<N>_…`,
+locals `rN`, labels `bN`) cannot begin with `wf_`. The scheme is documented
+in `docs/design.md` §13.1 ("Functions").
+
+**Regression test:** `tests/conformance/14-memory/c_names/` (kind `c-run`):
+this program extended with `check.ref`, `check.slice`, `check.t1_size`,
+`buf.puts`, `buf.putc`, `ck.add_s64`, `e.add`, `e.mul` (the last two collide
+with the emulated-64-bit helpers, so `make test-c-emul` covers them).
+
+**For the compiler:** nothing needs to change; `check_block` keeps its name
+(within module `check` it reads better than `block`).

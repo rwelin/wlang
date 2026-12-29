@@ -1,0 +1,2 @@
+rules: ctarget.c89 conf.impl.accept
+kind: c-run

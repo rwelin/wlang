@@ -134,10 +134,17 @@ test-emul: $(BUILD)/w-emul $(BUILD)/runner $(BUILD)/trace_check
 # $(CC) -std=c89 -pedantic-errors plus $(1) (run.sh adds nothing else).
 CWARN = -Wall -Wextra -Werror
 define run_c_tests
+	@$(MAKE) --no-print-directory check-c-names
 	W_BACKEND=c W_CC=$(CC) W_CFLAGS="$(1)" $(2) $(RUNTESTS) $(BUILD)/w
 	CC=$(CC) CFLAGS_EXTRA="$(1)" sh tests/c_interop/run.sh $(BUILD)/w $(CURDIR)/$(BUILD)/c_interop
 	@mkdir -p $(BUILD)/cstd; for m in $(STDTESTS); do $(BUILD)/w build --target=c --test -o $(BUILD)/cstd/$$m.c ../std/$$m && $(CC) -std=c89 -pedantic-errors $(1) -o $(BUILD)/cstd/$$m $(BUILD)/cstd/$$m.c -lm && $(2) $(BUILD)/cstd/$$m > $(BUILD)/cstd/$$m.out 2>&1 || { echo "FAIL std test $$m (C target)"; cat $(BUILD)/cstd/$$m.out; exit 1; }; done; echo "std tests (C target): $(STDTESTS) passed"
 endef
+# The C names of W functions begin with "wf_" (src/cgen.c FN_PREFIX); no
+# identifier of the prelude, runtime or float formatter may (bug 002).
+check-c-names:
+	@if grep -n 'wf_' rt/head.h rt/body.c src/fltfmt.c; then echo "FAIL: the C prelude/runtime uses the prefix wf_ reserved for W functions"; exit 1; fi
+	@echo "check-c-names: ok"
+
 CSAN = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 # detect_leaks=0: W programs may exit without freeing (not an error);
 # detect_stack_use_after_return=0: the stack-overflow probe needs locals on
@@ -187,4 +194,4 @@ fuzz: $(BUILD)/w-asan $(BUILD)/fuzz
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all debug asan test test-asan test-emul test-c test-c-emul test-c-asan bench-c bench-ptrsize update-golden bench bench-check fuzz clean
+.PHONY: all debug asan test test-asan test-emul test-c test-c-emul test-c-asan check-c-names bench-c bench-ptrsize update-golden bench bench-check fuzz clean
