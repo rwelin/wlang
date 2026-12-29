@@ -459,6 +459,7 @@
 07-expressions/untyped_float_to_int.w
 07-expressions/untyped_int_float.w
 07-expressions/untyped_mixed_float_char.w
+07-expressions/untyped_neg_operation.w
 07-expressions/untyped_unfit_type.w
 07-expressions/zone_name_not_string.w
 08-statements/assign_count.w

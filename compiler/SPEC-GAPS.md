@@ -207,7 +207,7 @@ constants are evaluated in f64, correctly rounded, and add a test.
 does not mention unary operators. **Assumption:** `-x` and `~x` pass their
 expected type to `x`, so `a : u8 = ~0` is 255 and `a : i8 = -128` fits.
 
-**Resolution:** **RESOLVED** (`expr.untyped.def`, `expr.expected.positions`, `expr.untyped.fit`): as assumed — `~` joins `-` in untyped literal expressions and both pass the expected type to their operand; `~` is an operation in the type taken (so `~256` in `u8` is E0440 at `256`, `~1.0` / `~'a'` E0446 at `~`). Tests `07-expressions/untyped_complement*`. w1 changed (`~` is untyped).
+**Resolution:** **RESOLVED** (`expr.untyped.def`, `expr.expected.positions`, `expr.untyped.fit`): as assumed — `~` joins `-` in untyped literal expressions and both pass the expected type to their operand; `~` is an operation in the type taken (so `~256` in `u8` is E0440 at `256`, `~1.0` / `~'a'` E0446 at `~`). Tests `07-expressions/untyped_complement*`, `untyped_neg_operation` (a `-` that is not a sign is an operation: E0446 on unsigned, E0441 on overflow, `expr.untyped.neg_op`; stage0 changed). w1 changed (`~` is untyped).
 
 ### G18 — location of E0485 for a type used as a value (RESOLVED)
 `type.type.no_runtime` places E0485 for a variable "at its name", but

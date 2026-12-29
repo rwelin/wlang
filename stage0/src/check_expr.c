@@ -182,6 +182,20 @@ static int lit_ok(U32 n, U32 t)
     }
 }
 
+/* Is n a literal under parentheses and '-' signs only? */
+static int lit_chain(U32 n)
+{
+    for (;;) {
+        Node *nd = &ND(n);
+        if (nd->kind == N_INT || nd->kind == N_FLOAT || nd->kind == N_CHAR)
+            return 1;
+        if (nd->kind == N_PAREN || (nd->kind == N_UNARY && nd->op == T_MINUS))
+            n = nd->a;
+        else
+            return 0;
+    }
+}
+
 /* Does untyped literal expression n contain a CHAR literal? */
 static int lit_has_char(U32 n)
 {
@@ -321,7 +335,8 @@ static U32 lit_eval2(U32 n, U32 t, U32 top)
         v = lit_eval2(nd->a, t, at);
         break;
     case N_UNARY: {
-        U32 inner = strip_paren(nd->a);
+        U32 inner = strip_paren(nd->a), leaf;
+        int nneg;
         if (nd->op == T_TILDE) {
             /* an operation on its operand, in the type taken */
             U32 x;
@@ -333,12 +348,23 @@ static U32 lit_eval2(U32 n, U32 t, U32 top)
         }
         if (k == TY_RUNE)
             cerr_node(n, 446, "operator '-' is not defined on 'rune'");
-        if (k == TY_INT && ND(inner).kind == N_INT) {
-            /* -literal: the magnitude may be one more than the type's max */
-            U64 x = ck.f->ints[ND(inner).a], r;
-            if (!sgn) {
-                if (!u64_is_zero(x))
-                    cerr_node(at, 440, "negative value does not fit in '%s'", type_str(t));
+        leaf = inner;
+        nneg = 1;
+        while (ND(leaf).kind == N_PAREN || (ND(leaf).kind == N_UNARY && ND(leaf).op == T_MINUS)) {
+            if (ND(leaf).kind == N_UNARY)
+                nneg++;
+            leaf = ND(leaf).a;
+        }
+        if (k == TY_INT && ND(leaf).kind == N_INT) {
+            /* a literal with '-' signs: its exact value must fit (the
+             * magnitude of a negative value may be one more than the max) */
+            U64 x = ck.f->ints[ND(leaf).a], r;
+            if (!(nneg & 1) || u64_is_zero(x)) {
+                if (!vint_fits(x, 0, bits, sgn))
+                    cerr_node(at, 440, "value does not fit in '%s'", type_str(t));
+                r = x;
+            } else if (!sgn) {
+                cerr_node(at, 440, "negative value does not fit in '%s'", type_str(t));
                 r = U64_ZERO;
             } else {
                 if (!u64_fits_bits(x, 63) && !u64_eq(x, I64_MIN))
@@ -347,26 +373,32 @@ static U32 lit_eval2(U32 n, U32 t, U32 top)
                 if (!i64_fits_bits(r, (unsigned)bits))
                     cerr_node(at, 440, "value does not fit in '%s'", type_str(t));
             }
-            ann_set(inner, t, 0);
             {
                 U32 m = nd->a;
-                while (m != inner) {
+                for (;;) {
                     ann_set(m, t, 0);
+                    if (m == leaf)
+                        break;
                     m = ND(m).a;
                 }
             }
             v = val_int(t, r);
         } else {
-            /* '-' continues the chain only directly around a literal */
-            int chain = ND(inner).kind == N_INT || ND(inner).kind == N_FLOAT || ND(inner).kind == N_CHAR ||
-                        (ND(inner).kind == N_UNARY && ND(inner).op == T_MINUS);
+            /* '-' is part of the literal only directly around one (a sign,
+             * expr.untyped.fit); otherwise it is an operation in type t */
+            int chain = lit_chain(inner);
             U32 x = lit_eval2(nd->a, t, chain ? at : 0);
             if (k == TY_FLOAT) {
                 v = val_float(t, -VAL(x)->u.f);
             } else {
                 U64 r;
-                if (vint_neg(VAL(x)->u.i, bits, sgn, &r) != VOP_OK)
-                    cerr_node(chain ? at : n, 440, "negative value does not fit in '%s'", type_str(t));
+                if (!chain && !sgn)
+                    cerr_node(n, 446, "unary '-' is not defined on '%s'", type_str(t));
+                if (vint_neg(VAL(x)->u.i, bits, sgn, &r) != VOP_OK) {
+                    if (!chain)
+                        cerr_node(n, 441, "constant expression overflows '%s'", type_str(t));
+                    cerr_node(at, 440, "negative value does not fit in '%s'", type_str(t));
+                }
                 v = val_int(t, r);
             }
         }

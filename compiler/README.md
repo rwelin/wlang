@@ -199,7 +199,7 @@ literals, casts, format strings, constant-argument requires), `stmt.w`
   run interpreted by stage0: `make unit` (`cd src && w test --all .`).
 - **Conformance subset**: `make conformance` runs `tests/conformance/run.sh`
   with build/w1 on the tests of [conformance-scope.txt](conformance-scope.txt)
-  (strict: no known-failure list): 695 tests, every `check` and
+  (strict: no known-failure list): 696 tests, every `check` and
   `w check` compile-error test except the 25 that need generics or
   compile-time execution. [conformance-out-of-scope.txt](conformance-out-of-scope.txt)
   lists the other 277 tests with the reason (252 need `w1 run`/`test`/`build`).
@@ -210,7 +210,7 @@ literals, casts, format strings, constant-argument requires), `stmt.w`
 - **check-self**: `w1 check --partial` on `src/` and on `tests/std_all`
   (a program importing every std module, checked with `--lib`).
 - **parse-all**: `make parse-all` lexes and parses every `.w` file of the
-  suite (1033 files) and checks the lexical/syntax diagnostics are exactly
+  suite (1034 files) and checks the lexical/syntax diagnostics are exactly
   the expected ones (none for all files except those whose test expects an
   E01xx/E02xx code).
 - The checker's only unit test is that of `check/floatlit.w` (correct rounding at the edges); conformance covers the rest.

@@ -89,7 +89,7 @@ a.w:1:6: error[E0441]: constant expression overflows 'i64'
 === cerr decl_overflow_neg
 A : i8 : -(-128)
 ---
-a.w:1:10: error[E0440]: negative value does not fit in 'i8'
+a.w:1:10: error[E0440]: value does not fit in 'i8'
 
 === cerr decl_div_zero
 A :: 1 / 0
