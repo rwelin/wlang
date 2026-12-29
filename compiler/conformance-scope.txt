@@ -297,6 +297,8 @@
 05-types/type_no_runtime.w
 05-types/type_nominal.w
 05-types/type_runtime_field.w
+05-types/type_runtime_var_written.w
+05-types/type_value_mismatch.w
 05-types/union_empty.w
 05-types/union_inspect_optional_payload.w
 05-types/union_inspect_payloadless.w
@@ -310,8 +312,11 @@
 06-declarations/const_two_values.w
 06-declarations/const_typed_mismatch.w
 06-declarations/const_typed_u32.w
+06-declarations/cycle_align_of_pair.w
+06-declarations/cycle_composite_field.w
 06-declarations/cycle_const.w
 06-declarations/cycle_first_decl.w
+06-declarations/cycle_size_of.w
 06-declarations/decl_const_pointer_type.w
 06-declarations/decl_const_slice.w
 06-declarations/decl_continue_after_error.w
@@ -447,8 +452,13 @@
 07-expressions/stmt_unsafe_call_outside.w
 07-expressions/untyped_binary_overflow.w
 07-expressions/untyped_char_fit.w
+07-expressions/untyped_class_take.w
+07-expressions/untyped_complement_fit.w
+07-expressions/untyped_complement_undefined.w
+07-expressions/untyped_float_overflow.w
 07-expressions/untyped_float_to_int.w
 07-expressions/untyped_int_float.w
+07-expressions/untyped_mixed_float_char.w
 07-expressions/untyped_unfit_type.w
 07-expressions/zone_name_not_string.w
 08-statements/assign_count.w
@@ -526,6 +536,7 @@
 08-statements/switch_any_malformed.w
 08-statements/switch_any_same_type.w
 08-statements/switch_bad_type.w
+08-statements/switch_error_operand.w
 08-statements/switch_not_exhaustive_int.w
 08-statements/switch_not_exhaustive_union.w
 08-statements/switch_two_else.w
@@ -537,6 +548,8 @@
 08-statements/term_while_break.w
 08-statements/while_bind_not_optional.w
 08-statements/zone_not_terminating.w
+09-functions/call_order_pure_value.w
+09-functions/call_order_unsafe_args.w
 09-functions/count_value_impure.w
 09-functions/decl_local_fn_no_capture.w
 09-functions/expr_old_outside_ensures.w
@@ -560,7 +573,6 @@
 09-functions/ok_fn_named_results.w
 09-functions/ok_fn_old_in_ensures.w
 09-functions/ok_fn_pure_local_writes.w
-09-functions/ok_fn_requires_constant_args.w
 09-functions/ok_fn_variadic.w
 09-functions/ok_fn_variadic_any.w
 09-functions/ok_stmt_return_placeholder.w
@@ -581,7 +593,7 @@
 10-errors/ok_expr_error_builtins.w
 11-modules/decl_import_local.w
 11-modules/import_in_expr.w
-11-modules/import_twice_in_module/
+11-modules/import_main/
 11-modules/import_typed.w
 11-modules/mod_bad_path.w
 11-modules/mod_internal_decl/
@@ -598,7 +610,6 @@
 11-modules/ok_mod_internal_type_in_pub_signature/
 11-modules/ok_mod_opaque_zero_and_copy/
 11-modules/ok_mod_reexport/
-11-modules/ok_mod_std_imports.w
 11-modules/ok_mod_two_files/
 11-modules/vis_fields_independent/
 12-generics/arg_comptime.w
@@ -613,6 +624,7 @@
 12-generics/ok_expr_any_builtins.w
 12-generics/param_ct_type.w
 12-generics/typefn_result.w
+13-comptime/call_order_foreign_args.w
 13-comptime/ct_known_not.w
 13-comptime/decl_cast_out_of_range.w
 13-comptime/expr_cast_enum_value.w
@@ -680,7 +692,6 @@
 21-v0/stmt_parallel_worker_later.w
 21-v0/stmt_switch_string.w
 21-v0/stmt_unchecked_later.w
-22-examples/ok_ex_22_9_completed.w
 23-instrumentation/count_name_empty.w
 23-instrumentation/zone_name_runtime.w
 A-builtins/expr_builtin_arity.w

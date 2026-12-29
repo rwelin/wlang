@@ -40,7 +40,7 @@ the checker's diagnostics, first per unit. Diagnostics are sorted by
 - `--partial` suppresses the temporary X diagnostics (below), so that code
   using generics or compile-time execution can be checked for everything else.
 - `--release` / `--audit` decide whether `requires audit` clauses take part
-  in constant-argument checking (they never do, G19; the flags are parsed for 6c).
+  in constant-argument checking (they never do, `fn.requires.ct_audit`; the flags are parsed for 6c).
 - `--stats` prints sizes and phase times (load, lex, parse, check split
   into declarations / bodies / purity+contracts+main).
 
@@ -124,9 +124,10 @@ as `name :: import "name"`.
 
 ### The checker (milestone 6b)
 
-`src/check/` is one module in six files: `check.w` (driver, symbols,
+`src/check/` is one module in seven files: `check.w` (driver, symbols,
 declarations, units, resolution, cycles, scopes), `value.w` (constant
-values and exact integer/float arithmetic with traps), `texpr.w` (type
+values and exact integer/float arithmetic with traps), `floatlit.w`
+(correctly rounded float literals, exact bignum conversion), `texpr.w` (type
 expressions, signatures, struct/enum/union/distinct definitions and
 layout checks), `expr.w` (operands, untyped constants, conversions,
 operators, selectors, indexing), `call.w` (calls, builtins, composite
@@ -183,8 +184,9 @@ literals, casts, format strings, constant-argument requires), `stmt.w`
   inside constant initialisers and `#run` (used for E0904/E0905). Array
   lengths and enum values already go through `ct_value`, so plugging the
   interpreter in there makes them work.
-- **const_calls**: requires clauses that call functions are skipped (G20);
-  with the interpreter they can be evaluated.
+- **const_calls**: a requires clause that calls a function with
+  comptime-known arguments gets X0900 (`fn.requires.const_calls`, e.g. every
+  `fmt.print` with a literal format); with the interpreter it is evaluated.
 - X diagnostics are pending per unit (`Unit.xcode/xoff`) and flushed at the
   end only for units without a real error; remove them as features land,
   then regenerate the scope with `tests/gen_scope.sh build/w1`.
@@ -192,25 +194,26 @@ literals, casts, format strings, constant-argument requires), `stmt.w`
 ## Testing
 
 - **Unit tests**: `test` blocks in the modules (`lex/tests.w`,
-  `parse/tests.w`, and tests in `vec`, `intern`, `source`, `diag`, `load`),
+  `parse/tests.w`, and tests in `vec`, `intern`, `source`, `diag`, `load`,
+  `check`),
   run interpreted by stage0: `make unit` (`cd src && w test --all .`).
 - **Conformance subset**: `make conformance` runs `tests/conformance/run.sh`
   with build/w1 on the tests of [conformance-scope.txt](conformance-scope.txt)
-  (strict: no known-failure list): 684 tests, every `check` and
-  `w check` compile-error test except the 20 that need generics or
+  (strict: no known-failure list): 695 tests, every `check` and
+  `w check` compile-error test except the 25 that need generics or
   compile-time execution. [conformance-out-of-scope.txt](conformance-out-of-scope.txt)
-  lists the other 262 tests with the reason (242 need `w1 run`/`test`/`build`).
+  lists the other 277 tests with the reason (252 need `w1 run`/`test`/`build`).
   Regenerate both with `tests/gen_scope.sh build/w1` and review the diff.
 - **check-valid**: `tests/check_valid.sh` runs `w1 check` on every valid
   program of the suite w1 cannot run yet (kinds run, trap, test, instr,
-  c-run; 237 programs): no E diagnostics allowed (44 get only X ones).
+  c-run; 247 programs): no E diagnostics allowed (173 get only X ones).
 - **check-self**: `w1 check --partial` on `src/` and on `tests/std_all`
   (a program importing every std module, checked with `--lib`).
 - **parse-all**: `make parse-all` lexes and parses every `.w` file of the
-  suite (967 files) and checks the lexical/syntax diagnostics are exactly
+  suite (1033 files) and checks the lexical/syntax diagnostics are exactly
   the expected ones (none for all files except those whose test expects an
   E01xx/E02xx code).
-- The checker has no unit tests of its own yet: conformance covers it.
+- The checker's only unit test is that of `check/floatlit.w` (correct rounding at the edges); conformance covers the rest.
 
 ## Performance (milestone 6b)
 

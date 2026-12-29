@@ -173,7 +173,7 @@ expr2 :: fn(c: *Checker, n: u32, expected: u32) -> Opnd {
         return type_op(c, n, nd)
     case .binary:
         if is_untyped(c, n) { return untyped(c, n, expected) }
-        return binary(c, n, nd)
+        return binary(c, n, nd, expected)
     case .call:
         return call(c, n, nd, expected)
     case .spread:
@@ -276,7 +276,7 @@ is_untyped :: fn(c: *Checker, n: u32) -> bool {
     switch nd.kind {
     case .int_lit, .float_lit, .char_lit: return true
     case .paren: return is_untyped(c, nd.a)
-    case .unary: return nd.op == .minus && is_untyped(c, nd.a)
+    case .unary: return (nd.op == .minus || nd.op == .tilde) && is_untyped(c, nd.a)
     case .binary: return is_arith_op(nd.op) && is_untyped(c, nd.a) && is_untyped(c, nd.b)
     else: return false
     }
@@ -296,7 +296,7 @@ needs_expected :: fn(c: *Checker, n: u32) -> bool {
 }
 
 // The literal class of an untyped expression: 0 CHAR, 1 INT, 2 FLOAT (the
-// largest of its literals; gap G15).
+// largest of its literals; expr.untyped.class).
 lit_class :: fn(c: *Checker, n: u32) -> int {
     nd := node(c, n)
     switch nd.kind {
@@ -312,19 +312,41 @@ lit_class :: fn(c: *Checker, n: u32) -> int {
     }
 }
 
-// May an untyped expression of class cls take type t?
-may_take :: fn(c: *Checker, cls: int, t: u32) -> bool {
+// May every literal of untyped expression n take type t (expr.untyped.class)?
+may_take :: fn(c: *Checker, n: u32, t: u32) -> bool {
+    nd := node(c, n)
     k := bkind(c, t)
-    if cls == 2 { return k == .f32 || k == .f64 }
-    return types.is_integer_kind(k) || k == .rune || (cls == 1 && (k == .f32 || k == .f64))
+    isf := k == .f32 || k == .f64
+    switch nd.kind {
+    case .int_lit: return types.is_integer_kind(k) || k == .rune || isf
+    case .float_lit: return isf
+    case .char_lit: return types.is_integer_kind(k) || k == .rune
+    case .paren, .unary: return may_take(c, nd.a, t)
+    else: return may_take(c, nd.a, t) && may_take(c, nd.b, t)
+    }
+}
+
+// Does untyped expression n contain a CHAR literal?
+has_char :: fn(c: *Checker, n: u32) -> bool {
+    nd := node(c, n)
+    switch nd.kind {
+    case .int_lit, .float_lit: return false
+    case .char_lit: return true
+    case .paren, .unary: return has_char(c, nd.a)
+    else: return has_char(c, nd.a) || has_char(c, nd.b)
+    }
 }
 
 untyped :: fn(c: *Checker, n: u32, expected: u32) -> Opnd {
     cls := lit_class(c, n)
+    if cls == 2 && has_char(c, n) {
+        err_at(c, 445, n, "an untyped expression mixes float and character literals")
+        return err_opnd()
+    }
     t := T_INT
     if cls == 2 { t = types.T_F64 }
     if cls == 0 { t = types.T_RUNE }
-    if expected != 0 && !absorbing(c, expected) && expected != T_TYPE && may_take(c, cls, expected) { t = expected }
+    if expected != 0 && !absorbing(c, expected) && expected != T_TYPE && may_take(c, n, expected) { t = expected }
     v := ueval(c, n, t)
     if v == 0 { return err_opnd() }
     return Opnd.{ mode = .value, ty = t, val = v, flags = O_UNTYPED }
@@ -335,7 +357,8 @@ leaf_chain :: fn(c: *Checker, n: u32) -> bool {
     nd := node(c, n)
     switch nd.kind {
     case .int_lit, .float_lit, .char_lit: return true
-    case .paren, .unary: return leaf_chain(c, nd.a)
+    case .paren: return leaf_chain(c, nd.a)
+    case .unary: return nd.op == .minus && leaf_chain(c, nd.a)
     else: return false
     }
 }
@@ -352,15 +375,12 @@ leaf_value :: fn(c: *Checker, n: u32) -> (bool, u64, f64, bool) {
         v := cast(u64, c.toks[nd.tok].aux)
         return false, v, cast(f64, v), false
     case .float_lit:
-        sp := c.lx.floats.items[cast(int, c.toks[nd.tok].aux)]
-        src := c.prog.files.items[c.file].src.bytes
-        f := parse_float(src[cast(int, sp.start)..cast(int, sp.start + sp.len)])
-        return false, 0, f, true
+        return false, 0, 0.0, true
     case .paren:
         return leaf_value(c, nd.a)
     else:
         neg, mag, f, isf := leaf_value(c, nd.a)
-        if mag == 0 { neg = false } else { neg = !neg }
+        if isf || mag != 0 { neg = !neg } else { neg = false }
         return neg, mag, -f, isf
     }
 }
@@ -378,7 +398,7 @@ fit_error :: fn(c: *Checker, n: u32, t: u32) {
 ueval :: fn(c: *Checker, n: u32, t: u32) -> u32 {
     k := bkind(c, t)
     if leaf_chain(c, n) {
-        neg, mag, f, isf := leaf_value(c, n)
+        neg, mag, _, isf := leaf_value(c, n)
         if k == .f32 || k == .f64 {
             if !isf {
                 // an INT or CHAR must be exactly representable
@@ -402,7 +422,18 @@ ueval :: fn(c: *Checker, n: u32, t: u32) -> u32 {
                 if neg { x = -x }
                 return float_val(c, t, x)
             }
-            return float_val(c, t, f)
+            // expr.untyped.float_value: rounded once, to t
+            bits := 64
+            if k == .f32 { bits = 32 }
+            sp := c.lx.floats.items[cast(int, c.toks[node(c, leaf_lit(c, n)).tok].aux)]
+            src := c.prog.files.items[c.file].src.bytes
+            x, fits := float_literal(src[cast(int, sp.start)..cast(int, sp.start + sp.len)], bits)
+            if !fits {
+                fit_error(c, n, t)
+                return 0
+            }
+            if neg { x = -x }
+            return float_val(c, t, x)
         }
         if isf {
             fit_error(c, n, t)
@@ -439,6 +470,16 @@ ueval :: fn(c: *Checker, n: u32, t: u32) -> u32 {
     }
     nd := node(c, n)
     if nd.kind == .paren { return ueval(c, nd.a, t) }
+    if nd.kind == .unary && nd.op == .tilde {
+        // an operation on its operand, in the type taken (expr.untyped.def)
+        if !types.is_integer_kind(k) {
+            err(c, 446, nd.tok, msg_type(c, "'~' is not defined on", t, ""))
+            return 0
+        }
+        v := ueval(c, nd.a, t)
+        if v == 0 { return 0 }
+        return int_val(c, t, norm(k, ~c.vals.items[v].bits))
+    }
     if nd.kind == .unary {
         v := ueval(c, nd.a, t)
         if v == 0 { return 0 }
@@ -769,7 +810,7 @@ fn_type_variadic :: fn(c: *Checker, n: u32) -> bool {
 unary :: fn(c: *Checker, n: u32, nd: ast.Node, expected: u32) -> Opnd {
     if nd.op == .amp { return address(c, n, nd) }
     exp: u32 = 0
-    if nd.op != .bang && expected != 0 && !absorbing(c, expected) { exp = expected }   // gap G17
+    if nd.op != .bang && expected != 0 && !absorbing(c, expected) { exp = expected }   // expr.expected.positions
     o := rvalue(c, expr(c, nd.a, exp), nd.a)
     if o.mode == .err { return o }
     if absorbing(c, o.ty) { return value_opnd(o.ty, 0) }
@@ -851,7 +892,7 @@ operands :: fn(c: *Checker, a: u32, b: u32) -> (Opnd, Opnd) {
     return x, y
 }
 
-binary :: fn(c: *Checker, n: u32, nd: ast.Node) -> Opnd {
+binary :: fn(c: *Checker, n: u32, nd: ast.Node, expected: u32) -> Opnd {
     op := nd.op
     if op == .andand || op == .oror {
         x := rvalue(c, expr(c, nd.a, T_BOOL), nd.a)
@@ -886,7 +927,19 @@ binary :: fn(c: *Checker, n: u32, nd: ast.Node) -> Opnd {
     if (op == .eq || op == .ne) && (is_none(c, nd.a) || is_none(c, nd.b)) {
         return none_cmp(c, n, nd)
     }
-    x, y := operands(c, nd.a, nd.b)
+    x: Opnd
+    y: Opnd
+    if op == .shl || op == .shr {
+        // expr.expected.shift: the operands supply no expected type to each
+        // other; an untyped left operand takes the shift's expected type
+        exp: u32 = 0
+        if needs_expected(c, nd.a) { exp = expected }
+        x = rvalue(c, expr(c, nd.a, exp), nd.a)
+        if x.mode == .err { return x }
+        y = rvalue(c, expr(c, nd.b, 0), nd.b)
+    } else {
+        x, y = operands(c, nd.a, nd.b)
+    }
     if x.mode == .err { return x }
     if y.mode == .err { return y }
     // type comparisons
@@ -1072,6 +1125,11 @@ select :: fn(c: *Checker, n: u32, nd: ast.Node) -> Opnd {
     switch tkind(c, bt) {
     case .struct_t:
         if types.get(&c.tt, bt).flags & types.F_BAD != 0 { return err_opnd() }
+        if types.get(&c.tt, bt).flags & types.F_DEFINED == 0 {
+            // its fields are needed while it is being defined (decl.order.cycle_uses)
+            type_cycle(c, bt)
+            return err_opnd()
+        }
         i := types.find_field(&c.tt, bt, name)
         if i < 0 {
             err(c, 453, nd.tok, msg_name(c, "the struct has no field", name, ""))

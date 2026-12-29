@@ -60,11 +60,16 @@ call :: fn(c: *Checker, n: u32, nd: ast.Node, expected: u32) -> Opnd {
         err(c, 904, first_tok(c, n), "a #foreign function cannot be called at compile time")
         return err_opnd()
     }
-    if !call_args(c, nd, ft) { return err_opnd() }
+    // the call's own conditions come before the arguments (expr.call.order)
+    if f.flags & O_DIRECT == 0 && c.fc.pure_mode > 0 {
+        err(c, 603, first_tok(c, n), "a contract, assert or #count value cannot call through a function value")
+        return err_opnd()
+    }
     if types.is_unsafe_fn(&c.tt, ft) && c.fc.unsafe_lvl == 0 {
         err(c, 701, first_tok(c, n), "an unsafe function can be called only in an unsafe context")
         return err_opnd()
     }
+    if !call_args(c, nd, ft) { return err_opnd() }
     // purity (fn.pure.local, fn.contract.pure)
     if f.flags & O_DIRECT != 0 {
         callee := cast(int, f.y)
@@ -74,10 +79,6 @@ call :: fn(c: *Checker, n: u32, nd: ast.Node, expected: u32) -> Opnd {
         }
         const_call_record(c, n, nd, callee)
     } else {
-        if c.fc.pure_mode > 0 {
-            err(c, 603, first_tok(c, n), "a contract, assert or #count value cannot call through a function value")
-            return err_opnd()
-        }
         impure(c)
     }
     nr := types.nresults(&c.tt, ft)
@@ -1185,7 +1186,8 @@ const_call_record :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int) {
 // fn.requires.const_args: evaluates the requires clauses of the recorded
 // calls whose referenced parameters all received comptime-known arguments.
 // A clause that cannot be evaluated without compile-time execution (it
-// calls a function) is left to the runtime check in milestone 6b.
+// calls a function with comptime-known arguments, fn.requires.const_calls)
+// gets the temporary X0900 in milestone 6b.
 const_calls :: fn(c: *Checker) {
     for r in vec.view(&c.ccalls) {
         f := c.fns.items[r.fn_]
@@ -1195,8 +1197,15 @@ const_calls :: fn(c: *Checker) {
         for k in ast.list_items(c.t, c.t.extra.items[fe.c]) {
             kn := node(c, k)
             if kn.flags & ast.ENSURES != 0 { continue }
-            if kn.flags & ast.AUDIT != 0 { continue }   // gap G19
+            if kn.flags & ast.AUDIT != 0 { continue }   // fn.requires.ct_audit
+            c.ceval_exec = false
             v, ok_ := ceval(c, kn.a, r, f)
+            if !ok_ && c.ceval_exec {
+                set_file(c, r.file)
+                c.unit = r.unit
+                unimplemented(c, X_COMPTIME, r.tok)
+                break
+            }
             if !ok_ || c.vals.items[v].kind != .int_ { continue }
             if c.vals.items[v].bits == 0 {
                 set_file(c, r.file)
@@ -1286,6 +1295,16 @@ ceval :: fn(c: *Checker, n: u32, r: ConstCall, f: Func) -> (u32, bool) {
         return int_val(c, t, res), true
     case .call:
         cs := an.sym[nd.a]
+        if cs != 0 && c.syms.items[cs].kind != .builtin {
+            // a function call: decidable only by executing it, if its
+            // arguments are comptime-known
+            for a in ast.list_items(c.t, nd.b) {
+                _, oka := ceval(c, a, r, f)
+                if !oka { return 0, false }
+            }
+            c.ceval_exec = true
+            return 0, false
+        }
         if cs == 0 || c.syms.items[cs].kind != .builtin || c.syms.items[cs].aux != cast(u32, B.len) { return 0, false }
         if ast.list_len(c.t, nd.b) != 1 { return 0, false }
         a := ast.list_at(c.t, nd.b, 0)

@@ -267,8 +267,8 @@ scan_imports :: fn(ld: *Loader, fi: int) -> Error {
         if v.kind != .import_expr { continue }
         path := lex.string_value(&f2.lexed, v.a)
         imp := Import.{ file = fi, node = d, module = -1 }
-        if !valid_path(path) {
-            imp.code = 318
+        if !valid_path(path) || path == "main" {
+            imp.code = 318      // mod.import.path, mod.import.main
         } else {
             target, err := find_module(ld, path)
             if err != ok { return err }

@@ -272,6 +272,7 @@ pub Checker :: struct {
     universe_n: int             // symbols 1..universe_n are the universe
     core_system: u32            // type ids of std/core's System and Allocator (0 until resolved)
     fit_override: u32           // enum member values: report E0416 at this token instead of E0440
+    ceval_exec: bool            // ceval met a call that needs compile-time execution
     ct_ctx: int                 // > 0 while checking an expression evaluated at compile time
     pub times: Times
     pub n_units: int

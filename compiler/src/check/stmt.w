@@ -189,7 +189,7 @@ new_var :: fn(c: *Checker, n: u32, tok: u32, t: u32) -> u32 {
 var_decl :: fn(c: *Checker, s: u32, nd: ast.Node) {
     t := type_expr(c, nd.a)
     if t == T_TYPE {
-        err(c, 485, nd.tok, "a variable cannot have type 'type'")
+        err_at(c, 485, nd.a, "a variable cannot have type 'type'")   // at the written type
         t = T_ERR
     }
     if t != T_ERR {

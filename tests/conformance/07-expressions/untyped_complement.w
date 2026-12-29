@@ -9,6 +9,9 @@ main :: fn(sys: *System) -> int {
     d := ~0
     e : u16 = ~'a'
     f : u32 = ~0 >> 4
-    _ = fmt.print(sys.stdout, "% % % % % %\n", a, b, c, d, e, f)
+    n : u8 = 1
+    g : u8 = ~(1 << n)
+    h : i16 = -(1 << n)
+    _ = fmt.print(sys.stdout, "% % % % % % % %\n", a, b, c, d, e, f, g, h)
     return 0
 }

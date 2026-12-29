@@ -180,9 +180,9 @@ are in `conformance-scope.txt`.
 
 ## Milestone 6b (checker core)
 
-Statuses as above; **open** unless a test is named.
+Statuses as above; **open** unless a test is named. G15–G24 were resolved by the maintenance pass after milestone 6b.
 
-### G15 — default type of mixed untyped constant expressions (open)
+### G15 — default type of mixed untyped constant expressions (RESOLVED)
 §6 (untyped constants) gives each literal class a default type, but not the
 class of a binary expression mixing classes, e.g. `x := 'a' + 1` or
 `x := 1 + 2.0`. **Assumption:** the larger class wins, char < int < float,
@@ -190,7 +190,9 @@ and the result defaults like a literal of that class. The left operand of a
 shift has the class of its own literal; it gets the expected type by the
 general rule, not the shift count's type.
 
-### G16 — exactness of untyped float constants (open)
+**Resolution:** **RESOLVED** (`expr.untyped.class`, `expr.untyped.mixed`, `expr.expected.shift`): the class is the largest of the literals' (CHAR < INT < FLOAT) and gives the default type, but the expression takes an expected type only if *every* literal may take it (so `x : f64 = 'a' + 1` takes `int` and is E0450); a FLOAT expression containing a CHAR is E0445 at its first token; the operands of a shift give no expected type to each other (an untyped left operand takes the shift's expected type, an untyped count `int`). Tests `07-expressions/untyped_class_*`, `untyped_mixed_float_char`, `untyped_shift_*`. w1 changed (E0445 instead of E0440 at the CHAR; shift operands).
+
+### G16 — exactness of untyped float constants (RESOLVED)
 §6 says untyped float constants are "exact" but does not say how exact
 (rational? at least f64?). **Assumption:** w1 folds float constants in f64
 and parses literals with an approximate decimal-to-binary conversion (may be
@@ -198,55 +200,73 @@ off by one ulp from the correctly rounded value). E0440 for a float that
 does not fit f32 compares against the f32 range only. To settle: say float
 constants are evaluated in f64, correctly rounded, and add a test.
 
-### G17 — expected type through unary `-` and `~` (open)
+**Resolution:** **RESOLVED** (`expr.untyped.float_value`, `lex.float.round`): no exact float constants — a FLOAT literal is its decimal value correctly rounded once, directly to the type it takes (not via f64), operations are IEEE operations in that type, and a literal that rounds to an infinity is E0440 (underflow is not an error). Tests `07-expressions/untyped_float_round`, `untyped_float_overflow`. stage0 (`src/fltparse.c`) and w1 (`check/floatlit.w`) now convert exactly.
+
+### G17 — expected type through unary `-` and `~` (RESOLVED)
 §6.3 passes the expected type into binary operators with untyped operands but
 does not mention unary operators. **Assumption:** `-x` and `~x` pass their
 expected type to `x`, so `a : u8 = ~0` is 255 and `a : i8 = -128` fits.
 
-### G18 — location of E0485 for a type used as a value (conflict)
+**Resolution:** **RESOLVED** (`expr.untyped.def`, `expr.expected.positions`, `expr.untyped.fit`): as assumed — `~` joins `-` in untyped literal expressions and both pass the expected type to their operand; `~` is an operation in the type taken (so `~256` in `u8` is E0440 at `256`, `~1.0` / `~'a'` E0446 at `~`). Tests `07-expressions/untyped_complement*`. w1 changed (`~` is untyped).
+
+### G18 — location of E0485 for a type used as a value (RESOLVED)
 `type.type.no_runtime` places E0485 for a variable "at its name", but
 `05-types/expr_type_at_runtime` expects `t := int` at the value (5:10, not
 5:5). Relatedly `07-expressions/decl_type_as_value` expects `return int` to
 be E0450 (a type where a value of type `int` is expected), not E0485. w1
 follows the tests: E0485 at the value of an inferred declaration.
 
-### G19 — `requires audit` clauses and constant-argument checking (test)
+**Resolution:** **RESOLVED** (`type.type.no_runtime`, `type.type.mismatch`): the tests were right and the spec text is changed — E0485 is at the written type expression of a variable, field, element or result, and at the initialiser of a variable whose type is inferred (`t := int`); a `type` value where another type is required is E0450, not E0485. New tests `05-types/type_runtime_var_written` (w1 changed: `t : type = int` at `type`, not at `t`), `05-types/type_value_mismatch`.
+
+### G19 — `requires audit` clauses and constant-argument checking (RESOLVED)
 E0608 (§10, a requires clause that is false for constant arguments is a
 compile error) does not say whether audit clauses take part.
 `09-functions/contract_audit_on` expects no E0608 from an audit clause even
 with audits on. **Assumption:** audit clauses are never evaluated at compile
 time.
 
-### G20 — constant-argument requires clauses that call functions (open)
+**Resolution:** **RESOLVED** (`fn.requires.ct_audit`): as assumed, and also for compile-time clauses on `$` parameters — `requires audit` clauses are never evaluated at compile time; they are checked only at run time with audits on. Tests `09-functions/contract_audit_ct_param`, `contract_audit_const_off` (stage0 changed for `$` clauses).
+
+### G20 — constant-argument requires clauses that call functions (RESOLVED)
 E0608 needs the clause evaluated at compile time; when it calls a (pure)
 function that needs compile-time execution, the spec does not say whether
 the compiler must run it. **Assumption (6b):** such clauses are left to the
 runtime check without a diagnostic; 6c may evaluate them with the
 interpreter. To settle: say which clauses must be decided at compile time.
 
-### G21 — exhaustiveness of a `switch` whose operand has an error type (open)
+**Resolution:** **RESOLVED** (`fn.requires.const_calls`): a constant-argument clause is evaluated by compile-time execution, calls of (pure) functions included; only `fn.requires.const_limit` leaves it to run time. Test `09-functions/requires_const_call`. w1 6b now reports X0900 for such a clause instead of skipping it silently (so `fmt.print` calls with listed arguments get X0900, and four tests left the 6b scope).
+
+### G21 — exhaustiveness of a `switch` whose operand has an error type (RESOLVED)
 After an error in the operand, §0.4 suppresses cascades but E0513 (missing
 return) could still follow from a non-exhaustive switch. **Assumption:** a
 switch over an erroneous or unknown operand counts as exhaustive.
 
-### G22 — a project module named `main` (open)
+**Resolution:** **RESOLVED** (`stmt.switch.error_operand`): as assumed — a switch whose operand has an error counts as exhaustive and its cases are not checked against the operand (no E0513/E0514/E0515/E0516). Test `08-statements/switch_error_operand`.
+
+### G22 — a project module named `main` (RESOLVED)
 §11 calls the root module of a program "main" in diagnostics and
 `type_name`, but a project may also have a directory `main/`.
 **Assumption:** the root module's path is `main`; an imported project module
 `main` gets the same display path. To settle: forbid the module name `main`,
 or name the root differently.
 
-### G23 — E0309 position for a type whose layout is needed while it is defined (open)
+**Resolution:** **RESOLVED** (`mod.import.main`): the import path `main` is reserved for the root module and is E0318 (paths below it, `main/x`, are ordinary). Tests `11-modules/import_main`, `import_main_sub`. w1 changed.
+
+### G23 — E0309 position for a type whose layout is needed while it is defined (RESOLVED)
 For `S :: struct { a: [size_of(S)]u8 }` the cycle goes through a builtin
 call, not a declaration reference. **Assumption:** E0309 at the first
 declaration of the cycle in (display path, position) order, like a
 declaration cycle; here at `S`.
 
-### G24 — order of E0904 against argument errors (test)
+**Resolution:** **RESOLVED** (`decl.order.cycle_uses`): as assumed — a cycle through `size_of`/`align_of`, a composite literal or a field selection is a declaration cycle, E0309 at the first declaration. Tests `06-declarations/cycle_size_of`, `cycle_align_of_pair`, `cycle_composite_field` (w1 changed: a field selection on a struct being defined was E0453).
+
+### G24 — order of E0904 against argument errors (RESOLVED)
 `13-comptime/fn_foreign_at_compile_time` expects E0904 at a call of a
 foreign function in a constant initialiser. When an argument has its own
 error, the spec does not say which comes first. **Assumption:** E0904 is
 checked before the arguments (it is the call's own error).
+
+**Resolution:** **RESOLVED** (`expr.call.order`): a call is checked as callee, then its own argument-independent conditions (E0459/E0464, E0603, E0904, E0701), then the arguments, then E0461 (for generic calls the arguments come first, during inference). Tests `13-comptime/call_order_foreign_args`, `09-functions/call_order_unsafe_args`, `call_order_pure_value`. w1 changed (E0701 and E0603 were after the arguments).
 
 ### G25 — temporary diagnostics for unimplemented features (w1 only)
 Not a spec gap. w1 6b reports X0800 (needs generic instantiation) and X0900
