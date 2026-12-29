@@ -18,6 +18,8 @@
 #   make update-golden  rewrite expected test outputs (review the diff)
 #   make bench      generate large files and report lex+parse and
 #                   lex+parse+check throughput
+#   make bench-c    interpreter vs C target (bench/run_c.sh)
+#   make bench-ptrsize  pointer-size experiment (bench/ptrsize/run.sh)
 #   make bench-check  fail if lex+parse+check of the 1M-line benchmark
 #                   exceeds the threshold (bench/check.sh)
 #   make fuzz       mutate the conformance sources and generate random
@@ -134,7 +136,7 @@ CWARN = -Wall -Wextra -Werror
 define run_c_tests
 	W_BACKEND=c W_CC=$(CC) W_CFLAGS="$(1)" $(2) $(RUNTESTS) $(BUILD)/w
 	CC=$(CC) CFLAGS_EXTRA="$(1)" sh tests/c_interop/run.sh $(BUILD)/w $(CURDIR)/$(BUILD)/c_interop
-	@mkdir -p $(BUILD)/cstd; for m in $(STDTESTS); do $(BUILD)/w build --target=c --test -o $(BUILD)/cstd/$$m.c ../std/$$m && $(CC) -std=c89 -pedantic-errors $(1) -o $(BUILD)/cstd/$$m $(BUILD)/cstd/$$m.c -lm && $(BUILD)/cstd/$$m > $(BUILD)/cstd/$$m.out 2>&1 || { echo "FAIL std test $$m (C target)"; cat $(BUILD)/cstd/$$m.out; exit 1; }; done; echo "std tests (C target): $(STDTESTS) passed"
+	@mkdir -p $(BUILD)/cstd; for m in $(STDTESTS); do $(BUILD)/w build --target=c --test -o $(BUILD)/cstd/$$m.c ../std/$$m && $(CC) -std=c89 -pedantic-errors $(1) -o $(BUILD)/cstd/$$m $(BUILD)/cstd/$$m.c -lm && $(2) $(BUILD)/cstd/$$m > $(BUILD)/cstd/$$m.out 2>&1 || { echo "FAIL std test $$m (C target)"; cat $(BUILD)/cstd/$$m.out; exit 1; }; done; echo "std tests (C target): $(STDTESTS) passed"
 endef
 CSAN = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 # detect_leaks=0: W programs may exit without freeing (not an error);
@@ -162,6 +164,12 @@ bench: $(BUILD)/w
 	sh bench/run_check.sh $(BUILD)/w
 	sh bench/run_generic.sh $(BUILD)/w
 
+bench-c: $(BUILD)/w
+	sh bench/run_c.sh $(BUILD)/w 5
+
+bench-ptrsize: $(BUILD)/w
+	sh bench/ptrsize/run.sh $(BUILD)/w 5
+
 # fails if lex+parse+check of the 1M-line benchmark is slower than the
 # threshold in bench/check.sh (BENCH_CHECK_MAX=SECS overrides it)
 bench-check: $(BUILD)/w
@@ -179,4 +187,4 @@ fuzz: $(BUILD)/w-asan $(BUILD)/fuzz
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all debug asan test test-asan test-emul test-c test-c-emul test-c-asan update-golden bench bench-check fuzz clean
+.PHONY: all debug asan test test-asan test-emul test-c test-c-emul test-c-asan bench-c bench-ptrsize update-golden bench bench-check fuzz clean

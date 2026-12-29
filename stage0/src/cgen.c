@@ -820,6 +820,7 @@ typedef struct FnCtx {
     int user;           /* test build and user (non-std) code */
     int calls;          /* makes W calls */
     int need_ft, need_sz;
+    U32 oused;                  /* bit i: out-parameter w_oi written */
     Buf temps;          /* declarations of temporaries */
     U32 ntemps;
 } FnCtx;
@@ -2606,6 +2607,8 @@ static void emit_ret(IrIns *in)
         if (is_zero_size(want))
             continue;
         line("*w_o%lu = %s;", (unsigned long)(i + 1), arg_expr(r, want));
+        if (i + 1 < 32)
+            F->oused |= (U32)1 << (i + 1);
     }
     if (nres && n) {
         U32 r = IR_LIST_AT(l, 0), want = rl ? LIST_AT(rl, 0) : RT(r);
@@ -3015,10 +3018,10 @@ static void emit_function(U32 f)
     }
     /* assemble */
     signature(&sig, f, G.fname[f], 1);
-    pf(&G.protos, "static ");
+    pf(&G.protos, "W_FN ");
     signature(&G.protos, f, G.fname[f], 0);
     buf_puts(&G.protos, ";\n");
-    pf(&G.code, "\n/* %.*s */\nstatic %s\n{\n", (int)fn->name_len, (const char *)irm.data + fn->name, sig.p);
+    pf(&G.code, "\n/* %.*s */\nW_FN %s\n{\n", (int)fn->name_len, (const char *)irm.data + fn->name, sig.p);
     if (G.fneedcs[f])
         buf_puts(&G.code, "    w_u32 w_cs0 = w_cs;\n");
     if (ctx.user)
@@ -3061,6 +3064,9 @@ static void emit_function(U32 f)
     for (r = 1; r <= nregs; r++)
         if ((r <= fn->nparams && !ctx.rd[r]) || (r > fn->nparams && ctx.wr[r] && !ctx.rd[r]))
             pf(&G.code, "    (void)r%lu;\n", (unsigned long)r);
+    for (r = 2; r <= fn->nres; r++)
+        if (r >= 32 || !(ctx.oused & ((U32)1 << r)))
+            pf(&G.code, "    (void)w_o%lu;\n", (unsigned long)r);
     if (body.p) {
         /* block labels that some goto uses */
         char *p = body.p, *q;
@@ -3330,6 +3336,10 @@ int cgen_program(const CgenOptions *o, Buf *out)
             tests[ntests++] = ir_func_of(func);
             reach(tests[ntests - 1]);
         }
+    } else if (o->lib) {
+        for (i = 1; i < prog.nfuncs; i++)
+            if (prog.funcs[i].module == 0 && (prog.funcs[i].flags & FN_F_CHECKED))
+                reach(ir_func_of(i));
     } else {
         mainf = find_main();
         if (!mainf) {
@@ -3346,7 +3356,9 @@ int cgen_program(const CgenOptions *o, Buf *out)
         emit_function(G.work[i]);
     if (G.error)
         return 0;
-    if (!o->test) {
+    if (o->lib) {
+        pf(&entry, "/* library build: no entry point (w_lib_init, w_lib_exit) */\n");
+    } else if (!o->test) {
         Func *fu = &prog.funcs[mainf];
         File *f = prog.files[fu->file];
         U32 off = fu->sym ? f->toks[prog.syms[fu->sym].tok].off : f->toks[f->ast.nodes[fu->node].tok].off;
@@ -3372,6 +3384,8 @@ int cgen_program(const CgenOptions *o, Buf *out)
     buf_puts(out, " *     cc -std=c89 -pedantic-errors -O2 -o prog prog.c -lm\n");
     buf_puts(out, " * See the runtime notes below for -DW_EMULATE_I64, -DW_NO_BUILTINS, -DW_NO_POSIX. */\n");
     pf(out, "#define W_TEST %d\n#define W_INSTR %d\n", o->test ? 1 : 0, o->instr.enabled ? 1 : 0);
+    if (o->lib)
+        buf_puts(out, "#define W_LIB 1\n");
     put_path_macro(out, "W_TRACE_OUT", o->instr.trace_out);
     put_path_macro(out, "W_SUMMARY_OUT", o->instr.summary_out);
     emit_rt(out, cg_rt_head, 0);
@@ -3394,7 +3408,8 @@ int cgen_program(const CgenOptions *o, Buf *out)
     buf_puts(out, "\n");
     if (G.init.p)
         buf_puts(out, G.init.p);
-    buf_puts(out, entry.p);
+    if (entry.p)
+        buf_puts(out, entry.p);
     buf_puts(out, "\n/* ==== runtime: float formatting (stage0/src/fltfmt.c) ==== */\n");
     buf_puts(out, "#define flt_format w_flt_format\nstatic unsigned w_flt_format(char *out, double d, int bits);\n");
     emit_rt(out, cg_rt_fltfmt, 1);

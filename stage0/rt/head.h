@@ -357,6 +357,13 @@ static void w_poison(void);     /* the poison function value (spec 5.21) */
 typedef struct w_test { w_u32 name, name_len; w_fnptr fn; int sys; } w_test;
 
 #define W_RT static W_UNUSED
+/* storage class of the translated W functions: external in a library
+ * build (W_LIB), else static */
+#ifdef W_LIB
+#define W_FN
+#else
+#define W_FN static
+#endif
 W_RT void w_trap(w_u32 site, w_u32 msg) W_NORETURN;
 W_RT void w_trap_cs(w_u32 site, w_u32 msg, w_u32 cs) W_NORETURN;
 W_RT void w_trap1(w_u32 site, w_u32 msg, w_u64 v, int sgn) W_NORETURN;

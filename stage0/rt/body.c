@@ -1876,18 +1876,33 @@ static int w_leaks(w_u32 owner, w_buf *out)
     return 1;
 }
 
+/* runs one test; 0 if it trapped (w_trap_end longjmps back here) */
+static int w_run_test(const w_test *tc, w_u32 owner)
+{
+    static const w_test *cur;   /* static: not clobbered by longjmp */
+    cur = tc;
+    if (setjmp(w_test_jb) != 0)
+        return 0;
+    if (cur->sys)
+        ((void (*)(w_ref))cur->fn)(w_make_system(0, 0, 1, owner));
+    else
+        ((void (*)(void))cur->fn)();
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
-    static w_u32 t, pass, fail;     /* static: kept across longjmp */
-    static w_buf out;
+    w_u32 t, pass = 0, fail = 0;
+    w_buf out;
     (void)argc;
     (void)argv;
     w_startup();
     w_instr_begin();
+    out.p = 0;
+    out.n = out.cap = 0;
     for (t = 0; t < W_NTESTS; t++) {
         const w_test *tc = &w_tests[t];
-        volatile int ok = 1;
-        int leaked = 0;
+        int ok, leaked = 0;
         w_u32 owner = ++w_test_owner;
         w_capture = 1;
         w_cap_out.n = 0;
@@ -1898,15 +1913,9 @@ int main(int argc, char **argv)
         w_in_test = 1;
         w_cs = 0;
         w_us = 0;
-        if (setjmp(w_test_jb) == 0) {
-            if (tc->sys)
-                ((void (*)(w_ref))tc->fn)(w_make_system(0, 0, 1, owner));
-            else
-                ((void (*)(void))tc->fn)();
-        } else {
-            ok = 0;
+        ok = w_run_test(tc, owner);
+        if (!ok)
             w_frame_reset();
-        }
         w_in_test = 0;
         if (ok && w_leaks(owner, 0))
             leaked = 1;
@@ -1933,12 +1942,13 @@ int main(int argc, char **argv)
         fwrite(out.p, 1, out.n, stdout);
         fflush(stdout);
     }
+    free(out.p);
     printf("%lu passed, %lu failed\n", (unsigned long)pass, (unsigned long)fail);
     fflush(stdout);
     w_instr_write();
     return fail ? 1 : 0;
 }
-#else
+#elif defined(W_ENTRY)
 int main(int argc, char **argv)
 {
     w_ref sys;
@@ -1955,6 +1965,26 @@ int main(int argc, char **argv)
     w_instr_write();
     w_close_files();
     return (int)W_LO32(r);
+}
+#else
+/* a library build (stage0's w build --target=c --lib): no entry point;
+ * the W functions are external (W_FN), and a C main calls w_lib_init,
+ * then W functions (w_lib_system makes the System), then w_lib_exit. */
+void w_lib_init(void);
+w_ref w_lib_system(int argc, char **argv);
+void w_lib_exit(void);
+void w_lib_init(void)
+{
+    w_startup();
+    w_instr_begin();
+}
+w_ref w_lib_system(int argc, char **argv) { return w_make_system(argc, argv, 0, 0); }
+void w_lib_exit(void)
+{
+    fflush(stdout);
+    fflush(stderr);
+    w_instr_write();
+    w_close_files();
 }
 #endif
 /* ==== end of the runtime ==== */

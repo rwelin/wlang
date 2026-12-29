@@ -19,6 +19,8 @@ typedef struct CgenOptions {
     int all;                    /* with test: every project module */
     InstrOptions instr;         /* --instrument=zones, outputs */
     int audits;
+    int lib;                    /* stage0: no main; every checked function
+                                   of the root module is translated */
 } CgenOptions;
 
 /* Writes the C translation unit of the checked program to out.  Returns 1

@@ -100,6 +100,21 @@ summary file was written and equals `NAME.summary` byte for byte.
 Tests that check the program does not compile without `main` use the flag
 `--lib` (§20.2) or `kind: test`; tests of the entry-point rules omit it.
 
+### Backends
+
+`W_BACKEND=c tests/conformance/run.sh path/to/w` runs every `run`, `trap`,
+`test` and `instr` test through the implementation's C target instead of
+its own runner: `w build --target=c FLAGS PROG` (with `--test` for `test`
+tests, and the instrumentation flags for `instr` tests, which are fixed at
+build time, `instr.flag.build`), then `$W_CC -std=c89 -pedantic-errors
+$W_CFLAGS`, then the executable, run in the working directory under the
+name `PROG` (so `sys.args[0]` is the same as with `w run`). The expected
+results are the same files. A failing build step counts like a failing
+run. `JOBS=N` (default 4) builds N programs in parallel. Tests that the
+C target is known to fail are listed in `XFAIL_C` (default
+`known-failures-c.txt`; stage0's `make test-c-asan` uses
+`known-failures-c-asan.txt`).
+
 ### Normalisation
 
 Before comparison, standard output and standard error (actual and expected)
@@ -143,6 +158,8 @@ UPDATE=1 tests/conformance/run.sh <w> ...    rewrite expected files (review the 
 XFAIL=FILE                                   known-failure list (default known-failures.txt)
 VERBOSE=1                                    list every test
 W_TIMEOUT=SECS                               per-command limit (default 60; needs timeout(1))
+W_BACKEND=c [W_CC=cc] [W_CFLAGS=...] [JOBS=4] [XFAIL_C=FILE]
+                                             run programs through the C target (see Backends)
 ```
 
 The runner needs only a POSIX shell and standard tools (`awk`, `sed`,

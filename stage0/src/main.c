@@ -9,13 +9,16 @@
  *   w check [options] <file-or-dir>
  *                         load, parse and typecheck the program whose root
  *                         module is the directory (or the single file)
- *   w build [options] [--target=c] [-o PATH] [--test [--all]] [--cc=CC] <file-or-dir>
+ *   w build [options] [--target=c] [-o PATH] [--test [--all] | --lib] [--cc=CC] <file-or-dir>
  *                         check, then write the program as one C89 file
  *                         (--target=c; default PATH: NAME.c) or, without
  *                         --target, compile that file with CC (default
  *                         $CC, else cc) into the executable PATH (default
  *                         NAME).  --test builds the test runner (w test)
- *                         instead of main (stage0 extension).
+ *                         instead of main, --lib translates every
+ *                         function of the root module and no entry point
+ *                         (with --target=c; for the codegen benchmark)
+ *                         (stage0 extensions).
  *   w dump-types [options] [--all] <file-or-dir>
  *                         check, then print every declaration's type and
  *                         value and the layout of every named type (std
@@ -55,7 +58,7 @@ static void usage(void)
           "       w dump-ast <file.w>\n"
           "       w check [FLAGS] [--lib] [--stats] <file-or-dir>\n"
           "       w dump-types [FLAGS] [--all] <file-or-dir>\n"
-          "       w build [FLAGS] [--target=c] [-o PATH] [--test [--all]] [--cc=CC] <file-or-dir>\n", stderr);
+          "       w build [FLAGS] [--target=c] [-o PATH] [--test [--all] | --lib] [--cc=CC] <file-or-dir>\n", stderr);
     fputs("       w dump-ir [FLAGS] [--all] [--stats] <file-or-dir>\n"
           "       w run [FLAGS] <file-or-dir> [args...]\n"
           "       w test [FLAGS] [--all] <file-or-dir>\n"
@@ -145,7 +148,7 @@ static char *default_out(const char *path, const char *ext)
 
 /* w build: the C target (spec 14.11), optionally compiled by a C compiler */
 static int build_c(const char *path, const char *out_path, int target_c, const char *cc, int test, int all,
-                   InstrOptions io)
+                   int lib, InstrOptions io)
 {
     CgenOptions co;
     Buf out;
@@ -155,6 +158,7 @@ static int build_c(const char *path, const char *out_path, int target_c, const c
     memset(&co, 0, sizeof co);
     co.test = test;
     co.all = all;
+    co.lib = lib;
     co.instr = io;
     out.p = 0;
     out.n = out.cap = 0;
@@ -198,7 +202,7 @@ static int run_check(int argc, char **argv, int mode)
     const char *std = 0, *v;
     char *defstd = 0;
     int i, all = 0, stats = 0, ok, audits = 1, dump = mode == M_DUMP_TYPES, rc = 0;
-    int prog_argc = 0, target_c = 0, build_test = 0;
+    int prog_argc = 0, target_c = 0, build_test = 0, build_lib = 0;
     const char *out_path = 0, *cc = 0;
     char **prog_argv = 0;
     clock_t t0, t1;
@@ -232,6 +236,11 @@ static int run_check(int argc, char **argv, int mode)
             }
             if (strcmp(argv[i], "--all") == 0) {
                 all = 1;
+                continue;
+            }
+            if (strcmp(argv[i], "--lib") == 0) {
+                build_lib = 1;
+                opt.require_main = 0;
                 continue;
             }
         }
@@ -354,7 +363,7 @@ static int run_check(int argc, char **argv, int mode)
     }
     if (ok && mode == M_BUILD) {
         ir_init(audits);
-        rc = build_c(opt.path, out_path, target_c, cc, build_test, all, io);
+        rc = build_c(opt.path, out_path, target_c, cc, build_test, all, build_lib, io);
         ir_free();
     }
     if (stats) {

@@ -6,9 +6,10 @@ library only. Its job is to compile the self-hosted W compiler once
 loading, the type table and layouts, the v0 type checker (stage 2), and the
 IR, lowering, IR interpreter and host `System` (stage 3a), and generic
 instantiation and compile-time execution in the checker (stage 3b):
-programs run with `w run` and test with `w test`. The C backend (stage 4)
-comes next. The IR, the interpreter and compile-time execution are
-specified in `../docs/ir.md`.
+programs run with `w run` and test with `w test`, and the C backend
+(stage 4): `w build --target=c` writes a strict-C89 program. The IR, the
+interpreter and compile-time execution are specified in `../docs/ir.md`;
+the C target in `../docs/design.md` §13.1.
 
 ```
 make              build/w (-O2)
@@ -16,6 +17,12 @@ make debug        build/w-debug (-O0 -g)
 make asan         build/w-asan (address + undefined sanitizers)
 make test         u64 tests + golden tests + ../tests/conformance suite
 make test-asan    same, sanitized               make test-emul   same, emulated 64-bit integers
+make test-c       the conformance suite on the C target (gcc -O2 -Wall -Wextra
+                  -Werror), the C interop test, the std tests as C programs
+make test-c-emul  same, generated C compiled with -DW_EMULATE_I64
+make test-c-asan  same, generated C compiled with ASan + UBSan
+make bench-c      interpreter vs C target, code generation speed (bench/run_c.sh)
+make bench-ptrsize   pointer-size experiment (bench/ptrsize/, docs/design.md §15)
 make bench        1M-line synthetic files: lex+parse, and lex+parse+check;
                   a heavy-generic program (17000 instantiations)
 make bench-check  fail if lex+parse+check of the 1M-line benchmark exceeds
@@ -38,6 +45,14 @@ build/w run [opts] [--release] [--audit=on|off] <dir|file.w> [args...]
                                   result, 134 after a trap (report on stderr)
 build/w test [opts] [--release] [--audit=on|off] <dir|file.w>
                                   run the root module's tests (leak-checked)
+build/w build [opts] [--target=c] [-o PATH] [--test [--all] | --lib] [--cc=CC] <dir|file.w>
+                                  --target=c: write the program as one C89 file
+                                  (default NAME.c); otherwise also compile it with
+                                  $CC -std=c89 -O2 into PATH (default NAME).
+                                  --test: the test runner instead of main;
+                                  --lib: every root-module function, no entry
+                                  point (codegen benchmark). Instrumentation flags
+                                  are fixed at build time (spec instr.flag.build)
 build/w eval-consts [opts] <dir|file.w>
                                   self-test: interpreter vs constant folder
   --std DIR    standard library root (default $W_STD, else <dir of w>/../../std)
@@ -126,6 +141,8 @@ The design is described in `src/checkint.h` (overview), `src/check.h`
 | `src/interp.h`, `src/interpint.h` | interpreter API (`interp_main`, `interp_tests`, `interp_eval`) and internals |
 | `src/interp.c` | memory model (segments, headers, frame region, heap), prepared code, execution loop, traps, intrinsics, result conversion |
 | `src/host.c` | the host `System` (stdio, fs, clock, env, allocator), the test System, the `#foreign` table |
+| `src/cgen.[ch]` | the C target: IR → one strict-C89 translation unit (types with layout checks, static data, site tables, one C function per W function) |
+| `rt/head.h`, `rt/body.c` | the C target's runtime (prelude and macro layer; traps, heap, frame region, System, instrumentation, test runner), embedded into `w` as text by `rt/embed.sh` |
 | `src/main.c` | the `w` driver |
 | `tests/runner.c` | golden test runner; case-file format documented at the top |
 | `tests/cases/*.txt` | lexer, expression, function, statement, declaration and error cases; `check_*.txt`: checker cases (programs, possibly multi-module) |
@@ -139,6 +156,9 @@ The design is described in `src/checkint.h` (overview), `src/check.h`
 | `bench/gen_check.sh`, `bench/run_check.sh` | lex+parse+check benchmark (a well-typed program) |
 | `bench/gen_generic.sh`, `bench/run_generic.sh` | heavy-generic checker benchmark |
 | `bench/check.sh` | `make bench-check`: best of three lex+parse+check runs against a threshold |
+| `bench/run_c.sh`, `bench/c/*.w`, `bench/measure.c` | `make bench-c`: interpreter vs C target (time, peak RSS), codegen speed |
+| `bench/ptrsize/` | `make bench-ptrsize`: W pointer-heavy programs and `ptr.c` (16-byte, 8-byte and raw references) |
+| `tests/c_interop/` | C target: generated C linked with a C harness (struct layout via `offsetof`, structs by value) |
 | `tests/fuzz.c` | `make fuzz`: mutates the conformance sources and generates random programs; fails on crashes, sanitizer reports, hangs and exit statuses outside the spec's set |
 
 ## AST in brief
@@ -196,3 +216,53 @@ See `../docs/ir.md` for the full specification.
   Recalibrate after an intended performance change or on another machine:
   run `make bench-check` a few times on an idle machine, multiply the best
   total by 1.3 and update `DEFAULT_MAX` (or set `BENCH_CHECK_MAX=SECS`).
+
+## C target in brief
+
+See `../docs/design.md` §13.1. `w build --target=c` translates the IR of
+the functions reachable from `main` (or the tests) into one C file: the
+runtime prelude, the program's types with C89 size/offset checks, the
+static segment as one C array, one C function per W function (registers
+are C locals, blocks are labels), the runtime. Every check precedes its
+operation; the output is warning-free under `-std=c89 -pedantic-errors
+-Wall -Wextra -Werror` (`-O0`…`-O3`, native and emulated 64-bit) and clean
+under ASan/UBSan. Output, exit status and trap reports equal `w run`'s:
+`make test-c*` run the whole conformance suite through it
+(`W_BACKEND=c ../tests/conformance/run.sh`).
+
+Excerpt (`fib`):
+
+```c
+W_FN w_i64 w_main_fib(w_i64 r1)
+{
+    char w_pr = 0;
+    int w_deep;
+    ...
+    w_deep = W_PROBE(&w_pr);           /* stack budget, once per call */
+    r3 = W_KS(2);
+    r5 = W_KS(1);
+    r4 = W_LT_S(r1, r3);
+    if (!r4) goto b2;
+    r2 = r1;
+    return r2;
+b2:
+    if (W_CK_SUB_I64(r6, r1, r5))
+        w_trap(4, 0);                  /* overflow trap, site table entry 4 */
+    if (w_deep) w_trap_stack(5);
+    r7 = w_main_fib(r6);
+    ...
+```
+
+Benchmarks (`make bench-c`, Raspberry Pi 5, gcc -O2, best of 5):
+
+| program | interpreter | C target | C, emulated i64 |
+|---|---|---|---|
+| fib(32) | 0.37 s | 0.015 s | 0.026 s |
+| sieve 2M ×5 | 2.66 s | 0.073 s | 0.29 s |
+| strings (std/str builder, find, hash) | 2.61 s | 0.088 s | 1.27 s |
+| std/map 200k puts, 600k gets | 1.22 s | 0.125 s | 0.93 s |
+
+Code generation (1M-line check benchmark, every function translated with
+`--lib`): 3.9 s including 0.8 s lex+parse+check and 0.5 s lowering (about
+250 000 W lines/s end to end), 184 MB of C (7.8 C lines per W line), peak
+RSS 0.9 GB.

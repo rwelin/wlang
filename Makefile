@@ -6,6 +6,9 @@
 #   tests/conformance against build/w, std tests); `make test-asan` (the
 #   same against the sanitizer build, so the conformance suite runs on the
 #   normal and the asan build) and `make test-emul`
+#   stage0 `make test-c`, `test-c-emul`, `test-c-asan`: the conformance
+#   suite, the C interop test and the std tests on the C target (generated C
+#   compiled with native 64-bit integers, emulated ones, ASan + UBSan)
 #   tools/rule_ids.sh (the spec's rule identifiers are well-formed and unique)
 #   tools/coverage.sh (informational, but fails on unknown rule identifiers
 #                      or codes named by tests)
@@ -18,6 +21,9 @@ check-all:
 	$(MAKE_STAGE0) test
 	$(MAKE_STAGE0) test-asan
 	$(MAKE_STAGE0) test-emul
+	$(MAKE_STAGE0) test-c
+	$(MAKE_STAGE0) test-c-emul
+	$(MAKE_STAGE0) test-c-asan
 	sh tools/rule_ids.sh > /dev/null
 	sh tools/coverage.sh
 	sh tools/extract_examples.sh --check
