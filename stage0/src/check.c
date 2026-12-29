@@ -690,23 +690,19 @@ static int break_cycles(void)
                 x = ck.jobs[x].wait;
             } while (x != start);
             if (!all_decl) {
-                /* ct.cycle: at the first token of the compile-time
-                   expression, i.e. the initialiser of the cycle's first
-                   constant in source order */
+                /* ct.cycle: at the expression of the cycle's compile-time
+                   evaluation that waits for a function body (located like
+                   E0901, so for #run its operand); with several, the first
+                   in source order */
                 U32 best = 0, boff = 0, bfid = 0;
                 x = start;
                 do {
-                    if (ck.jobs[x].kind == JOB_DECL) {
-                        Sym *sy = &prog.syms[ck.jobs[x].sym];
-                        File *sf = prog.files[sy->file];
-                        if (sy->node && sf->ast.nodes[sy->node].kind == N_CONST && sf->ast.nodes[sy->node].c) {
-                            U32 xoff = sf->toks[ast_first_tok(&sf->ast, sf->ast.nodes[sy->node].c)].off;
-                            if (!best || sy->file < bfid || (sy->file == bfid && xoff < boff)) {
-                                best = 1;
-                                bfid = sy->file;
-                                boff = xoff;
-                            }
-                        }
+                    Job *jx = &ck.jobs[x];
+                    if (jx->evwait && jx->evwait == jx->wait &&
+                        (!best || jx->evfile < bfid || (jx->evfile == bfid && jx->evoff < boff))) {
+                        best = 1;
+                        bfid = jx->evfile;
+                        boff = jx->evoff;
                     }
                     x = ck.jobs[x].wait;
                 } while (x != start);

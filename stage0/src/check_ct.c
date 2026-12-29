@@ -154,6 +154,9 @@ void ct_need_func(U32 func, U32 node)
     }
     if (ck.jobs[j].state == JS_DONE || ck.jobs[j].state == JS_ERROR)
         silent_abort();     /* its body has errors (reported) */
+    ck.jobs[ck.job].evwait = j;
+    ck.jobs[ck.job].evfile = ck.file;
+    ck.jobs[ck.job].evoff = node_off(node);
     suspend_job(j);
 }
 

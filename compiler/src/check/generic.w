@@ -771,6 +771,7 @@ check_inst_body :: fn(c: *Checker, fi: int) {
     if inn.state != IS_READY { return }
     gen := inn.gen
     c.fns.items[fi].flags |= F_BUSY
+    c.fns.items[fi].ebase = c.evals.n
     sv := enter(c, f.file, new_unit(c, f.file), f.module)
     c.fns.items[fi].unit = c.unit
     if c.fns.items[gen].flags & F_LOCALGEN != 0 { c.encl = gen }

@@ -148,6 +148,7 @@ pub Func :: struct {
     pub scratch: u32        // F_GENERIC: an annotation set for inference while an instance is active
     pub active: int         // F_GENERIC: instances whose annotations are in the file's arrays
     pub ictx:   u32         // the instantiation whose annotation set holds this function's nodes (0: none)
+    pub ebase:  int         // F_BUSY: c.evals.n when its checking started (ct.cycle)
 }
 
 // An instantiation of a generic function or type function (spec §12):
@@ -1352,6 +1353,7 @@ check_body :: fn(c: *Checker, fi: int) {
         if c.fns.items[g].flags & F_LOCALGEN != 0 { c.encl = g }
     }
     c.fns.items[fi].flags |= F_BUSY
+    c.fns.items[fi].ebase = c.evals.n
     fn_body(c, fi)
     c.fns.items[fi].flags &= ~F_BUSY
     if did { inst_leave(c, f.ictx) }

@@ -300,7 +300,7 @@ second swap), and checking or lowering an instance — or a function nested
 in one (`Func.ictx`) — works on the file's arrays as for any function.
 Inference while an instance of the same generic is swapped in uses a
 per-generic scratch set. Display names are the generic's name plus the
-arguments (`main.id(string).helper`, G30); a nominal type made by a type
+arguments (`main.id(string).helper`, `type.name.ct_value`); a nominal type made by a type
 function instantiation is renamed to the instantiation's canonical name.
 Errors in an instance body get the instantiation chain in human output
 (`in main.b(i64), instantiated at a.w:1:30`). Local generics record the
@@ -323,7 +323,10 @@ checker functions, references → E0906). A call of a function whose body
 is not checked yet stops the run with status `need`: the checker checks
 that body (if it is being checked — `F_BUSY` — that is E0907) and runs the
 query again. A symbol cycle reached while an evaluation is active is E0907
-at the evaluation (`ct_cycle`, from the evaluation frames). Constant
+too (`ct_cycle`). Either way the evaluations on the cycle are the frames
+started since the busy function began (`Func.ebase`) or since the symbol
+began resolving, and `report_cycle` reports the first of them in source
+order and fails the others (`ct.cycle.report`). Constant
 requires clauses with calls (`fn.requires.const_calls`) use a budget of
 10⁵ steps and fail silently (`fn.requires.const_limit`); their results are
 cached. The compile-time module lives only while checking; the program is

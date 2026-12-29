@@ -1184,7 +1184,8 @@ pub Writer :: struct {
 - [ct.trap.error] A trap during the execution of a function called at compile time is a compile error (E0901 at the first token of the expression being evaluated at compile time — for `#run`, its operand); the human-readable report includes the trap report and the compile-time call stack.
 - [ct.foreign] Calling a `#foreign` function at compile time is an error (E0904 at the call).
 - [ct.type_id] Evaluating `type_id` at compile time is an error (E0905 at the call); type ids are assigned after checking (`generic.any.ids`).
-- [ct.cycle] A compile-time evaluation that needs a function whose checking depends on the result of that evaluation is an error (E0907 at the first token of the expression being evaluated).
+- [ct.cycle] A compile-time evaluation that needs a function whose checking depends on the result of that evaluation is an error (E0907 at the first token of the expression being evaluated, located like E0901: for `#run`, its operand).
+- [ct.cycle.report] Such a cycle runs through function bodies and declarations: the evaluation calls a function whose body is being checked (`f`'s body evaluates `#run g()` and `g` calls `f`), or checking the needed function needs a constant whose initialiser is (or depends on) the evaluation (`N :: f()` where `f`'s body uses `N`; also `A :: B + 1`, `B :: 2 * f()` with `f` using `A`). It is reported once, as E0907 and not as E0309 (`decl.order.cycle`), at the expression of the first compile-time evaluation on the cycle in (display path, position) order (an initialiser that is only folded, like `A`'s, is not an evaluation), in the unit containing that expression; no other unit of the cycle reports an error for it. A unit outside the cycle whose evaluation needs a function on it may be left unchecked (`diag.report.cascade`); so, with `M :: f()` and `N :: f()` and `f` using both, one of the two is reported.
 
 ### 13.2 Comptime-known
 

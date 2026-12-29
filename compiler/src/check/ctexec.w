@@ -115,6 +115,12 @@ ct_run :: fn(c: *Checker, q: *CtQuery, at: u32, clause: bool) -> (u32, bool) {
         case .need:
             f := q.need
             fl := c.fns.items[f].flags
+            if fl & F_BUSY != 0 && !clause {
+                // ct.cycle: every evaluation started since f's checking
+                // began is on the cycle
+                report_cycle(c, c.fns.items[f].ebase, "the compile-time evaluation needs a function whose checking depends on its result")
+                return 0, false
+            }
             if fl & F_BUSY != 0 || fl & F_DONE != 0 || rounds > 1000000 {
                 if !clause { err(c, 907, at, "the compile-time evaluation needs a function whose checking depends on its result") }
                 return 0, false
@@ -171,19 +177,38 @@ err_pos :: fn(c: *Checker, code: int, f: int, off: int, msg: string) {
 
 // ct.cycle: symbol s, being resolved, is needed again; if a compile-time
 // evaluation started while s was being resolved, the evaluation depends on
-// its own result (E0907 at the evaluation) and true is returned.
+// its own result (E0907) and true is returned.
 ct_cycle :: fn(c: *Checker, start: int) -> bool {
     for e in 0..c.evals.n {
         fr := c.evals.items[e]
         if fr.rdepth <= start || fr.failed { continue }
-        c.evals.items[e].failed = true
         for i in start..c.resolving.n { c.syms.items[c.resolving.items[i]].flags |= S_ERR }
-        sv := save(c)
-        set_file(c, fr.file)
-        c.unit = fr.unit
-        err(c, 907, fr.tok, "the compile-time evaluation depends on its own result")
-        restore(c, sv)
+        report_cycle(c, e, "the compile-time evaluation depends on its own result")
         return true
     }
     return false
+}
+
+// E0907 for a cycle through the evaluations from..c.evals.n (ct.cycle): at
+// the first of them in source order, in its unit; all of them fail.
+report_cycle :: fn(c: *Checker, from: int, msg: string) {
+    best := -1
+    for e in from..c.evals.n {
+        fr := c.evals.items[e]
+        if fr.failed { continue }
+        if best < 0 {
+            best = e
+        } else {
+            b := c.evals.items[best]
+            if fr.file < b.file || (fr.file == b.file && fr.tok < b.tok) { best = e }
+        }
+    }
+    if best < 0 { return }
+    fr := c.evals.items[best]
+    for e in from..c.evals.n { c.evals.items[e].failed = true }
+    sv := save(c)
+    set_file(c, fr.file)
+    c.unit = fr.unit
+    err(c, 907, fr.tok, msg)
+    restore(c, sv)
 }

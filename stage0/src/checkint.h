@@ -63,6 +63,9 @@ typedef struct Job {
     U32 wait;           /* job waited for */
     U32 waiters;        /* first job waiting for this one */
     U32 next_waiter;
+    U32 evwait;         /* ct.cycle: the function job a compile-time
+                         * evaluation of this job waits for, or 0 */
+    U32 evfile, evoff;  /* that evaluation's expression (ct_need_func) */
 } Job;
 
 /* longjmp codes */
