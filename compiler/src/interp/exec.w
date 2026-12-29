@@ -221,7 +221,9 @@ pub exec :: unsafe fn(it: *Interp, entry: int) -> bool {
                 src := raw.load(u32, raw.offset(xlp, (al +% i) *% 4))
                 if psz == 8 { w64(nfp, poff, r64(fp, src)) } else { raw.copy(at(nfp, poff), at(fp, src), cast(int, psz)) }
             }
-            vec.push(&it.frames, it.a, Frame.{ f = f, call_pc = pc -% 1, fp = nfo, size = psize, bsp = it.bsp })
+            ds := -1
+            if x.f != 0 { ds = callee_slot(it, x, fp, fo) }
+            vec.push(&it.frames, it.a, Frame.{ f = f, call_pc = pc -% 1, fp = nfo, size = psize, bsp = it.bsp, ds = ds })
             fp = nfp
             fo = nfo
             fs = psize
@@ -293,8 +295,26 @@ enter :: unsafe fn(it: *Interp, f: u32, x: XIns, cpc: int, fp: rawptr) -> bool {
         psz := it.xl.items[p.params + 2 + 2 * i]
         raw.copy(at(nfpp, poff), at(fp, it.xl.items[al + 1 + i]), cast(int, psz))
     }
-    vec.push(&it.frames, it.a, Frame.{ f = f, call_pc = cpc, fp = nfp, size = p.size, bsp = it.bsp })
+    vec.push(&it.frames, it.a, Frame.{ f = f, call_pc = cpc, fp = nfp, size = p.size, bsp = it.bsp, ds = -1 })
     return true
+}
+
+// spec §10.5: the detail slot of the callee of call x (x.f != 0) made in
+// the frame at value stack offset fo: the caller's zeroed detail register,
+// or the caller's own slot (forwarding).
+callee_slot :: unsafe fn(it: *Interp, x: XIns, fp: rawptr, fo: int) -> int {
+    if x.f == DFWD { return it.frames.items[it.frames.n - 1].ds }
+    raw.fill(at(fp, x.d), 0, cast(int, x.f))
+    return fo + cast(int, x.d)
+}
+
+// The detail slot a host function called by x fills, or 0.
+host_slot :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> rawptr {
+    none_: rawptr
+    if x.f == 0 { return none_ }
+    ds := callee_slot(it, x, fp, it.frames.items[it.frames.n - 1].fp)
+    if ds < 0 { return none_ }
+    return raw.offset(it.vbase, ds)
 }
 
 // The less frequent instructions.
@@ -318,6 +338,9 @@ switch_target :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> int {
 
 rare :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
     switch x.op {
+    case .dstore:
+        ds := it.frames.items[it.frames.n - 1].ds
+        if ds >= 0 { raw.copy(raw.offset(it.vbase, ds), at(fp, x.a), cast(int, x.c)) }
     case .copyblob:
         raw.copy(at(fp, x.a), raw.offset(raw.slice_block(it.pool.items).addr, cast(int, x.b)), cast(int, x.c))
     case .zero_n:

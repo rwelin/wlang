@@ -34,14 +34,14 @@ pub Op :: enum u8 {
     // checks (§4.6)
     chkbounds; chkslice; chkstrb; chk; chktid; trap
     // calls (§4.7)
-    call; calli; callf; intrin
+    call; calli; callf; intrin; dstore
     // instrumentation (§4.8)
     zone_begin; zone_end; count
     // frames and control flow (§4.9)
     frame_enter; frame_exit; jmp; br; switch_; ret; unreachable
 }
 
-pub OP_NAMES :: [70]string.{
+pub OP_NAMES :: [71]string.{
     "nop", "const", "blob", "str", "zero", "func", "mov",
     "add", "sub", "mul", "div", "rem", "neg", "abs", "addw", "subw", "mulw",
     "and", "or", "xor", "not", "shl", "shr", "lnot", "min", "max", "addc", "subc", "mulc",
@@ -50,7 +50,7 @@ pub OP_NAMES :: [70]string.{
     "extract", "insert", "extracti", "inserti",
     "chkgen", "load", "store", "refoff", "refidx", "subslice", "frameref", "mkany",
     "chkbounds", "chkslice", "chkstrb", "chk", "chktid", "trap",
-    "call", "calli", "callf", "intrin",
+    "call", "calli", "callf", "intrin", "dstore",
     "zone_begin", "zone_end", "count",
     "frame_enter", "frame_exit", "jmp", "br", "switch", "ret", "unreachable",
 }
@@ -75,6 +75,10 @@ pub Ins :: struct {
     pub c:     u32
     pub site:  u32
 }
+
+// Ins.flags of call / calli (spec §10.5, docs/ir.md §4.7).
+pub IRI_DETAIL : u8 : 1    // the last dst register receives the detail result
+pub IRI_DFWD   : u8 : 2    // the callee gets this invocation's detail slot
 
 pub Block :: struct {
     pub first: int

@@ -80,7 +80,8 @@ pub MAX_SIZE : i64 : 0x4000_0000_0000_0000
 pub Type :: struct {
     pub kind:  Kind
     pub flags: u8
-    pub elem:  u32      // ptr, slice, array, opt: element; distinct: base; enum: backing type
+    pub elem:  u32      // ptr, slice, array, opt: element; distinct: base; enum: backing type;
+                        // func: the detail type of an error function (spec §10.5), 0 for NoDetail
     pub len:   i64      // array: length
     pub first: u32      // func: index into `lists`; struct/enum/union: first member
     pub count: u32      // struct fields, enum members, union variants
@@ -276,11 +277,20 @@ pub array :: fn(t: *Table, elem: u32, n: i64) -> u32 { return intern(t, .array, 
 // A function type; s = [np, p…, nr, r…] (variadic: the last parameter's
 // type is the slice type []T).
 pub func :: fn(t: *Table, s: []u32, is_unsafe: bool, variadic: bool) -> u32 {
+    return func_d(t, s, is_unsafe, variadic, 0)
+}
+
+// The same with detail type d (err.detail.form; 0: NoDetail).
+pub func_d :: fn(t: *Table, s: []u32, is_unsafe: bool, variadic: bool, d: u32) -> u32 {
     flags: u8 = 0
     if is_unsafe { flags |= F_UNSAFE }
     if variadic { flags |= F_VARIADIC }
-    return intern(t, .func, flags, 0, 0, s)
+    return intern(t, .func, flags, d, 0, s)
 }
+
+// The detail type of function type f (err.detail.form): 0 for NoDetail
+// and for functions that are not error functions.
+pub detail :: fn(t: *Table, f: u32) -> u32 { return t.types.items[f].elem }
 
 pub nparams :: fn(t: *Table, f: u32) -> int {
     return cast(int, t.lists.items[t.types.items[f].first])
@@ -690,18 +700,31 @@ pub write_name :: fn(t: *Table, id: u32, b: *str.Builder) {
         nr := nresults(t, id)
         if nr == 1 {
             w(b, " -> ")
-            write_name(t, result(t, id, 0), b)
+            write_result(t, id, 0, b)
         } else if nr > 1 {
             w(b, " -> (")
             for i in 0..nr {
                 if i > 0 { w(b, ", ") }
-                write_name(t, result(t, id, i), b)
+                write_result(t, id, i, b)
             }
             w(b, ")")
         }
     else:
         w(b, ty.name)
     }
+}
+
+// Result i of function type id; the last one as Error(D) when the
+// function has a detail type (type.name.canonical).
+write_result :: fn(t: *Table, id: u32, i: int, b: *str.Builder) {
+    d := t.types.items[id].elem
+    if d != 0 && i == nresults(t, id) - 1 {
+        w(b, "Error(")
+        write_name(t, d, b)
+        w(b, ")")
+        return
+    }
+    write_name(t, result(t, id, i), b)
 }
 
 w :: fn(b: *str.Builder, s: string) {

@@ -33,6 +33,22 @@ call :: fn(c: *Checker, n: u32, nd: ast.Node, expected: u32) -> Opnd {
             skip_args(c, nd)
             return type_opnd(f.x)
         }
+        if f.x == T_ERROR {
+            // err.detail.where, err.detail.type: Error(D) as the last result
+            if n != c.detail_node || c.file != c.detail_file || ast.list_len(c.t, nd.b) != 1 {
+                err(c, 425, first_tok(c, nd.a), "'Error(...)' is permitted only as the last result of a function type, with one detail type")
+                return err_opnd()
+            }
+            a := ast.list_at(c.t, nd.b, 0)
+            d := runtime_type(c, a)
+            if d == T_ERR { return err_opnd() }
+            if !absorbing(c, d) && !lit_zeroable(c, d) {
+                err_at(c, 426, a, msg_type(c, "the detail type", d, " is not zeroable"))
+                return err_opnd()
+            }
+            c.detail_ty = d
+            return type_opnd(T_ERROR)
+        }
         err(c, 464, first_tok(c, n), "a type cannot be called: write cast(T, x) for a conversion")
         return err_opnd()
     case .module, .novalue, .multi:
@@ -83,7 +99,7 @@ call :: fn(c: *Checker, n: u32, nd: ast.Node, expected: u32) -> Opnd {
     }
     nr := types.nresults(&c.tt, ft)
     if nr == 0 { return Opnd.{ mode = .novalue, flags = O_CALL } }
-    if nr == 1 { return Opnd.{ mode = .value, ty = types.result(&c.tt, ft, 0), flags = O_CALL } }
+    if nr == 1 { return Opnd.{ mode = .value, ty = types.result(&c.tt, ft, 0), x = ft, flags = O_CALL } }
     return Opnd.{ mode = .multi, x = ft, flags = O_CALL }
 }
 
@@ -255,6 +271,7 @@ generic_sig :: fn(c: *Checker, n: u32) -> u32 {
     sig[0] = cast(u32, np)
     sig[np + 1] = cast(u32, nr)
     variadic := false
+    d: u32 = 0
     for i in 0..np {
         pn := node(c, ast.list_at(c.t, fe.a, i))
         t := T_UNKNOWN
@@ -273,12 +290,16 @@ generic_sig :: fn(c: *Checker, n: u32) -> u32 {
         if node(c, r).kind == .result { r = node(c, r).a }
         t := T_UNKNOWN
         if !mentions(c, r, vec.view(&names)) {
-            t = type_expr(c, r)
+            if i == nr - 1 {
+                t, d = last_result(c, r)
+            } else {
+                t = type_expr(c, r)
+            }
             if t == T_ERR { return T_ERR }
         }
         sig[np + 2 + i] = t
     }
-    return types.func(&c.tt, sig, fe.flags & ast.UNSAFE != 0, variadic)
+    return types.func_d(&c.tt, sig, fe.flags & ast.UNSAFE != 0, variadic, d)
 }
 
 // The generic intrinsics of std/raw (load, store, make_ptr, make_slice,
@@ -391,7 +412,7 @@ generic_call1 :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int) -> Opnd {
     }
     nr := types.nresults(&c.tt, gt)
     if nr == 0 { return Opnd.{ mode = .novalue, flags = O_CALL } }
-    if nr == 1 { return Opnd.{ mode = .value, ty = types.result(&c.tt, gt, 0), flags = O_CALL } }
+    if nr == 1 { return Opnd.{ mode = .value, ty = types.result(&c.tt, gt, 0), x = gt, flags = O_CALL } }
     return Opnd.{ mode = .multi, x = gt, flags = O_CALL }
 }
 

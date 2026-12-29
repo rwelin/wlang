@@ -309,7 +309,13 @@ fnptr_type :: fn(g: *Gen, ft: u32) -> string {
         s(g, ctype(g, types.result(tt, ft, i)))
         s(g, " *")
     }
-    if np + nr <= 1 && np == 0 { s(g, "void") }
+    d := slot_type(g, ft)
+    if d != 0 {
+        if np + nr > 1 || np > 0 { s(g, ", ") }
+        s(g, ctype(g, d))
+        s(g, " *")
+    }
+    if np + nr <= 1 && np == 0 && d == 0 { s(g, "void") }
     s(g, ")")
     g.out = o
     r := to_string(g.a, vec.view(&b))

@@ -113,6 +113,11 @@ const_value :: fn(m: *Module, t: u32, bits: u64, b: *str.Builder) {
     }
 }
 
+detail_flags :: fn(x: Ins, b: *str.Builder) {
+    if x.flags & IRI_DETAIL != 0 { _ = str.append(b, " detail") }
+    if x.flags & IRI_DFWD != 0 { _ = str.append(b, " fwd") }
+}
+
 dump_ins :: fn(m: *Module, f: u32, x: Ins, srcs: []source.Source, b: *str.Builder) {
     _ = str.append(b, "    ")
     op := x.op
@@ -230,12 +235,17 @@ dump_ins :: fn(m: *Module, f: u32, x: Ins, srcs: []source.Source, b: *str.Builde
         _ = str.append(b, "(")
         regs_list(m, x.b, b)
         _ = str.append(b, ")")
+        detail_flags(x, b)
     case .calli:
         _ = str.append(b, " ")
         reg(b, x.a)
         _ = str.append(b, "(")
         regs_list(m, x.b, b)
         _ = str.append(b, ")")
+        detail_flags(x, b)
+    case .dstore:
+        _ = str.append(b, " ")
+        reg(b, x.a)
     case .callf:
         _ = str.append(b, " ")
         quoted(b, data_bytes(m, x.a, x.c))

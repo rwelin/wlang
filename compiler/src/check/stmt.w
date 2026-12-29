@@ -229,6 +229,21 @@ rhs_values :: fn(c: *Checker, rl: u32, want: int, exp: []u32, first_left: u32) -
             for i in 0..want { vec.push(&c.scratch, c.a, T_UNKNOWN) }
             return true
         }
+        // err.detail.bind: an error function's call supplies its results
+        // and, with one more left element, its detail result
+        d: u32 = 0
+        if o.flags & O_CALL != 0 && (o.mode == .value || o.mode == .multi) { d = fn_detail(c, o.x) }
+        if o.mode == .value && d != 0 && want == 2 {
+            ts := [2]u32.{ o.ty, d }
+            for i in 0..2 {
+                if exp[i] != 0 && !absorbing(c, exp[i]) && !absorbing(c, ts[i]) && ts[i] != exp[i] {
+                    err(c, 450, first_tok(c, v), msg_types(c, "a value of type", ts[i], " is not assignable to ", exp[i]))
+                    return false
+                }
+                vec.push(&c.scratch, c.a, ts[i])
+            }
+            return true
+        }
         if o.mode != .multi {
             if o.mode == .novalue {
                 err(c, 463, first_tok(c, v), "the call has no result")
@@ -238,12 +253,13 @@ rhs_values :: fn(c: *Checker, rl: u32, want: int, exp: []u32, first_left: u32) -
             return false
         }
         nr := types.nresults(&c.tt, o.x)
-        if nr != want {
+        if nr != want && !(d != 0 && nr + 1 == want) {
             err(c, 526, first_left, "the number of values differs from the number of left elements")
             return false
         }
         for i in 0..want {
-            rt := types.result(&c.tt, o.x, i)
+            rt := d
+            if i < nr { rt = types.result(&c.tt, o.x, i) }
             if exp[i] != 0 && !absorbing(c, exp[i]) && !absorbing(c, rt) && rt != exp[i] {
                 err(c, 450, first_tok(c, v), msg_types(c, "a value of type", rt, " is not assignable to ", exp[i]))
                 return false
@@ -688,35 +704,66 @@ return_stmt :: fn(c: *Checker, nd: ast.Node) {
                 }
             }
             if !same { err(c, 512, first_tok(c, v), "the call's result types differ from the function's") }
+            if same && c.fc.err_last { forward_detail(c, o, v) }
             return
         }
         if o.mode == .value && absorbing(c, o.ty) { return }
         err(c, 511, nd.tok, "wrong number of return values")
         return
     }
-    if nv != nres {
+    if nv != nres && !(c.fc.err_last && nv == nres + 1) {
         err(c, 511, nd.tok, "wrong number of return values")
         return
     }
     has_blank := false
-    for i in 0..nv {
+    for i in 0..nres {
         v := ast.list_at(c.t, nd.a, i)
         if is_blank(c, v) {
-            if !c.fc.err_last || i == nv - 1 {
+            if !c.fc.err_last || i == nres - 1 {
                 err(c, 613, node(c, v).tok, "'_' is permitted only for results before a last Error result")
                 return
             }
             has_blank = true
             continue
         }
-        if expr_to(c, v, types.result(&c.tt, ft, i)).mode == .err { return }
+        o := expr_to(c, v, types.result(&c.tt, ft, i))
+        if o.mode == .err { return }
+        if nres == 1 && nv == 1 && c.fc.err_last && o.flags & O_CALL != 0 { forward_detail(c, o, v) }
     }
-    if has_blank {
-        last := ast.list_at(c.t, nd.a, nv - 1)
-        ln := node(c, last)
-        if ln.kind == .ident && c.a_sym[last] != 0 && c.syms.items[c.a_sym[last]].kind == .ok_ {
-            err(c, 614, ln.tok, "a return with '_' cannot return the literal 'ok'")
+    last := ast.list_at(c.t, nd.a, nres - 1)
+    if has_blank && is_ok_lit(c, last) {
+        err(c, 614, node(c, last).tok, "a return with '_' cannot return the literal 'ok'")
+    }
+    if nv == nres + 1 {
+        // err.detail.return: the detail operand
+        dv := ast.list_at(c.t, nd.a, nres)
+        if is_ok_lit(c, last) {
+            err(c, 617, node(c, last).tok, "a return with a detail cannot return the literal 'ok' (the detail describes a failure)")
+            return
         }
+        if is_blank(c, dv) {
+            err(c, 613, node(c, dv).tok, "'_' cannot be returned as the detail (leave the detail out instead)")
+            return
+        }
+        d := fn_detail(c, ft)
+        if d != 0 { _ = expr_to(c, dv, d) }
+    }
+}
+
+is_ok_lit :: fn(c: *Checker, n: u32) -> bool {
+    ln := node(c, n)
+    return ln.kind == .ident && c.a_sym[n] != 0 && c.syms.items[c.a_sym[n]].kind == .ok_
+}
+
+// err.detail.forward: `return f(...)` passes f's detail on when the detail
+// types are identical; either may be NoDetail (E0512 otherwise).
+forward_detail :: fn(c: *Checker, o: Opnd, v: u32) {
+    mine := fn_detail(c, c.fc.ty)
+    theirs := fn_detail(c, o.x)
+    if mine == 0 || theirs == 0 || mine == theirs || absorbing(c, mine) || absorbing(c, theirs) { return }
+    nd := nodetail_type(c)
+    if mine != nd && theirs != nd {
+        err(c, 512, first_tok(c, v), msg_types(c, "the call's detail type", theirs, " differs from the function's detail type ", mine))
     }
 }
 

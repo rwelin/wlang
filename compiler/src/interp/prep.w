@@ -16,7 +16,7 @@ pub XOp :: enum u16 {
     extract; insert; extracti; inserti
     chkgen; load; store; refoff; refidx; subslice; frameref; mkany
     chkbounds; chkslice; chkstrb; chk; chktid; trap
-    call; calli; callf; intrin
+    call; calli; callf; intrin; dstore
     zone_begin; zone_end; count
     frame_enter; frame_exit; jmp; br; switch_; ret; unreachable
     // specialised
@@ -285,6 +285,21 @@ blob_bytes :: fn(it: *Interp, k: u32) -> u32 {
     return at
 }
 
+// spec §10.5: a call's detail slot.  d = the detail register and f = its
+// size when the caller receives the detail; f = DFWD when the callee gets
+// this invocation's slot; f = 0 otherwise.
+DFWD : u32 : 0xFFFF_FFFF
+
+detail_slot :: fn(it: *Interp, f: u32, x: ir.Ins, o: *XIns) {
+    if x.flags & ir.IRI_DETAIL != 0 {
+        r := ir.list_at(it.m, x.dst, ir.list_len(it.m, x.dst) - 1)
+        o.d = R(it, r)
+        o.f = msize(it, rty(it, f, r))
+    } else if x.flags & ir.IRI_DFWD != 0 {
+        o.f = DFWD
+    }
+}
+
 prep_ins :: fn(it: *Interp, f: u32, x: ir.Ins, starts: []u32) -> XIns {
     m := it.m
     tt := it.tt
@@ -506,10 +521,15 @@ prep_ins :: fn(it: *Interp, f: u32, x: ir.Ins, starts: []u32) -> XIns {
         o.a = x.a
         o.b = reg_list(it, x.b)
         o.c = reg_list(it, x.dst)
+        detail_slot(it, f, x, &o)
     case .calli:
         o.a = R(it, x.a)
         o.b = reg_list(it, x.b)
         o.c = reg_list(it, x.dst)
+        detail_slot(it, f, x, &o)
+    case .dstore:
+        o.a = R(it, x.a)
+        o.c = msize(it, x.ty)
     case .callf:
         o.a = foreign_index(it, x.a, x.c)
         o.b = typed_list(it, f, x.b)

@@ -43,8 +43,25 @@ proto :: fn(g: *Gen, f: u32) {
         u(g, cast(u64, i + 1))
         n += 1
     }
+    d := slot_type(g, fu.ty)
+    if d != 0 {
+        if n > 0 { s(g, ", ") }
+        s(g, ctype(g, d))
+        s(g, " *w_ds")
+        n += 1
+    }
     if n == 0 { s(g, "void") }
     s(g, ")")
+}
+
+// spec §10.5: functions of type ft take a trailing detail slot pointer
+// (D *w_ds, 0 when the caller does not receive the detail) iff their
+// detail type D has a size; returns D then, else 0.
+pub slot_type :: fn(g: *Gen, ft: u32) -> u32 {
+    if ft == 0 { return 0 }
+    d := types.detail(g.tt, ft)
+    if d == 0 || ir.size(g.tt, d) == 0 { return 0 }
+    return d
 }
 
 // ---- registers and operands -----------------------------------------------------------------
@@ -496,6 +513,7 @@ translate :: fn(g: *Gen, f: u32) {
         u(g, cast(u64, r))
         s(g, ";\n")
     }
+    if slot_type(g, fu.ty) != 0 { s(g, "    (void)w_ds;\n") }
     bput(&g.body, a, vec.view(&fb))
     s(g, "}\n")
 }
@@ -518,6 +536,7 @@ each_def :: fn(g: *Gen, x: ir.Ins, count: bool) {
     case .addc, .subc, .mulc:
         def(g, x.dst, count)
         def(g, x.c, count)
+    case .dstore:
     case .store, .chkgen, .chkbounds, .chkslice, .chkstrb, .chk, .chktid, .trap, .zone_begin, .zone_end, .count,
          .frame_enter, .frame_exit, .jmp, .br, .switch_, .ret, .unreachable, .nop:
     else:
@@ -603,6 +622,8 @@ mark_uses :: fn(g: *Gen, x: ir.Ins) -> bool {
         if use(g, x.c) { c = true }
     case .count:
         c = use(g, x.c)
+    case .dstore:
+        c = use(g, x.a)
     case .trap, .ret:
         c = use_list(g, x.a)
     case .call, .callf, .intrin:
@@ -879,6 +900,10 @@ ins :: fn(g: *Gen, x: ir.Ins, k: int) -> bool {
         g.epoch += 1
     case .intrin:
         intrinsic(g, x)
+    case .dstore:
+        s(g, "    if (w_ds) *w_ds = ")
+        op(g, x.a)
+        s(g, ";\n")
     case .zone_begin:
         s(g, "    w_zb(")
         u(g, cast(u64, x.a))
@@ -2408,8 +2433,18 @@ call :: fn(g: *Gen, x: ir.Ins) -> bool {
         u(g, cast(u64, k))
         s(g, ", 0);\n")
     }
-    ind(g)
     nres := ir.list_len(m, x.dst)
+    sd := slot_type(g, ft)
+    if x.flags & ir.IRI_DETAIL != 0 {
+        nres -= 1
+        dr := ir.list_at(m, x.dst, nres)
+        s(g, "    memset(&")
+        reg(g, dr)
+        s(g, ", 0, sizeof ")
+        reg(g, dr)
+        s(g, ");\n")
+    }
+    ind(g)
     if nres > 0 && needed(g, ir.list_at(m, x.dst, 0)) {
         reg(g, ir.list_at(m, x.dst, 0))
         s(g, " = ")
@@ -2434,6 +2469,18 @@ call :: fn(g: *Gen, x: ir.Ins) -> bool {
         if n > 0 { s(g, ", ") }
         s(g, "&")
         reg(g, ir.list_at(m, x.dst, i))
+        n += 1
+    }
+    if sd != 0 {
+        if n > 0 { s(g, ", ") }
+        if x.flags & ir.IRI_DETAIL != 0 {
+            s(g, "&")
+            reg(g, ir.list_at(m, x.dst, nres))
+        } else if x.flags & ir.IRI_DFWD != 0 {
+            s(g, "w_ds")
+        } else {
+            s(g, "0")
+        }
         n += 1
     }
     s(g, ");\n")

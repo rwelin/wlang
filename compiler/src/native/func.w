@@ -608,9 +608,10 @@ translate :: fn(g: *Gen, f: u32) {
             if x.op == .call || x.op == .calli {
                 st := Abi.{}
                 for i in 0..ir.list_len(m, x.b) { _ = classify(g, rtype(g, ir.list_at(m, x.b, i)), &st, false) }
+                if slot_type(g, call_type(g, x)) != 0 { _ = slot_arg(&st) }
                 if st.stk > g.out_sz { g.out_sz = st.stk }
                 st2 := Abi.{}
-                for i in 0..ir.list_len(m, x.dst) { _ = classify(g, rtype(g, ir.list_at(m, x.dst, i)), &st2, true) }
+                for i in 0..call_nres(g, x) { _ = classify(g, rtype(g, ir.list_at(m, x.dst, i)), &st2, true) }
                 if st2.stk > res_sz { res_sz = st2.stk }
             }
         }
@@ -643,6 +644,11 @@ translate :: fn(g: *Gen, f: u32) {
     g.s_x8 = -1
     if has_mem_res {
         g.s_x8 = o
+        o += 16
+    }
+    g.s_ds = -1
+    if slot_type(g, fu.ty) != 0 {
+        g.s_ds = o
         o += 16
     }
     g.s_fb = -1
@@ -732,6 +738,18 @@ save_regs :: fn(g: *Gen, load: bool) {
 
 // The incoming parameters into their homes.
 params :: fn(g: *Gen) {
+    if g.s_ds >= 0 {
+        // the slot pointer first: the copies below may call the memmove stub
+        s0 := Abi.{}
+        for r in 1..g.fu.nparams + 1 { _ = classify(g, rtype(g, cast(u32, r)), &s0, false) }
+        l := slot_arg(&s0)
+        if l.kind == LK_X {
+            ls(g, STRX, l.reg, SP, g.s_ds)
+        } else {
+            ls(g, LDRX, IP0, FP, 16 + l.off)
+            ls(g, STRX, IP0, SP, g.s_ds)
+        }
+    }
     st := Abi.{}
     for r in 1..g.fu.nparams + 1 {
         ru := cast(u32, r)
@@ -757,6 +775,60 @@ params :: fn(g: *Gen) {
         else:
         }
     }
+}
+
+// ---- detail slots (spec §10.5) -------------------------------------------------------------
+
+// The function type a call instruction x calls.
+call_type :: fn(g: *Gen, x: ir.Ins) -> u32 {
+    if x.op == .call { return g.m.funcs.items[cast(int, x.a)].ty }
+    return types.base(g.tt, rtype(g, x.a))
+}
+
+// The number of results of call x without its detail register.
+call_nres :: fn(g: *Gen, x: ir.Ins) -> int {
+    n := ir.list_len(g.m, x.dst)
+    if x.flags & ir.IRI_DETAIL != 0 { n -= 1 }
+    return n
+}
+
+// Functions of type ft take the address of a detail slot (0: none) as a
+// trailing integer argument iff their detail type D has a size; returns D
+// then, else 0.
+slot_type :: fn(g: *Gen, ft: u32) -> u32 {
+    if ft == 0 { return 0 }
+    d := types.detail(g.tt, ft)
+    if d == 0 || ir.size(g.tt, d) == 0 { return 0 }
+    return d
+}
+
+// The location of the slot pointer argument after the parameters in st.
+slot_arg :: fn(st: *Abi) -> Loc {
+    if st.ngr < 8 {
+        st.ngr += 1
+        return Loc.{ kind = LK_X, reg = st.ngr - 1, n = 1 }
+    }
+    off := st.stk
+    st.stk += 8
+    return Loc.{ kind = LK_STK, off = off }
+}
+
+// The detail slot of call x for the callee: where the detail register's
+// value is received (its stack slot, or the scratch area for a value kept
+// in a machine register).
+detail_home :: fn(g: *Gen, r: u32) -> i64 {
+    if g.rcls.items[cast(int, r)] == CL_AGG { return slot(g, r) }
+    return g.s_scr
+}
+
+// dstore a: stores register a through the incoming slot pointer, if any.
+dstore_op :: fn(g: *Gen, x: ir.Ins) {
+    if g.s_ds < 0 { return }
+    ls(g, LDRX, IP0, SP, g.s_ds)
+    at := g.code.n
+    emit(g, cbz(1, IP0, 0))
+    store_vreg(g, x.a, IP0, 0)
+    g.code.items[at] = patch_branch(g.code.items[at], cast(i64, g.code.n - at))
 }
 
 // ---- definitions, constants, checked-header tracking ----------------------------------------
@@ -983,6 +1055,7 @@ ins :: fn(g: *Gen, x: ir.Ins, k: int, j: int) {
         // rejected by scan (native.foreign)
         emit(g, brk(2))
     case .intrin: intrinsic(g, x)
+    case .dstore: dstore_op(g, x)
     case .zone_begin:
         mov_imm(g, 0, cast(u64, x.a))
         mov_imm(g, 1, cast(u64, x.b))
@@ -2150,6 +2223,12 @@ call_op :: fn(g: *Gen, x: ir.Ins) {
         return
     }
     na := ir.list_len(m, x.b)
+    sd := slot_type(g, call_type(g, x))
+    dr: u32 = 0
+    if x.flags & ir.IRI_DETAIL != 0 {
+        dr = ir.list_at(m, x.dst, ir.list_len(m, x.dst) - 1)
+        if g.rcls.items[cast(int, dr)] == CL_AGG { zero_mem(g, SP, slot(g, dr), g.rsz.items[cast(int, dr)]) }
+    }
     // stack arguments first (they may use the memmove stub), then registers
     st := Abi.{}
     for i in 0..na {
@@ -2180,7 +2259,21 @@ call_op :: fn(g: *Gen, x: ir.Ins) {
         else:
         }
     }
-    nres := ir.list_len(m, x.dst)
+    if sd != 0 {
+        l := slot_arg(&st)
+        p := l.reg
+        if l.kind != LK_X { p = IP0 }
+        if dr != 0 {
+            if g.rcls.items[cast(int, dr)] != CL_AGG { ls(g, STRX, XZR, SP, g.s_scr) }
+            addr_into(g, p, SP, detail_home(g, dr))
+        } else if x.flags & ir.IRI_DFWD != 0 && g.s_ds >= 0 {
+            ls(g, LDRX, p, SP, g.s_ds)
+        } else {
+            emit(g, movz(1, p, 0, 0))
+        }
+        if l.kind != LK_X { ls(g, STRX, IP0, SP, l.off) }
+    }
+    nres := call_nres(g, x)
     st2 := Abi.{}
     mem_res := false
     for i in 0..nres {
@@ -2215,6 +2308,9 @@ call_op :: fn(g: *Gen, x: ir.Ins) {
             load_vreg(g, r, SP, g.s_res + l.off)
         else:
         }
+    }
+    if dr != 0 && g.rcls.items[cast(int, dr)] != CL_AGG && g.ra.used.items[cast(int, dr)] {
+        load_vreg(g, dr, SP, g.s_scr)
     }
 }
 

@@ -221,6 +221,7 @@ Gen :: struct {
     frame:  i64                 // bytes below the frame record
     out_sz: i64                 // outgoing argument area at sp
     s_x8:   i64                 // slot of the indirect result pointer (-1)
+    s_ds:   i64                 // slot of the incoming detail slot pointer (-1; spec §10.5)
     s_fb:   i64                 // slots of the frame region base, gen and hoff (-1)
     s_scr:  i64                 // 32 bytes of scratch
     s_res:  i64                 // the result buffer of calls with memory results

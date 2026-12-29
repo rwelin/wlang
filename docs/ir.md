@@ -213,6 +213,7 @@ Results are written to the registers of the list `dst` (list 0: none).
 | `calli` | a = function value register, b = argument list; calling the poison function traps (`poison`) |
 | `callf` | a = data offset of the `#foreign` symbol, c = its length, b = argument list (C ABI; ≤ 1 result) |
 | `intrin` | a = intrinsic (`IrIntrin`), b = argument list, T = the `$T` of a generic `std/raw` intrinsic |
+| `dstore a` | stores a into this invocation's error-detail slot, if it has one (below) |
 
 Intrinsics: the 17 `std/raw` functions (spec §18.5; `make_ptr`/`make_slice`
 read the generation from the header; `block_of`/`slice_block` (non-empty)
@@ -233,6 +234,30 @@ change the program's behaviour; the IR does not express it.
 A call of an instantiation of a generic function (spec §12) is an
 ordinary `call` of that instantiation's IR function: compile-time (`$`)
 arguments are not passed, only the runtime ones, in parameter order.
+
+**Error details** (spec §10.5). A function whose last result is
+`Error(D)` has, besides its results, a *detail slot*: the caller's place
+for the detail. Its IR results are the ordinary ones (the `Error` last);
+the detail is not a result. Two `call`/`calli` flags say what the call does
+with the callee's slot:
+
+- `detail` (`IRI_DETAIL`): the caller receives the detail. The last
+  register of `dst` is the detail (type D); it is zero before the callee
+  runs (the backend zeroes it), and after the call it holds what the
+  callee stored, or zero.
+- `fwd` (`IRI_DFWD`): forwarding (`return f(...)`, spec
+  `err.detail.forward`): the callee gets this invocation's own slot, so
+  its detail reaches this function's caller directly.
+
+Without either flag the callee has no slot and its detail stores do
+nothing. Inside a function, `dstore a` (no result) stores a — a value of
+the function's detail type — into its slot if the caller gave one; lowering
+emits it on the error path of `return e, d` after evaluating d (only when e
+is not `ok`, spec `err.detail.eval`). A detail type of size 0 (`NoDetail`,
+`struct {}`) has no slot at all: lowering emits neither flag nor `dstore`,
+and the detail register of an N+1 binding is a `zero`. Backends pass the
+slot as a hidden trailing pointer argument (0: none), only for functions
+whose detail type has a size, so plain `Error` functions pay nothing.
 
 ### 4.8 Instrumentation
 
@@ -333,7 +358,7 @@ func NAME : TYPE
 ```
 
 Stores, checks, jumps and calls without results print no `%D TYPE =`.
-Calls print `(%r1, %r2) = call f(%a, %b)`. Blobs print their bytes in hex
+Calls print `(%r1, %r2) = call f(%a, %b)`, followed by ` detail` or ` fwd` for the detail-slot flags (§4.7). Blobs print their bytes in hex
 and relocations as `@offset=…`. `w dump-ir` prints the root module's
 functions in declaration order (`--all`: every module), `--release` lowers
 without audits. Golden tests: `stage0/tests/cases/ir.txt` (runner mode `ir`).

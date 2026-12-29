@@ -94,6 +94,7 @@ pub Frame :: struct {
     bsp:     u64        // box stack pointer at entry
     box:     u64        // its boxes (frame segment offset; 0: none)
     hdr:     u64        // its frame header (frame segment offset)
+    ds:      int        // spec §10.5: value stack offset of the caller's detail register (-1: none)
 }
 
 // Prepared function info.
@@ -488,7 +489,7 @@ pub call_func :: fn(it: *Interp, f: u32, args: []u8) -> Status {
     }
     if fp + p.size > VSTACK { return .trap }
     for i in 0..len(args) { it.vstack[fp + i] = args[i] }
-    vec.push(&it.frames, it.a, Frame.{ f = f, call_pc = -1, fp = fp, size = p.size, bsp = it.bsp })
+    vec.push(&it.frames, it.a, Frame.{ f = f, call_pc = -1, fp = fp, size = p.size, bsp = it.bsp, ds = -1 })
     ok := false
     unsafe { ok = exec(it, p.entry) }
     if !ok {

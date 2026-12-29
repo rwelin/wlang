@@ -132,6 +132,18 @@ than 24 bytes, or one that no longer fits in registers, is returned in
 memory: the caller passes in x8 the address of a result area, where the
 callee stores those results at their 8-byte-slot offsets.
 
+**Error details** (spec §10.5, `docs/ir.md` §4.7). A function whose detail
+type D has a nonzero size takes one more integer-class argument after its
+parameters: the address of the caller's detail slot, or 0 when the caller
+does not receive the detail (next free X register, else the next 8-byte
+stack slot). The callee saves it in a frame slot at entry; `dstore` loads
+it and stores the value there if it is not 0. For a call that receives the
+detail, the caller zeroes the detail register's home first (its frame
+slot, or the scratch area for a detail held in a machine register, loaded
+back after the call); a forwarding call passes the caller's own saved slot
+pointer. Functions with a plain `Error` (`NoDetail`) or another zero-size
+detail take no extra argument.
+
 Integer values in registers are always **normalised**: sign- or
 zero-extended from their width to 64 bits according to their type
 (`bool` is 0 or 1). Every value written to a register by generated code

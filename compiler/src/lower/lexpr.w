@@ -920,7 +920,50 @@ cond :: fn(l: *Lowerer, n: u32, tb: u32, fb: u32) {
 // ---- calls ----------------------------------------------------------------------------------------------------
 
 // Lowers call n; returns the list of its result registers (0: none).
-call :: fn(l: *Lowerer, n: u32) -> u32 {
+call :: fn(l: *Lowerer, n: u32) -> u32 { return call_m(l, n, LC_PLAIN) }
+
+// How a call receives its detail result (spec §10.5): not at all; as one
+// more value at the end of the result list (err.detail.bind); or by
+// passing this invocation's detail slot on (err.detail.forward, with
+// identical detail types).
+LC_PLAIN   : int : 0
+LC_DETAIL  : int : 1
+LC_FORWARD : int : 2
+
+// The detail type of error function type ft (NoDetail for a plain Error).
+ldetail :: fn(l: *Lowerer, ft: u32) -> u32 {
+    d := types.detail(l.tt, ft)
+    if d != 0 { return d }
+    return check.nodetail_type(l.c)
+}
+
+// Do invocations of function type ft have a detail slot (a detail type
+// with a size)?
+has_slot :: fn(l: *Lowerer, ft: u32) -> bool {
+    if ft == 0 { return false }
+    d := types.detail(l.tt, ft)
+    return d != 0 && tsize(l, d) > 0
+}
+
+// The callee type of call node n when it is an ordinary call of an error
+// function, else 0.
+unparen :: fn(l: *Lowerer, n: u32) -> u32 {
+    k := n
+    while node(l, k).kind == .paren { k = node(l, k).a }
+    return k
+}
+
+call_ftype :: fn(l: *Lowerer, n: u32) -> u32 {
+    nd := node(l, n)
+    if nd.kind != .call { return 0 }
+    ct := l.a_ty[nd.a]
+    if ct == 0 || types.is_absorbing(l.tt, ct) || types.kind(l.tt, ct) != .func { return 0 }
+    cs := l.a_sym[nd.a]
+    if cs != 0 && l.c.syms.items[cs].kind == .builtin { return 0 }
+    return ct
+}
+
+call_m :: fn(l: *Lowerer, n: u32, mode: int) -> u32 {
     if l.bad { return 0 }
     nd := node(l, n)
     cn := node(l, nd.a)
@@ -975,14 +1018,26 @@ call :: fn(l: *Lowerer, n: u32) -> u32 {
     nr := types.nresults(l.tt, ct)
     start := l.scratch.n
     for i in 0..nr { vec.push(&l.scratch, l.a, new_reg(l, types.result(l.tt, ct, i))) }
+    fl: u8 = 0
+    if mode == LC_DETAIL && has_slot(l, ct) {
+        vec.push(&l.scratch, l.a, new_reg(l, ldetail(l, ct)))
+        fl = ir.IRI_DETAIL
+    } else if mode == LC_FORWARD && has_slot(l, ct) && has_slot(l, l.ftype) {
+        fl = ir.IRI_DFWD
+    }
     rl := ir.list(l.m, l.scratch.items[start..l.scratch.n])
-    l.scratch.n = start
     s := site(l, .call, tok, 0)
     if direct >= 0 {
-        emit(l, Ins.{ op = .call, ty = ct, dst = rl, a = func_of(l, direct), b = args, site = s })
+        emit(l, Ins.{ op = .call, flags = fl, ty = ct, dst = rl, a = func_of(l, direct), b = args, site = s })
     } else {
-        emit(l, Ins.{ op = .calli, ty = ct, dst = rl, a = fnreg, b = args, site = s })
+        emit(l, Ins.{ op = .calli, flags = fl, ty = ct, dst = rl, a = fnreg, b = args, site = s })
     }
+    if mode == LC_DETAIL && fl == 0 {
+        // no slot: the detail is the zero value of a zero-size type
+        vec.push(&l.scratch, l.a, fresh_zero(l, ldetail(l, ct)))
+        rl = ir.list(l.m, l.scratch.items[start..l.scratch.n])
+    }
+    l.scratch.n = start
     return rl
 }
 

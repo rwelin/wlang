@@ -191,7 +191,11 @@ rhs :: fn(l: *Lowerer, rl: u32, want: []u32, out: []u32) {
     nv := list_len(l, rl)
     nl := len(want)
     if nv == 1 && nl > 1 {
-        res := call(l, list_at(l, rl, 0))
+        cn := unparen(l, list_at(l, rl, 0))
+        mode := LC_PLAIN
+        ft := call_ftype(l, cn)
+        if ft != 0 && types.nresults(l.tt, ft) + 1 == nl { mode = LC_DETAIL }
+        res := call_m(l, cn, mode)
         if res == 0 {
             unsupported(l, 0)
             for i in 0..nl { out[i] = dummy(l) }
@@ -527,15 +531,18 @@ return_stmt :: fn(l: *Lowerer, nd: ast.Node) {
     vals := vec.make(u32, l.a, l.nres + 1)
     defer vec.free_slice(l.a, vals)
     has_blank := false
-    if nv == 1 && l.nres > 1 {
-        rl := call(l, list_at(l, nd.a, 0))
+    if nv == 1 && (l.nres > 1 || forwards(l, list_at(l, nd.a, 0))) {
+        v := unparen(l, list_at(l, nd.a, 0))
+        mode := LC_PLAIN
+        if forwards(l, v) { mode = LC_FORWARD }
+        rl := call_m(l, v, mode)
         if rl == 0 {
             unsupported(l, nd.tok)
             return
         }
         for i in 0..l.nres { vals[i] = ir.list_at(l.m, rl, i) }
     } else {
-        for i in 0..nv {
+        for i in 0..l.nres {
             v := list_at(l, nd.a, i)
             rt := types.result(l.tt, l.ftype, i)
             if is_blank(l, v) {
@@ -551,9 +558,33 @@ return_stmt :: fn(l: *Lowerer, nd: ast.Node) {
         isnt := op2(l, .ne, T_BOOL, T_ERROR, e, kint(l, T_ERROR, 0), 0)
         emit(l, Ins.{ op = .chk, ty = T_BOOL, a = isnt, site = site(l, .placeholder, nd.tok, 0) })
     }
+    if nv == l.nres + 1 {
+        // err.detail.eval: the detail operand, only when the error is not ok
+        e := vals[l.nres - 1]
+        isnt := op2(l, .ne, T_BOOL, T_ERROR, e, kint(l, T_ERROR, 0), 0)
+        bd := new_block(l)
+        bj := new_block(l)
+        br(l, isnt, bd, bj)
+        set_block(l, bd)
+        d := ldetail(l, l.ftype)
+        dv := expr_to(l, list_at(l, nd.a, l.nres), d)
+        if has_slot(l, l.ftype) { emit(l, Ins.{ op = .dstore, ty = d, a = dv }) }
+        jmp(l, bj)
+        set_block(l, bj)
+    }
     for i in 0..l.nres { assign_reg(l, l.res.items[i], vals[i]) }
     defers_to(l, 0)
     to_epilogue(l)
+}
+
+// err.detail.forward: is the single return operand v a call whose detail
+// type is identical to this function's (not NoDetail)?
+forwards :: fn(l: *Lowerer, v: u32) -> bool {
+    ft := call_ftype(l, unparen(l, v))
+    if ft == 0 || l.ftype == 0 { return false }
+    d := types.detail(l.tt, ft)
+    nr := types.nresults(l.tt, ft)
+    return d != 0 && d == types.detail(l.tt, l.ftype) && types.result(l.tt, ft, nr - 1) == T_ERROR
 }
 
 // ---- switch (§8.7) -------------------------------------------------------------------------------------

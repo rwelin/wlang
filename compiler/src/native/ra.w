@@ -88,6 +88,8 @@ uses_of :: fn(g: *Gen, x: ir.Ins) {
         vec.push(o, g.a, x.c)
     case .count:
         if x.c != 0 { vec.push(o, g.a, x.c) }
+    case .dstore:
+        vec.push(o, g.a, x.a)
     case .trap, .ret:
         for i in 0..ir.list_len(m, x.a) { vec.push(o, g.a, ir.list_at(m, x.a, i)) }
     case .call, .intrin, .callf:

@@ -129,6 +129,7 @@ signature :: fn(c: *Checker, n: u32, fi: int) -> u32 {
     sig[np + 1] = cast(u32, nr)
     variadic := false
     bad := false
+    d: u32 = 0
     for i in 0..np {
         prm := ast.list_at(c.t, fe.a, i)
         pn := node(c, prm)
@@ -185,7 +186,12 @@ signature :: fn(c: *Checker, n: u32, fi: int) -> u32 {
                 }
             }
         }
-        t := type_expr(c, tn)
+        t: u32 = 0
+        if i == nr - 1 {
+            t, d = last_result(c, tn)
+        } else {
+            t = type_expr(c, tn)
+        }
         if t == T_TYPE {
             err_at(c, 423, tn, "only a type function (with $ parameters) can return 'type'")
             bad = true
@@ -197,7 +203,28 @@ signature :: fn(c: *Checker, n: u32, fi: int) -> u32 {
     for i in 0..len(sig) {
         if sig[i] == T_UNKNOWN && i != 0 && i != np + 1 { return T_UNKNOWN }
     }
-    return types.func(&c.tt, sig, fe.flags & ast.UNSAFE != 0, variadic)
+    if d != 0 && absorbing(c, d) { return T_UNKNOWN }
+    return types.func_d(&c.tt, sig, fe.flags & ast.UNSAFE != 0, variadic, d)
+}
+
+// err.detail.form: the type of the last result at type expression tn,
+// which may be written Error(D), and its detail type (0: NoDetail or none).
+last_result :: fn(c: *Checker, tn: u32) -> (u32, u32) {
+    sn := c.detail_node
+    sf := c.detail_file
+    sd := c.detail_ty
+    e := tn
+    while node(c, e).kind == .paren { e = node(c, e).a }
+    c.detail_node = e
+    c.detail_file = c.file
+    c.detail_ty = 0
+    t := type_expr(c, tn)
+    d := c.detail_ty
+    c.detail_node = sn
+    c.detail_file = sf
+    c.detail_ty = sd
+    if d != 0 && d == nodetail_type(c) { d = 0 }
+    return t, d
 }
 
 dollar_tok :: fn(c: *Checker, n: u32) -> u32 {

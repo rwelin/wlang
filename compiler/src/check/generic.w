@@ -687,10 +687,16 @@ inst_signature :: fn(c: *Checker, fi: int) -> (u32, u32) {
             k += 1
         }
     }
+    d: u32 = 0
     for i in 0..nr {
         r := ast.list_at(c.t, fe.b, i)
         if node(c, r).kind == .result { r = node(c, r).a }
-        t := type_expr(c, r)
+        t: u32 = 0
+        if i == nr - 1 {
+            t, d = last_result(c, r)
+        } else {
+            t = type_expr(c, r)
+        }
         if t == T_ERR { return T_ERR, T_ERR }
         sig[np + 2 + i] = t
     }
@@ -698,7 +704,7 @@ inst_signature :: fn(c: *Checker, fi: int) -> (u32, u32) {
     rsig[k + 1] = cast(u32, nr)
     for i in 0..nr { rsig[k + 2 + i] = sig[np + 2 + i] }
     uns := fe.flags & ast.UNSAFE != 0
-    return types.func(&c.tt, sig, uns, variadic), types.func(&c.tt, rsig[..k + nr + 2], uns, variadic)
+    return types.func_d(&c.tt, sig, uns, variadic, d), types.func_d(&c.tt, rsig[..k + nr + 2], uns, variadic, d)
 }
 
 // fn.requires.ct_params: the requires clauses of generic fi that mention

@@ -340,6 +340,11 @@ pub Checker :: struct {
     n_blank: u32
     n_system: u32
     n_allocator: u32
+    n_nodetail: u32
+    core_nodetail: u32          // the type id of std/core's NoDetail (0 until resolved)
+    detail_node: u32            // err.detail.where: the last result's type expression node,
+    detail_file: int            //   in this file, where Error(D) is permitted
+    detail_ty: u32              //   and the detail type found there
     universe_n: int             // symbols 1..universe_n are the universe
     core_system: u32            // type ids of std/core's System and Allocator (0 until resolved)
     fit_override: u32           // enum member values: report E0416 at this token instead of E0440
@@ -392,6 +397,8 @@ run :: fn(c: *Checker) {
     c.n_blank = intern.intern_string(names, "_")
     c.n_system = intern.intern_string(names, "System")
     c.n_allocator = intern.intern_string(names, "Allocator")
+    c.n_nodetail = intern.intern_string(names, "NoDetail")
+    c.detail_file = -1
     c.fc = FnCtx.{ fn_ = -1 }
     c.file = -1
     c.encl = -1
@@ -647,7 +654,7 @@ declare_universe :: fn(c: *Checker) {
 alias_core :: fn(c: *Checker) {
     m := c.prog.core
     if m < 0 { return }
-    for nm in [2]u32.{ c.n_system, c.n_allocator } {
+    for nm in [3]u32.{ c.n_system, c.n_allocator, c.n_nodetail } {
         s := scope_find(c, m, nm)
         if s == 0 { continue }
         u := new_sym(c, Sym.{ kind = .const_, state = 0, name = nm, file = -1, module = -1, aux = s })
@@ -688,7 +695,8 @@ declare_top :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node) {
         c.syms.items[s].flags |= S_ERR
         return
     }
-    is_std_core := c.prog.modules.items[m].path == "std/core" && (name == c.n_system || name == c.n_allocator)
+    is_std_core := c.prog.modules.items[m].path == "std/core" &&
+        (name == c.n_system || name == c.n_allocator || name == c.n_nodetail)
     is_std_c := c.prog.modules.items[m].path == "std/c"
     if !is_std_core && !is_std_c && scope_find(c, -1, name) != 0 {
         err(c, 303, nd.tok, msg_name(c, "", name, " is a predeclared name"))
@@ -746,6 +754,32 @@ system_type :: fn(c: *Checker) -> u32 {
     sy := c.syms.items[s]
     if !known(sy.val) || c.vals.items[sy.val].kind != .type_ { return 0 }
     return cast(u32, c.vals.items[sy.val].bits)
+}
+
+// std/core's NoDetail type (spec §10.5; 0 if unavailable).
+pub nodetail_type :: fn(c: *Checker) -> u32 {
+    if c.core_nodetail != 0 { return c.core_nodetail }
+    if c.prog.core < 0 { return 0 }
+    s := scope_find(c, c.prog.core, c.n_nodetail)
+    if s == 0 { return 0 }
+    sv := save(c)
+    resolve(c, s)
+    restore(c, sv)
+    sy := c.syms.items[s]
+    if !known(sy.val) || c.vals.items[sy.val].kind != .type_ { return 0 }
+    c.core_nodetail = cast(u32, c.vals.items[sy.val].bits)
+    return c.core_nodetail
+}
+
+// The detail type of function type ft if it is an error function (its
+// last result is Error; err.detail.form), else 0.
+pub fn_detail :: fn(c: *Checker, ft: u32) -> u32 {
+    if ft == 0 || types.is_absorbing(&c.tt, ft) || types.kind(&c.tt, ft) != .func { return 0 }
+    nr := types.nresults(&c.tt, ft)
+    if nr == 0 || types.result(&c.tt, ft, nr - 1) != T_ERROR { return 0 }
+    d := types.detail(&c.tt, ft)
+    if d != 0 { return d }
+    return nodetail_type(c)
 }
 
 // The context saved around a nested resolution, body check or
