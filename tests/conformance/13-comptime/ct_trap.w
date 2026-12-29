@@ -1,4 +1,4 @@
-// rules: ct.trap.error ct.limits limit.ct.steps
+// rules: ct.trap.error ct.limits limit.ct.steps limit.ct.step_count
 // kind: compile-error
 // cmd: run
 // flags: --ct-steps 100000

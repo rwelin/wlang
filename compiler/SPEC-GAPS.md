@@ -6,7 +6,7 @@ did not determine what w1 has to do: the question, and the assumption w1
 makes. Where a conformance test settles the question, the test is named.
 Each entry should become either a spec sentence or a conformance test.
 
-Status: **RESOLVED** = settled in `docs/spec.md` (rule IDs given) and pinned by conformance tests, by the maintenance pass after milestone 6a; the entries keep the original question for reference. Former statuses: **open** = not settled by spec or tests; **test** = settled by a
+Status: **RESOLVED** = settled in `docs/spec.md` (rule IDs given) and pinned by conformance tests, by the maintenance passes after milestones 6a and 6c-2 (G27, G28: `docs/ir.md`, informative); the entries keep the original question for reference. Former statuses: **open** = not settled by spec or tests; **test** = settled by a
 conformance test but not by the spec text; **conflict** = the spec text and a
 test disagree (w1 follows the test).
 
@@ -277,7 +277,7 @@ had no real error; `--partial` turned them off. **Removed in milestone
 
 ## Milestone 6c-1 (IR, lowering, interpreter, `w run`, `w test`)
 
-### G26 — type ids of types that only reach `from_any` / `any_is`
+### G26 — type ids of types that only reach `from_any` / `any_is` (RESOLVED)
 `generic.any.ids` numbers "all types that reach `type_id`/`to_any`/`..any`/type
 switches". A type used only as `from_any(T, a)` or `any_is(a, T)` is not in
 that list, yet the check compares against `type_id(T)`, and the `any type`
@@ -286,16 +286,18 @@ trap message names it (`any holds string, not i64`, test
 also get ids (they are in the sorted set), so adding such a use can shift
 the ids of other types. Alternative: give them no id and let the check fail
 by construction, naming the type from the instruction instead.
+**Resolution:** **RESOLVED** (`generic.any.ids`): as assumed — `from_any` and `any_is` types get ids too (stage0 already did). Test `12-generics/any_ids_from_is`.
 
-### G27 — the representation of `f32` constants in the IR
+### G27 — the representation of `f32` constants in the IR (RESOLVED)
 ir.md §4.1 says `const` holds "consts[a] (scalar types)" and `blob` holds
 "the blob's bytes", but not how an `f32` constant is stored. The checker's
 values hold floats as f64. **Assumption:** constants and blobs use the
 target representation: an `f32` constant is its 32-bit pattern (in the low
 half of the `u64` constant), an `f64` its 64-bit pattern; the dump prints
 the pattern in hex.
+**Resolution:** **RESOLVED** (ir.md §4.1, informative): a float constant is the value of its type; its encoding and the `dump-ir` format are each implementation's own (stage0: `double` / shortest decimal, w1: bit pattern / hex). Nothing observable, so no spec rule and no test.
 
-### G28 — the frame header pool of ir.md §7.1 is smaller than the call limit
+### G28 — the frame header pool of ir.md §7.1 is smaller than the call limit (RESOLVED)
 ir.md §7.1 gives the frame region a 1 MiB header pool (65 536 headers) with
 "`slot[depth]` → header", but frames may nest 100 000 deep (`limit.rt.calls`,
 §7.2), so a recursion of boxed frames deeper than 65 536 would hit
@@ -303,8 +305,9 @@ ir.md §7.1 gives the frame region a 1 MiB header pool (65 536 headers) with
 (131 072 headers: one slot per possible depth plus spares that replace
 retired headers). The difference is only in which resource trap fires,
 which is implementation-defined (`trap.msg.impl_defined`).
+**Resolution:** **RESOLVED** (ir.md §7.1; spec `limit.rt.frames`, `trap.msg.impl_defined`): the pool size is implementation-defined; it must allow the 65 536 boxed frames of `limit.rt.frames`. w1's 2 MiB pool conforms. Untestable beyond the existing limits.
 
-### G29 — interpreter-only trap kinds
+### G29 — interpreter-only trap kinds (RESOLVED)
 ir.md §7.3 lists `invalid access`, `unsupported` and `step limit` as kinds
 only the interpreter produces. w1 also reports `internal error` (an
 `unreachable` instruction executed, or an IR instruction the interpreter
@@ -317,10 +320,11 @@ ir.md ones; conforming programs never see them once 6c-2 is done.
 `unsupported` trap; `unsupported` remains for a `#foreign` function outside
 the interpreter's host table (called at run time) and as an internal-error
 guard.
+**Resolution:** **RESOLVED** (`trap.kinds.only`, `build.driver.run_foreign`, `trap.kinds.ub`; ir.md §7.3): no trap kinds beyond §17.1 except UB traps and `#foreign` calls an interpreting `w run` does not support (implementation-defined kind, e.g. `unsupported`); `internal error` is an implementation defect, not a kind. Both rules are in `untestable.txt`.
 
 ## Milestone 6c-2 (generics, compile-time execution)
 
-### G30 — canonical form of compile-time arguments other than types, integers, bool, strings and enums
+### G30 — canonical form of compile-time arguments other than types, integers, bool, strings and enums (RESOLVED)
 `type.name.canonical` (and through it `fn.name.display`) formats the
 arguments of an instantiation "types by canonical name, integers in
 decimal, `bool` as `true`/`false`, strings as a double-quoted literal, enum
@@ -334,8 +338,9 @@ character literal (`'x'`), errors as the error's qualified name
 payload, unions as `Type.variant(payload)`, arrays and structs as
 `Type.{a, b}`; in strings `"`, `\`, newline and tab are escaped (`\"`,
 `\\`, `\n`, `\t`). (stage0 writes runes as `U+0078`.)
+**Resolution:** **RESOLVED** (`type.name.ct_value`, used by `type.name.canonical` and `fn.name.display`): mostly as assumed — floats by `trap.format.float`, runes `'x'` and strings `"…"` with `\\`, the quote, `\n`, `\r`, `\t` escaped and other control bytes as `\xHH` (lowercase), `Type.member`, errors by `error_name`, functions by display name, `none`/payload, `Type.variant(payload)`, arrays `[2]i64.{1, 2}`; **structs with named fields** `main.S.{a = 1, b = true}`; zero values written out. **w1 changed:** named struct fields, zero aggregates (`S.{}`) expanded, control bytes and CR escaped, non-ASCII string bytes kept (were `?`). stage0 changed: runes (were `U+0078`), functions (were `fn main.f`), aggregate/union type prefixes. Tests `12-generics/canonical_ct_values`, `canonical_ct_values_display`.
 
-### G31 — what `limit.ct.steps` counts
+### G31 — what `limit.ct.steps` counts (RESOLVED)
 `limit.ct.steps` counts "IR instructions executed by one compile-time
 evaluation". w1's interpreter (6c-1) charges its budget per control
 transfer (jump, branch, call), not per instruction, to keep the check out
@@ -345,8 +350,9 @@ unboundedly many control transfers; `--ct-steps=N` therefore bounds the
 number of jumps, branches and calls (at most N; the default 10⁹ is ≥ 10⁹
 instructions as required). Tests use limits far from the boundary
 (`13-comptime/ct_trap`).
+**Resolution:** **RESOLVED** (`limit.ct.step_count`): steps are implementation-defined, but every call and loop iteration counts at least one and an evaluation counts at most one per executed operation; w1's count of jumps, branches and calls conforms (stage0 counts instructions). `13-comptime/ct_trap` now also names `limit.ct.step_count`.
 
-### G32 — the canonical name of a type-function result that the instantiation did not create
+### G32 — the canonical name of a type-function result that the instantiation did not create (RESOLVED)
 `type.name.canonical` names "the result of a type-function instantiation"
 after the instantiation. A type function may also return a structural type
 (`fn($T: type) -> type { return [2]T }`) or a nominal type that existed
@@ -357,8 +363,9 @@ own canonical name (`[2]i64`, `i64`). The type → instantiation map used to
 match `F(P…)` patterns (`generic.infer.order`) is built from the renamed
 types only, so a parameter pattern `F($T)` matches only arguments whose
 type was created by `F`.
+**Resolution:** **RESOLVED** (`generic.typefn.created`, `type.name.canonical`, `generic.infer.order`): as assumed — only a nominal type created by the instantiation's own body (also when it is a block-scope constant of the body) is named after it and matched by `F($T)`; both compilers already agreed. Tests `12-generics/typefn_result_name`, `infer_pattern_not_created`.
 
-### G33 — E0903 (`limit.ct.heap`) is not reachable in v0
+### G33 — E0903 (`limit.ct.heap`) is not reachable in v0 (RESOLVED)
 `limit.ct.heap` bounds "memory allocated by one compile-time evaluation"
 (E0903), but in v0 compile-time code can only allocate through an
 allocator it is passed, and the only source of an allocator is a `System`
@@ -366,8 +373,9 @@ allocator it is passed, and the only source of an allocator is a `System`
 **Assumption:** w1 has no compile-time heap and never reports E0903 (also
 listed in `tests/conformance/untestable.txt`); a user allocator over static
 memory is ordinary code under the step limit.
+**Resolution:** **RESOLVED** (`limit.ct.heap_what`): the limit counts only memory obtained from the compiler (the [later] compile-time `System`), so E0903 cannot occur in v0; a user allocator over a buffer is ordinary code under the step limit. Listed in `untestable.txt`.
 
-### G34 — the unit and location of E0907 for a symbol cycle through an evaluation
+### G34 — the unit and location of E0907 for a symbol cycle through an evaluation (RESOLVED)
 `ct.cycle` places E0907 at the evaluated expression when the evaluation
 "needs a function whose checking depends on the result of that
 evaluation". Two shapes reach it: the evaluation calls a function whose
@@ -377,3 +385,15 @@ evaluation itself (a declaration cycle through the evaluation). **Assumption:** 
 E0907 at the first token of the evaluated expression, in the unit of the
 evaluation, and the declarations of the cycle get no E0309; the needed
 function's own unit reports nothing more (`13-comptime/ct_cycle`).
+**Resolution:** **RESOLVED** (`ct.cycle`, `ct.cycle.report`): E0907 (never E0309) once per cycle, at the expression of the cycle's **first compile-time evaluation in (display path, position) order** — an initialiser that is only folded (`A :: B + 1`) is not an evaluation — located like E0901 (for `#run`, its operand), in that expression's unit; no other unit of the cycle reports. **w1 changed:** with two evaluations on a cycle it reported the innermost (now the first in source order, `report_cycle`). **stage0 changed:** it reported the initialiser of the first constant on the cycle (even a folded one, and `#run` itself instead of its operand). Tests `13-comptime/ct_cycle_run_operand`, `ct_cycle_through_const`, `ct_cycle_in_body`, `ct_cycle_two_evals`.
+
+## Maintenance pass after milestone 6c-2
+
+### Operator and operand errors in one unit (RESOLVED)
+
+`-(255 + 1)` in `u8` has two errors: E0441 in the operand and E0446 for
+`-` on an unsigned type; which is the unit's first was unspecified.
+**Resolution:** **RESOLVED** (`expr.op.order`): operands (with their folding
+and literal fit) are checked before the operator's own conditions, so the
+operand's error comes first; stage0 and w1 already did this. Test
+`07-expressions/op_order_operand_first`.

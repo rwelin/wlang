@@ -126,12 +126,21 @@ the operand type `T` (both operands have type `T` except shift counts).
 
 | Op | Operands | Meaning |
 |---|---|---|
-| `const` | dst, a = const index | dst = consts[a] (scalar types) |
+| `const` | dst, a = const index | dst = consts[a] (scalar types; a float constant is the value of its type — an `f32` constant is rounded to binary32 — see below) |
 | `blob` | dst, a = blob | dst = the blob's bytes, relocated (any type; scalar types read the bytes) |
 | `str` | dst, a = data offset, b = length | dst = static string |
 | `zero` | dst | dst = zero value of its type (all zero bytes, except none-`len` niches of `?[]T`/`?string`, see `ir_zero_blob`) |
 | `func` | dst, a = IR function | dst = function value |
 | `mov` | dst, a | dst = a. Registers of different classes but equal size may be moved (niche optional ↔ payload) |
+
+How a constant is encoded is the implementation's choice: stage 0 keeps
+integers as normalised 64-bit words and floats as host `double`s (an
+`f32` constant holds the binary32 value), and the dump prints floats in
+the shortest round-trip form of spec `trap.format.float` (`const 1.5`);
+w1 keeps every constant as its target bit pattern (an `f32` in the low 32
+bits) and dumps it in hex (`const 0x3fc00000`). Only the value is part of
+the contract; `w dump-ir` output is not normative (golden tests are per
+implementation).
 
 ### 4.2 Arithmetic
 
@@ -346,7 +355,7 @@ raw accesses are checked against the interpreter's allocations").
 | 0 | none: address 0 is never valid |
 | 1 code | no memory. A function value is `1 << 32 | IR function id`; id 0 is the poison function; `HOSTBIT | k` is host function k |
 | 2 static | [0, 16) the poison header (gen 0, STATIC\|POISON, size 64), 64 zero bytes, the static header at 80 (gen 0, STATIC), string data from 96 (`irm.data`) |
-| 3 frame | the frame region: a 1 MiB header pool, then a 64 MiB box stack (grown on demand) |
+| 3 frame | the frame region: a header pool (1 MiB, 65 536 headers, in stage 0), then a 64 MiB box stack (grown on demand) |
 | 4 host | objects made by the host (the System, capability structs, `args`, `env` results) under a static header |
 | 5… | one segment per heap allocation: header at offset 0, payload at max(16, align) |
 
@@ -355,7 +364,13 @@ bumps the generation, releases the payload and keeps the 16-byte header
 readable forever (I1, I4), so a stale reference into freed memory always
 finds a header whose generation differs. The frame region follows the
 recommended layout of `design.md` §3.3 (`slot[depth]` → header; a retired header
-is replaced from the pool; `design.md` §3.3).
+is replaced from the pool; `design.md` §3.3). The pool size is
+implementation-defined: spec `limit.rt.frames` requires only that 65 536
+nested invocations with boxed locals (and 64 MiB of boxes) fit, so a
+recursion of boxed frames deeper than the pool may trap `frame region`
+before the call limit traps `stack overflow` (both resource traps are
+implementation-defined beyond the minimums, `trap.msg.impl_defined`).
+w1 uses a 2 MiB pool (131 072 headers).
 
 ### 7.2 Prepared code
 
@@ -393,9 +408,12 @@ Files of std modules print as `std/<module>/<file>.w`. `w run` writes the
 report to stderr after flushing stdout and exits with status 134 (what
 `abort()` gives in a shell). Kinds beyond spec §17.1 that only the
 interpreter can produce: `invalid access` (unsafe code broke an
-invariant), `unsupported` (a generic function, which stage 0 cannot
-instantiate yet, or a `#foreign` function outside the fixed table) and
-`step limit` (compile time).
+invariant; spec `trap.kinds.ub`), `unsupported` (a `#foreign` function
+outside the interpreter's host table, spec `build.driver.run_foreign`)
+and `step limit` (compile time only, reported as E0902). An
+implementation may also report its own defects (w1: `internal error`
+for an executed `unreachable` or an unknown instruction); those are not
+trap kinds (spec `trap.kinds.only`).
 
 ### 7.4 The host System
 
@@ -456,9 +474,15 @@ the checker (`check_ct.c`, `check_generic.c`; overview in `checkint.h`).
   (`Func.job`: its JOB_BODY or JOB_INST; a function literal of the
   current declaration is checked on the spot) and re-runs the job from the
   start when that job is done. Jobs are idempotent; cycles are reported by
-  the job queue (`cycle in compile-time evaluation`).
+  the job queue (`cycle in compile-time evaluation`), located at the
+  expression of the cycle's first evaluation in source order (spec
+  `ct.cycle.report`: each job records the evaluation that suspended it on
+  a function body, `Job.evwait`/`evfile`/`evoff`).
 - **Limits.** Each evaluation has a step limit (`--ct-steps`, default
-  10⁹, spec §13.5); exceeding it or any trap is a compile error at the
+  10⁹, spec §13.5); stage 0 counts one step per IR instruction executed
+  (spec `limit.ct.step_count` allows any count that charges every call and
+  loop iteration and no more than one step per instruction; w1 charges
+  jumps, branches and calls only). Exceeding it or any trap is a compile error at the
   constant position with the trap report and the compile-time call stack.
 - **Constant-argument requires** (spec §9.5). After checking, a requires
   clause of a direct call whose used parameters all have comptime-known

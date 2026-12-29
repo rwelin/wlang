@@ -42,6 +42,9 @@ instr.ordering         timestamps and the attribution of work near zone boundari
 instr.flag.build       states what the executable does not contain; not observable behaviour
 instr.threads          threads are [later]
 instr.out.trace        the trace contains timestamps; the suite compares only the deterministic summary (23-instrumentation)
+limit.ct.heap_what     v0 compile-time code has no allocator from the compiler (the compile-time System is [later]), so nothing is counted
+trap.kinds.only        a prohibition; every trap test checks the kind it expects
+build.driver.run_foreign  which #foreign functions an interpreter supports is implementation-defined
 # Diagnostic codes no conforming test can expect (lines starting with a code):
 E0290 limit.nest.syntax: an implementation may allow deeper nesting, so no program is guaranteed to exceed its limit (tests check 200 levels are accepted)
 E0490 limit.nest.type: as E0290, for nested type definitions

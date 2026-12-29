@@ -65,14 +65,16 @@ An implementation may impose limits only where this section allows it, and each 
 | [limit.nest.syntax] | syntactic nesting depth of a token (`limit.nest.depth`) in one file | 256 | E0290 at the first token, in source order, whose depth exceeds it |
 | [limit.nest.type] | depth of nested type definitions being completed at once (a struct whose field type is a struct being defined, …) | 256 | E0490 at the innermost type expression |
 | [limit.inst.depth] | nesting of generic instantiations (an instantiation whose body instantiates, …) | 100 | E0890 at the call that exceeds it |
-| [limit.ct.steps] | IR instructions (`ir.md`) executed by one compile-time evaluation; configurable with `--ct-steps=N` | default ≥ 10⁹ | E0902 |
-| [limit.ct.heap] | memory allocated by one compile-time evaluation | 1 GiB | E0903 |
+| [limit.ct.steps] | steps (`limit.ct.step_count`) of one compile-time evaluation; configurable with `--ct-steps=N` | default ≥ 10⁹ | E0902 |
+| [limit.ct.heap] | memory one compile-time evaluation obtains from the compiler (`limit.ct.heap_what`) | 1 GiB | E0903 |
 | [limit.ct.clause] | steps of one constant-argument `requires` evaluation (§9.5) | 10⁵ | the check is left to run time (not an error) |
 | [limit.rt.calls] | nested calls on one thread | 10 000 | trap `stack overflow` |
 | [limit.rt.frames] | box bytes / nested invocations with boxed locals on one thread (§14.6) | 64 MiB / 65 536 | trap `frame region` |
 | [limit.lit.int] | value of an integer literal | 2⁶⁴ − 1 (exactly: larger literals are errors, E0113) | E0113 |
 
 - [limit.nest.depth] The **nesting depth** of a token is the number of the following constructs that contain it: a block `{ … }` (of any statement, function body or test); a parenthesised expression `( … )`; a call's argument list `( … )`; an index or slice `[ … ]`; a composite literal `.{ … }`; a `struct`, `enum` or `union` body; a function literal or function type (its parameters, results, contracts and body, the body block counting once more as a block); and the operand of a prefix operator (`-` `!` `~` `&`, the type prefixes `*` `?` `[]` `[N]` — for `[N]T` both `N` and `T` —, `distinct`, `#run`). A binary operator does not add a level (`1 + 1 + … + 1` has the depth of its operands). A file in which no token has a depth above 256 is within the limit; an implementation may accept deeper nesting. *Note:* an implementation that counts differently (e.g. one level per recursive call of its parser) must still accept every file whose depth by this definition is at most 256.
+- [limit.ct.step_count] The **steps** of a compile-time evaluation are counted in an implementation-defined way, subject to: every call and every iteration of a loop the evaluation performs counts at least one step, and an evaluation counts no more steps than the operations of its compiled form it executes (e.g. IR instructions, `ir.md`). So every non-terminating evaluation exceeds the limit, and the default accepts every evaluation that executes at most 10⁹ such operations. *Note:* stage 0 counts IR instructions; w1 counts jumps, branches and calls.
+- [limit.ct.heap_what] `limit.ct.heap` counts memory an evaluation obtains from the compiler's allocator (that of the compile-time `System`, [later]). Memory that program code manages itself — an allocator over a local or static buffer — consists of ordinary values and is bounded only by the step limit. In v0, compile-time code has no `System` (`ct.system.where` is [later]), so E0903 cannot occur.
 - [limit.ct.deterministic] Whether a compile-time evaluation exceeds `limit.ct.steps` must be a deterministic function of the program and the flags. *Note:* step counts depend on the implementation's IR, so programs near the limit may be accepted by one implementation and rejected by another; the same holds for `limit.ct.clause`.
 
 ## 1. Overview
@@ -774,6 +776,7 @@ The primary location of E0471–E0475 is the first token of the literal (the typ
 
 - [expr.op.mismatch] Operands of different types (after literal typing) where the table requires the same type are an error (E0445 at the first token of the binary expression).
 - [expr.op.undefined] An operand type the table does not allow is an error (E0446 at the first token of the operator expression; for a prefix operator, the operator).
+- [expr.op.order] In checking order (`diag.report.per_unit`) an operator expression is checked after its operands: first the operands, left to right — each including the folding of its comptime-known value (`ct.known.fold`) and the fit of its literals (`expr.untyped.fit`) —, then the operator's own conditions (E0445, E0446, the fold of its own value). So with `x : u8 = -(255 + 1)` the unit's first error is E0441 at `255` (the operand overflows), not E0446 at `-`; with `- -(1 + 0)` in `u8` it is E0446 at the inner `-`; with `-cast(u8, 300)` it is E0443 at `cast`.
 - [expr.addr.place] `&p` where `p` is a place of type `T` yields a `*T` sharing `p`'s allocation header (§14.5). [expr.addr.forbidden] It is an error (E0478 at the operand) on: parameters, constants, `for`/`if`/`while`/`case` bindings, string bytes, union or optional payloads, literals, call results and any other non-place.
 
 ### 7.9 Conversions
@@ -1159,7 +1162,7 @@ pub Writer :: struct {
 
 - [generic.any.to] `to_any(p: *T) -> any` stores the checked reference and `type_id(T)`.
 - [generic.any.from] `from_any(T, a)` returns the reference as `*T` if `a`'s type id is `type_id(T)`, and traps (`any type`) otherwise. `any_is(a, T) -> bool` tests without trapping; `any_id(a) -> u32` and `any_type_name(a) -> string` expose the dynamic type (its canonical name, `type.name.canonical`).
-- [generic.any.ids] Type ids are `u32`, nonzero, assigned after checking by sorting all types that reach `type_id`/`to_any`/`..any`/type switches by canonical name (byte-wise) and numbering from 1; deterministic for a given program.
+- [generic.any.ids] Type ids are `u32`, nonzero, assigned after checking by sorting all types that reach `type_id`/`to_any`/`..any`/type switches/`from_any`/`any_is` by canonical name (byte-wise) and numbering from 1; deterministic for a given program. (A type named only in `from_any(T, a)` or `any_is(a, T)` still gets an id, so such a use can shift the ids of other types.)
 - [generic.any.host] The `data` of capabilities constructed by the runtime (the `System` given to `main` and to tests) has an implementation-defined dynamic type; its `any_id` and `any_type_name` are implementation-defined and not observable behaviour.
 - Capability values contain pointers, so they cannot be compile-time values (§6.2). Code that must be specialised can be written generic over the concrete implementation type (`b: *$B`) and call that implementation's functions directly.
 
@@ -1495,6 +1498,8 @@ audit(is_sorted(xs))
 | `scratch busy` | [later] a `thread.Scratch` used by two parallel statements at once (§15.3) |
 
 [trap.kinds.ub] Undefined behaviour of unsafe code (§14.9) may, but need not, trap; such a trap may have an implementation-defined kind.
+
+[trap.kinds.only] A conforming implementation reports no other trap kinds than those of the table, except under `trap.kinds.ub` and `build.driver.run_foreign`. (An implementation's reports of its own internal errors are not trap kinds: a program that triggers one shows a defect of the implementation.)
 
 ### 17.2 Trap behaviour [v0]
 
@@ -1954,6 +1959,7 @@ test "divmod" {
 
 - [build.driver.flag_order] Flags precede `<prog>`; everything after `<prog>` for `w run` is passed to the program. Flags may be given as `--name=value` or `--name value`.
 - [build.driver.usage] A command line the driver does not accept — an unknown command or flag, a flag that takes a value given none or an invalid one (`--audit=maybe`, `--ct-steps=x`), a value given to a flag that takes none (`--release=1`), a missing `<prog>` — is a **usage error**: the driver writes a message to standard error (no diagnostic code, not even in `--diag-format=codes`), does nothing else, and exits with status 2.
+- [build.driver.run_foreign] When `w run` executes the program in an interpreter, it may support calls to only an implementation-defined set of `#foreign` functions; calling any other `#foreign` function at run time traps with an implementation-defined kind (e.g. `unsupported`). The program is still accepted, and `w build` must build it.
 - [build.driver.stdout] For `w run`, the program's standard output and error are the driver's; compile diagnostics go to standard error before the program runs.
 - [later] A build program `build.w` in the project root, run at compile time with a compiler API, configures packages, targets and generated code (`design.md` §15).
 

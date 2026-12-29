@@ -523,6 +523,7 @@
 07-expressions/ok_expr_type_values.w
 07-expressions/ok_fn_calls.w
 07-expressions/op_mismatch_location.w
+07-expressions/op_order_operand_first.w
 07-expressions/op_types_compare.w
 07-expressions/places.w
 07-expressions/select_enum_type.w
@@ -749,7 +750,10 @@
 11-modules/vis_fields_independent/
 11-modules/vis_fields_typefn/
 12-generics/any_ids.w
+12-generics/any_ids_from_is.w
 12-generics/arg_comptime.w
+12-generics/canonical_ct_values.w
+12-generics/canonical_ct_values_display.w
 12-generics/decl_form_expr.w
 12-generics/decl_form_typed.w
 12-generics/dollar_result.w
@@ -762,6 +766,7 @@
 12-generics/infer_later.w
 12-generics/infer_later_fit.w
 12-generics/infer_pattern_fn_type.w
+12-generics/infer_pattern_not_created.w
 12-generics/infer_pattern_op.w
 12-generics/infer_twice.w
 12-generics/infer_unbound.w
@@ -775,10 +780,15 @@
 12-generics/param_ct_type.w
 12-generics/param_ct_type_ok.w
 12-generics/typefn_result.w
+12-generics/typefn_result_name.w
 13-comptime/call_order_foreign_args.w
 13-comptime/ct_checked_audit.w
 13-comptime/ct_consts.w
 13-comptime/ct_cycle.w
+13-comptime/ct_cycle_in_body.w
+13-comptime/ct_cycle_run_operand.w
+13-comptime/ct_cycle_through_const.w
+13-comptime/ct_cycle_two_evals.w
 13-comptime/ct_known.w
 13-comptime/ct_known_not.w
 13-comptime/ct_trap.w
