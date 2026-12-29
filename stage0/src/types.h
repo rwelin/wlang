@@ -18,8 +18,9 @@
  *   TY_PTR, TY_SLICE, TY_OPT   a = element type
  *   TY_ARRAY     a = element type, len = N
  *   TY_FN        a = parameter list (tt.lists), b = result list;
- *                TFL_UNSAFE, TFL_VARIADIC (the last parameter is ..T and
- *                its list entry is T)
+ *                c = detail type of an error function (spec 10.5), 0 for
+ *                NoDetail; TFL_UNSAFE, TFL_VARIADIC (the last parameter is
+ *                ..T and its list entry is T)
  *   TY_TUPLE     a = list of the result types of a multi-result call
  *   TY_STRUCT    a = first field (tt.fields), b = field count
  *   TY_UNION     a = first variant (tt.fields; Field.type = payload or 0),
@@ -128,6 +129,9 @@ U32 type_opt(U32 elem);
 U32 type_array(U32 elem, U64 len);
 /* params/results: arrays of n type ids.  flags: TFL_UNSAFE, TFL_VARIADIC */
 U32 type_fn(const U32 *params, U32 np, const U32 *results, U32 nr, int flags);
+/* The same with a detail type (spec 10.5, err.detail.form): c of TY_FN; 0
+ * for NoDetail and for functions that are not error functions. */
+U32 type_fn_detail(const U32 *params, U32 np, const U32 *results, U32 nr, int flags, U32 detail);
 U32 type_tuple(const U32 *elems, U32 n);
 
 /* Nominal types, memoised by (file, node, instantiation): a type expression

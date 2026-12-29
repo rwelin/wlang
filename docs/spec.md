@@ -395,6 +395,7 @@ Variant     = IDENT [ ":" TypeExpr ] .
 - [syn.fn.literal_or_type] A signature followed by a body is a function literal; one followed by neither contracts nor body is a function type. Consequently a function type in expression context that is followed by a `{` (on the same or the next line) is taken to be a literal; parenthesize it, `(fn() -> int)`, if a block statement really follows.
 - [syn.fn.contract_body] Contracts without a body are an error (E0220 at the first token of the signature: `fn`, or `unsafe` for `unsafe fn`).
 - [syn.results.paren] **Results.** If `->` is followed by `(`, what follows is always a `ResultList` (so `-> (int)` is a one-element list, which means the same as `-> int`).
+- *Note:* `Error(D)` as the type of the last result is a `TypeExpr` of call form; its meaning is given in §10.5 (`err.detail.form`).
 - [syn.results.named] A `Result` is named if it has the form `TypeExpr ":" TypeExpr`; its first `TypeExpr` must then be a single IDENT (E0219 at it). [syn.results.all_or_none] Either all results are named or none are (E0218 at the first result whose namedness differs from the first result's).
 - [syn.enum.backing] **Enum backing type.** If `enum` is followed by `{` there is no backing type.
 
@@ -545,7 +546,7 @@ Variant     = IDENT [ ":" TypeExpr ] .
 
 ### 5.14 Function types [v0]
 
-- [type.fn.identity] `fn(a: A, b: B) -> (R1, R2)`, optionally `unsafe fn(…)`. Parameter names are required but are not part of the type. Two function types are identical iff their parameter types (including variadic-ness, §9.7), result types and `unsafe`-ness are identical.
+- [type.fn.identity] `fn(a: A, b: B) -> (R1, R2)`, optionally `unsafe fn(…)`. Parameter names are required but are not part of the type. Two function types are identical iff their parameter types (including variadic-ness, §9.7), result types (including the detail type of an error function, `err.detail.identity`) and `unsafe`-ness are identical.
 - [type.fn.value] A function value is a code address. Function values are not zeroable (no null functions); use `?fn(…)`. `==` compares addresses.
 - [type.fn.no_dollar] Function types may not contain `$` parameters (E0422).
 - [type.fn.no_type_result] A function type may not have a result of type `type` (E0423); only type-function literals return `type` (§12.3).
@@ -587,7 +588,7 @@ Variant     = IDENT [ ":" TypeExpr ] .
 - [type.name.canonical] Each type has a **canonical name**, used by `type_name`, `any_type_name`, trap messages and for deterministic numbering:
   - predeclared types by their name, with `int`/`uint` written `i64`/`u64`;
   - `*T`, `[]T`, `[N]T` (N in decimal), `?T` by prefixing the component's canonical name;
-  - function types as `fn(P1, P2) -> R` or `-> (R1, R2)` (parameter types only, `..T` for a variadic parameter, no `->` part without results), prefixed with `unsafe ` for unsafe function types;
+  - function types as `fn(P1, P2) -> R` or `-> (R1, R2)` (parameter types only, `..T` for a variadic parameter, no `->` part without results), prefixed with `unsafe ` for unsafe function types; the last result of an error function (§10.5) is written `Error`, or `Error(D)` with `D`'s canonical name when its detail type `D` is not `NoDetail` (`fn(*std/core.Fs, string) -> (std/core.File, Error(std/core.FsDetail))`);
   - a nominal type that is the value of a module-scope constant: the canonical module path (`main` for the root module), `.`, the constant's name (`std/str.Builder`); of a block-scope constant: the display name of the enclosing function (§9.9), `.`, the constant's name (`main.main.Node`);
   - a nominal type created by a type-function instantiation and returned as its result (`generic.typefn.created`), even if it is also the value of a block-scope constant of the body: the type function's canonical name followed by the arguments in parentheses, separated by `, `, each in its canonical form (`type.name.ct_value`) (`std/list.List(i64)`, `main.P(i64, 3, "q")`);
   - any other nominal type (anonymous): the module path, `.<`, the keyword (`struct`, `enum`, `union`, `distinct`), a space, the display path and `line:col` of the keyword, `>` (`main.<struct a.w:12:8>`).
@@ -650,7 +651,7 @@ Variant     = IDENT [ ":" TypeExpr ] .
 ### 6.4 Shadowing and uniqueness
 
 - [decl.unique.module] Within one module scope, a name may be declared once (E0302 at the later declaration's name, in (display path, position) order).
-- [decl.unique.universe] A module-scope declaration may not use the name of a universe identifier (E0303), except that `std/core` declares `System` and `Allocator`, which the universe aliases (§18.2), and `std/c` declares its C type aliases (`int`, `uint`, …, §14.12).
+- [decl.unique.universe] A module-scope declaration may not use the name of a universe identifier (E0303), except that `std/core` declares `System`, `Allocator` and `NoDetail`, which the universe aliases (§18.2, §10.5), and `std/c` declares its C type aliases (`int`, `uint`, …, §14.12).
 - [decl.shadow.local] A block-scope declaration, parameter, or binding **may not** use a name already declared in an enclosing block scope or the function scope of the same function, nor redeclare a name in the same block (E0304 at the new name). It **may** shadow module-scope and universe names.
 - [decl.unique.params] Parameter names of one function are unique (E0305 at the second).
 - [decl.blank.no_conflict] `_` declares nothing and never conflicts.
@@ -734,7 +735,7 @@ Selection errors are located at the selected IDENT.
 
 - [expr.call.callee] In `f(a1, …, an)`, `f` is a function value, a builtin, a type function or generic function, or a union variant constructor; calling a value of any other type is an error (E0459 at the callee).
 - [expr.call.args] The arguments match the parameters positionally, excluding parameters inferred from types (`x: $T` binds `T` — §12.2), and must be assignable to the parameter types (E0450 at the argument). Too many arguments is an error (E0460 at the first excess argument); too few is an error (E0461 at the callee).
-- [expr.call.results] A call to a function with 0 results is a statement only (E0463 if used as a value). A call with 1 result is an expression of that type. A call with ≥ 2 results may appear only as the entire right side of `:=` or `=` with that many left elements, as the entire operand list of `return` in a function with identical result types, or as a statement (§8.3) (E0462 elsewhere, at the call).
+- [expr.call.results] A call to a function with 0 results is a statement only (E0463 if used as a value). A call with 1 result is an expression of that type. A call with ≥ 2 results may appear only as the entire right side of `:=` or `=` with that many left elements (a call of an error function also with one more, `err.detail.bind`), as the entire operand list of `return` in a function with identical result types, or as a statement (§8.3) (E0462 elsewhere, at the call).
 - [expr.call.unsafe] A call to an `unsafe fn` is permitted only in an unsafe context (§14.9; E0701 at the call).
 - [expr.call.order] In checking order (`diag.report.per_unit`) a call is checked as: the callee; then the call's own conditions that do not depend on the arguments, in this order — the callee is callable (E0459, E0464), a call through a function value in a pure context (E0603), a `#foreign` function at compile time (E0904), an unsafe call outside an unsafe context (E0701); then the arguments from left to right (the first excess argument is E0460 when it is reached, and is not checked itself); then E0461. For a call of a generic function the arguments are checked during inference (§12.2), before E0701.
 - Calls to variadic functions are described in §9.7.
@@ -837,9 +838,9 @@ The following transformations are always permitted because they cannot change ob
 
 ### 8.1 Declarations and assignment
 
-- [stmt.define.multi] `a, b := e1, e2` and `a, b := f()`: the right side supplies exactly as many values as there are left identifiers (E0526 at the first left expression).
+- [stmt.define.multi] `a, b := e1, e2` and `a, b := f()`: the right side supplies exactly as many values as there are left identifiers, where a call of an error function with N results supplies N or N + 1 values (`err.detail.bind`) (E0526 at the first left expression).
 - [stmt.define.reuse] Identifiers already declared **in the same block** are assigned (their types must match, E0450); the others are declared. [stmt.define.new] At least one identifier must be new (`_` does not count) (E0525 at the first left expression). [stmt.define.enclosing] An identifier declared in an *enclosing* block may not appear (that would be shadowing, `decl.shadow.local`, E0304).
-- [stmt.assign.order] `p = e`; `p1, p2 = e1, e2`; `p1, p2 = f()`: evaluate the left places' operands left to right, then the right side left to right, then store left to right (each store performing its checks, §7.10). So `a, b = b, a` swaps. [stmt.assign.count] The number of places and values must match (E0526).
+- [stmt.assign.order] `p = e`; `p1, p2 = e1, e2`; `p1, p2 = f()`: evaluate the left places' operands left to right, then the right side left to right, then store left to right (each store performing its checks, §7.10). So `a, b = b, a` swaps. [stmt.assign.count] The number of places and values must match, where a call of an error function with N results supplies N or N + 1 values (`err.detail.bind`) (E0526).
 - [stmt.assign.compound] `p op= e` evaluates `p` once and is otherwise `p = p op e`; a trap of `op` is located at the first token of the statement.
 - [stmt.assign.discard] `_ = e` and `_, x = f()` discard values.
 
@@ -916,7 +917,7 @@ else: stmts
 
 ### 8.9 `return`
 
-- [stmt.return.count] `return` with no expressions in a function without results; otherwise exactly one expression per result (or a single call returning exactly the result types) (E0511 at `return`). [stmt.return.call_types] A single call operand must return exactly the function's result types (E0512 at the call). See §9.4 for `_`.
+- [stmt.return.count] `return` with no expressions in a function without results; otherwise exactly one expression per result, plus an optional detail operand in an error function (`err.detail.return`), or a single call returning exactly the result types (`err.detail.forward`) (E0511 at `return`). [stmt.return.call_types] A single call operand must return exactly the function's result types (E0512 at the call). See §9.4 for `_`.
 
 ### 8.10 Terminating statements and missing returns
 
@@ -950,13 +951,14 @@ name :: fn(p1: T1, p2: T2) -> (r1: R1, r2: R2)
 
 ### 9.3 Results
 
-- [fn.result.names] A function has zero or more results. Results are either all named or all unnamed (`syn.results.all_or_none`). Result names are **not** variables: they exist only so that `ensures` clauses can refer to the returned values. [fn.result.unique] Result names are unique and differ from parameter names (E0616 at the result name).
+- [fn.result.names] A function has zero or more results. Results are either all named or all unnamed (`syn.results.all_or_none`). Result names are **not** variables: they exist only so that `ensures` clauses can refer to the returned values. A named last result `err: Error(D)` names the error; the detail result (§10.5) has no name and cannot appear in `ensures`. [fn.result.unique] Result names are unique and differ from parameter names (E0616 at the result name).
 - [fn.result.abi] The internal calling convention is implementation-defined; the C ABI is used only for `#foreign` and `#export` functions (§14.12).
 
 ### 9.4 The return placeholder `_`
 
 - [fn.placeholder.where] In `return e1, …, en`, an operand may be `_`, meaning the poison value of that result's type (§5.21). It is permitted only in a function whose **last result has type `Error`**, and only for results other than the last (E0613 at the `_`).
-- [fn.placeholder.not_ok] When a `return` has a `_` operand, its last operand must not be the literal `ok` (E0614 at `ok`).
+- [fn.placeholder.not_ok] When a `return` has a `_` operand, its operand for the last result (the error operand) must not be the literal `ok` (E0614 at `ok`).
+- *Note:* "last result of type `Error`" here, in `fn.ensures.error_fn` and in `stmt.error.ignored_call` includes a last result written `Error(D)` (§10.5), whose type is `Error`.
 - [fn.placeholder.trap] At runtime, if a `return` containing `_` executes with an `ok` error value, it traps (`placeholder`, located at `return`). This is the only way to "return nothing" for a non-zeroable result on the error path.
 
 ### 9.5 Contracts
@@ -1044,11 +1046,37 @@ switch err { case ok: … case core.NotFound: … else: … }
 
 - §8.2 forbids silently dropping an `Error`.
 - [err.use.other_results] When the error result is not `ok`, the other results are unspecified-but-valid values (usually zero or poison) and should not be used.
-- Errors carry no payload. Context travels through explicitly passed parameters: a function that wants to report details takes a `d: *diag.Sink` (§18.4) and calls `diag.report(d, err, …)` before returning `err`.
+- Errors carry no payload. A function describes a failure with a detail result (§10.5). A function that reports many diagnostics per call takes a `*diag.Sink` (§18.4).
 
 ### 10.4 Error-return traces [later]
 
-[err.trace.buffer] In debug and test builds, each thread has a fixed-size ring buffer (32 entries) of return-site locations. Executing `return …, e` where `e` is a declared error constant clears the buffer and records the site; executing `return …, e` where `e` is any other expression records the site if `e != ok` at runtime. `std/diag.trace() -> []diag.Loc` returns a copy of the current buffer contents into a caller-supplied buffer. Traces are a debugging aid; their contents are not observable behaviour.
+[err.trace.buffer] In debug and test builds, each thread has a fixed-size ring buffer (32 entries) of return-site locations. Executing `return …, e` where `e` is a declared error constant clears the buffer and records the site; executing `return …, e` where `e` is any other expression records the site if `e != ok` at runtime. `std/diag.trace() -> []diag.Loc` returns a copy of the current buffer contents into a caller-supplied buffer. Traces are a debugging aid; their contents are not observable behaviour. [err.detail.trace] For traces, the operand considered in a `return` with a detail operand (§10.5) is the error operand; the detail operand is ignored.
+
+### 10.5 Error details [v0]
+
+```
+open :: fn(f: *Fs, path: string, mode: OpenMode) -> (File, Error(Detail))
+
+file, err := fs.open(sys.fs, p, .read)           // the detail is not received
+file, err, info := fs.open(sys.fs, p, .read)     // info: fs.Detail, zero unless err != ok
+
+return _, NotFound, Detail.{ op = .open, path = path, os = 2 }
+```
+
+*Note:* a detail is an optional, typed extra result that describes a failure. It is not a payload of `Error`: an `Error` value is still 32 bits (`type.error.repr`). The caller decides whether to receive it, by binding N or N + 1 values, and it exists only for a failure: it is evaluated only when the error operand is not `ok`, and it is the zero value otherwise.
+
+- [err.detail.form] The last result of a function type or function literal may be written `Error(D)`, where `D` is a type expression. The result has type `Error`, and `D` is the function's **detail type**. A function whose last result is written `Error` has detail type `NoDetail` (`std/core.NoDetail`, an empty struct, aliased in the universe). Every function whose last result has type `Error` is an **error function** and has exactly one detail type.
+- [err.detail.where] `Error(…)` is permitted only as the entire type expression of the last result of a function type or function literal, with exactly one argument (E0425 at `Error`). Here `Error` is any expression denoting the predeclared type `Error`. A variable, field, element, parameter or non-last result written `Error(D)` is therefore an error. `Error(D)` is not a value of type `type`.
+- [err.detail.type] `D` must be a zeroable type (§5.21) (E0426 at `D`). In a generic function the condition is checked per instantiation.
+- [err.detail.identity] The detail type is part of the function type (`type.fn.identity`). `fn() -> Error` and `fn() -> Error(NoDetail)` are the same type. There is no conversion between function types that differ only in their detail types (E0450).
+- [err.detail.bind] A call to an error function with N results may be the entire right side of `:=` or `=` with N + 1 left elements. The (N+1)-th left element then receives the call's **detail result**, of type `D`, and is stored like any other result (`stmt.assign.order`). With N left elements, or in any other context, the detail is not received. The detail result of a call is received only in this form.
+- [err.detail.return] In an error function with N results, a `return` statement may have N + 1 operands. The last is the **detail operand**, which is assignable to `D` (E0450). It is not `_` (E0613 at the `_`). The error operand (the N-th) is not the literal `ok` (E0617 at `ok`).
+- [err.detail.eval] The operands of a `return` are evaluated left to right, except that the detail operand is evaluated after the error operand and only if the error operand's value is not `ok`. All of this happens before defers run (`stmt.defer.return_order`).
+- [err.detail.value] The detail result of an invocation is the value of the detail operand if it was evaluated, otherwise the zero value of `D`. In particular, it is the zero value whenever the error result is `ok`, and on every `return` without a detail operand.
+- [err.detail.forward] A `return` whose single operand is a call `f(…)` of an error function (`stmt.return.call_types`) is permitted when `f`'s result types equal the function's result types and the detail types are identical (the detail result is `f`'s), or when either detail type is `NoDetail` (the detail result is the zero value). Otherwise it is E0512 at the call. This applies to functions with one result too: `return check(x)` in a function returning `Error(D1)` is E0512 when `check` returns `Error(D2)`; `e := check(x); return e` drops the detail explicitly.
+- [err.detail.unobservable] Whether a caller receives the detail result is not observable by the callee: an invocation's behaviour is the same in both cases. Producing a detail result is not a write to a place (`fn.pure.local`) and not an observable effect (§7.12).
+
+*Note:* the idioms. A layer propagates the code and wraps the detail: `return _, err, Config.{ path = p, cause = .read(rd) }`, so that `main` can still `switch err` across layers. A layer that maps an error to its own code keeps the original in its detail (`inner: Error`). A module with a detail type exports `show :: fn(w: *io.Writer, err: Error, d: Detail) -> Error`, which writes a one-line description without a newline; wrappers call the inner `show` (§22.12). Detail types hold scalars, enums, static strings and strings the caller owns, such as a path argument, not slices of buffers the callee frees: a detail must not refer to memory that a defer of the callee frees. A detail is a fixed value; a variable-depth chain keeps the innermost location plus a depth, or a fixed-size array.
 
 ## 11. Modules [v0]
 
@@ -1791,7 +1819,7 @@ pub addr :: unsafe fn(b: []u8) -> rawptr
 - [std.diag.writer_sink] `diag.writer_sink(w)` reports by writing `FILE:LINE:COL: MSG` and LF to `w`.
 - [std.contracts.pure] Functions documented as pure above, and every function whose implementation is pure by §9.8 (`str.compare`, `str.find`, `str.starts_with`, `str.decode`, `pool.valid`, `list.count`, `list.get`, `map.get`, `map.has`, `map.count`, `map.hash_int`, `map.hash_string`, …), may be used in contracts.
 
-A function that wants to report rich context takes a `d: *diag.Sink` parameter and calls `diag.report` before returning the error (§10.3, §22.3).
+Library functions describe failures with detail results (§10.5). `diag.Sink` is for tools that report several diagnostics per call.
 
 ### 18.5 `std/raw` [v0]
 
@@ -1984,7 +2012,7 @@ v0 is what every conforming v0 implementation — first the C89 prototype compil
 - Expressions (§7): literal typing, selection with auto-deref, implicit selectors, indexing, slicing, calls, composite literals, all operators including wrapping ones, `cast`/`truncate`/`bitcast`, `to_any`/`from_any`/`any_is`/`any_id`/`any_type_name`, evaluation order, observable behaviour.
 - Statements (§8): declarations, multiple assignment, `if`/`while` (incl. optional binding), all `for` forms, `switch` with exhaustiveness (including type switches on `any`), labels, `break`/`continue`, `defer`, `return`, `unsafe` blocks, terminating-statement analysis, the must-use rule for `Error`.
 - Functions and contracts (§9): immutable by-value parameters, multiple and named results, `_` placeholder, `requires`/`ensures`/`old`/`audit`, inferred purity (§9.8), compile-time `requires` on `$` parameters and constant arguments, variadic functions including `..any` (§9.7), display names.
-- Errors (§10): declarations, deterministic ids, `error_name`/`error_message`. (No traces.)
+- Errors (§10): declarations, deterministic ids, `error_name`/`error_message`, error details (§10.5). (No traces.)
 - Modules (§11): directory and single-file root modules, imports, packages `std` and project, `pub`, field visibility.
 - Generics (§12): explicit and inferred `$` parameters, pattern inference, type functions and memoization, constraints as `requires`, local generics.
 - Compile-time execution (§13.1–13.3, 13.5–13.7): constants, type positions, `$` arguments, `#run`, folding of comptime-known expressions; fully checked evaluation with step/heap limits; materialisation rules; the v0 introspection builtins.
@@ -2601,7 +2629,7 @@ CountStmt = "#count" Expr [ "," Expr ] .
 
 ## Appendix A. Universe scope
 
-**Types:** `bool` `i8` `i16` `i32` `i64` `int` `u8` `u16` `u32` `u64` `uint` `f32` `f64` `rune` `string` `Error` `rawptr` `any` `type` `TypeKind`; aliases `System`, `Allocator` (from `std/core`).
+**Types:** `bool` `i8` `i16` `i32` `i64` `int` `u8` `u16` `u32` `u64` `uint` `f32` `f64` `rune` `string` `Error` `rawptr` `any` `type` `TypeKind`; aliases `System`, `Allocator`, `NoDetail` (from `std/core`).
 
 **Constants:** `ok` (keywords `true`, `false`, `none` are literals).
 
@@ -2759,6 +2787,8 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0422 | `$` parameter in a function type | the `$` | `type.fn.no_dollar` |
 | E0423 | function type with a `type` result; `type` result other than the single result of a type function | the result type | `type.fn.no_type_result` |
 | E0424 | parameter of type `type` that is not `$` | the parameter name | `generic.param.type_needs_dollar` |
+| E0425 | `Error(…)` other than as the last result of a function type or literal, or with other than one argument | `Error` | `err.detail.where` |
+| E0426 | detail type not zeroable | the detail type expression | `err.detail.type` |
 | E0440 | literal value does not fit its type | the literal expression | `expr.untyped.int`, `expr.untyped.char`, `expr.untyped.fit`, `expr.untyped.float_value` |
 | E0441 | comptime-known expression traps: overflow, division, shift | the runtime trap location (§17.3) | `ct.known.fold`, `expr.untyped.binary` |
 | E0442 | comptime-known expression traps: bounds, string boundary | the runtime trap location | `ct.known.fold`, `type.array.index_ct` |
@@ -2766,7 +2796,7 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0444 | comptime-known expression traps otherwise (e.g. `unwrap(none)`) | the runtime trap location | `ct.known.fold` |
 | E0445 | operands of different types | the binary expression; for `expr.untyped.mixed`, the untyped literal expression | `expr.op.mismatch`, `type.int.same`, `expr.untyped.mixed` |
 | E0446 | operator not defined on the operand type | the operator expression (prefix: the operator) | `expr.op.undefined` |
-| E0450 | value not assignable to the required type | the value | `expr.assignable` |
+| E0450 | value not assignable to the required type (including a detail operand, and function types that differ in their detail types) | the value | `expr.assignable`, `err.detail.return`, `err.detail.identity` |
 | E0451 | `.{`, `.m` or `none` without a usable expected type | the `.{` / `.` / `none` | `expr.lit.untyped`, `expr.implicit.expected` |
 | E0453 | no such field, member, variant or selection | the selected name | `expr.select.kinds`, `expr.select.none` |
 | E0454 | selection through two levels of pointers | the selected name | `type.ptr.autoderef` |
@@ -2809,8 +2839,8 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0507 | label repeats an enclosing loop's label | the label | `decl.scope.labels` |
 | E0508 | `break`/`continue` leaves a `defer` body | the keyword | `stmt.break.defer`, `stmt.defer.no_return` |
 | E0510 | `return` in a `defer` body | `return` | `stmt.defer.no_return` |
-| E0511 | wrong number of return values | `return` | `stmt.return.count` |
-| E0512 | returned call's result types differ from the function's | the call | `stmt.return.call_types` |
+| E0511 | wrong number of return values | `return` | `stmt.return.count`, `err.detail.return` |
+| E0512 | returned call's result types differ from the function's, or its detail type differs and neither is `NoDetail` | the call | `stmt.return.call_types`, `err.detail.forward` |
 | E0513 | function with results can reach the end of its body | the body's closing `}` | `stmt.term.missing` |
 | E0514 | switch on a type that cannot be switched on | the operand | `stmt.switch.types` |
 | E0515 | duplicate case value, variant or type | the duplicate | `stmt.switch.dup`, `stmt.switch.union`, `stmt.switch.any` |
@@ -2823,7 +2853,7 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0523 | range loop with two bindings | the second binding | `stmt.for.range_types` |
 | E0524 | range bounds not integers of one type | the offending bound | `stmt.for.range_types` |
 | E0525 | `:=` declares no new variable | the first left expression | `stmt.define.new` |
-| E0526 | number of left elements and values differ | the first left expression | `stmt.define.multi`, `stmt.assign.count` |
+| E0526 | number of left elements and values differ | the first left expression | `stmt.define.multi`, `stmt.assign.count`, `err.detail.bind` |
 | E0530 | `#zone`/`#count` name not comptime-known | the name expression | `instr.zone.name`, `instr.count.name` |
 | E0531 | `#zone`/`#count` name empty | the name expression | `instr.zone.name`, `instr.count.name` |
 | E0550 | [later] `break`/`return` leaves a parallel loop body | the keyword | `par.loop.exits`, `stmt.break.parallel` |
@@ -2853,10 +2883,11 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0610 | assert/panic message not a string literal | the message argument | `assert.format.literal` |
 | E0611 | placeholder count differs from argument count | the message literal | `assert.format.count` |
 | E0612 | message argument of a type that cannot be formatted | the argument | `assert.format.types` |
-| E0613 | `_` returned where not permitted | the `_` | `fn.placeholder.where` |
+| E0613 | `_` returned where not permitted (including as the detail operand) | the `_` | `fn.placeholder.where`, `err.detail.return` |
 | E0614 | `_` returned together with the literal `ok` | `ok` | `fn.placeholder.not_ok` |
 | E0615 | variadic parameter not last, `$`, or of type `type` | the `..` | `fn.variadic.last`, `fn.variadic.not_ct` |
 | E0616 | duplicate result name, or result name equal to a parameter name | the result name | `fn.result.unique` |
+| E0617 | `return` with a detail operand whose error operand is the literal `ok` | `ok` | `err.detail.return` |
 
 ### E07xx — memory, unsafe code, C interop
 

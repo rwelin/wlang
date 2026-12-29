@@ -102,6 +102,8 @@ typedef struct Frame {
     U8 **hres;          /* results for a host caller, or 0 */
     U32 call_site;      /* IR site of the call that made this frame */
     U32 box, hdr;       /* frame region: box base and header offset */
+    U32 dslot;          /* spec 10.5: the caller's detail register (stack
+                         * offset), or U32_MAX when no detail was requested */
 } Frame;
 
 struct Interp {

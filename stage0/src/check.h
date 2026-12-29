@@ -263,6 +263,7 @@ typedef struct Prog {
     U32 *tests;         /* test symbols */
     U32 ntests, captests;
     U32 core_module;    /* std/core */
+    U32 tid_nodetail;   /* std/core.NoDetail once resolved (spec 10.5), or 0 */
     U32 *error_syms;    /* error declarations sorted by canonical name;
                          * error id = index + 1 (assigned after checking) */
     U32 nerrors;

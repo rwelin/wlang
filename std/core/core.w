@@ -14,6 +14,10 @@ pub System :: struct {
     // [later] random, threads, net, ui
 }
 
+// The detail type of a function whose last result is a plain `Error`
+// (spec §10.5, err.detail.form); also a universe alias.
+pub NoDetail :: struct {}
+
 pub Allocator :: struct {
     pub data:  any
     pub alloc: unsafe fn(data: any, size: int, align: int) -> (raw.Block, Error)

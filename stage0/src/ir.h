@@ -80,6 +80,8 @@ enum IrOp {
                      * b = argument list; dst list has <= 1 entry          */
     IR_INTRIN,      /* a = intrinsic (IrIntrin), b = argument list,
                      * type = the $T of a generic intrinsic or 0           */
+    IR_DSTORE,      /* the invocation's detail slot, if any, = a (spec 10.5);
+                     * type = the detail type                              */
     /* frame region (spec 14.6) */
     IR_FRAME_ENTER, /* a = box bytes; first instruction when present       */
     IR_FRAME_EXIT,  /* before every RET of a function with FRAME_ENTER     */
@@ -121,6 +123,10 @@ enum IrSiteKind {
     SITE_OVERFLOW, SITE_DIVISION, SITE_SHIFT, SITE_CAST, SITE_UNWRAP,
     SITE_ANYTYPE, SITE_EXIT, SITE_COUNT
 };
+
+/* IrIns.flags of IR_CALL / IR_CALLI (spec 10.5, docs/ir.md 4.7) */
+#define IRI_DETAIL 0x01 /* the last dst register receives the detail result */
+#define IRI_DFWD   0x02 /* the callee gets this invocation's detail slot   */
 
 typedef struct IrIns {
     U8 op;

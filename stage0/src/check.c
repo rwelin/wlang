@@ -791,6 +791,8 @@ static void setup_universe(void)
     prog.syms[s].flags |= SF_ALIAS;
     s = univ_sym("Allocator", SK_CONST, 0, 0);
     prog.syms[s].flags |= SF_ALIAS;
+    s = univ_sym("NoDetail", SK_CONST, 0, 0);
+    prog.syms[s].flags |= SF_ALIAS;
     for (i = 0; i < sizeof kinds / sizeof kinds[0]; i++) {
         U32 f = type_add_field(intern_cstr(&prog.ctx.names, kinds[i]), 0, u64_from_ul(i), 0, 1);
         if (i == 0)
@@ -802,14 +804,16 @@ static void setup_universe(void)
     ck.names_blank = intern_cstr(&prog.ctx.names, "_");
     ck.names_system = intern_cstr(&prog.ctx.names, "System");
     ck.names_allocator = intern_cstr(&prog.ctx.names, "Allocator");
+    ck.names_nodetail = intern_cstr(&prog.ctx.names, "NoDetail");
 }
 
 static void resolve_aliases(void)
 {
-    U32 names[2], i;
+    U32 names[3], i;
     names[0] = ck.names_system;
     names[1] = ck.names_allocator;
-    for (i = 0; i < 2; i++) {
+    names[2] = ck.names_nodetail;
+    for (i = 0; i < 3; i++) {
         U32 u = prog.univ[names[i]];
         prog.syms[u].val = mod_lookup(prog.core_module, names[i]);
     }

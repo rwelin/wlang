@@ -1289,6 +1289,18 @@ static U32 fn_param_type(U32 ftype, U32 i)
     return pt;
 }
 
+/* spec 10.5: functions of type ftype take a trailing detail slot pointer
+ * (D *w_ds, 0 when the caller does not want the detail) iff their detail
+ * type has a size; returns the detail type then, else 0 */
+static U32 detail_slot(U32 ftype)
+{
+    U32 d;
+    if (!ftype)
+        return 0;
+    d = TYPE(type_base(ftype))->c;
+    return d && !is_zero_size(d) ? d : 0;
+}
+
 /* C signature of an IR function: "RET NAME(PARAMS)" (params named rN) */
 static void signature(Buf *b, U32 f, const char *name, int named)
 {
@@ -1316,6 +1328,12 @@ static void signature(Buf *b, U32 f, const char *name, int named)
         else
             pf(b, "%s *", ct(LIST_AT(rl, i)));
     }
+    if (detail_slot(fn->type)) {
+        if (!first)
+            buf_puts(b, ", ");
+        first = 0;
+        pf(b, named ? "%s *w_ds" : "%s *", ct(detail_slot(fn->type)));
+    }
     if (first)
         buf_puts(b, "void");
     buf_putc(b, ')');
@@ -1342,7 +1360,12 @@ static const char *fn_ptr_type(U32 ftype)
             buf_puts(&s, ", ");
         pf(&s, "%s *", ct(LIST_AT(rl, i)));
     }
-    if (!np && nr <= 1)
+    if (detail_slot(ftype)) {
+        if (np || nr > 1)
+            buf_puts(&s, ", ");
+        pf(&s, "%s *", ct(detail_slot(ftype)));
+    }
+    if (!np && nr <= 1 && !detail_slot(ftype))
         buf_puts(&s, "void");
     buf_putc(&s, ')');
     for (k = 0; k < G.nft; k++)
@@ -2235,6 +2258,20 @@ static void emit_call(IrIns *in)
                 }
             }
         }
+        if (detail_slot(ftype)) {
+            /* spec 10.5: the detail slot */
+            if (na || nres > 1)
+                buf_puts(&args, ", ");
+            if (in->flags & IRI_DETAIL) {
+                U32 dr = IR_LIST_AT(rl, nr - 1);
+                line("memset(&%s, 0, sizeof %s);", R(dr), R(dr));
+                pf(&args, "&%s", R(dr));
+            } else if (in->flags & IRI_DFWD) {
+                buf_puts(&args, "w_ds");
+            } else {
+                buf_puts(&args, "0");
+            }
+        }
         {
             U32 r0 = nr ? IR_LIST_AT(rl, 0) : 0;
             Buf call;
@@ -2831,6 +2868,10 @@ static void emit_ins_1(IrIns *in)
     case IR_INTRIN:
         emit_intrin(in);
         break;
+    case IR_DSTORE:
+        line("if (w_ds)");
+        line("    *w_ds = %s;", arg_expr(in->a, in->type));
+        break;
     case IR_FRAME_ENTER:
         line("w_fbox = w_frame_enter(%luU, &w_fhdr, &w_fgen, w_cs0);", (unsigned long)in->a);
         break;
@@ -2985,6 +3026,9 @@ static void uses(IrIns *in)
         break;
     case IR_COUNT:
         RD(in->c);
+        break;
+    case IR_DSTORE:
+        RD(in->a);
         break;
     case IR_TRAP: case IR_RET:
         l = in->a;
@@ -3370,6 +3414,8 @@ static void emit_function(U32 f)
     for (r = 2; r <= fn->nres; r++)
         if (r >= 32 || !(ctx.oused & ((U32)1 << r)))
             pf(&G.code, "    (void)w_o%lu;\n", (unsigned long)r);
+    if (detail_slot(fn->type))
+        buf_puts(&G.code, "    (void)w_ds;\n");
     if (body.p) {
         /* block labels that some goto uses */
         char *p = body.p, *q;

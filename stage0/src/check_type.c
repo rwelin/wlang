@@ -281,10 +281,27 @@ int fn_is_typefn(U32 n)
 
 /* ---- function signatures ---- */
 
+/* err.detail.form: the type expression of a last result, which may be
+ * written Error(D); *detail = D, or 0 for NoDetail / no detail. */
+U32 eval_last_result(U32 tnode, U32 *detail)
+{
+    U32 sn = ck.detail_node, st = ck.detail_type, rt, d;
+    ck.detail_node = strip_paren(tnode);
+    ck.detail_type = 0;
+    rt = eval_type(tnode);
+    d = ck.detail_type;
+    ck.detail_node = sn;
+    ck.detail_type = st;
+    if (d && d == nodetail_type(tnode))
+        d = 0;
+    *detail = d;
+    return rt;
+}
+
 U32 fn_signature(U32 n, int for_literal)
 {
     U32 params = ND(n).a, results = ND(n).b, np = LLEN(params), nr = LLEN(results), i, j;
-    U32 mark = ck.nscratch, t;
+    U32 mark = ck.nscratch, t, detail = 0;
     int flags = (ND(n).flags & FN_UNSAFE) ? TFL_UNSAFE : 0;
     (void)for_literal;
     for (i = 0; i < np; i++) {
@@ -320,13 +337,13 @@ U32 fn_signature(U32 n, int for_literal)
                 if (TOKNAME(ND(LAT(results, j)).a) == TOKNAME(ND(r).a))
                     cerr_tok(ND(r).a, 616, "duplicate result name '%s'", nm(TOKNAME(ND(r).a)));
         }
-        rt = eval_type(ND(r).b);
+        rt = i + 1 == nr ? eval_last_result(ND(r).b, &detail) : eval_type(ND(r).b);
         if (rt == TID_TYPE)
             cerr_node(ND(r).b, 423, "function types cannot return 'type' (only type functions can)");
         runtime_component(rt, ND(r).b, "a result type");
         push_scratch(rt);
     }
-    t = type_fn(ck.scratch + mark, np, ck.scratch + mark + np, nr, flags);
+    t = type_fn_detail(ck.scratch + mark, np, ck.scratch + mark + np, nr, flags, detail);
     ck.nscratch = mark;
     return t;
 }

@@ -786,6 +786,18 @@ U32 check_call(U32 n, U32 want)
             return check_generic_call(n, s, want);
     }
     ct = expr_value(callee, 0);
+    if (ct == TID_TYPE && ANN_VAL(callee) == VAL_OF_TYPE(TID_ERROR)) {
+        /* err.detail.where, err.detail.type: Error(D) as the last result */
+        U32 d;
+        if (n != ck.detail_node || nargs != 1)
+            cerr_node(callee, 425, "'Error(...)' is permitted only as the last result of a function type, with one detail type");
+        d = eval_type(LAT(args, 0));
+        if (!zeroable(d, LAT(args, 0)))
+            cerr_node(LAT(args, 0), 426, "the detail type '%s' is not zeroable", type_str(d));
+        ck.detail_type = d;
+        ann_set(n, TID_TYPE, VAL_OF_TYPE(TID_ERROR));
+        return TID_TYPE;
+    }
     if (ct == TID_TYPE)
         cerr_node(n, 464, "a type cannot be called; conversions are written 'cast(T, x)'");
     ft = type_base(ct);
@@ -867,6 +879,51 @@ void check_any_arg(U32 a)
     if (t != TID_ANY) {
         ANN_CONV(a) = CONV_ANY;
         type_mark_id(t);
+    }
+}
+
+/* ---- spec 10.5 error details ---- */
+
+U32 nodetail_type(U32 node)
+{
+    U32 s;
+    if (prog.tid_nodetail)
+        return prog.tid_nodetail;
+    s = mod_lookup(prog.core_module, ck.names_nodetail);
+    if (!s)
+        cerr_node(node, 5, "error details need 'NoDetail' from std/core");
+    need_sym(s, node);
+    if (!VAL_IS_TYPE(prog.syms[s].val))
+        cerr_node(node, 5, "std/core.NoDetail is not a type");
+    prog.tid_nodetail = VAL_TYPE_OF(prog.syms[s].val);
+    return prog.tid_nodetail;
+}
+
+U32 fn_detail(U32 ft)
+{
+    U32 rl, nr;
+    ft = type_base(ft);
+    if (TKIND(ft) != TY_FN)
+        return 0;
+    rl = TYPE(ft)->b;
+    nr = LIST_LEN(rl);
+    if (nr == 0 || LIST_AT(rl, nr - 1) != TID_ERROR)
+        return 0;
+    return TYPE(ft)->c ? TYPE(ft)->c : nodetail_type(0);
+}
+
+U32 call_fn_type(U32 e)
+{
+    e = strip_paren(e);
+    if (ND(e).kind != N_CALL)
+        return 0;
+    switch (ANN_KIND(e)) {
+    case RK_CALL_DIRECT:
+        return prog.funcs[ANN_REF(e)].type;
+    case RK_CALL_VALUE:
+        return type_base(ANN_TYPE(ND(e).a));
+    default:
+        return 0;
     }
 }
 

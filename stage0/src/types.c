@@ -51,9 +51,11 @@ static U32 type_hash(U32 t)
     if (ty->kind == TY_FN || ty->kind == TY_TUPLE) {
         for (i = 0; i <= LIST_LEN(ty->a); i++)
             h = hash_mix(h, tt.lists[ty->a + i]);
-        if (ty->kind == TY_FN)
+        if (ty->kind == TY_FN) {
             for (i = 0; i <= LIST_LEN(ty->b); i++)
                 h = hash_mix(h, tt.lists[ty->b + i] + 7);
+            h = hash_mix(h, ty->c);
+        }
     } else {
         h = hash_mix(h, ty->a);
         h = hash_mix(h, ty->len.hi);
@@ -80,7 +82,7 @@ static int type_eq(U32 x, U32 y)
         (a->flags & (TFL_UNSAFE | TFL_VARIADIC | TFL_SIGNED)) != (b->flags & (TFL_UNSAFE | TFL_VARIADIC | TFL_SIGNED)))
         return 0;
     if (a->kind == TY_FN)
-        return list_eq(a->a, b->a) && list_eq(a->b, b->b);
+        return list_eq(a->a, b->a) && list_eq(a->b, b->b) && a->c == b->c;
     if (a->kind == TY_TUPLE)
         return list_eq(a->a, b->a);
     return a->a == b->a && u64_eq(a->len, b->len);
@@ -235,6 +237,11 @@ U32 type_array(U32 elem, U64 len)
 
 U32 type_fn(const U32 *params, U32 np, const U32 *results, U32 nr, int flags)
 {
+    return type_fn_detail(params, np, results, nr, flags, 0);
+}
+
+U32 type_fn_detail(const U32 *params, U32 np, const U32 *results, U32 nr, int flags, U32 detail)
+{
     U32 mark = tt.nlists, pl, rl, t;
     pl = make_list(params, np);
     rl = make_list(results, nr);
@@ -242,6 +249,7 @@ U32 type_fn(const U32 *params, U32 np, const U32 *results, U32 nr, int flags)
     TYPE(t)->a = pl;
     TYPE(t)->b = rl;
     TYPE(t)->flags = (U16)(flags & (TFL_UNSAFE | TFL_VARIADIC));
+    TYPE(t)->c = detail;
     return intern_last(mark);
 }
 
@@ -686,6 +694,15 @@ void type_print(U32 t, Buf *out)
             buf_puts(out, " -> (");
             print_list(ty->b, 0, out);
             buf_putc(out, ')');
+        }
+        if (ty->c) {
+            /* err.detail.form: the last result written Error(D) */
+            out->n -= nr > 1 ? 6 : 5;
+            buf_puts(out, "Error(");
+            type_print(ty->c, out);
+            buf_putc(out, ')');
+            if (nr > 1)
+                buf_putc(out, ')');
         }
         return;
     }

@@ -866,7 +866,7 @@ enum XOp {
     X_CHKGEN, X_LD_I, X_LD_F, X_LD_N, X_ST_I, X_ST_F, X_ST_N, X_STZ,
     X_REFOFF, X_REFIDX, X_SUBSLICE, X_FRAMEREF, X_MKANY,
     X_CHKB, X_CHKS, X_CHKSTRB, X_CHK, X_CHKTID, X_TRAP,
-    X_CALL, X_CALLI, X_CALLF, X_INTRIN,
+    X_CALL, X_CALLI, X_CALLF, X_INTRIN, X_DSTORE,
     X_FENTER, X_FEXIT, X_ZONEB, X_ZONEE, X_COUNT, X_JMP, X_BR, X_SWITCH, X_RET, X_UNREACH
 };
 
@@ -1322,6 +1322,14 @@ static void prepare(Interp *I, XFunc *f)
             }
             x->b = at;
             x->d = 0;
+            /* spec 10.5: c = the detail register, d = its size (requested)
+             * or U32_MAX (the caller's slot is passed on) */
+            if (in->flags & IRI_DETAIL) {
+                x->c = ro[IR_LIST_AT(rl, nr - 1)];
+                x->d = rsize(IR_REGTYPE(f->irf, IR_LIST_AT(rl, nr - 1)));
+            } else if (in->flags & IRI_DFWD) {
+                x->d = U32_MAX;
+            }
             if (in->op == IR_CALL) {
                 x->op = X_CALL;
                 x->a = in->a;
@@ -1340,6 +1348,11 @@ static void prepare(Interp *I, XFunc *f)
             }
             break;
         }
+        case IR_DSTORE:
+            x->op = X_DSTORE;
+            x->a = ro[in->a];
+            x->b = rsize(in->type);
+            break;
         case IR_FRAME_ENTER:
             x->op = X_FENTER;
             x->a = in->a;
@@ -1818,6 +1831,7 @@ static void push_frame(Interp *I, XFunc *g, U32 base, U32 site)
     nf->hres = 0;
     nf->call_site = site;
     nf->box = nf->hdr = 0;
+    nf->dslot = U32_MAX;
 }
 
 #ifdef W_COUNT
@@ -2318,8 +2332,19 @@ static void exec(Interp *I, U32 stop)
                         itrap(I, "invalid access", in->e, "call of an invalid function value");
                     for (i = 0; i < na && i < 16; i++)
                         ha[i] = fp + xl[1 + i];
-                    for (i = 0; i < nr && i < 8; i++)
+                    if (in->d && in->d != U32_MAX)
+                        nr--;
+                    for (i = 0; i < nr && i < 7; i++)
                         hr[i] = fp + xl[2 + na + i];
+                    /* spec 10.5: hr[nr] is the detail slot or 0 */
+                    hr[i] = 0;
+                    if (in->d == U32_MAX) {
+                        if (fr->dslot != U32_MAX)
+                            hr[i] = I->stack + fr->dslot;
+                    } else if (in->d) {
+                        memset(fp + in->c, 0, in->d);
+                        hr[i] = fp + in->c;
+                    }
                     fr->pc = (U32)(ip - code);
                     I->cur_site = in->e;
                     host_fns[hi](I, ha, hr);
@@ -2332,7 +2357,18 @@ static void exec(Interp *I, U32 stop)
             g = irf < I->capxf && I->xf[irf] ? I->xf[irf] : (I->cur_site = in->e, xfunc(I, irf));
             base = fr->base + f->frame;
             fr->pc = (U32)(ip - code);
-            push_frame(I, g, base, in->e);
+            {
+                /* spec 10.5: the callee's detail slot */
+                U32 ds = U32_MAX;
+                if (in->d == U32_MAX) {
+                    ds = fr->dslot;
+                } else if (in->d) {
+                    memset(fp + in->c, 0, in->d);
+                    ds = (U32)(fp - I->stack) + in->c;
+                }
+                push_frame(I, g, base, in->e);
+                I->frames[I->nframes - 1].dslot = ds;
+            }
             fr = &I->frames[I->nframes - 1];
             fr->res = in->b + 1 + na;
             {
@@ -2365,6 +2401,10 @@ static void exec(Interp *I, U32 stop)
         }
         case X_INTRIN:
             intrinsic(I, in->a, in->c, f->x + in->b, fp, in->e);
+            break;
+        case X_DSTORE:
+            if (fr->dslot != U32_MAX)
+                memcpy(I->stack + fr->dslot, fp + in->a, in->b);
             break;
         case X_FENTER:
             frame_enter(I, fr, in->a, fr->call_site);

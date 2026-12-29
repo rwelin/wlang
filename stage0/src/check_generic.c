@@ -551,7 +551,7 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
     char ctx[200], gname[100];
     GSave sv;
     GSig *g;
-    U32 sig_types[64];
+    U32 sig_types[64], detail = 0;
     int last_spread;
     (void)want;
     gnode = generic_node(s, &gfile);
@@ -743,7 +743,8 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
     if (nr > 64)
         cerr_node(gnode, 423, "too many results");
     for (i = 0; i < nr; i++)
-        sig_types[i] = eval_type(ND(LAT(results, i)).b);
+        sig_types[i] = i + 1 == nr ? eval_last_result(ND(LAT(results, i)).b, &detail)
+                                   : eval_type(ND(LAT(results, i)).b);
     if (typefn && (nr != 1 || sig_types[0] != TID_TYPE)) {
         /* at the result list: the token after '->' */
         U32 t = nr ? ast_first_tok(&ck.f->ast, LAT(results, 0)) : ND(gnode).tok;
@@ -816,8 +817,9 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
         }
         /* a new instantiation */
         ft = typefn ? type_fn(0, 0, sig_types, 1, 0)
-                    : type_fn(rtypes + rmark, nrtypes - rmark, sig_types, nr,
-                              ((ND(gnode).flags & FN_UNSAFE) ? TFL_UNSAFE : 0) | (variadic ? TFL_VARIADIC : 0));
+                    : type_fn_detail(rtypes + rmark, nrtypes - rmark, sig_types, nr,
+                                     ((ND(gnode).flags & FN_UNSAFE) ? TFL_UNSAFE : 0) | (variadic ? TFL_VARIADIC : 0),
+                                     detail);
         if (prog.ninsts == 0) {
             prog.insts = (Inst *)grow_array(prog.insts, &prog.capinsts, 64, sizeof(Inst));
             memset(&prog.insts[0], 0, sizeof(Inst));

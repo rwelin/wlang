@@ -1,0 +1,11 @@
+eval value
+eval error
+1 ok 0
+eval value
+eval error
+eval detail
+3 main.Bad 5
+eval value
+eval error
+eval detail
+main.Bad 8

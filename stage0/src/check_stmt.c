@@ -191,6 +191,25 @@ static int has_error(U32 t)
     return 0;
 }
 
+/* The types the single call e on the right of `:=`/`=` supplies to nl > 1
+ * left elements (stmt.define.multi, err.detail.bind): its results, plus
+ * the detail result when nl is one more than their number; else 0. */
+static U32 multi_values(U32 e, U32 t, U32 nl)
+{
+    U32 n = TKIND(t) == TY_TUPLE ? LIST_LEN(TYPE(t)->a) : t == TID_VOID ? 0 : 1, d, i, mark;
+    if (n == nl)
+        return t;
+    if (n + 1 != nl || !(d = fn_detail(call_fn_type(e))))
+        return 0;
+    mark = ck.nscratch;
+    for (i = 0; i < n; i++)
+        push_scratch(n == 1 ? t : LIST_AT(TYPE(t)->a, i));
+    push_scratch(d);
+    t = type_tuple(ck.scratch + mark, nl);
+    ck.nscratch = mark;
+    return t;
+}
+
 static void runtime_var_type(U32 t, U32 node, U32 name)
 {
     if (t == TID_VOID)
@@ -238,11 +257,11 @@ static void check_define(U32 n)
     U32 tup = 0, mark = ck.nscratch;
     if (nr == 1 && nl > 1) {
         U32 t = expr(LAT(rhs, 0), 0);
-        if (TKIND(t) != TY_TUPLE || LIST_LEN(TYPE(t)->a) != nl)
+        tup = multi_values(LAT(rhs, 0), t, nl);
+        if (!tup)
             cerr_node(LAT(lhs, 0), 526, "assignment mismatch: %lu variables but the right side produces %lu value%s",
                       (unsigned long)nl, (unsigned long)(TKIND(t) == TY_TUPLE ? LIST_LEN(TYPE(t)->a) : t == TID_VOID ? 0 : 1),
                       TKIND(t) == TY_TUPLE || t == TID_VOID ? "s" : "");
-        tup = t;
     } else if (nr != nl) {
         cerr_node(LAT(lhs, 0), 526, "assignment mismatch: %lu variables but %lu values", (unsigned long)nl, (unsigned long)nr);
     }
@@ -310,11 +329,11 @@ static void check_assign(U32 n)
         push_scratch(t);
     }
     if (nr == 1 && nl > 1) {
-        U32 t = expr(LAT(rhs, 0), 0);
-        if (TKIND(t) != TY_TUPLE || LIST_LEN(TYPE(t)->a) != nl)
+        U32 t0 = expr(LAT(rhs, 0), 0), t = multi_values(LAT(rhs, 0), t0, nl);
+        if (!t)
             cerr_node(LAT(lhs, 0), 526, "assignment mismatch: %lu places but the right side produces %lu value%s",
-                      (unsigned long)nl, (unsigned long)(TKIND(t) == TY_TUPLE ? LIST_LEN(TYPE(t)->a) : t == TID_VOID ? 0 : 1),
-                      TKIND(t) == TY_TUPLE || t == TID_VOID ? "s" : "");
+                      (unsigned long)nl, (unsigned long)(TKIND(t0) == TY_TUPLE ? LIST_LEN(TYPE(t0)->a) : t0 == TID_VOID ? 0 : 1),
+                      TKIND(t0) == TY_TUPLE || t0 == TID_VOID ? "s" : "");
         for (i = 0; i < nl; i++) {
             U32 lt = ck.scratch[mark + i], et = LIST_AT(TYPE(t)->a, i);
             if (lt && lt != et)
@@ -563,6 +582,19 @@ static int is_ok_lit(U32 e)
            prog.syms[ANN_REF(e)].type == TID_ERROR;
 }
 
+/* err.detail.forward: `return f(...)` passes f's detail on when the detail
+ * types are identical; either may be NoDetail (E0512 otherwise). */
+static void check_forward(U32 e)
+{
+    U32 mine = fn_detail(ck.fn->type), theirs = fn_detail(call_fn_type(e)), nd;
+    if (!mine || !theirs || mine == theirs)
+        return;
+    nd = nodetail_type(e);
+    if (mine != nd && theirs != nd)
+        cerr_node(e, 512, "the call's detail type '%s' differs from the function's detail type '%s'", type_str(theirs),
+                  type_str(mine));
+}
+
 static void check_return(U32 n)
 {
     U32 exprs = ND(n).a, ne = LLEN(exprs), rl = TYPE(ck.fn->type)->b, nres = LIST_LEN(rl), i;
@@ -577,6 +609,7 @@ static void check_return(U32 n)
     if (ne == 0)
         cerr_node(n, 511, "missing return value%s (the function returns %lu value%s)", nres == 1 ? "" : "s",
                   (unsigned long)nres, nres == 1 ? "" : "s");
+    last_err = LIST_AT(rl, nres - 1) == TID_ERROR;
     if (ne == 1 && nres > 1) {
         U32 e = LAT(exprs, 0), t;
         if (ND(strip_paren(e)).kind != N_CALL)
@@ -589,12 +622,13 @@ static void check_return(U32 n)
             if (LIST_AT(TYPE(t)->a, i) != LIST_AT(rl, i))
                 cerr_node(e, 512, "the call returns '%s' but the function returns '%s'", type_str(t),
                           type_str(type_tuple(&tt.lists[rl + 1], nres)));
+        if (last_err)
+            check_forward(e);
         return;
     }
-    if (ne != nres)
+    if (ne != nres && !(last_err && ne == nres + 1))
         cerr_node(n, 511, "wrong number of return values (expected %lu, found %lu)", (unsigned long)nres, (unsigned long)ne);
-    last_err = LIST_AT(rl, nres - 1) == TID_ERROR;
-    for (i = 0; i < ne; i++) {
+    for (i = 0; i < nres; i++) {
         U32 e = LAT(exprs, i), rt = LIST_AT(rl, i);
         if (is_blank(e)) {
             if (!last_err)
@@ -607,9 +641,20 @@ static void check_return(U32 n)
             continue;
         }
         expr_to(e, rt, "the return value");
+        if (nres == 1 && ne == 1 && last_err && ND(strip_paren(e)).kind == N_CALL)
+            check_forward(e);
     }
-    if (has_blank && is_ok_lit(LAT(exprs, ne - 1)))
-        cerr_node(LAT(exprs, ne - 1), 614, "a 'return' with '_' cannot return 'ok' ('_' stands for a value on the error path)");
+    if (has_blank && is_ok_lit(LAT(exprs, nres - 1)))
+        cerr_node(LAT(exprs, nres - 1), 614, "a 'return' with '_' cannot return 'ok' ('_' stands for a value on the error path)");
+    if (ne == nres + 1) {
+        /* err.detail.return: the detail operand */
+        U32 e = LAT(exprs, nres);
+        if (is_ok_lit(LAT(exprs, nres - 1)))
+            cerr_node(LAT(exprs, nres - 1), 617, "a 'return' with a detail cannot return 'ok' (the detail describes a failure)");
+        if (is_blank(e))
+            cerr_node(e, 613, "'_' cannot be returned as the detail (leave the detail out instead)");
+        expr_to(e, fn_detail(ck.fn->type), "the detail");
+    }
 }
 
 static int check_defer(U32 n)

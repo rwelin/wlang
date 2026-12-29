@@ -1301,11 +1301,30 @@ static void call_args(U32 n, U32 ft)
     nrst = a0;
 }
 
-static U32 lcall(U32 n, U32 *res, U32 maxres)
+/* spec 10.5: the detail type of an error function type (NoDetail for a
+ * plain Error) and whether its invocations have a detail slot (size > 0). */
+static U32 ldetail(U32 ft)
 {
-    U32 callee = strip(ND(n).a), ft, mark = L.nscr, nr, al, cv = 0, func = 0, rl;
-    int kind = KIND(n), intr = 0;
-    (void)maxres;
+    ft = type_base(ft);
+    return TYPE(ft)->c ? TYPE(ft)->c : prog.tid_nodetail;
+}
+
+static int has_slot(U32 ft)
+{
+    ft = type_base(ft);
+    return TYPE(ft)->c && tsize(TYPE(ft)->c) > 0;
+}
+
+/* Lowers call n into res[]; returns the number of values.  mode LC_DETAIL
+ * also receives the detail result (err.detail.bind) as one more value;
+ * LC_FORWARD passes this invocation's detail slot on (err.detail.forward;
+ * the detail types are identical). */
+enum { LC_PLAIN, LC_DETAIL, LC_FORWARD };
+
+static U32 lcall(U32 n, U32 *res, U32 mode)
+{
+    U32 callee = strip(ND(n).a), ft, mark = L.nscr, nr, al, cv = 0, func = 0, rl, ci;
+    int kind = KIND(n), intr = 0, flags = 0;
     switch (kind) {
     case RK_CALL_BUILTIN:
         return lbuiltin(n, res);
@@ -1356,19 +1375,54 @@ static U32 lcall(U32 n, U32 *res, U32 maxres)
     nr = call_results(ft, res);
     al = mklist(L.scr + mark, L.nscr - mark);
     L.nscr = mark;
-    rl = mklist(res, nr);
+    if (mode == LC_DETAIL && has_slot(ft)) {
+        res[nr] = newreg(ldetail(ft));
+        flags = IRI_DETAIL;
+        rl = mklist(res, nr + 1);
+    } else {
+        rl = mklist(res, nr);
+        if (mode == LC_FORWARD && has_slot(ft) && has_slot(L.ftype))
+            flags = IRI_DFWD;
+    }
     if (intr) {
         emit(IR_INTRIN, 0, rl, (U32)intr, al, 0, site_at(SITE_STALE, n));
     } else if (kind == RK_CALL_DIRECT) {
-        emit(IR_CALL, 0, rl, ir_func_of(func), al, 0, site_at(SITE_CALL, n));
+        ci = emit(IR_CALL, 0, rl, ir_func_of(func), al, 0, site_at(SITE_CALL, n));
+        L.ins[ci].flags = (U8)flags;
     } else if (kind == RK_CALL_FOREIGN) {
         Val *x = VAL(prog.syms[REF(n)].val);
         Str s = vt.strs[x->u.r.a];
         emit(IR_CALLF, 0, rl, ir_data_str(s.p, s.len), al, s.len, site_at(SITE_CALL, n));
     } else {
-        emit(IR_CALLI, 0, rl, cv, al, 0, site_at(SITE_CALL, n));
+        ci = emit(IR_CALLI, 0, rl, cv, al, 0, site_at(SITE_CALL, n));
+        L.ins[ci].flags = (U8)flags;
+    }
+    if (mode == LC_DETAIL) {
+        if (!flags)
+            res[nr] = lzero(ldetail(ft));   /* no slot: the zero-size detail */
+        return nr + 1;
     }
     return nr;
+}
+
+/* The number of values the call node n produces (without its detail). */
+static U32 call_nvals(U32 n)
+{
+    U32 t = TY(n);
+    return TKIND(t) == TY_TUPLE ? LIST_LEN(TYPE(t)->a) : t == TID_VOID ? 0 : 1;
+}
+
+/* err.detail.forward: `return f(...)` with identical detail types forwards
+ * the detail (otherwise one side is NoDetail and the detail is zero). */
+static int forwards_detail(U32 call)
+{
+    U32 ft = 0, mine = type_base(L.ftype);
+    switch (KIND(call)) {
+    case RK_CALL_DIRECT: ft = prog.funcs[REF(call)].type; break;
+    case RK_CALL_VALUE: ft = type_base(TY(strip(ND(call).a))); break;
+    default: return 0;
+    }
+    return TKIND(ft) == TY_FN && TYPE(type_base(ft))->c && TYPE(type_base(ft))->c == TYPE(mine)->c;
 }
 
 static U32 lbuiltin(U32 n, U32 *res)
@@ -1573,7 +1627,7 @@ static U32 lx(U32 n)
         return arith(op, t, a, b, n);
     }
     case N_CALL: {
-        U32 res[64], k = lcall(n, res, 64);
+        U32 res[64], k = lcall(n, res, LC_PLAIN);
         return k ? res[0] : 0;
     }
     case N_SELECT:
@@ -1654,7 +1708,8 @@ static void ldefine(U32 n)
     if (nl > 64)
         lfatal(n, "too many variables");
     if (LLEN(rhs) == 1 && nl > 1) {
-        lcall(strip(LAT(rhs, 0)), vals, 64);
+        U32 c = strip(LAT(rhs, 0));
+        lcall(c, vals, nl == call_nvals(c) + 1 ? LC_DETAIL : LC_PLAIN);
     } else {
         for (i = 0; i < nl; i++) {
             U32 l = LAT(lhs, i), want = REF(l) ? prog.syms[REF(l)].type : TY(LAT(rhs, i));
@@ -1701,7 +1756,8 @@ static void lassign(U32 n)
     }
     place_copy = 0;
     if (LLEN(rhs) == 1 && nl > 1) {
-        lcall(strip(LAT(rhs, 0)), vals, 64);
+        U32 c = strip(LAT(rhs, 0));
+        lcall(c, vals, nl == call_nvals(c) + 1 ? LC_DETAIL : LC_PLAIN);
     } else {
         for (i = 0; i < nl; i++) {
             U32 r = LAT(rhs, i);
@@ -2066,10 +2122,13 @@ static void lreturn(U32 n)
 {
     U32 exprs = ND(n).a, ne = LLEN(exprs), i, vals[64];
     int blank = 0;
-    if (ne == 1 && L.nres > 1) {
-        lcall(strip(LAT(exprs, 0)), vals, 64);
+    if (ne == 1 && ND(strip(LAT(exprs, 0))).kind == N_CALL && fn_last_error() &&
+        (L.nres > 1 || CONV(LAT(exprs, 0)) == CONV_NONE) && forwards_detail(strip(LAT(exprs, 0)))) {
+        lcall(strip(LAT(exprs, 0)), vals, LC_FORWARD);
+    } else if (ne == 1 && L.nres > 1) {
+        lcall(strip(LAT(exprs, 0)), vals, LC_PLAIN);
     } else {
-        for (i = 0; i < ne; i++) {
+        for (i = 0; i < ne && i < L.nres; i++) {
             U32 e = LAT(exprs, i);
             if (CONV(e) == CONV_POISON)
                 blank = 1;
@@ -2078,8 +2137,20 @@ static void lreturn(U32 n)
     }
     if (blank) {
         U32 ok = newreg(TID_BOOL), s = site_at(SITE_PLACEHOLDER, n);
-        emit(IR_NE, TID_ERROR, ok, vals[ne - 1], kint(TID_ERROR, 0), 0, 0);
+        emit(IR_NE, TID_ERROR, ok, vals[L.nres - 1], kint(TID_ERROR, 0), 0, 0);
         emit(IR_CHK, 0, 0, ok, 0, 0, s);
+    }
+    if (ne == L.nres + 1) {
+        /* err.detail.eval: the detail operand, only when the error is not ok */
+        U32 c = newreg(TID_BOOL), bd = newblock(), bj = newblock(), d = ldetail(L.ftype), v;
+        emit(IR_NE, TID_ERROR, c, vals[L.nres - 1], kint(TID_ERROR, 0), 0, 0);
+        emit(IR_BR, 0, 0, c, bd, bj, 0);
+        setblock(bd);
+        v = lxc(LAT(exprs, L.nres), d);
+        if (has_slot(L.ftype))
+            emit(IR_DSTORE, d, 0, v, 0, 0, 0);
+        emit(IR_JMP, 0, 0, bj, 0, 0, 0);
+        setblock(bj);
     }
     for (i = 0; i < L.nres; i++)
         emit(IR_MOV, L.regt[L.res[i]], L.res[i], vals[i], 0, 0, 0);
@@ -2162,7 +2233,7 @@ static void lstmt(U32 n)
         break;
     case N_EXPR_STMT: {
         U32 res[64];
-        lcall(strip(ND(n).a), res, 64);
+        lcall(strip(ND(n).a), res, LC_PLAIN);
         break;
     }
     case N_DEFINE:

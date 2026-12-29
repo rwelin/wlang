@@ -419,7 +419,7 @@ static void collect_module(U32 m)
                 prog.syms[s].flags |= SF_BLANK;
             } else if (name < prog.univ_cap && prog.univ[name] &&
                        !(m == prog.core_module &&
-                         (name == ck.names_system || name == ck.names_allocator)) &&
+                         (name == ck.names_system || name == ck.names_allocator || name == ck.names_nodetail)) &&
                        !(prog.mods[m].is_std && strcmp(prog.mods[m].path, "std/c") == 0)) {
                 diag_error(f, f->toks[nd->a].off, 303, "'%s' is a predeclared name and cannot be declared at module scope",
                            intern_str(&prog.ctx.names, name).p);

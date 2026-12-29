@@ -1,0 +1,5 @@
+fn(i64) -> (i64, Error(main.D))
+fn() -> Error(main.D)
+fn() -> Error
+fn(string) -> (string, Error)
+fn(fn() -> Error(main.D)) -> Error(?main.D)

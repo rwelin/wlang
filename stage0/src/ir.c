@@ -18,7 +18,7 @@ const char *const ir_op_names[] = {
     "extract", "insert", "extracti", "inserti",
     "chkgen", "load", "store", "refoff", "refidx", "subslice", "frameref", "mkany",
     "chkbounds", "chkslice", "chkstrb", "chk", "chktid", "trap",
-    "call", "calli", "callf", "intrin",
+    "call", "calli", "callf", "intrin", "dstore",
     "frame_enter", "frame_exit",
     "zone_begin", "zone_end", "count",
     "jmp", "br", "switch", "ret", "unreachable"
@@ -746,7 +746,7 @@ static void dump_ins(Buf *out, U32 f, IrIns *in)
     case IR_CHK: case IR_CHKTID: case IR_TRAP: case IR_FRAME_ENTER: case IR_FRAME_EXIT:
     case IR_ZONE_BEGIN: case IR_ZONE_END: case IR_COUNT:
     case IR_JMP: case IR_BR: case IR_SWITCH: case IR_RET: case IR_UNREACHABLE: case IR_INSERT:
-    case IR_INSERTI: case IR_CALL: case IR_CALLI: case IR_CALLF: case IR_INTRIN:
+    case IR_INSERTI: case IR_CALL: case IR_CALLI: case IR_CALLF: case IR_INTRIN: case IR_DSTORE:
         break;
     default:
         put_reg(out, in->dst);
@@ -889,11 +889,23 @@ static void dump_ins(Buf *out, U32 f, IrIns *in)
         buf_putc(out, ' ');
         buf_putn(out, (const char *)irm.data + irm.funcs[in->a].name, irm.funcs[in->a].name_len);
         put_list(out, in->b);
+        if (in->flags & IRI_DETAIL)
+            buf_puts(out, " detail");
+        if (in->flags & IRI_DFWD)
+            buf_puts(out, " fwd");
         break;
     case IR_CALLI:
         buf_putc(out, ' ');
         put_reg(out, in->a);
         put_list(out, in->b);
+        if (in->flags & IRI_DETAIL)
+            buf_puts(out, " detail");
+        if (in->flags & IRI_DFWD)
+            buf_puts(out, " fwd");
+        break;
+    case IR_DSTORE:
+        buf_putc(out, ' ');
+        put_reg(out, in->a);
         break;
     case IR_CALLF:
         buf_putc(out, ' ');

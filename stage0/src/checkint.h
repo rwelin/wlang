@@ -164,7 +164,10 @@ typedef struct Checker {
     U32 *scratch;
     U32 nscratch, capscratch;
 
-    U32 names_main, names_blank, names_system, names_allocator;
+    /* err.detail.where: the type expression node (current file) where
+     * Error(D) is permitted, and the detail type found there */
+    U32 detail_node, detail_type;
+    U32 names_main, names_blank, names_system, names_allocator, names_nodetail;
     U32 errors_before;
 } Checker;
 
@@ -211,6 +214,14 @@ void ann_set(U32 n, U32 type, U32 val);
 U32 node_off(U32 n);                    /* byte offset of n's first token */
 U32 job_add(int kind, U32 sym, U32 func, U32 file, U32 node);
 
+/* ---- spec 10.5 error details (check_call.c) ---- */
+U32 nodetail_type(U32 node);            /* std/core.NoDetail */
+/* the detail type of function type ft if it is an error function (its
+ * last result is Error), else 0 */
+U32 fn_detail(U32 ft);
+/* the function type of the checked call e (parentheses stripped), or 0 */
+U32 call_fn_type(U32 e);
+
 /* ---- check_ct.c: compile-time execution ---- */
 /* The comptime value of the checked expression n of type t: its folded
  * value, or the result of running it.  Never 0 (errors / suspends). */
@@ -236,6 +247,7 @@ void inst_trailer(FILE *out);
 
 /* ---- check_type.c: type expressions, nominal types, layout ---- */
 U32 eval_type(U32 n);                   /* n must denote a type */
+U32 eval_last_result(U32 tnode, U32 *detail);   /* spec 10.5 */
 U32 type_expr(U32 n, U32 sym);          /* type syntax node -> type */
 void require_complete(U32 t, U32 node);
 void require_layout(U32 t, U32 node);
