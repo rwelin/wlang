@@ -1,7 +1,22 @@
-# Top-level checks for the W repository.
+# Top-level targets for the W repository.
 #
-#   make check-all   everything below, in order; fails on the first failure
+#   make bootstrap         build/bin/w1: the compiler w1 from bootstrap/w1.c with
+#                          only a C compiler (no stage0): cc -std=c89 -O2 ... -lm
+#   make bootstrap-check   the bootstrap chain: w1 built from bootstrap/w1.c (with
+#                          native and emulated 64-bit integers, at -O0 and -O2,
+#                          and with -DW_NO_POSIX, each under -std=c89
+#                          -pedantic-errors -Wall -Wextra -Werror) translates
+#                          compiler/src back into bootstrap/w1.c byte for byte,
+#                          and so does w1 built by stage0 (compiler/build/w1)
+#   make bootstrap-fresh   bootstrap/w1.c is what compiler/src and std give
+#                          (regenerated with compiler/build/w1); run by
+#                          make -C compiler test
+#   make bootstrap-update  regenerate bootstrap/w1.c (fixpoint from BOOT_W1,
+#                          default build/bin/w1; BOOT_W1=compiler/build/w1 when
+#                          the committed w1 cannot compile the new sources)
+#   make check-all         everything below, in order; fails on the first failure
 #
+# check-all:
 #   stage0 build and `make test` (golden tests, the conformance suite
 #   tests/conformance against build/w, std tests); `make test-asan` (the
 #   same against the sanitizer build, so the conformance suite runs on the
@@ -35,6 +50,59 @@ check-all:
 	$(MAKE) -C compiler test
 	$(MAKE) -C compiler check-asan
 	$(MAKE) -C compiler test-c-asan
+	$(MAKE) bootstrap-check
 	@echo "check-all: all checks passed"
 
-.PHONY: check-all
+# ---- bootstrap ----------------------------------------------------------
+
+CC         ?= cc
+BOOT_W1    ?= build/bin/w1
+BOOT_WARN   = -std=c89 -pedantic-errors -Wall -Wextra -Werror
+BOOT_JOBS  ?= 3
+# the configurations of bootstrap-check: CFLAGS per name
+BOOT_VARIANTS = native-O0 native-O2 emul-O0 emul-O2 c89only
+BOOT_CFLAGS_native-O0 = -O0 -DW_NATIVE_I64
+BOOT_CFLAGS_native-O2 = -O2 -DW_NATIVE_I64
+BOOT_CFLAGS_emul-O0   = -O0 -DW_EMULATE_I64
+BOOT_CFLAGS_emul-O2   = -O2 -DW_EMULATE_I64
+BOOT_CFLAGS_c89only   = -O1 -DW_EMULATE_I64 -DW_NO_POSIX
+STALE = { echo "bootstrap/w1.c is stale or not a fixpoint: run 'make bootstrap-update'"; exit 1; }
+
+bootstrap: build/bin/w1
+
+build/bin/w1: bootstrap/w1.c
+	@mkdir -p build/bin
+	$(CC) -std=c89 -O2 -o $@ bootstrap/w1.c -lm
+
+build/boot/w1-%: bootstrap/w1.c
+	@mkdir -p build/boot
+	$(CC) $(BOOT_WARN) $(BOOT_CFLAGS_$*) -o $@ bootstrap/w1.c -lm
+
+bootstrap-check-%: build/boot/w1-%
+	sh bootstrap/gen.sh build/boot/w1-$* build/boot/out-$*.c
+	cmp build/boot/out-$*.c bootstrap/w1.c || $(STALE)
+	@echo "bootstrap-check: w1 built with $(BOOT_CFLAGS_$*) reproduces bootstrap/w1.c"
+
+bootstrap-check-stage0:
+	$(MAKE) -C compiler build/w1
+	@mkdir -p build/boot
+	sh bootstrap/gen.sh compiler/build/w1 build/boot/out-stage0.c
+	cmp build/boot/out-stage0.c bootstrap/w1.c || $(STALE)
+	@echo "bootstrap-check: w1 built by stage0 generates bootstrap/w1.c"
+
+bootstrap-check:
+	$(MAKE) -j$(BOOT_JOBS) $(addprefix bootstrap-check-,$(BOOT_VARIANTS) stage0)
+	@echo "bootstrap-check: ok (bootstrap/w1.c is a fixpoint in every configuration)"
+
+bootstrap-fresh:
+	$(MAKE) -C compiler build/w1
+	sh bootstrap/check_fresh.sh compiler/build/w1
+
+bootstrap-update:
+	@if [ "$(BOOT_W1)" = build/bin/w1 ]; then $(MAKE) build/bin/w1; fi
+	CC="$(CC)" sh bootstrap/update.sh $(BOOT_W1)
+
+clean:
+	rm -rf build
+
+.PHONY: check-all bootstrap bootstrap-check bootstrap-check-stage0 bootstrap-fresh bootstrap-update clean

@@ -17,10 +17,13 @@
 #   make test-c       the C target (w1 build --target=c): the whole conformance
 #                     suite with W_BACKEND=c, the std tests and the compiler's
 #                     own tests as C programs (gcc -O2 -Wall -Wextra -Werror)
-#   make test-c-emul  the same, generated C compiled with -DW_EMULATE_I64
+#   make test-c-emul  the same, generated C compiled with -DW_EMULATE_I64 -DW_NO_POSIX
+#                     (the configuration of a C89-only host)
 #   make test-c-asan  the same, generated C compiled with ASan + UBSan
 #   make self         stage2: build/w1 builds itself (build/stage2.c, gcc -O2);
 #                     stage2 builds itself again and the C must be identical
+#   make bootstrap-fresh  ../bootstrap/w1.c is what build/w1 generates from src
+#                     and std (else run make bootstrap-update at the top level)
 #   make bench        lex+parse and check throughput of w1 and stage0, the
 #                     interpreter's (w1 run --stats on tests/bench/*.w), and the
 #                     C target's (tests/c_bench.sh: w1's C vs stage0's C, w1
@@ -48,7 +51,7 @@ build/w1.c: $(SRC) $(W0)
 build/w1: build/w1.c
 	$(CC) $(W1CFLAGS) -o build/w1 build/w1.c -lm
 
-test: unit conformance parse-all check-valid check-self test-c test-c-emul self
+test: unit conformance parse-all check-valid check-self test-c test-c-emul self bootstrap-fresh
 
 unit: $(W0)
 	cd src && ../$(W0) test --all .
@@ -77,7 +80,7 @@ test-c: build/w1
 	CC=$(CC) sh tests/c_tests.sh build/w1 build/c "-O2 $(CWARN)"
 
 test-c-emul: build/w1
-	CC=$(CC) sh tests/c_tests.sh build/w1 build/c-emul "-O2 -DW_EMULATE_I64 $(CWARN)"
+	CC=$(CC) sh tests/c_tests.sh build/w1 build/c-emul "-O2 -DW_EMULATE_I64 -DW_NO_POSIX $(CWARN)"
 
 test-c-asan: build/w1
 	CC=$(CC) sh tests/c_tests.sh build/w1 build/c-asan "$(CSAN) $(CWARN)" asan
@@ -93,6 +96,10 @@ self: build/stage2
 	W_STD=$(CURDIR)/$(ROOT)/std build/stage2 check src
 	@echo "self: stage2 builds itself; stage3.c == stage2.c"
 
+# bootstrap/w1.c must be what the current sources give (../Makefile: bootstrap-update)
+bootstrap-fresh: build/w1
+	sh $(ROOT)/bootstrap/check_fresh.sh build/w1
+
 check-asan:
 	$(MAKE) -C $(ROOT)/stage0 asan
 	cd src && ../$(W0ASAN) check . && ../$(W0ASAN) test --all . > /dev/null
@@ -105,4 +112,4 @@ bench: build/w1 build/stage2
 clean:
 	rm -rf build
 
-.PHONY: all test unit conformance parse-all check-valid check-self test-c test-c-emul test-c-asan self check-asan bench clean
+.PHONY: all test unit conformance parse-all check-valid check-self test-c test-c-emul test-c-asan self bootstrap-fresh check-asan bench clean

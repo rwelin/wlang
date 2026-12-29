@@ -1,2 +1,1 @@
-# conformance tests hold exact bytes (CR LF, invalid UTF-8, NUL): no conversion
-tests/conformance/** -text
+bootstrap/w1.c linguist-generated=true
