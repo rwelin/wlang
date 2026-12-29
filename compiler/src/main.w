@@ -3,6 +3,8 @@
 //   w1 check [flags] <prog>      load, parse and check the program
 //   w1 run [flags] <prog> [args]  check, then run main in the interpreter (ir.md §7)
 //   w1 test [flags] <prog>       check, then run the root module's tests
+//   w1 build --target=c [-o OUT.c] [--test [--all] | --lib] <prog>
+//                                the program as one C89 file (cgen, design.md §13.1)
 //   w1 dump-ir [--all] <prog>    the IR of the root module's functions (ir.md §6)
 //   w1 lex <file.w>              token dump (debugging)
 //   w1 parse [--stats] <prog>    lex and parse only (benchmarks, tests)
@@ -48,6 +50,9 @@ Options :: struct {
     summary_out: string
     ct_steps: i64
     args:   []string    // program arguments (w run)
+    target: string      // build --target
+    out:    string      // build -o
+    test_build: bool    // build --test
 }
 
 starts_with :: fn(s: string, p: string) -> bool {
@@ -148,7 +153,13 @@ main :: fn(sys: *System) -> int {
                 o.ct_steps = o.ct_steps * 10 + d
             }
             if o.ct_steps == 0 { o.ct_steps = 1 }
-        } else if takes_value(name) || name == "--test" {
+        } else if name == "--target" {
+            o.target = value
+        } else if name == "-o" {
+            o.out = value
+        } else if name == "--test" {
+            o.test_build = true
+        } else if takes_value(name) {
             // accepted; not used by the commands of this milestone
         } else {
             _ = fmt.print(sys.stderr, "w1: unknown flag %\n", a)
@@ -170,8 +181,13 @@ main :: fn(sys: *System) -> int {
     if o.cmd == "lex" { return dump_tokens(sys, o.prog) }
     if o.cmd == "dump-ast" { return dump_tree(sys, o.prog) }
     if o.cmd == "build" {
-        _ = fmt.print(sys.stderr, "w1: '%' is not implemented yet (milestone 6c-1: check, run, test, dump-ir)\n", o.cmd)
-        return 2
+        if o.target != "c" {
+            // w1 has no way to run a C compiler (the System cannot spawn processes)
+            _ = io.write_str(sys.stderr, "w1: build needs --target=c (w1 writes the C file; compile it with a C89 compiler and -lm)\n")
+            return 2
+        }
+        if o.test_build { o.lib = true }
+        return front(sys, &o, true)
     }
     _ = fmt.print(sys.stderr, "w1: unknown command '%'\n%", o.cmd, USAGE)
     return 2
@@ -256,9 +272,11 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
 backend :: fn(sys: *System, o: *Options, prog: *load.Program, c: *check.Checker) -> int {
     audits := o.audit_mode == 1 || o.audit_mode == 0 && !o.release
     dopt := driver.Options.{ audits = audits, instrument = o.instrument, trace_out = o.trace_out,
-        summary_out = o.summary_out, args = o.args, all = o.all, stats = o.stats }
+        summary_out = o.summary_out, args = o.args, all = o.all, stats = o.stats, out = o.out,
+        tests = o.test_build, lib = o.lib && !o.test_build, prog = o.prog }
     if o.cmd == "dump-ir" { return driver.dump_ir(sys, prog, c, &dopt) }
     if o.cmd == "run" { return driver.run(sys, prog, c, &dopt) }
+    if o.cmd == "build" { return driver.build(sys, prog, c, &dopt) }
     return driver.run_tests(sys, prog, c, &dopt)
 }
 
