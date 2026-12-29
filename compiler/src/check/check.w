@@ -26,13 +26,11 @@
 // is compatible with everything, so dependent units report nothing
 // (diag.report.cascade).
 //
-// Generics and compile-time execution (milestone 6c) are not implemented:
-// a call of a generic function or type function has an `unknown` result
-// type, and a constant whose value needs a function call has a deferred
-// value (V_DEFER); both are compatible with everything.  Outside std, the
-// first such construct of a unit is reported with a temporary,
-// non-conforming code X0800 (generics) or X0900 (compile-time execution),
-// unless the driver passes `partial` (w1 check --partial).
+// Generics (generic.w) are instantiated per call with their own
+// annotation sets; compile-time execution (ctexec.w) runs through
+// Options.ct, implemented by module ct (lowering + interpreter).  An
+// expression whose value is unknown after an error elsewhere has the
+// deferred value V_DEFER, compatible with everything.
 str    :: import "std/str"
 core   :: import "std/core"
 vec    :: import "vec"
@@ -60,7 +58,6 @@ T_RAWPTR  :: types.T_RAWPTR
 
 pub Options :: struct {
     pub lib:     bool       // no main required (w check --lib, w test)
-    pub partial: bool       // (accepted for compatibility; no effect since milestone 6c-2)
     pub audits:  bool       // audits enabled (for constant-argument requires audit clauses)
     pub clock:   ?*core.Clock   // for the phase times of --stats
     pub ct:      ?CtHooks   // compile-time execution (none: every evaluation fails)
@@ -174,6 +171,9 @@ pub Inst :: struct {
     pub next:   u32         // next instantiation of the same generic
     pub file:   int
     pub on:     bool        // its annotations are in the file's arrays (inst_enter)
+    pub site_file: int      // where it was first needed (the instantiation chain of diagnostics)
+    pub site_tok: u32
+    pub parent: int         // the instantiation being checked there (-1: none)
 }
 
 IS_SIG   : u8 : 1      // the signature is being evaluated (generic.inst.cycle)
@@ -517,7 +517,9 @@ err :: fn(c: *Checker, code: int, t: u32, msg: string) {
     u := &c.units.items[c.unit]
     if u.err { return }
     u.err = true
-    diag.add(c.ds, c.a, c.file, tok_pos(c, t), code, msg)
+    m := msg
+    if c.cur_inst > 0 { m = inst_chain(c, msg) }
+    diag.add(c.ds, c.a, c.file, tok_pos(c, t), code, m)
 }
 
 // The same at node n's first token.
@@ -1037,6 +1039,11 @@ const_decl :: fn(c: *Checker, s: u32, local: bool) {
         }
         ty = declared
     }
+    if !types.is_absorbing(&c.tt, ty) && has_refs(c, ty) {
+        err(c, 327, sy.tok, "a constant cannot hold pointers, slices, any or rawptr")
+        set_err(c, s)
+        return
+    }
     if o.val == 0 && !types.is_absorbing(&c.tt, ty) {
         cv, okv := ct_value(c, o, v, "a constant's value must be known at compile time")
         if !okv {
@@ -1044,11 +1051,6 @@ const_decl :: fn(c: *Checker, s: u32, local: bool) {
             return
         }
         o.val = cv
-    }
-    if !types.is_absorbing(&c.tt, ty) && has_refs(c, ty) {
-        err(c, 327, sy.tok, "a constant cannot hold pointers, slices, any or rawptr")
-        set_err(c, s)
-        return
     }
     p := &c.syms.items[s]
     p.ty = ty

@@ -14,15 +14,15 @@ that (`-std=c89 -O2`).
 
 ```
 make -C compiler              build/w1
-make -C compiler test         unit tests + conformance subset + parse-all + check-valid + check-self
+make -C compiler test         unit tests + conformance + parse-all + check-valid + check-self
 make -C compiler check-asan   stage0's ASan build over the sources (bug 001)
 make -C compiler bench        lex+parse and check throughput, w1 vs stage0
 ```
 
-## Commands (milestone 6c-1)
+## Commands (milestone 6c-2)
 
 ```
-w1 check [--lib] [--partial] [--std DIR] [--release] [--audit=on|off] [--stats]
+w1 check [--lib] [--std DIR] [--release] [--audit=on|off] [--ct-steps=N] [--stats]
          [--diag-format=human|codes] <dir|file.w>      load, lex, parse and type-check; exit 0/1
 w1 run [flags] <dir|file.w> [args…]                    check, then run main in the interpreter
 w1 test [flags] <dir|file.w>                           check (--lib), then run the root module's tests
@@ -50,27 +50,28 @@ the checker's diagnostics, first per unit. Diagnostics are sorted by
 (display path, line, column, code) and deduplicated.
 
 - `--std DIR` is the std root; default `$W_STD`, else `<dir of argv0>/../../std`.
-- `--partial` suppresses the temporary X diagnostics (below), so that code
-  using generics or compile-time execution can be checked for everything else.
+- `--ct-steps=N` is the step budget of one compile-time evaluation
+  (`limit.ct.steps`, default 10⁹; E0902 when exhausted).
 - `--release` / `--audit` decide whether audits are lowered (run, test,
   dump-ir); they never take part in constant-argument checking
   (`fn.requires.ct_audit`).
 - `--stats` prints sizes and phase times (load, lex, parse, check split
-  into declarations / bodies / purity+contracts+main).
+  into declarations / bodies / purity+contracts+main) and the numbers of
+  instantiations and compile-time evaluations.
 
-### Temporary diagnostics X0800 and X0900
+### Generics and compile-time execution
 
-The checker does not instantiate generics and does not yet call the
-interpreter for compile-time values (milestone 6c-2). Where a program needs either to be decided, w1 reports
-**X0800** (a generic call, generic type or type function) or **X0900**
-(a constant needing compile-time execution: a call of a user function or
-`#run`) at the first such construct of a unit, but only if that unit has no
-real error, and never in std. `--partial` turns them off. Everything else is
-still checked, with the unknown parts typed `unknown` (an absorbing type that
-suppresses cascades). conformance-scope.txt is exactly the tests of the
-implemented commands for which w1 gives no X diagnostic. X diagnostics are
-errors, so `run` and `test` do not start such programs (the testing aid
-`W1_RUN_PAST_X=1` lets them start anyway, see Testing).
+Since milestone 6c-2 w1 implements all of spec §12 and §13 except the
+[later] parts (`#system`, `#insert`, caching across builds): generic
+functions are instantiated per call (inference §12.2, one checked body per
+instantiation, E0801–E0813, E0890), type functions are executed and
+memoised, and constants, `#run`, array lengths, enum values, case values,
+`$` arguments, compile-time `requires` clauses and constant-argument
+`requires` clauses that call functions are evaluated by running the IR in
+the interpreter (E0901–E0907). The temporary X0800/X0900 diagnostics of
+milestones 6b/6c-1, `--partial` and `W1_RUN_PAST_X` are gone. E0903
+(`limit.ct.heap`) is not reachable: without `#system` ([later]) v0
+compile-time code has no heap (G33).
 
 ## Architecture
 
@@ -119,13 +120,13 @@ as `name :: import "name"`.
 | `parse` | 6a | §3: LL(1) recursive descent, type context, shape checks, [later] constructs |
 | `load` | 6a / 6b | root module files (6a); imports, std and project modules, module graph, import cycles (6b) |
 | `types` | 6b | type table: hash-consed structural types, nominal types, layout and its status (§5, §14) |
-| `check` | 6b / 6c | declarations, name resolution, typing, constants, contracts and purity, statements (6b); generics, comptime (6c) |
+| `check` | 6b / 6c-2 | declarations, name resolution, typing, constants, contracts and purity, statements (6b); generics (`generic.w`), compile-time execution from the checker's side (`ctexec.w`) (6c-2) |
 | `flt` | 6b / 6c-1 | float literals correctly rounded (`parse.w`), shortest round-trip formatting (`format.w`, trap.format.float) |
 | `ir` | 6c-1 | the IR of docs/ir.md: module tables, instructions, sites, blobs; `dump.w` (§6) |
 | `lower` | 6c-1 | checked tree → IR (ir.md §5), on demand per function |
-| `interp` | 6c-1 | IR interpreter (ir.md §7): `w1 run`, `w1 test`; comptime in 6c-2 |
+| `interp` | 6c-1 | IR interpreter (ir.md §7): `w1 run`, `w1 test`, compile-time execution (6c-2) |
 | `driver` | 6c-1 | `dump-ir`, `run`, `test` on a checked program |
-| `ct` | 6c-2 | comptime: evaluation of constants, `#run`, type functions (through `lower` + `interp`) |
+| `ct` | 6c-2 | compile-time execution behind `check.CtHooks`: the compile-time IR module, thunks, results → checker values |
 | `cgen` | 6d | IR → C89 (the C target) |
 | `main.w` | all | the driver (§20.2): flags, commands, reporting |
 
@@ -136,7 +137,8 @@ as `name :: import "name"`.
   checker core (declarations, expressions, statements, E03xx–E06xx).
 - **6c-1** (done): IR, lowering, interpreter, `w1 run` / `w1 test` / `w1 dump-ir`,
   instrumentation.
-- **6c-2**: generics and comptime (the checker calls the interpreter).
+- **6c-2** (done): generics and compile-time execution (the checker calls the
+  interpreter through module `ct`).
 - **6d**: lowering complete, C backend (`w1 build`), instrumentation.
 - **6e**: bootstrap: w1 built by stage0 (stage1) builds itself (stage2),
   which builds itself again (stage3); stage2 == stage3; commit the
@@ -144,15 +146,17 @@ as `name :: import "name"`.
 
 ### The checker (milestone 6b)
 
-`src/check/` is one module in six files (float literal rounding moved to
-`flt` in 6c-1): `check.w` (driver, symbols,
+`src/check/` is one module in eight files (float literal rounding moved to
+`flt` in 6c-1; `generic.w` and `ctexec.w` came with 6c-2): `check.w` (driver, symbols,
 declarations, units, resolution, cycles, scopes), `value.w` (constant
 values and exact integer/float arithmetic with traps), `texpr.w` (type
 expressions, signatures, struct/enum/union/distinct definitions and
 layout checks), `expr.w` (operands, untyped constants, conversions,
 operators, selectors, indexing), `call.w` (calls, builtins, composite
 literals, casts, format strings, constant-argument requires), `stmt.w`
-(function bodies, statements, contracts, switch).
+(function bodies, statements, contracts, switch), `generic.w`
+(inference, instantiation, type functions, instantiation names),
+`ctexec.w` (what is executed, the evaluation loop, E09xx).
 
 - **Symbols** (`Sym`) are one array for module-scope declarations,
   imports, locals, parameters and universe names; `Func` holds per-function
@@ -170,9 +174,12 @@ literals, casts, format strings, constant-argument requires), `stmt.w`
   declaration in module and file order (demand-driven: `resolve` with states
   0/1/2; a cycle gives E0309 at the first declaration of the cycle in
   (path, position) order, from the `resolving` stack) → function bodies
-  (job queue, so bodies see complete types) → test bodies → purity
-  fixpoint (E0602) → constant-argument requires (E0608) → `main` (E0002/E0003)
-  → pending X diagnostics.
+  (job queue, so bodies see complete types; instantiation bodies are
+  queued as they are created) → test bodies → purity fixpoint (E0602) →
+  constant-argument requires (E0608) → `main` (E0002/E0003); the job queue
+  is drained again after each phase that can instantiate. At the end the
+  annotations of the generics' own node ranges are cleared (only
+  instantiations have annotations there).
 - **Types** are `u32` ids into `types.Table`; structural types are
   hash-consed, so type identity is id equality. `T_ERR` and `T_UNKNOWN` are
   absorbing. Layout is computed on demand with a status (ok, cycle,
@@ -181,35 +188,13 @@ literals, casts, format strings, constant-argument requires), `stmt.w`
   holds integers as 64-bit patterns normalised to their type, f64 floats,
   strings, types, functions, errors, optionals, aggregates and unions.
   Untyped expressions are folded in the target type with traps →
-  E0441–E0444. `V_DEFER` (id 1) marks a value that needs compile-time
-  execution.
+  E0441–E0444. `V_DEFER` (id 1) marks a value that is unknown after an
+  error elsewhere (absorbing).
 - **Purity**: each function records call edges and whether it is locally
   impure; a fixpoint marks impure functions; `PureReq` records where a
   pure context (contract, assert, pure function) called something, checked
   after the fixpoint (E0602). Function values (E0603) and panic (E0604) are
   immediate.
-
-### Notes for 6c (from 6b)
-
-- **Generics.** A generic function's `Func.ty` is `generic_sig`: its
-  signature with every type that mentions a generic name replaced by
-  `T_UNKNOWN`; its body is not checked. Calls go through `generic_call1`
-  (checks the `$` arguments are compile-time, E0486) and then report X0800.
-  Type functions return `type_opnd(T_UNKNOWN)`. Instantiation belongs where
-  `generic_call1` now reports X0800: bind the generic names, intern the
-  instance by (function, argument types/values), and queue its body as a job
-  with the bindings in scope.
-- **Comptime.** `ct_value` returns `V_DEFER` (and X0900) when an expression
-  needs execution (`needs_ct`: a non-builtin call or `#run`). `c.ct_ctx` > 0
-  inside constant initialisers and `#run` (used for E0904/E0905). Array
-  lengths and enum values already go through `ct_value`, so plugging the
-  interpreter in there makes them work.
-- **const_calls**: a requires clause that calls a function with
-  comptime-known arguments gets X0900 (`fn.requires.const_calls`, e.g. every
-  `fmt.print` with a literal format); with the interpreter it is evaluated.
-- X diagnostics are pending per unit (`Unit.xcode/xoff`) and flushed at the
-  end only for units without a real error; remove them as features land,
-  then regenerate the scope with `tests/gen_scope.sh build/w1`.
 
 ### IR, lowering and interpreter (milestone 6c-1)
 
@@ -249,9 +234,11 @@ are typed without X0800).
   are taken at entry.
 - Error ids and type ids are numbered at `lower.init` (`err.id`,
   `generic.any.ids`, G26). Display names follow `fn.name.display`.
-- A construct the lowering cannot handle yet (a non-raw generic call, a
-  value that needs compile-time execution) turns the whole function into one
-  `trap` with site kind `unsupported` (G29).
+- A construct the lowering cannot handle turns the whole function into one
+  `trap` with site kind `unsupported` (G29). Since 6c-2 no valid program
+  reaches it (no function of any run/trap/test/instr conformance program
+  has one in `w1 dump-ir --all`); it remains as an internal-error guard,
+  and in the compile-time module it makes an evaluation fail.
 - Cleanup: jump threading, `br` with equal targets, unreachable blocks,
   merging a block into its only predecessor, renumbering.
 
@@ -285,30 +272,88 @@ are typed without X0800).
   uses a second System with captured stdout/stderr and a leak-checking
   allocator (allocation site: the innermost non-std frame's current call).
 
-### Notes for 6c-2
+### Generics and compile-time execution (milestone 6c-2)
 
-- **Entry point for comptime:** `interp.init(a, &m, prog, names, sys,
-  to_any(&lowerer), lower.lower_cb)` then `interp.call_func(&it, f, args)`
-  with the argument bytes (each parameter's register bytes, rounded to 8)
-  returns `.ok` (result bytes in `interp.result(&it)`), `.trap` (report in
-  `interp.trap_report(&it)`) or `.unsupported`. Set `it.steps` ≥ 0 for a
-  budget (decremented per jump/branch/call; `.step_limit` when exhausted).
-  To evaluate an expression, lower it as a thunk function (`IRF_THUNK` is
-  reserved) and call it; results that are references point into interpreter
-  segments and must be converted to checker values (`check.Val`) by reading
-  segment memory (`interp.view`, `get_u64`).
-- The interpreter never imports `check` or `lower` (lowering is a callback
-  `fn(ctx: any, f: u32) -> bool`), so `check` can import `interp` without a
-  module cycle once lowering of thunks is driven from `ct`.
-- `--instrument` must be ignored at compile time (`instr.ct`): keep
-  `it.instrument` false in the comptime interpreter.
-- Lowering of generic instances: `lower.func_of` creates IR functions per
-  checker function; an instance should get its own checker `Func` (or a
-  key) and annotations for its body, then `call` instructions to it are
-  ordinary.
-- Type ids are numbered once at `lower.init` from the annotations; with
-  instantiation, the types reaching `to_any` etc. inside instances must be
-  added before numbering.
+**Instantiation** (`check/generic.w`). A generic's `Func` keeps its
+`fn_expr` node range `lo ..= node` (the parser records the first node of
+the literal in the `fn_expr` record). A call infers the bindings (§12.2:
+parameters left to right; `$` parameters from their arguments, other
+parameters by matching the argument's type against the pattern — `$T`,
+`*P ?P []P [N]P [$N]P`, `F(P…)` of a type function through the
+type → instantiation map `type_inst`, anything without unbound names by
+identity), looks the bindings up in the generic's instantiation list
+(compile-time values compared by value, types by identity,
+`generic.inst.cache`) and otherwise creates an `Inst` with its own `Func`
+(`F_INST`): the signature and the compile-time `requires` clauses are
+evaluated in the *generic context* (the generic's file and module, its
+bound names as constants, nothing of the caller; `$T` in a parameter type
+names the binding), then the body is queued as a job and checked with the
+bindings in scope. `Func.ty` is the full signature, `Func.rty` the runtime
+one (without `$` parameters, which become constants in the body). The call
+node's callee gets the instance's function value, so lowering emits an
+ordinary call.
+
+Each `Inst` owns `ty`/`sym`/`val` annotation arrays for the generic's node
+range; `inst_enter`/`inst_leave` swap them with the file's annotation
+arrays (an involution, so nesting is LIFO-safe; `Inst.on` prevents a
+second swap), and checking or lowering an instance — or a function nested
+in one (`Func.ictx`) — works on the file's arrays as for any function.
+Inference while an instance of the same generic is swapped in uses a
+per-generic scratch set. Display names are the generic's name plus the
+arguments (`main.id(string).helper`, G30); a nominal type made by a type
+function instantiation is renamed to the instantiation's canonical name.
+Errors in an instance body get the instantiation chain in human output
+(`in main.b(i64), instantiated at a.w:1:30`). Local generics record the
+enclosing block's names; any reference to one of them from inside the
+generic is E0811.
+
+**Compile-time execution** (`check/ctexec.w`, `src/ct/`). `check` cannot
+import `lower`, so it calls `Options.ct: ?CtHooks` with a `CtQuery` (an
+expression node of the current file and its type, or a function with
+constant arguments). Module `ct` creates, on the first query, a
+compile-time `ir.Module`, a lowerer in compile-time mode (`lower.init_ct`:
+audits on, no instrumentation, a type's id is its type index, `type_id`
+lowers to a trap of site kind `ct_type_id`, error ids numbered
+syntactically up front with a reverse table) and an interpreter with
+`it.ct` (reports with the compile-time call stack). A query lowers a thunk
+(`lower.thunk` / `lower.call_thunk`), runs it with the step budget and
+converts the result bytes into a checker value by the type's target layout
+(strings copied out of interpreter memory, function values mapped back to
+checker functions, references → E0906). A call of a function whose body
+is not checked yet stops the run with status `need`: the checker checks
+that body (if it is being checked — `F_BUSY` — that is E0907) and runs the
+query again. A symbol cycle reached while an evaluation is active is E0907
+at the evaluation (`ct_cycle`, from the evaluation frames). Constant
+requires clauses with calls (`fn.requires.const_calls`) use a budget of
+10⁵ steps and fail silently (`fn.requires.const_limit`); their results are
+cached. The compile-time module lives only while checking; the program is
+lowered afresh afterwards and sees only the checker's values.
+
+### Notes for 6d
+
+- **Lowering completeness.** No function of a valid conformance program
+  lowers to an `unsupported` trap any more; remaining gaps are outside the
+  lowering: `#foreign` calls run only through the interpreter's host table
+  (anything else traps `unsupported` at the call).
+- **Which functions to emit.** Every checker function with `F_DONE`,
+  except generics (`F_GENERIC`: they have no IR, only their instances do),
+  `#foreign` declarations, and compile-time-only functions
+  (`check.ct_only`: type functions and functions with a `type` parameter or
+  result) — see `driver.w`'s dump loop. Instances are ordinary `Func`s
+  (`F_INST`) with `Func.rty` as their runtime signature; the IR call
+  instructions to them are ordinary `call`s. `lower.lower` swaps the
+  instance annotations itself, so any driver can call it.
+- **Names.** IR function names of instances contain `(`, `)`, `,`, spaces
+  and quoted strings (`main.P(i64, 3, "q")`); the C backend must mangle
+  them (and keep the display name for traps and profiles).
+- **Compile-time code** never reaches the program module: thunks
+  (`IRF_THUNK`) exist only in the compile-time module, and compile-time
+  values are materialised from `check.Val` (`lower.val_reg`, blobs with
+  string/function relocations) like any constant. Type ids are numbered at
+  `lower.init` from the files' annotations plus every instantiation's
+  annotation set (`number_types`).
+- `type` values never reach runtime IR (E0485 in the checker); the
+  compile-time lowerer materialises them as `u32` type indices.
 
 ## Testing
 
@@ -319,23 +364,15 @@ are typed without X0800).
 - **Conformance subset**: `make conformance` runs `tests/conformance/run.sh`
   with build/w1 on the tests of [conformance-scope.txt](conformance-scope.txt)
   (known failures: [conformance-known-failures.txt](conformance-known-failures.txt),
-  empty): 774 tests — every `check` test, every compile-error test of `w
-  check`/`w run`/`w test`, and every run, trap, test and instr test — except
-  those for which `w1 check` reports X0800/X0900.
+  empty): 967 tests — every `check` test, every compile-error test of `w
+  check`/`w run`/`w test`, and every run, trap, test and instr test.
   [conformance-out-of-scope.txt](conformance-out-of-scope.txt) lists the
-  other 199 with the reason: 143 comptime (X0900, mostly `fmt.print` with a
-  literal format, whose `requires` is a constant-argument call, G20), 50
-  generics (X0800: std/mem, std/list, std/map … calls and generic tests),
-  6 need `w1 build` (kind c-run). Regenerate both with
-  `tests/gen_scope.sh build/w1` and review the diff.
-- **past-x** (informational): `make past-x` runs the 193 out-of-scope
-  run/trap/test/instr tests with `W1_RUN_PAST_X=1`, which lets w1 run a
-  program whose only diagnostics are X0800/X0900; 125 pass (the others reach
-  a generic call or a comptime value and trap `unsupported`).
+  other 6 with the reason: they need `w1 build` (kind c-run, milestone 6d).
+  Regenerate both with `tests/gen_scope.sh build/w1` and review the diff.
 - **check-valid**: `tests/check_valid.sh` runs `w1 check` on every valid
-  program of the suite w1 cannot run yet (kinds run, trap, test, instr,
-  c-run; 247 programs): no E diagnostics allowed (173 get only X ones).
-- **check-self**: `w1 check --partial` on `src/` and on `tests/std_all`
+  program of the suite that is run rather than checked (kinds run, trap,
+  test, instr, c-run; 247 programs): no diagnostic at all is allowed.
+- **check-self**: `w1 check` on `src/` and on `tests/std_all`
   (a program importing every std module, checked with `--lib`).
 - **parse-all**: `make parse-all` lexes and parses every `.w` file of the
   suite (1034 files) and checks the lexical/syntax diagnostics are exactly
@@ -345,6 +382,16 @@ are typed without X0800).
   formatting); conformance covers the checker, lowering and interpreter.
 
 ## Performance
+
+### Milestone 6c-2
+
+`make bench` before and after generics and compile-time execution
+(Raspberry Pi 5, best of 3 process times): `w1 check` of the 0.98M-line
+check benchmark 2.81 s → 2.83 s (check phase 1.95 s → 1.96 s: declarations
+0.43 s, bodies 1.39 s; within noise), lex+parse 0.88 s → 0.87 s, and the
+interpreter 75 → 78 M instr/s (fib.w) and 118 → 119 M instr/s (loop.w).
+Programs without compile-time evaluations never create the compile-time
+module (it is created on the first query).
 
 ### Interpreter (milestone 6c-1)
 
@@ -374,7 +421,7 @@ Raspberry Pi 5, `make bench`, best of 3 process times:
 | check, 0.98M lines of `stage0/bench/gen_check.sh` (27.1 MB, + std) | 2.55 s | 0.81 s | 3.1× |
 | of which load (read+lex+parse) | 0.88 s | 0.32 s | 2.7× |
 | of which check | 1.66 s (declarations 0.37, bodies 1.17, rest 0.05) | 0.49 s | 3.4× |
-| `w1 check --partial src` (11.8k lines) | 0.036 s | 0.016 s | |
+| `w1 check src` (11.8k lines, 6b) | 0.036 s | 0.016 s | |
 
 Check throughput is about 590 klines/s (lex+parse ≈ 1.1 Mlines/s). gprof
 shows no single hot spot: the biggest items are the generated C's own

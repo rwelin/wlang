@@ -47,6 +47,7 @@ pub dump_ir :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Opti
         f := c.fns.items[fi]
         if !o.all && f.module != 0 { continue }
         if f.flags & (check.F_GENERIC | check.F_FOREIGN) != 0 || f.flags & check.F_DONE == 0 { continue }
+        if check.ct_only(c, fi) { continue }     // compile-time only (type functions)
         g := lower.func_of(&lw, fi)
         _ = lower.lower(&lw, g)
         b := str.builder(&ma)

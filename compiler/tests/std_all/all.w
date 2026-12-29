@@ -1,4 +1,4 @@
-// Imports every std module, so that `w1 check --lib --partial` checks all of std
+// Imports every std module, so that `w1 check --lib` checks all of std
 // (make check-self).
 c_ :: import "std/c"
 core_ :: import "std/core"

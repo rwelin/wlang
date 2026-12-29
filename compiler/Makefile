@@ -12,12 +12,10 @@
 #   make check-asan   stage0's sanitizer build checks the compiler sources
 #                     (guards the workaround for stage0-bugs/001)
 #   make check-valid  w1 check accepts every valid program of the suite (run,
-#                     trap, test, instr tests; X diagnostics allowed)
-#   make check-self   w1 check --partial accepts the compiler sources and all of std
+#                     trap, test, instr tests) without any diagnostic
+#   make check-self   w1 check accepts the compiler sources and all of std
 #   make bench        lex+parse and check throughput of w1 and stage0, and the
 #                     interpreter's (w1 run --stats on tests/bench/*.w)
-#   make past-x       informational: run out-of-scope tests past their X
-#                     diagnostics (tests/past_x.sh)
 #
 # Variables: CC (default gcc), CFLAGS (default -O2), W0 (the stage0 driver).
 

@@ -389,7 +389,7 @@ explicit_trap :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
     kind := ir.site_name(s.kind)
     if s.kind == .audit_ { kind = "assert" }
     if s.kind == .unsupported {
-        ap(v, it.a, "this function uses a construct that w1 cannot lower yet")
+        ap(v, it.a, "w1 could not lower this function (a w1 bug)")
         return raise(it, x.e, kind)
     }
     if !s.has_fmt {

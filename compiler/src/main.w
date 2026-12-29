@@ -39,7 +39,6 @@ Options :: struct {
     format: diag.Format
     lib:    bool
     stats:  bool
-    partial: bool       // accepted for compatibility (no effect since milestone 6c-2)
     release: bool
     audit_mode: int     // 0: the mode's default, 1: on, 2: off
     std:    string      // --std DIR
@@ -117,8 +116,6 @@ main :: fn(sys: *System) -> int {
             o.lib = true
         } else if name == "--stats" {
             o.stats = true
-        } else if name == "--partial" {
-            o.partial = true
         } else if name == "--std" {
             o.std = value
         } else if name == "--audit" && value != "on" && value != "off" ||
@@ -220,9 +217,10 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
     if do_check && diag.count(&ds) == 0 && !syntactic_laters(&prog, &ds, a, &ma) {
         tc := time.monotonic_ns(sys.clock)
         cte := ct.init(a, sys)
-        c := check.check(&prog, &names, &ds, check.Options.{ lib = o.lib, partial = o.partial,
+        c := check.check(&prog, &names, &ds, check.Options.{ lib = o.lib,
             audits = o.audit_mode == 1 || o.audit_mode == 0 && !o.release, clock = sys.clock,
             ct = ct.hooks(&cte), ct_steps = o.ct_steps }, a, &ma)
+        n_evals := cte.evals
         ct.release(&cte)
         t_check = time.monotonic_ns(sys.clock) - tc
         n_units = c.n_units
@@ -230,6 +228,11 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
         if o.stats {
             _ = fmt.print(sys.stdout, "check: declarations % ms, bodies % ms, purity/contracts/main % ms\n",
                 c.times.decls / 1000000, c.times.bodies / 1000000, c.times.rest / 1000000)
+            n_inst := 0
+            for i in 1..c.insts.n {
+                if c.insts.items[i].fn_ >= 0 { n_inst += 1 }
+            }
+            _ = fmt.print(sys.stdout, "check: % instantiations, % compile-time evaluations\n", n_inst, n_evals)
         }
         if diag.count(&ds) == 0 && o.cmd != "check" {
             status := backend(sys, o, &prog, &c)

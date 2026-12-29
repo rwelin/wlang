@@ -125,7 +125,7 @@ ct_run :: fn(c: *Checker, q: *CtQuery, at: u32, clause: bool) -> (u32, bool) {
             if c.fns.items[f].flags & F_DONE == 0 { return 0, false }
             continue
         case .trap:
-            if !clause { err(c, 901, at, ct_msg(c, "a trap during compile-time execution:\n", q.report)) }
+            if !clause { err(c, 901, at, ct_msg(c, "compile-time trap: ", q.report)) }
         case .steps:
             if !clause { err(c, 902, at, ct_msg(c, "the compile-time step limit was exceeded (--ct-steps):\n", q.report)) }
         case .type_id:
@@ -150,6 +150,7 @@ ct_msg :: fn(c: *Checker, prefix: string, report: []u8) -> string {
     b := str.builder(c.ma)
     _ = str.append(&b, prefix)
     s := report
+    if len(s) >= 6 && s[0] == 't' && s[1] == 'r' && s[2] == 'a' && s[3] == 'p' && s[4] == ':' && s[5] == ' ' { s = s[6..] }
     if len(s) > 0 && s[len(s) - 1] == '\n' { s = s[..len(s) - 1] }
     rs, e := str.from_bytes(c.ma, s)
     if e == ok { _ = str.append(&b, rs) }

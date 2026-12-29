@@ -268,12 +268,12 @@ checked before the arguments (it is the call's own error).
 
 **Resolution:** **RESOLVED** (`expr.call.order`): a call is checked as callee, then its own argument-independent conditions (E0459/E0464, E0603, E0904, E0701), then the arguments, then E0461 (for generic calls the arguments come first, during inference). Tests `13-comptime/call_order_foreign_args`, `09-functions/call_order_unsafe_args`, `call_order_pure_value`. w1 changed (E0701 and E0603 were after the arguments).
 
-### G25 — temporary diagnostics for unimplemented features (w1 only)
-Not a spec gap. w1 6b reports X0800 (needs generic instantiation) and X0900
+### G25 — temporary diagnostics for unimplemented features (w1 only, REMOVED)
+Not a spec gap. w1 6b reported X0800 (needs generic instantiation) and X0900
 (needs compile-time execution) at the first such construct of a unit that
-has no real error. They are never reported in std, and `--partial` turns
-them off. They cover the parts the checker cannot yet decide; they go away
-in 6c.
+had no real error; `--partial` turned them off. **Removed in milestone
+6c-2**, which implements both: there are no X codes, no `--partial` and no
+`W1_RUN_PAST_X` any more.
 
 ## Milestone 6c-1 (IR, lowering, interpreter, `w run`, `w test`)
 
@@ -313,3 +313,67 @@ whose body w1 cannot lower yet (generic calls, comptime-dependent values):
 the function becomes one `trap` instruction, so the trap fires only if it
 is called. **Assumption:** these kinds are outside spec §17.1 like the
 ir.md ones; conforming programs never see them once 6c-2 is done.
+**6c-2:** done — no function of a valid conformance program lowers to the
+`unsupported` trap; `unsupported` remains for a `#foreign` function outside
+the interpreter's host table (called at run time) and as an internal-error
+guard.
+
+## Milestone 6c-2 (generics, compile-time execution)
+
+### G30 — canonical form of compile-time arguments other than types, integers, bool, strings and enums
+`type.name.canonical` (and through it `fn.name.display`) formats the
+arguments of an instantiation "types by canonical name, integers in
+decimal, `bool` as `true`/`false`, strings as a double-quoted literal, enum
+values as `Type.member`", but a `$` parameter may also have a float, rune,
+`Error`, function, optional, union, array or struct type
+(`generic.param.ct_type`: anything materialisable). The escapes of the
+quoted string are not given either. **Assumption:** floats in the shortest
+round-trip form of `trap.format.float` (`1.5`), runes as a quoted
+character literal (`'x'`), errors as the error's qualified name
+(`main.Oops`), functions by display name, `none`, optionals by their
+payload, unions as `Type.variant(payload)`, arrays and structs as
+`Type.{a, b}`; in strings `"`, `\`, newline and tab are escaped (`\"`,
+`\\`, `\n`, `\t`). (stage0 writes runes as `U+0078`.)
+
+### G31 — what `limit.ct.steps` counts
+`limit.ct.steps` counts "IR instructions executed by one compile-time
+evaluation". w1's interpreter (6c-1) charges its budget per control
+transfer (jump, branch, call), not per instruction, to keep the check out
+of the straight-line paths. **Assumption:** the limit only has to bound
+non-terminating evaluations, and every non-terminating evaluation makes
+unboundedly many control transfers; `--ct-steps=N` therefore bounds the
+number of jumps, branches and calls (at most N; the default 10⁹ is ≥ 10⁹
+instructions as required). Tests use limits far from the boundary
+(`13-comptime/ct_trap`).
+
+### G32 — the canonical name of a type-function result that the instantiation did not create
+`type.name.canonical` names "the result of a type-function instantiation"
+after the instantiation. A type function may also return a structural type
+(`fn($T: type) -> type { return [2]T }`) or a nominal type that existed
+before (`return int`, or a module-scope struct). **Assumption:** only a
+nominal type (struct, enum, union, distinct) created while the
+instantiation's body was checked is renamed; any other result keeps its
+own canonical name (`[2]i64`, `i64`). The type → instantiation map used to
+match `F(P…)` patterns (`generic.infer.order`) is built from the renamed
+types only, so a parameter pattern `F($T)` matches only arguments whose
+type was created by `F`.
+
+### G33 — E0903 (`limit.ct.heap`) is not reachable in v0
+`limit.ct.heap` bounds "memory allocated by one compile-time evaluation"
+(E0903), but in v0 compile-time code can only allocate through an
+allocator it is passed, and the only source of an allocator is a `System`
+— which compile-time code reaches only through `#system` ([later]).
+**Assumption:** w1 has no compile-time heap and never reports E0903 (also
+listed in `tests/conformance/untestable.txt`); a user allocator over static
+memory is ordinary code under the step limit.
+
+### G34 — the unit and location of E0907 for a symbol cycle through an evaluation
+`ct.cycle` places E0907 at the evaluated expression when the evaluation
+"needs a function whose checking depends on the result of that
+evaluation". Two shapes reach it: the evaluation calls a function whose
+body is being checked (on-demand checking finds it busy), or checking
+the needed function's body needs a constant whose initialiser is the
+evaluation itself (a declaration cycle through the evaluation). **Assumption:** both are
+E0907 at the first token of the evaluated expression, in the unit of the
+evaluation, and the declarations of the cycle get no E0309; the needed
+function's own unit reports nothing more (`13-comptime/ct_cycle`).

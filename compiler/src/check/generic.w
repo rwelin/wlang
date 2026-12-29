@@ -621,7 +621,8 @@ instantiate :: fn(c: *Checker, fi: int, g: *GenCtx, n: u32) -> u32 {
         vec.push(&c.iargs, c.a, g.vals.items[k])
     }
     vec.push(&c.insts, c.a, Inst.{ gen = fi, fn_ = nf, args = args, nargs = g.names.n, state = IS_SIG, depth = depth,
-        lo = gf.lo, hi = gf.node, next = gf.insts, file = gf.file })
+        lo = gf.lo, hi = gf.node, next = gf.insts, file = gf.file, site_file = c.file, site_tok = first_tok(c, n),
+        parent = c.cur_inst })
     ii = cast(u32, c.insts.n - 1)
     new_ann_set(c, ii)
     c.fns.items[fi].insts = ii
@@ -943,4 +944,50 @@ write_ct_val :: fn(c: *Checker, v: u32, b: *str.Builder) {
     else:
         _ = str.append(b, "?")
     }
+}
+
+// generic.body.per_inst: msg followed by the instantiation chain of the
+// current context, "in NAME, instantiated at FILE:LINE:COL" per level.
+inst_chain :: fn(c: *Checker, msg: string) -> string {
+    b := str.builder(c.ma)
+    _ = str.append(&b, msg)
+    ii := c.cur_inst
+    k := 0
+    while ii > 0 && k < 10 {
+        inn := c.insts.items[ii]
+        if inn.fn_ < 0 { break }
+        _ = str.append(&b, "\n  in ")
+        _ = str.append(&b, fn_display(c, inn.fn_))
+        _ = str.append(&b, ", instantiated at ")
+        fl := &c.prog.files.items[inn.site_file]
+        _ = str.append(&b, fl.src.display)
+        line, col := source_line_col(c, inn.site_file, cast(int, fl.lexed.toks.items[inn.site_tok].pos))
+        _ = str.append(&b, ":")
+        _ = str.append_int(&b, cast(i64, line))
+        _ = str.append(&b, ":")
+        _ = str.append_int(&b, cast(i64, col))
+        ii = inn.parent
+        k += 1
+    }
+    if ii > 0 { _ = str.append(&b, "\n  ...") }
+    return str.finish(&b)
+}
+
+// Is checker function fi usable only at compile time (spec ct.materialise.refs:
+// `type` values exist only at compile time): a type function, or a
+// function with a `type` parameter or result?  Such functions are lowered
+// only into the compile-time module.
+pub ct_only :: fn(c: *Checker, fi: int) -> bool {
+    f := c.fns.items[fi]
+    if f.flags & F_TYPEFN != 0 { return true }
+    t := f.ty
+    if f.flags & F_INST != 0 { t = f.rty }
+    if t == 0 || types.is_absorbing(&c.tt, t) || types.kind(&c.tt, t) != .func { return false }
+    for i in 0..types.nparams(&c.tt, t) {
+        if types.param(&c.tt, t, i) == T_TYPE { return true }
+    }
+    for i in 0..types.nresults(&c.tt, t) {
+        if types.result(&c.tt, t, i) == T_TYPE { return true }
+    }
+    return false
 }

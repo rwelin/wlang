@@ -42,12 +42,7 @@ val_reg :: fn(l: *Lowerer, v: u32, t: u32) -> u32 {
         if bkind(l, t) != .string { return blob_val(l, v, t) }
         return kstr(l, l.c.vbytes.items[cast(int, x.a)..cast(int, x.a + x.b)])
     case .fn_:
-        fi := cast(int, x.bits)
-        if l.c.fns.items[fi].flags & check.F_FOREIGN != 0 {
-            unsupported(l, 0)
-            return dummy(l)
-        }
-        return kfunc(l, t, func_of(l, fi))
+        return kfunc(l, t, func_of(l, cast(int, x.bits)))
     case .opt_none:
         return kzero(l, t)
     case .opt_some, .agg, .union_:
