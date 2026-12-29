@@ -12,6 +12,7 @@ ir     :: import "ir"
 lower  :: import "lower"
 interp :: import "interp"
 fs     :: import "std/fs"
+time   :: import "std/time"
 
 
 pub Options :: struct {
@@ -21,6 +22,7 @@ pub Options :: struct {
     pub summary_out: string
     pub args:        []string
     pub all:         bool
+    pub stats:       bool       // w run --stats: interpreter throughput on stderr
 }
 
 sources :: fn(prog: *load.Program, a: *Allocator) -> []source.Source {
@@ -74,10 +76,31 @@ pub run :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options)
     lower.core_errors(&lw, &it.errs)
     it.instrument = o.instrument
     if o.instrument { interp.rec_start(&it) }
+    t0 := time.monotonic_ns(sys.clock)
     status, ok := interp.run_main(&it, mf, o.args, lw.main_site)
+    t1 := time.monotonic_ns(sys.clock)
     if !ok { _ = io.write(sys.stderr, interp.trap_report(&it)) }
     outputs(sys, &it, o)
+    if o.stats { run_stats(sys, it.icount, t1 - t0) }
     return status
+}
+
+run_stats :: fn(sys: *System, n: u64, ns: i64) {
+    a := sys.alloc
+    b: vec.Vec(u8)
+    defer vec.free(&b, a)
+    interp.ap(&b, a, "interp: ")
+    interp.apu(&b, a, n)
+    interp.ap(&b, a, " instructions in ")
+    interp.api(&b, a, ns / 1000000)
+    interp.ap(&b, a, " ms")
+    if ns > 0 {
+        interp.ap(&b, a, ", ")
+        interp.apu(&b, a, n * 1000 / cast(u64, ns))
+        interp.ap(&b, a, " M instructions/s")
+    }
+    interp.ap(&b, a, "\n")
+    _ = io.write(sys.stderr, vec.view(&b))
 }
 
 // Instrumentation output (instr.out.when): after main returns, after a

@@ -249,7 +249,7 @@ past_x :: fn(sys: *System, ds: *diag.Diags) -> bool {
 backend :: fn(sys: *System, o: *Options, prog: *load.Program, c: *check.Checker) -> int {
     audits := o.audit_mode == 1 || o.audit_mode == 0 && !o.release
     dopt := driver.Options.{ audits = audits, instrument = o.instrument, trace_out = o.trace_out,
-        summary_out = o.summary_out, args = o.args, all = o.all }
+        summary_out = o.summary_out, args = o.args, all = o.all, stats = o.stats }
     if o.cmd == "dump-ir" { return driver.dump_ir(sys, prog, c, &dopt) }
     if o.cmd == "run" { return driver.run(sys, prog, c, &dopt) }
     return driver.run_tests(sys, prog, c, &dopt)

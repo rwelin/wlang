@@ -2,7 +2,7 @@
 #
 #   make              build/w1 (stage0 C target, then gcc -O2)
 #   make test         the W test blocks of the compiler modules (stage0 `w test`,
-#                     interpreted), the conformance subset of milestone 6b,
+#                     interpreted), the conformance subset of milestone 6c-1,
 #                     parse-all, check-valid and check-self
 #   make unit         only the W test blocks
 #   make conformance  only the conformance subset (tests/conformance/run.sh with
@@ -14,7 +14,10 @@
 #   make check-valid  w1 check accepts every valid program of the suite (run,
 #                     trap, test, instr tests; X diagnostics allowed)
 #   make check-self   w1 check --partial accepts the compiler sources and all of std
-#   make bench        lex+parse and check throughput of w1 and stage0
+#   make bench        lex+parse and check throughput of w1 and stage0, and the
+#                     interpreter's (w1 run --stats on tests/bench/*.w)
+#   make past-x       informational: run out-of-scope tests past their X
+#                     diagnostics (tests/past_x.sh)
 #
 # Variables: CC (default gcc), CFLAGS (default -O2), W0 (the stage0 driver).
 
@@ -63,8 +66,12 @@ check-asan:
 
 bench: build/w1
 	sh tests/bench.sh build/w1 $(W0)
+	sh tests/interp_bench.sh build/w1 $(W0)
+
+past-x: build/w1
+	sh tests/past_x.sh build/w1
 
 clean:
 	rm -rf build
 
-.PHONY: all test unit conformance parse-all check-valid check-self check-asan bench clean
+.PHONY: all test unit conformance parse-all check-valid check-self check-asan bench past-x clean

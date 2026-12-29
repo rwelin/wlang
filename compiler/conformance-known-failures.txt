@@ -1,0 +1,2 @@
+# In-scope conformance tests that w1 is known to fail, one per line with
+# the reason (tests/conformance/run.sh XFAIL format). Milestone 6c-1: none.

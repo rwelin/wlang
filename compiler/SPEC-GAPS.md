@@ -274,3 +274,42 @@ Not a spec gap. w1 6b reports X0800 (needs generic instantiation) and X0900
 has no real error. They are never reported in std, and `--partial` turns
 them off. They cover the parts the checker cannot yet decide; they go away
 in 6c.
+
+## Milestone 6c-1 (IR, lowering, interpreter, `w run`, `w test`)
+
+### G26 — type ids of types that only reach `from_any` / `any_is`
+`generic.any.ids` numbers "all types that reach `type_id`/`to_any`/`..any`/type
+switches". A type used only as `from_any(T, a)` or `any_is(a, T)` is not in
+that list, yet the check compares against `type_id(T)`, and the `any type`
+trap message names it (`any holds string, not i64`, test
+`17-traps/any_type`). **Assumption:** the types of `from_any` and `any_is`
+also get ids (they are in the sorted set), so adding such a use can shift
+the ids of other types. Alternative: give them no id and let the check fail
+by construction, naming the type from the instruction instead.
+
+### G27 — the representation of `f32` constants in the IR
+ir.md §4.1 says `const` holds "consts[a] (scalar types)" and `blob` holds
+"the blob's bytes", but not how an `f32` constant is stored. The checker's
+values hold floats as f64. **Assumption:** constants and blobs use the
+target representation: an `f32` constant is its 32-bit pattern (in the low
+half of the `u64` constant), an `f64` its 64-bit pattern; the dump prints
+the pattern in hex.
+
+### G28 — the frame header pool of ir.md §7.1 is smaller than the call limit
+ir.md §7.1 gives the frame region a 1 MiB header pool (65 536 headers) with
+"`slot[depth]` → header", but frames may nest 100 000 deep (`limit.rt.calls`,
+§7.2), so a recursion of boxed frames deeper than 65 536 would hit
+`frame region` before `stack overflow`. **Assumption:** w1 uses a 2 MiB pool
+(131 072 headers: one slot per possible depth plus spares that replace
+retired headers). The difference is only in which resource trap fires,
+which is implementation-defined (`trap.msg.impl_defined`).
+
+### G29 — interpreter-only trap kinds
+ir.md §7.3 lists `invalid access`, `unsupported` and `step limit` as kinds
+only the interpreter produces. w1 also reports `internal error` (an
+`unreachable` instruction executed, or an IR instruction the interpreter
+does not know: always a w1 bug) and uses `unsupported` for a function
+whose body w1 cannot lower yet (generic calls, comptime-dependent values):
+the function becomes one `trap` instruction, so the trap fires only if it
+is called. **Assumption:** these kinds are outside spec §17.1 like the
+ir.md ones; conforming programs never see them once 6c-2 is done.

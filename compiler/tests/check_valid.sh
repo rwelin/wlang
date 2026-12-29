@@ -1,6 +1,6 @@
 #!/bin/sh
 # Checks with `w1 check` every valid program of the conformance suite that
-# milestone 6b cannot run (kinds run, trap, test, instr, c-run): w1 must not
+# is run rather than checked (kinds run, trap, test, instr, c-run): w1 must not
 # report any error (E code) for them.  Temporary X diagnostics (generics,
 # compile-time execution) are allowed; the number of such programs is
 # printed.

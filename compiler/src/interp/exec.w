@@ -65,6 +65,30 @@ frame_ptr :: unsafe fn(it: *Interp) -> rawptr {
     return raw.offset(it.vbase, it.frames.items[it.frames.n - 1].fp)
 }
 
+FSIZE :: size_of(Frame)
+
+// The segment tables of the main loop.
+Segs :: struct {
+    base: rawptr
+    size: rawptr
+    n:    u64
+}
+
+segs_of :: unsafe fn(it: *Interp) -> Segs {
+    return Segs.{ base = raw.slice_block(it.sbase.items).addr, size = raw.slice_block(it.ssize.items).addr,
+        n = cast(u64, it.sbase.n) }
+}
+
+// The host pointer of n bytes at addr (false: not accessible).
+fptr :: unsafe fn(sg: Segs, addr: u64, n: u64) -> (rawptr, bool) {
+    s := addr >> 32
+    o := addr & 0xFFFF_FFFF
+    if s >= sg.n { return sg.base, false }
+    k := bitcast(i64, s) *% 8
+    if o + n > raw.load(u64, raw.offset(sg.size, k)) { return sg.base, false }
+    return raw.offset(raw.load(rawptr, raw.offset(sg.base, k)), bitcast(i64, o)), true
+}
+
 code_ptr :: unsafe fn(it: *Interp) -> rawptr {
     return raw.slice_block(it.code.items).addr
 }
@@ -74,11 +98,21 @@ code_ptr :: unsafe fn(it: *Interp) -> rawptr {
 pub exec :: unsafe fn(it: *Interp, entry: int) -> bool {
     fp := frame_ptr(it)
     code := code_ptr(it)
+    sg := segs_of(it)
+    xlp := raw.slice_block(it.xl.items).addr
+    pfp := raw.slice_block(it.pfn.items).addr
+    npf := cast(u32, it.pfn.n)
+    vbase := it.vbase
+    frp := raw.slice_block(it.frames.items).addr     // preallocated: MAX_FRAMES + 1 frames
+    fo := it.frames.items[it.frames.n - 1].fp
+    fs := it.frames.items[it.frames.n - 1].size
     pc := entry
     budget := it.steps >= 0
+    cnt: u64 = 0       // instructions executed (added to it.icount on exit)
     while true {
-        x := raw.load(XIns, raw.offset(code, pc * XSIZE))
-        pc += 1
+        x := raw.load(XIns, raw.offset(code, pc *% XSIZE))
+        pc +%= 1
+        cnt +%= 1
         switch x.op {
         case .mov8:
             w64(fp, x.a, r64(fp, x.b))
@@ -86,11 +120,11 @@ pub exec :: unsafe fn(it: *Interp, entry: int) -> bool {
             w64(fp, x.a, cast(u64, x.b) | cast(u64, x.c) << 32)
         case .add64:
             r, ok := add_checked(bitcast(i64, r64(fp, x.b)), bitcast(i64, r64(fp, x.c)))
-            if !ok { return overflow_trap(it, x) }
+            if !ok { return fin(it, cnt, overflow_trap(it, x)) }
             w64(fp, x.a, bitcast(u64, r))
         case .sub64:
             r, ok := sub_checked(bitcast(i64, r64(fp, x.b)), bitcast(i64, r64(fp, x.c)))
-            if !ok { return overflow_trap(it, x) }
+            if !ok { return fin(it, cnt, overflow_trap(it, x)) }
             w64(fp, x.a, bitcast(u64, r))
         case .addw64:
             w64(fp, x.a, r64(fp, x.b) +% r64(fp, x.c))
@@ -111,71 +145,127 @@ pub exec :: unsafe fn(it: *Interp, entry: int) -> bool {
         case .ltu64:
             w64(fp, x.a, b2u(r64(fp, x.b) < r64(fp, x.c)))
         case .jmp:
-            if budget && !step(it, x) { return false }
+            if budget && !step(it, x) { return fin(it, cnt, false) }
             pc = cast(int, x.a)
         case .br:
-            if budget && !step(it, x) { return false }
+            if budget && !step(it, x) { return fin(it, cnt, false) }
             if r64(fp, x.a) & 0xFF != 0 { pc = cast(int, x.b) } else { pc = cast(int, x.c) }
         case .load8:
-            q := at(fp, x.b)
-            p, ok := ptr(it, raw.load(u64, q) +% cast(u64, x.c), 8)
-            if !ok { return access_trap(it, x) }
+            p, ok := fptr(sg, raw.load(u64, at(fp, x.b)) +% cast(u64, x.c), 8)
+            if !ok { return fin(it, cnt, access_trap(it, x)) }
             w64(fp, x.a, raw.load(u64, p))
         case .store8:
-            q := at(fp, x.a)
-            p, ok := ptr(it, raw.load(u64, q) +% cast(u64, x.b), 8)
-            if !ok { return access_trap(it, x) }
+            p, ok := fptr(sg, raw.load(u64, at(fp, x.a)) +% cast(u64, x.b), 8)
+            if !ok { return fin(it, cnt, access_trap(it, x)) }
             raw.store(p, r64(fp, x.c))
         case .chkgen:
-            if !check_gen(it, at(fp, x.a), x.e) { return false }
+            q := at(fp, x.a)
+            hoff := cast(u64, raw.load(u32, raw.offset(q, 12)))
+            h, ok := fptr(sg, raw.load(u64, q) -% hoff, 16)
+            if !ok || raw.load(u32, h) != raw.load(u32, raw.offset(q, 8)) {
+                if !check_gen(it, q, x.e) { return fin(it, cnt, false) }
+            }
+        case .refidx:
+            q := at(fp, x.b)
+            d := at(fp, x.a)
+            k := r64(fp, x.c) *% cast(u64, x.d)
+            raw.store(d, raw.load(u64, q) +% k)
+            raw.store(raw.offset(d, 8), raw.load(u32, raw.offset(q, 8)))
+            raw.store(raw.offset(d, 12), raw.load(u32, raw.offset(q, 12)) +% truncate(u32, k))
+        case .refoff:
+            q := at(fp, x.b)
+            d := at(fp, x.a)
+            raw.store(d, raw.load(u64, q) +% cast(u64, x.c))
+            raw.store(raw.offset(d, 8), raw.load(u32, raw.offset(q, 8)))
+            raw.store(raw.offset(d, 12), raw.load(u32, raw.offset(q, 12)) +% x.c)
         case .chkbounds:
-            if r64(fp, x.a) >= r64(fp, x.b) { return bounds_trap(it, x, fp) }
+            if r64(fp, x.a) >= r64(fp, x.b) { return fin(it, cnt, bounds_trap(it, x, fp)) }
         case .call, .calli:
-            if budget && !step(it, x) { return false }
+            if budget && !step(it, x) { return fin(it, cnt, false) }
             f: u32 = x.a
             if x.op == .calli {
                 fv := r64(fp, x.a)
-                if fv >> 32 != SEG_CODE || fv & 0xFFFF_FFFF == 0 { return poison_call(it, x, fv) }
+                if fv >> 32 != SEG_CODE || fv & 0xFFFF_FFFF == 0 { return fin(it, cnt, poison_call(it, x, fv)) }
                 if fv & HOSTBIT != 0 {
-                    if !host_call(it, truncate(u32, fv & 0x7FFF_FFFF), x, fp) { return false }
+                    if !host_call(it, truncate(u32, fv & 0x7FFF_FFFF), x, fp) { return fin(it, cnt, false) }
                     fp = frame_ptr(it)
                     code = code_ptr(it)
+                    xlp = raw.slice_block(it.xl.items).addr
+                    pfp = raw.slice_block(it.pfn.items).addr
+                    npf = cast(u32, it.pfn.n)
+                    sg = segs_of(it)
                     continue
                 }
                 f = truncate(u32, fv)
             }
-            if !enter(it, f, x, pc - 1, fp) { return false }
-            code = code_ptr(it)
-            fp = frame_ptr(it)
-            pc = it.pfn.items[cast(int, f)].entry
+            if f >= npf || raw.load(i64, raw.offset(pfp, cast(i64, f) *% 24)) < 0 {
+                if !prepare(it, f) { return fin(it, cnt, unsupported_call(it, x, f)) }
+                code = code_ptr(it)
+                xlp = raw.slice_block(it.xl.items).addr
+                pfp = raw.slice_block(it.pfn.items).addr
+                npf = cast(u32, it.pfn.n)
+                sg = segs_of(it)
+            }
+            pe := raw.offset(pfp, cast(i64, f) *% 24)
+            pent := raw.load(i64, pe)
+            psize := raw.load(i64, raw.offset(pe, 8))
+            pl := raw.load(i64, raw.offset(pe, 16))
+            nfo := fo +% fs
+            if it.frames.n >= MAX_FRAMES || nfo +% psize > VSTACK { return fin(it, cnt, resource_trap(it, x, "stack overflow")) }
+            nfp := raw.offset(vbase, nfo)
+            np := cast(i64, raw.load(u32, raw.offset(xlp, pl *% 4)))
+            al := cast(i64, x.b) +% 1
+            for i in 0..np {
+                poff := raw.load(u32, raw.offset(xlp, (pl +% 1 +% 2 *% i) *% 4))
+                psz := raw.load(u32, raw.offset(xlp, (pl +% 2 +% 2 *% i) *% 4))
+                src := raw.load(u32, raw.offset(xlp, (al +% i) *% 4))
+                if psz == 8 { w64(nfp, poff, r64(fp, src)) } else { raw.copy(at(nfp, poff), at(fp, src), cast(int, psz)) }
+            }
+            vec.push(&it.frames, it.a, Frame.{ f = f, call_pc = pc -% 1, fp = nfo, size = psize, bsp = it.bsp })
+            fp = nfp
+            fo = nfo
+            fs = psize
+            pc = pent
         case .ret:
-            n := cast(int, it.xl.items[cast(int, x.a)])
-            fr := vec.pop(&it.frames)
-            if fr.call_pc < 0 {
+            rl := cast(i64, x.a)
+            n := cast(i64, raw.load(u32, raw.offset(xlp, rl *% 4)))
+            k := it.frames.n -% 1
+            cpc := raw.load(int, raw.offset(frp, k *% FSIZE +% 8))
+            it.frames.n = k
+            if cpc < 0 {
                 it.res.n = 0
                 for i in 0..n {
-                    off := it.xl.items[cast(int, x.a) + 1 + 2 * i]
-                    sz := it.xl.items[cast(int, x.a) + 2 + 2 * i]
-                    for j in 0..cast(int, sz) { vec.push(&it.res, it.a, raw.load(u8, raw.offset(fp, cast(int, off) + j))) }
+                    off := raw.load(u32, raw.offset(xlp, (rl +% 1 +% 2 *% i) *% 4))
+                    sz := raw.load(u32, raw.offset(xlp, (rl +% 2 +% 2 *% i) *% 4))
+                    for j in 0..cast(int, sz) { vec.push(&it.res, it.a, raw.load(u8, raw.offset(fp, cast(int, off) +% j))) }
                 }
-                return true
+                return fin(it, cnt, true)
             }
-            cx := raw.load(XIns, raw.offset(code, fr.call_pc * XSIZE))
-            cfp := frame_ptr(it)
-            dl := cast(int, cx.c)
+            cx := raw.load(XIns, raw.offset(code, cpc *% XSIZE))
+            fo = raw.load(int, raw.offset(frp, (k -% 1) *% FSIZE +% 16))
+            fs = raw.load(int, raw.offset(frp, (k -% 1) *% FSIZE +% 24))
+            cfp := raw.offset(vbase, fo)
+            dl := cast(i64, cx.c) +% 1
             for i in 0..n {
-                off := it.xl.items[cast(int, x.a) + 1 + 2 * i]
-                sz := it.xl.items[cast(int, x.a) + 2 + 2 * i]
-                raw.copy(at(cfp, it.xl.items[dl + 1 + i]), at(fp, off), cast(int, sz))
+                off := raw.load(u32, raw.offset(xlp, (rl +% 1 +% 2 *% i) *% 4))
+                sz := raw.load(u32, raw.offset(xlp, (rl +% 2 +% 2 *% i) *% 4))
+                d := raw.load(u32, raw.offset(xlp, (dl +% i) *% 4))
+                if sz == 8 { w64(cfp, d, r64(fp, off)) } else { raw.copy(at(cfp, d), at(fp, off), cast(int, sz)) }
             }
             fp = cfp
-            pc = fr.call_pc + 1
+            pc = cpc +% 1
         else:
-            if !exec_rare(it, x, fp, &pc) { return false }
-            if x.op == .intrin || x.op == .callf { code = code_ptr(it) }
+            pc = exec_rare(it, x, fp, pc)
+            if pc < 0 { return fin(it, cnt, false) }
+            sg = segs_of(it)
         }
     }
-    return false
+    return fin(it, cnt, false)
+}
+
+fin :: fn(it: *Interp, n: u64, ok: bool) -> bool {
+    it.icount +%= n
+    return ok
 }
 
 // One step of the budget (compile-time evaluation): false after `step limit`.
@@ -208,7 +298,25 @@ enter :: unsafe fn(it: *Interp, f: u32, x: XIns, cpc: int, fp: rawptr) -> bool {
 }
 
 // The less frequent instructions.
-exec_rare :: unsafe fn(it: *Interp, x: XIns, fp: rawptr, pc: *int) -> bool {
+// Returns the next instruction index, or -1 after a trap.
+exec_rare :: unsafe fn(it: *Interp, x: XIns, fp: rawptr, pc: int) -> int {
+    if !rare(it, x, fp) { return -1 }
+    if x.op == .switch_ { return switch_target(it, x, fp) }
+    return pc
+}
+
+switch_target :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> int {
+    v := r64(fp, x.a)
+    l := cast(int, x.b)
+    n := cast(int, it.xl.items[l])
+    for i in 0..n {
+        c := cast(u64, it.xl.items[l + 1 + 3 * i]) | cast(u64, it.xl.items[l + 2 + 3 * i]) << 32
+        if c == v { return cast(int, it.xl.items[l + 3 + 3 * i]) }
+    }
+    return cast(int, x.c)
+}
+
+rare :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
     switch x.op {
     case .copyblob:
         raw.copy(at(fp, x.a), raw.offset(raw.slice_block(it.pool.items).addr, cast(int, x.b)), cast(int, x.c))
@@ -324,17 +432,6 @@ exec_rare :: unsafe fn(it: *Interp, x: XIns, fp: rawptr, pc: *int) -> bool {
         if !frame_retire(it, k) { return resource_trap(it, x, "frame region") }
         it.bsp = fr.bsp
     case .switch_:
-        v := r64(fp, x.a)
-        l := cast(int, x.b)
-        n := cast(int, it.xl.items[l])
-        pc.* = cast(int, x.c)
-        for i in 0..n {
-            c := cast(u64, it.xl.items[l + 1 + 3 * i]) | cast(u64, it.xl.items[l + 2 + 3 * i]) << 32
-            if c == v {
-                pc.* = cast(int, it.xl.items[l + 3 + 3 * i])
-                break
-            }
-        }
     case .unreachable:
         return internal_trap(it, x, "unreachable code was executed")
     else:

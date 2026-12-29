@@ -116,6 +116,8 @@ pub Interp :: struct {
     pub lower_fn:  fn(ctx: any, f: u32) -> bool
     // memory
     segs:   vec.Vec(Seg)
+    sbase:  vec.Vec(rawptr)     // per segment: its base (a copy for the main loop)
+    ssize:  vec.Vec(u64)        // per segment: its accessible size
     free_segs: vec.Vec(u64)     // freed heap segments that may be reused
     alloc_seq: u64
     host_top: u64               // bump pointer of the host segment
@@ -135,6 +137,7 @@ pub Interp :: struct {
     vbase:  rawptr
     frames: vec.Vec(Frame)
     pub steps: i64              // remaining step budget (< 0: unlimited)
+    pub icount: u64             // instructions executed
     res:    vec.Vec(u8)         // result bytes of the last call_func
     // traps
     pub report: vec.Vec(u8)     // the last trap report
@@ -167,6 +170,7 @@ pub init :: fn(a: *Allocator, m: *ir.Module, prog: *load.Program, names: *intern
     put_header(&it, SEG_STATIC << 32 | POISON_HDR, 0, F_STATIC | F_POISON, 64)
     put_header(&it, SEG_STATIC << 32 | STATIC_HDR, 0, F_STATIC, 0)
     it.segs.items[cast(int, SEG_STATIC)].size = DATA0
+    seg_sync(&it, SEG_STATIC)
     sync_data(&it)
     // frame region
     new_buf(&it, SEG_FRAME, cast(int, FRAME_BOX0) + 262144)
@@ -182,6 +186,7 @@ pub init :: fn(a: *Allocator, m: *ir.Module, prog: *load.Program, names: *intern
     it.host_top = 16
     // value stack
     it.vstack = vec.make(u8, a, VSTACK)
+    vec.reserve(&it.frames, a, MAX_FRAMES + 1)    // never reallocated (exec writes it directly)
     unsafe { it.vbase = raw.slice_block(it.vstack).addr }
     vec.push(&it.code, a, XIns.{ op = .unreachable })
     vec.push(&it.xl, a, 0)
@@ -194,6 +199,8 @@ pub release :: fn(it: *Interp) {
         if len(it.segs.items[i].buf) > 0 { vec.free_slice(a, it.segs.items[i].buf) }
     }
     vec.free(&it.segs, a)
+    vec.free(&it.sbase, a)
+    vec.free(&it.ssize, a)
     vec.free(&it.free_segs, a)
     vec.free_slice(a, it.slot_hdr)
     vec.free(&it.code, a)
@@ -224,6 +231,7 @@ new_buf :: fn(it: *Interp, s: u64, n: int) {
     sg.buf = nb
     unsafe { sg.base = raw.slice_block(nb).addr }
     sg.size = cast(u64, n)
+    seg_sync(it, s)
 }
 
 // Makes sure segment s has at least n accessible bytes.
@@ -237,6 +245,18 @@ grow :: fn(it: *Interp, s: u64, n: u64) {
         it.segs.items[cast(int, s)].size = size
     }
     if it.segs.items[cast(int, s)].size < n { it.segs.items[cast(int, s)].size = n }
+    seg_sync(it, s)
+}
+
+// Copies segment s's base and size into the main loop's tables.
+seg_sync :: fn(it: *Interp, s: u64) {
+    while it.sbase.n < it.segs.n {
+        vec.push(&it.sbase, it.a, it.segs.items[it.sbase.n].base)
+        vec.push(&it.ssize, it.a, 0)
+    }
+    sg := &it.segs.items[cast(int, s)]
+    it.sbase.items[cast(int, s)] = sg.base
+    it.ssize.items[cast(int, s)] = sg.size
 }
 
 // Copies static data added since the last call into the static segment.
@@ -392,6 +412,7 @@ pub heap_alloc :: fn(it: *Interp, size: i64, al: i64, owner: u32) -> (u64, u64, 
     sg.buf = vec.make(u8, it.a, total)
     unsafe { sg.base = raw.slice_block(sg.buf).addr }
     sg.size = cast(u64, total)
+    seg_sync(it, s)
     sg.kind = SK_HEAP
     sg.owner = owner
     sg.seq = it.alloc_seq
@@ -413,6 +434,7 @@ heap_free :: fn(it: *Interp, s: u64) {
     for i in 0..16 { sg.buf[i] = hdr[i] }
     unsafe { sg.base = raw.slice_block(sg.buf).addr }
     sg.size = 16
+    seg_sync(it, s)
     sg.kind = SK_FREED
     put_u32(it, s << 32, g)
     if g != GEN_RETIRED { vec.push(&it.free_segs, it.a, s) }
