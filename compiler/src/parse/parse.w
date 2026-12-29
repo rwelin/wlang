@@ -239,7 +239,7 @@ top_decl :: fn(p: *Parser) -> u32 {
     if p.k == .kw_test { return test_decl(p) }
     if p.k == .d_insert {
         t := cur(p)
-        later(p, t, "#insert")
+        later(p, t, "'#insert' is not supported")
         advance(p)
         e := expr(p, false)
         return node(p, .insert, t, e, 0, 0)
@@ -413,12 +413,12 @@ stmt :: fn(p: *Parser) -> u32 {
         b := block(p)
         return node(p, .unsafe_block, t, b, 0, 0)
     case .d_unchecked:
-        later(p, t, "#unchecked blocks")
+        later(p, t, "'#unchecked' blocks are not supported")
         advance(p)
         b := block(p)
         return node(p, .unchecked, t, b, 0, 0)
     case .d_insert:
-        later(p, t, "#insert")
+        later(p, t, "'#insert' is not supported")
         advance(p)
         e := expr(p, false)
         return node(p, .insert, t, e, 0, 0)
@@ -653,7 +653,7 @@ for_stmt :: fn(p: *Parser) -> u32 {
 //                [ WorkerClause ] Block | [ WorkerClause ] Block ) .   [later]
 parallel_stmt :: fn(p: *Parser) -> u32 {
     t := cur(p)
-    later(p, t, "parallel statements")
+    later(p, t, "'parallel' statements are not supported")
     advance(p)
     _ = expect(p, .lparen, "'(' after 'parallel'")
     pool := expr(p, false)

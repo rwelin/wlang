@@ -1626,7 +1626,16 @@ static w_u32 w_out(w_any data, w_slice s) {
 #if W_TEST
     if (arg == 2) { w_put(&w_capt, p, n); return 0; }
 #endif
-    if (fwrite(p, 1, n, arg == 1 ? stderr : stdout) != n) return w_err(W_E_IO);
+    if (arg == 1) {
+        /* stderr after what stdout holds (trap.path.flush: a w1 run
+         * trap report follows the program's output in a shared pipe) */
+        int bad;
+        fflush(stdout);
+        bad = fwrite(p, 1, n, stderr) != n;
+        fflush(stderr);
+        return bad ? w_err(W_E_IO) : 0;
+    }
+    if (fwrite(p, 1, n, stdout) != n) return w_err(W_E_IO);
     return 0;
 }
 w_u32 w_rt_write(w_any data, w_slice b) { return w_out(data, b); }

@@ -265,7 +265,7 @@ operand :: fn(p: *Parser, tc: bool) -> u32 {
         leave(p)
         return node(p, .run, t, x, 0, 0)
     case .d_system:
-        later(p, t, "#system")
+        later(p, t, "'#system' is not supported")
         return leaf(p, .system)
     case .d_foreign:
         advance(p)
@@ -274,11 +274,11 @@ operand :: fn(p: *Parser, tc: bool) -> u32 {
         ty := unary(p, true)
         leave(p)
         if is_variadic_fn(p, ty) && !p.failed {
-            vec.push(&p.out.later, p.a, Later.{ tok = t, what = "C variadic functions", checked = true })
+            vec.push(&p.out.later, p.a, Later.{ tok = t, what = "C variadic functions are not supported", checked = true })
         }
         return node(p, .foreign, t, s, ty, 0)
     case .d_export:
-        later(p, t, "#export")
+        later(p, t, "'#export' is not supported")
         advance(p)
         s := expect(p, .string_lit, "the symbol name (a string literal) after '#export'")
         if p.k != .kw_fn {

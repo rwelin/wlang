@@ -309,7 +309,7 @@ syntactic_laters :: fn(p: *load.Program, ds: *diag.Diags, a: *Allocator, ma: *Al
             any_ = true
             b := str.builder(ma)
             _ = str.append(&b, l.what)
-            _ = str.append(&b, " are not supported by this v0 implementation")
+            _ = str.append(&b, " by this v0 implementation")
             diag.add(ds, a, fi, cast(int, f.lexed.toks.items[l.tok].pos), 1, str.finish(&b))
         }
     }

@@ -537,7 +537,8 @@ err_at :: fn(c: *Checker, code: int, n: u32, msg: string) { err(c, code, first_t
 msg_name :: fn(c: *Checker, prefix: string, id: u32, suffix: string) -> string {
     b := str.builder(c.ma)
     _ = str.append(&b, prefix)
-    _ = str.append(&b, " '")
+    if len(prefix) > 0 { _ = str.append(&b, " ") }
+    _ = str.append(&b, "'")
     _ = str.append(&b, name_str(c, id))
     _ = str.append(&b, "'")
     _ = str.append(&b, suffix)
