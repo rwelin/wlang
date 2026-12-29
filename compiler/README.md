@@ -184,6 +184,27 @@ as `name :: import "name"`.
   register allocation; the whole conformance suite passes natively (except
   `#foreign`), and w1 built natively builds itself identically.
 
+#### Code as data (M0–M7, planned)
+
+Macros, tags and lints (spec §24, §6.6, §13.7–§13.11, §18.10–§18.13;
+design `docs/design.md` §8a, rationale `docs/macros-decision.md`). The full
+plan, with every conformance test to add, is design.md §16.1; in short:
+
+| M | Scope | Conformance tests | Stays [later] |
+|---|---|---|---|
+| **M0** (stage0 and w1) | lexer: `@` (E0109), `$(`, `#quote`/`#tag`/`#lint`; parser: invocations (operand, statement with trailing block, top level), quotes, unquotes and list splices, tags, `#lint`, `#insert` as operand; shape checks E0222–E0225; E0001 at every new construct | `21-v0/later_*` per construct and the LL(1) cases; E0109; `02-lexical/at_sign` → E0109; `03-syntax` E0222–E0225, E0201 for `f() {` | all semantics |
+| **M1** | compile-time-only functions (§13.9; E0424 retired), `type_info` and accessors, `offset_of` | `13-comptime/type_info_*`, compile-time-only cases (E0485 at `main`, E0486, E0906, `?type`); updated `05-types/type_no_runtime`, `type_runtime_field`, `12-generics/fn_type_param_not_comptime` | `code` |
+| **M2** | `code`, quotes, `std/ast`, `#insert`/`@` in expression and statement position, trailing blocks, hygiene, location rule, E0911/E0920–E0922/E0924/E0925/E0990/E0991, `std/check` | `24-code/` (conversions, round trip, mapping and `ast.format` goldens, `source`, `parse_*`), `24-macro/` (categories, callee, arguments, failures, hygiene, locations, limits), `18-library/check_*` | module scope, tags, lints |
+| **M3** | module-scope invocations, waiting lookups, hidden declarations (E0923), generated tests, `#tag` (E0912), tag queries, `ast.doc`, `ast.decl_of`; `std/enums`, `std/derive`, `@json.derive`, `@flags.derive`, `@soa.derive` | `24-macro/` phasing (forward references, waiting `m.X`, E0907 cycles, E0302, E0004, per-instantiation), hidden names; `06-declarations/tag_*`; standard-macro tests | lints; `#system` arguments (with the compile-time `System`) |
+| **M4** | `#lint`, `std/lint`, warnings, `lint.deny`, `--lint`, parallel lint jobs | `24-lint/` (codes lines, exit statuses, `--lint=off/deny`, trapping lint, no lints after errors, view queries, cross-module reads) | build-program lint policy |
+| **M5** | cross-build cache for expansions and lints, `--profile-compiler` zones, `--profile-compiler-summary`, `w expand`, `--instrument-only` | summary lines in `23-instrumentation`, driver usage errors | JIT of compile-time code |
+| **M6** | w1's own sources may use macros, once stage0 no longer builds w1 | — (regenerate `bootstrap/w1.c`) | — |
+| **M7** (needs M2) | `build_option` (E0913), static registries (`StaticId`, `static_*`), `prof.now`/`prof.record` in the interpreter, C runtime and `std/rt`, `std/prof` (`@prof.zone`, `@prof.count`, `@prof.zoned`); then `#zone`/`#count`, E0530/E0531 removed | `23-instrumentation` rewritten with `@prof.*` (same summaries), name and purity errors, `13-comptime/build_option_*`, `13-comptime/registry_*` | `--instrument=functions`, sampling, allocation profiling |
+
+stage0 implements only M0; tests of later milestones go into its
+known-failure list (after M7 that includes the instrumentation tests).
+w1's sources stay macro-free until M6.
+
 ### The checker (milestone 6b)
 
 `src/check/` is one module in eight files (float literal rounding moved to
