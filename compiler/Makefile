@@ -29,7 +29,7 @@
 #                     passes the conformance subset
 #   make bench-native native executables vs the C target (gcc -O2); w1n vs w1
 #                     built by gcc -O2; native build time of w1 vs gcc -O2
-#   make self         stage2: build/w1 builds itself (build/stage2.c, gcc -O2);
+#   make self         stage2: build/w1 builds itself (build/stage2.c, gcc -O1);
 #                     stage2 builds itself again and the C must be identical
 #   make bootstrap-fresh  ../bootstrap/w1.c is what build/w1 generates from src
 #                     and std (else run make bootstrap-update at the top level)
@@ -47,18 +47,26 @@ CC      ?= gcc
 CFLAGS  ?= -O2
 W1CFLAGS = -std=c89 -fno-omit-frame-pointer $(CFLAGS)
 SRC     := $(shell find src -name '*.w' | sort)
+# the library the compiler imports (and the generated C contains)
+STDSRC  := $(shell find $(ROOT)/std -name '*.w' | sort)
+# The C compiler for the generated C of the tests: through the cache of
+# ../tools/cc_cached.sh (an unchanged program is not compiled again) unless
+# W_CCACHE is set empty
+W_CCACHE ?= $(abspath $(ROOT)/build/cc-cache)
+export W_CCACHE
+CCW = $(if $(W_CCACHE),sh $(abspath $(ROOT)/tools/cc_cached.sh) $(CC),$(CC))
 
 all: build/w1
 
 $(W0):
 	$(MAKE) -C $(ROOT)/stage0
 
-build/w1.c: $(SRC) $(W0)
+build/w1.c: $(SRC) $(STDSRC) $(W0)
 	@mkdir -p build
 	$(W0) build --target=c -o build/w1.c src
 
 build/w1: build/w1.c
-	$(CC) $(W1CFLAGS) -o build/w1 build/w1.c -lm
+	$(CCW) $(W1CFLAGS) -o build/w1 build/w1.c -lm
 
 test: unit conformance parse-all check-valid check-self test-c test-c-emul test-native self self-native bootstrap-fresh
 
@@ -86,13 +94,13 @@ src/cgen/rt.w: rt/head.h rt/body.c rt/embed.sh
 	sh rt/embed.sh
 
 test-c: build/w1
-	CC=$(CC) sh tests/c_tests.sh build/w1 build/c "-O2 $(CWARN)"
+	CC="$(CCW)" sh tests/c_tests.sh build/w1 build/c "-O2 $(CWARN)"
 
 test-c-emul: build/w1
-	CC=$(CC) sh tests/c_tests.sh build/w1 build/c-emul "-O2 -DW_EMULATE_I64 -DW_NO_POSIX $(CWARN)"
+	CC="$(CCW)" sh tests/c_tests.sh build/w1 build/c-emul "-O2 -DW_EMULATE_I64 -DW_NO_POSIX $(CWARN)"
 
 test-c-asan: build/w1
-	CC=$(CC) sh tests/c_tests.sh build/w1 build/c-asan "$(CSAN) $(CWARN)" asan
+	CC="$(CCW)" sh tests/c_tests.sh build/w1 build/c-asan "$(CSAN) $(CWARN)" asan
 
 test-native: build/w1
 	sh tests/native_tests.sh build/w1 build/native
@@ -100,10 +108,17 @@ test-native: build/w1
 self-native: build/w1
 	sh tests/self_native.sh build/w1 build
 
-# The generated C is not committed (build/ only).
+# The generated C is not committed (build/ only).  It is compiled with
+# SELF_CFLAGS (default -O1: self checks that stage2 reproduces itself; the
+# same C, bootstrap/w1.c, is compiled at -O2 by the top-level bootstrap-check).
+SELF_CFLAGS ?= -O1
 build/stage2: build/w1
 	build/w1 build --target=c -o build/stage2.c src
-	$(CC) -std=c89 -pedantic-errors $(CWARN) -fno-omit-frame-pointer $(CFLAGS) -o build/stage2 build/stage2.c -lm
+	$(CCW) -std=c89 -pedantic-errors $(CWARN) -fno-omit-frame-pointer $(SELF_CFLAGS) -o build/stage2 build/stage2.c -lm
+
+# (for make bench: stage2 compiled like build/w1)
+build/stage2-O2: build/stage2
+	$(CCW) -std=c89 -pedantic-errors $(CWARN) -fno-omit-frame-pointer $(CFLAGS) -o build/stage2-O2 build/stage2.c -lm
 
 self: build/stage2
 	W_STD=$(CURDIR)/$(ROOT)/std build/stage2 build --target=c -o build/stage3.c src
@@ -119,10 +134,10 @@ check-asan:
 	$(MAKE) -C $(ROOT)/stage0 asan
 	cd src && ../$(W0ASAN) check . && ../$(W0ASAN) test --all . > /dev/null
 
-bench: build/w1 build/stage2
+bench: build/w1 build/stage2-O2
 	sh tests/bench.sh build/w1 $(W0)
 	sh tests/interp_bench.sh build/w1 $(W0)
-	CC=$(CC) sh tests/c_bench.sh build/w1 build/stage2 $(W0)
+	CC=$(CC) sh tests/c_bench.sh build/w1 build/stage2-O2 $(W0)
 
 bench-native: self-native
 	CC=$(CC) sh tests/native_bench.sh build/w1 build/w1n
