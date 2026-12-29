@@ -327,6 +327,7 @@ param :: fn(p: *Parser) -> u32 {
 // FnExpr = "fn" "(" [ ParamList ] ")" [ "->" Results ] FnTail .
 fn_expr :: fn(p: *Parser, tc: bool, is_unsafe: bool) -> u32 {
     t := cur(p)
+    first := cast(u32, p.t.nodes.n)     // the subtree is the nodes first ..= the fn_expr node
     advance(p)
     if !enter(p) { return 0 }
     _ = expect(p, .lparen, "'(' after 'fn'")
@@ -385,7 +386,7 @@ fn_expr :: fn(p: *Parser, tc: bool, is_unsafe: bool) -> u32 {
         }
     }
     leave(p)
-    rec := ast.make_record(p.t, p.a, contracts, body, 0)
+    rec := ast.make_record(p.t, p.a, contracts, body, first)
     n := node(p, .fn_expr, t, params, results, rec)
     set_flags(p, n, flags)
     return n

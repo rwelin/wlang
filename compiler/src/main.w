@@ -29,6 +29,7 @@ proc   :: import "std/proc"
 ir     :: import "ir"
 lower  :: import "lower"
 driver :: import "driver"
+ct     :: import "ct"
 
 USAGE :: "usage: w1 <command> [flags] <dir|file.w> [args...]\ncommands: check, run, test, build (spec §20.2); lex, parse, dump-ast, dump-ir (debugging)\n"
 
@@ -38,7 +39,7 @@ Options :: struct {
     format: diag.Format
     lib:    bool
     stats:  bool
-    partial: bool       // no temporary X diagnostics (generics, compile-time execution)
+    partial: bool       // accepted for compatibility (no effect since milestone 6c-2)
     release: bool
     audit_mode: int     // 0: the mode's default, 1: on, 2: off
     std:    string      // --std DIR
@@ -139,6 +140,17 @@ main :: fn(sys: *System) -> int {
             o.summary_out = value
         } else if name == "--all" {
             o.all = true
+        } else if name == "--ct-steps" {
+            o.ct_steps = 0
+            for ch in value {
+                d := cast(i64, ch) - 48
+                if o.ct_steps > (0x7FFF_FFFF_FFFF_FFFF - d) / 10 {
+                    o.ct_steps = 0x7FFF_FFFF_FFFF_FFFF
+                    break
+                }
+                o.ct_steps = o.ct_steps * 10 + d
+            }
+            if o.ct_steps == 0 { o.ct_steps = 1 }
         } else if takes_value(name) || name == "--test" {
             // accepted; not used by the commands of this milestone
         } else {
@@ -207,8 +219,11 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
     n_bodies := 0
     if do_check && diag.count(&ds) == 0 && !syntactic_laters(&prog, &ds, a, &ma) {
         tc := time.monotonic_ns(sys.clock)
+        cte := ct.init(a, sys)
         c := check.check(&prog, &names, &ds, check.Options.{ lib = o.lib, partial = o.partial,
-            audits = o.audit_mode == 1 || o.audit_mode == 0 && !o.release, clock = sys.clock }, a, &ma)
+            audits = o.audit_mode == 1 || o.audit_mode == 0 && !o.release, clock = sys.clock,
+            ct = ct.hooks(&cte), ct_steps = o.ct_steps }, a, &ma)
+        ct.release(&cte)
         t_check = time.monotonic_ns(sys.clock) - tc
         n_units = c.n_units
         n_bodies = c.n_bodies
@@ -216,7 +231,7 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
             _ = fmt.print(sys.stdout, "check: declarations % ms, bodies % ms, purity/contracts/main % ms\n",
                 c.times.decls / 1000000, c.times.bodies / 1000000, c.times.rest / 1000000)
         }
-        if (diag.count(&ds) == 0 || past_x(sys, &ds)) && o.cmd != "check" {
+        if diag.count(&ds) == 0 && o.cmd != "check" {
             status := backend(sys, o, &prog, &c)
             check.release(&c)
             return status
@@ -232,17 +247,6 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
         return 1
     }
     return 0
-}
-
-// Testing aid (undocumented): with W1_RUN_PAST_X set, run/test/dump-ir go
-// on when the only diagnostics are the temporary X0800/X0900 of
-// unimplemented generics and compile-time execution.
-past_x :: fn(sys: *System, ds: *diag.Diags) -> bool {
-    if proc.env(sys.process, "W1_RUN_PAST_X") == none { return false }
-    for d in vec.view(&ds.list) {
-        if d.code != check.X_GENERIC && d.code != check.X_COMPTIME { return false }
-    }
-    return true
 }
 
 // run, test and dump-ir on a checked program without errors.

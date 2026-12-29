@@ -110,6 +110,7 @@ pub Func :: struct {
 pub SiteKind :: enum u8 {
     none_; call; overflow; division; shift; cast; bounds; strb; stale; unwrap; any_type
     placeholder; assert_; audit_; requires_; ensures_; panic_; exit_code; unsupported
+    ct_type_id      // compile time only: type_id evaluated (ct.type_id, E0905)
 }
 
 // The operator of an overflow / division site (trap.msg.table).

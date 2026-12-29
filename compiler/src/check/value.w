@@ -51,6 +51,21 @@ new_val :: fn(c: *Checker, v: Val) -> u32 {
     return cast(u32, c.vals.n - 1)
 }
 
+// Values made by compile-time execution (module ct).
+pub mk_val :: fn(c: *Checker, v: Val) -> u32 { return new_val(c, v) }
+
+pub mk_str :: fn(c: *Checker, ty: u32, b: []u8) -> u32 {
+    start := c.vbytes.n
+    for x in b { vec.push(&c.vbytes, c.a, x) }
+    return new_val(c, Val.{ kind = .str_, ty = ty, a = cast(u32, start), b = cast(u32, len(b)) })
+}
+
+pub mk_agg :: fn(c: *Checker, ty: u32, elems: []u32) -> u32 {
+    start := c.velems.n
+    for x in elems { vec.push(&c.velems, c.a, x) }
+    return new_val(c, Val.{ kind = .agg, ty = ty, a = cast(u32, start), b = cast(u32, len(elems)) })
+}
+
 pub int_val :: fn(c: *Checker, ty: u32, bits: u64) -> u32 {
     return new_val(c, Val.{ kind = .int_, ty = ty, bits = bits })
 }

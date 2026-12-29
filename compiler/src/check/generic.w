@@ -1,0 +1,946 @@
+// check/generic.w: generic functions and type functions (spec §12):
+// inference by pattern matching (§12.2), instantiation with its cache
+// (generic.inst.cache), compile-time requires clauses at the call
+// (generic.req.inst), instantiation bodies checked per instantiation with
+// their own annotation sets (generic.body.per_inst), type functions
+// executed at compile time and memoized (§12.3), local generics
+// (§12.6), display and canonical names of instantiations.
+//
+// A generic's signature is evaluated in the *generic context*: the
+// generic's file and module, no locals but its bound names (constants),
+// and for a local generic the enclosing block-scope names forbidden
+// (E0811).  The arguments of a call are checked in the caller's context;
+// inference alternates between the two (`gen_enter` / `gen_leave`).
+//
+// An instantiation's annotations live in its own arrays for the generic's
+// nodes lo ..= hi; `inst_swap` exchanges them with the file's annotation
+// arrays, so that checking and lowering an instantiation read and write
+// the file's arrays as for any function.  Swaps nest (each is undone by
+// the same swap before anything else touches the range).
+
+MAX_INST_DEPTH :: 100        // limit.inst.depth
+
+// ---- annotation sets ---------------------------------------------------------------------------
+
+// Exchanges the annotation set of instantiation (or scratch set) ii with
+// the file's annotation arrays (an involution).
+pub inst_swap :: fn(c: *Checker, ii: u32) {
+    inn := &c.insts.items[ii]
+    an := c.ann.items[inn.file]
+    k := 0
+    n := cast(int, inn.lo)
+    hi := cast(int, inn.hi)
+    while n <= hi {
+        t := an.ty[n]
+        an.ty[n] = inn.ty[k]
+        inn.ty[k] = t
+        s := an.sym[n]
+        an.sym[n] = inn.sym[k]
+        inn.sym[k] = s
+        v := an.val[n]
+        an.val[n] = inn.val[k]
+        inn.val[k] = v
+        n += 1
+        k += 1
+    }
+}
+
+// Puts the annotations of instantiation ii into the file's arrays unless
+// they are there already; true if it did (then inst_leave undoes it).
+pub inst_enter :: fn(c: *Checker, ii: u32) -> bool {
+    if c.insts.items[ii].on { return false }
+    inst_swap(c, ii)
+    c.insts.items[ii].on = true
+    g := c.insts.items[ii].gen
+    if c.insts.items[ii].fn_ >= 0 && g >= 0 { c.fns.items[g].active += 1 }
+    return true
+}
+
+pub inst_leave :: fn(c: *Checker, ii: u32) {
+    inst_swap(c, ii)
+    c.insts.items[ii].on = false
+    g := c.insts.items[ii].gen
+    if c.insts.items[ii].fn_ >= 0 && g >= 0 { c.fns.items[g].active -= 1 }
+}
+
+new_ann_set :: fn(c: *Checker, ii: u32) {
+    inn := &c.insts.items[ii]
+    k := cast(int, inn.hi - inn.lo) + 1
+    inn.ty = vec.make(u32, c.a, k)
+    inn.sym = vec.make(u32, c.a, k)
+    inn.val = vec.make(u32, c.a, k)
+}
+
+// The scratch annotation set of generic fi (inference and signatures
+// while one of its instantiations is active).
+scratch_of :: fn(c: *Checker, fi: int) -> u32 {
+    if c.fns.items[fi].scratch != 0 { return c.fns.items[fi].scratch }
+    gf := c.fns.items[fi]
+    vec.push(&c.insts, c.a, Inst.{ gen = fi, fn_ = -1, lo = gf.lo, hi = gf.node, file = gf.file })
+    ii := cast(u32, c.insts.n - 1)
+    new_ann_set(c, ii)
+    c.fns.items[fi].scratch = ii
+    return ii
+}
+
+// After checking: the generics' own node ranges hold no annotations (only
+// instantiations have them), so later phases scanning whole files see none.
+clear_generic_ranges :: fn(c: *Checker) {
+    for fi in 0..c.fns.n {
+        f := c.fns.items[fi]
+        if f.flags & F_GENERIC == 0 || f.lo == 0 { continue }
+        an := c.ann.items[f.file]
+        n := cast(int, f.lo)
+        while n <= cast(int, f.node) {
+            an.ty[n] = 0
+            an.sym[n] = 0
+            an.val[n] = 0
+            n += 1
+        }
+    }
+}
+
+// ---- declaration ------------------------------------------------------------------------------------
+
+// The generic function or type function declared as the value v of
+// constant s (generic.decl.form); local: at block scope.
+generic_decl :: fn(c: *Checker, s: u32, v: u32, local: bool) {
+    sy := c.syms.items[s]
+    d := node(c, sy.node)
+    if d.a != 0 {
+        err(c, 809, sy.tok, "a generic function cannot have a declared type")
+        set_err(c, s)
+        return
+    }
+    fi := new_func(c, s, v, c.fc.fn_)
+    fe := node(c, v)
+    c.fns.items[fi].flags |= F_GENERIC
+    c.fns.items[fi].lo = c.t.extra.items[fe.c + 2]
+    if is_typefn(c, v) { c.fns.items[fi].flags |= F_TYPEFN }
+    sv := save(c)
+    if local {
+        // generic.local.scope: the names of the enclosing scopes are out of reach
+        c.fns.items[fi].flags |= F_LOCALGEN
+        c.fns.items[fi].encl = cast(u32, c.encl_names.n)
+        for i in c.loc_floor..c.locals.n { vec.push(&c.encl_names, c.a, c.locals.items[i].name) }
+        if c.encl >= 0 {
+            // nested in a local generic: its forbidden names too
+            ef := c.fns.items[c.encl]
+            for i in 0..cast(int, ef.nencl) { vec.push(&c.encl_names, c.a, c.encl_names.items[cast(int, ef.encl) + i]) }
+        }
+        c.fns.items[fi].nencl = cast(u32, c.encl_names.n) - c.fns.items[fi].encl
+        u := c.unit
+        _ = enter(c, -1, u, c.module)
+        c.encl = fi
+    }
+    good := generic_signature(c, v)
+    gt: u32 = T_ERR
+    if good { gt = generic_sig(c, v) }
+    restore(c, sv)
+    if !good {
+        set_err(c, s)
+        return
+    }
+    c.fns.items[fi].ty = gt
+    p := &c.syms.items[s]
+    p.flags |= S_GENERIC
+    p.aux = cast(u32, fi)
+    p.ty = T_UNKNOWN
+    p.val = new_val(c, Val.{ kind = .fn_, ty = T_UNKNOWN, bits = cast(u64, fi) })
+}
+
+// Is name a forbidden enclosing name of local generic fi?
+encl_has :: fn(c: *Checker, fi: int, name: u32) -> bool {
+    f := c.fns.items[fi]
+    for i in 0..cast(int, f.nencl) {
+        if c.encl_names.items[cast(int, f.encl) + i] == name { return true }
+    }
+    return false
+}
+
+// ---- the inference context -----------------------------------------------------------------------
+
+GenCtx :: struct {
+    fi:      int
+    names:   vec.Vec(u32)       // the generic names (first occurrences, in order)
+    vals:    vec.Vec(u32)       // their bindings (0: unbound)
+    syms:    vec.Vec(u32)       // the local constant of each name
+    swapped: u32                // the scratch set swapped in by gen_enter (0: none)
+}
+
+gen_init :: fn(c: *Checker, fi: int) -> GenCtx {
+    g := GenCtx.{ fi = fi }
+    gf := c.fns.items[fi]
+    sv := save(c)
+    set_file(c, gf.file)
+    all: vec.Vec(u32)
+    defer vec.free(&all, c.a)
+    generic_names(c, gf.node, &all)
+    for nm in vec.view(&all) {
+        dup := false
+        for x in vec.view(&g.names) {
+            if x == nm { dup = true }
+        }
+        if dup { continue }
+        vec.push(&g.names, c.a, nm)
+        vec.push(&g.vals, c.a, 0)
+        vec.push(&g.syms, c.a, new_sym(c, Sym.{ kind = .const_, state = 2, name = nm, file = gf.file, module = gf.module,
+            ty = T_ERR, flags = S_LOCAL }))
+    }
+    restore(c, sv)
+    return g
+}
+
+gen_free :: fn(c: *Checker, g: *GenCtx) {
+    vec.free(&g.names, c.a)
+    vec.free(&g.vals, c.a)
+    vec.free(&g.syms, c.a)
+}
+
+gen_index :: fn(g: *GenCtx, name: u32) -> int {
+    for i in 0..g.names.n {
+        if g.names.items[i] == name { return i }
+    }
+    return -1
+}
+
+gen_bind :: fn(c: *Checker, g: *GenCtx, i: int, v: u32) {
+    g.vals.items[i] = v
+    p := &c.syms.items[g.syms.items[i]]
+    p.val = v
+    if v > V_DEFER && c.vals.items[v].kind == .type_ { p.ty = T_TYPE } else if v > V_DEFER { p.ty = c.vals.items[v].ty }
+}
+
+// Binds name to v, or checks an existing binding: 0 ok, 2 bound to
+// something else (generic.infer.twice).
+gen_bind_check :: fn(c: *Checker, g: *GenCtx, name: u32, v: u32) -> int {
+    i := gen_index(g, name)
+    if i < 0 { return 1 }
+    cur := g.vals.items[i]
+    if cur == 0 {
+        gen_bind(c, g, i, v)
+        return 0
+    }
+    if same_ct_val(c, cur, v) { return 0 }
+    return 2
+}
+
+// Equality of compile-time arguments (generic.inst.cache: types by
+// identity, values by value, strings by content).
+same_ct_val :: fn(c: *Checker, a: u32, b: u32) -> bool {
+    if a == b { return true }
+    if a <= V_DEFER || b <= V_DEFER { return false }
+    x := c.vals.items[a]
+    y := c.vals.items[b]
+    if x.kind == .type_ || y.kind == .type_ { return x.kind == y.kind && x.bits == y.bits }
+    if x.kind == .agg && y.kind == .agg {
+        if x.b != y.b { return false }
+        for i in 0..cast(int, x.b) {
+            if !same_ct_val(c, c.velems.items[cast(int, x.a) + i], c.velems.items[cast(int, y.a) + i]) { return false }
+        }
+        return true
+    }
+    if x.kind == .union_ && y.kind == .union_ {
+        if x.bits != y.bits { return false }
+        if x.a == 0 || y.a == 0 { return x.a == y.a }
+        return same_ct_val(c, x.a, y.a)
+    }
+    if x.kind == .opt_some && y.kind == .opt_some { return same_ct_val(c, x.a, y.a) }
+    return val_eq(c, a, b)
+}
+
+// Enters the generic context of g (see the top of the file).
+gen_enter :: fn(c: *Checker, g: *GenCtx) -> Saved {
+    gf := c.fns.items[g.fi]
+    sv := enter(c, gf.file, c.unit, gf.module)
+    if gf.flags & F_LOCALGEN != 0 { c.encl = g.fi }
+    for i in 0..g.names.n {
+        if g.vals.items[i] != 0 { vec.push(&c.locals, c.a, Local.{ name = g.names.items[i], sym = g.syms.items[i] }) }
+    }
+    c.fc.locals = c.locals.n
+    g.swapped = 0
+    if gf.active > 0 {
+        sc := scratch_of(c, g.fi)
+        if inst_enter(c, sc) { g.swapped = sc }
+    }
+    c.gen_sig = 1
+    return sv
+}
+
+gen_leave :: fn(c: *Checker, g: *GenCtx, sv: Saved) {
+    if g.swapped != 0 { inst_leave(c, g.swapped) }
+    g.swapped = 0
+    restore(c, sv)
+}
+
+// Does pattern p (generic file) contain a `$name` that is not bound yet?
+has_unbound :: fn(c: *Checker, g: *GenCtx, p: u32) -> bool {
+    if !has_dollar(c, p) { return false }
+    ns: vec.Vec(u32)
+    defer vec.free(&ns, c.a)
+    dollar_names(c, p, &ns)
+    for nm in vec.view(&ns) {
+        i := gen_index(g, nm)
+        if i >= 0 && g.vals.items[i] == 0 { return true }
+    }
+    return false
+}
+
+// Matches type t against pattern p (generic.infer.order), binding
+// variables: 0 matched, 1 mismatch (E0804), 2 bound twice (E0805), 3 an
+// error was reported.  In the generic context.
+gen_match :: fn(c: *Checker, g: *GenCtx, p: u32, t: u32) -> int {
+    nd := node(c, p)
+    if !has_unbound(c, g, p) {
+        pt := type_expr(c, p)
+        if pt == T_ERR { return 3 }
+        if absorbing(c, pt) || pt == t { return 0 }
+        return 1
+    }
+    switch nd.kind {
+    case .dollar:
+        return gen_bind_check(c, g, tok_name(c, nd.a), type_val(c, t))
+    case .paren:
+        return gen_match(c, g, nd.a, t)
+    case .ptr_type:
+        if tkind(c, t) != .ptr { return 1 }
+        return gen_match(c, g, nd.a, elem_of(c, t))
+    case .slice_type:
+        if tkind(c, t) != .slice { return 1 }
+        return gen_match(c, g, nd.a, elem_of(c, t))
+    case .opt_type:
+        if tkind(c, t) != .opt { return 1 }
+        return gen_match(c, g, nd.a, elem_of(c, t))
+    case .array_type:
+        if tkind(c, t) != .array { return 1 }
+        ln := node(c, nd.a)
+        n := types.get(&c.tt, t).len
+        if ln.kind == .dollar {
+            r := gen_bind_check(c, g, tok_name(c, ln.a), int_val(c, T_INT, cast(u64, n)))
+            if r != 0 { return r }
+        } else {
+            lo := expr(c, nd.a, T_INT)
+            if lo.mode == .err { return 3 }
+            lv, okv := ct_value(c, lo, nd.a, "an array length must be known at compile time")
+            if !okv { return 3 }
+            if lv > V_DEFER && bitcast(i64, c.vals.items[lv].bits) != n { return 1 }
+        }
+        return gen_match(c, g, nd.b, elem_of(c, t))
+    case .call:
+        fo := expr1(c, nd.a, 0)
+        if fo.mode == .err { return 3 }
+        if fo.mode != .generic || c.fns.items[cast(int, fo.x)].flags & F_TYPEFN == 0 { return 1 }
+        ii: u32 = 0
+        if cast(int, t) < c.type_inst.n { ii = c.type_inst.items[cast(int, t)] }
+        if ii == 0 || c.insts.items[ii].gen != cast(int, fo.x) { return 1 }
+        inn := c.insts.items[ii]
+        np := ast.list_len(c.t, nd.b)
+        if np != inn.nargs { return 1 }
+        for k in 0..np {
+            pk := ast.list_at(c.t, nd.b, k)
+            bv := c.iargs.items[cast(int, inn.args) + 2 * k + 1]
+            pkn := node(c, pk)
+            if pkn.kind == .dollar {
+                r := gen_bind_check(c, g, tok_name(c, pkn.a), bv)
+                if r != 0 { return r }
+                continue
+            }
+            if has_unbound(c, g, pk) {
+                if bv <= V_DEFER || c.vals.items[bv].kind != .type_ { return 1 }
+                r := gen_match(c, g, pk, cast(u32, c.vals.items[bv].bits))
+                if r != 0 { return r }
+                continue
+            }
+            o := expr(c, pk, 0)
+            if o.mode == .err { return 3 }
+            if o.mode == .type_ {
+                if bv <= V_DEFER || c.vals.items[bv].kind != .type_ || cast(u32, c.vals.items[bv].bits) != o.x { return 1 }
+                continue
+            }
+            v, okv := ct_value(c, o, pk, "a type-function argument must be known at compile time")
+            if !okv { return 3 }
+            if !same_ct_val(c, v, bv) { return 1 }
+        }
+        return 0
+    else:
+        return 1
+    }
+}
+
+// The type of parameter i of the generic in the generic context (its
+// element type for a variadic parameter); T_ERR after an error.
+gen_param_type :: fn(c: *Checker, g: *GenCtx, pn: ast.Node) -> u32 {
+    return type_expr(c, pn.a)
+}
+
+// ---- calls -------------------------------------------------------------------------------------------
+
+generic_call :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int) -> Opnd {
+    gf := c.fns.items[fi]
+    if gf.sym != 0 && c.prog.modules.items[gf.module].path == "std/raw" {
+        // the std/raw intrinsics are typed without instantiation
+        o := generic_call1(c, n, nd, fi)
+        if o.mode == .err { return o }
+        _ = raw_generic(c, n, nd, fi, &o)
+        return o
+    }
+    if gf.ty == 0 || gf.ty == T_ERR {
+        skip_args(c, nd)
+        if gf.flags & F_TYPEFN != 0 { return type_opnd(T_UNKNOWN) }
+        return unknown_opnd()
+    }
+    g := gen_init(c, fi)
+    defer gen_free(c, &g)
+    if !infer(c, n, nd, &g) { return err_opnd() }
+    for i in 0..g.names.n {
+        if g.vals.items[i] == V_DEFER {
+            // an argument with an error elsewhere
+            if gf.flags & F_TYPEFN != 0 { return type_opnd(T_UNKNOWN) }
+            return unknown_opnd()
+        }
+        if g.vals.items[i] == 0 {
+            err(c, 806, first_tok(c, n), msg_name(c, "the generic name", g.names.items[i], " cannot be inferred from the arguments"))
+            return err_opnd()
+        }
+    }
+    ii := instantiate(c, fi, &g, n)
+    if ii == 0 { return err_opnd() }
+    inn := c.insts.items[ii]
+    if gf.flags & F_TYPEFN != 0 {
+        if inn.result == 0 { return err_opnd() }
+        return type_opnd(inn.result)
+    }
+    nf := inn.fn_
+    ft := c.fns.items[nf].ty
+    c.a_ty[nd.a] = ft
+    c.a_val[nd.a] = new_val(c, Val.{ kind = .fn_, ty = ft, bits = cast(u64, nf) })
+    if types.is_unsafe_fn(&c.tt, ft) && c.fc.unsafe_lvl == 0 {
+        err(c, 701, first_tok(c, n), "an unsafe function can be called only in an unsafe context")
+        return err_opnd()
+    }
+    if c.fc.fn_ >= 0 { vec.push(&c.edges, c.a, Edge.{ from = c.fc.fn_, to = nf }) }
+    if c.fc.pure_mode > 0 {
+        vec.push(&c.preqs, c.a, PureReq.{ unit = c.unit, file = c.file, tok = first_tok(c, n), fn_ = nf })
+    }
+    const_call_record(c, n, nd, nf)
+    nr := types.nresults(&c.tt, ft)
+    if nr == 0 { return Opnd.{ mode = .novalue, flags = O_CALL } }
+    if nr == 1 { return Opnd.{ mode = .value, ty = types.result(&c.tt, ft, 0), flags = O_CALL } }
+    return Opnd.{ mode = .multi, x = ft, flags = O_CALL }
+}
+
+// Checks the arguments of generic call nd and binds the generic names
+// (§12.2); false after an error.
+infer :: fn(c: *Checker, n: u32, nd: ast.Node, g: *GenCtx) -> bool {
+    gf := c.fns.items[g.fi]
+    gfl := &c.prog.files.items[gf.file]
+    gt := &gfl.parsed.tree
+    fe := gt.nodes.items[gf.node]
+    np := ast.list_len(gt, fe.a)
+    variadic := np > 0 && gt.nodes.items[ast.list_at(gt, fe.a, np - 1)].flags & ast.VARIADIC != 0
+    fixed := np
+    if variadic { fixed = np - 1 }
+    na := ast.list_len(c.t, nd.b)
+    listed := 0
+    for i in 0..na {
+        arg := ast.list_at(c.t, nd.b, i)
+        an := node(c, arg)
+        if i >= np && !variadic {
+            err_at(c, 460, arg, "too many arguments")
+            return false
+        }
+        pi := i
+        if pi >= np { pi = np - 1 }
+        prm := ast.list_at(gt, fe.a, pi)
+        pn := gt.nodes.items[prm]
+        if an.kind == .spread {
+            if !variadic || i != na - 1 || i != fixed {
+                err(c, 481, an.tok, "a spread must be the only argument for the variadic parameter")
+                return false
+            }
+            o := rvalue(c, expr(c, an.a, 0), an.a)
+            if o.mode == .err { return false }
+            if absorbing(c, o.ty) { return true }
+            if tkind(c, o.ty) != .slice {
+                err(c, 481, an.tok, "the operand of a spread must be a slice")
+                return false
+            }
+            if !match_arg(c, g, pn, elem_of(c, o.ty), an.a) { return false }
+            listed += 1
+            continue
+        }
+        if i < fixed && pn.flags & ast.DOLLAR != 0 {
+            if !dollar_arg(c, g, pn, arg) { return false }
+            continue
+        }
+        if i >= fixed { listed += 1 }
+        sv := gen_enter(c, g)
+        unbound := has_unbound(c, g, pn.a)
+        pt: u32 = 0
+        if !unbound { pt = gen_param_type(c, g, pn) }
+        gen_leave(c, g, sv)
+        if unbound {
+            o := rvalue(c, expr(c, arg, 0), arg)
+            if o.mode == .err { return false }
+            if absorbing(c, o.ty) {
+                mark_unknown(g)
+                return true
+            }
+            if !match_arg(c, g, pn, o.ty, arg) { return false }
+            continue
+        }
+        if pt == T_ERR { return false }
+        if i >= fixed && pt == T_ANY {
+            if !any_arg(c, arg) { return false }
+            continue
+        }
+        if expr_to(c, arg, pt).mode == .err { return false }
+    }
+    if na < fixed {
+        err(c, 461, first_tok(c, nd.a), "not enough arguments")
+        return false
+    }
+    return true
+}
+
+// After an argument of unknown type: every unbound name is unknown.
+mark_unknown :: fn(g: *GenCtx) {
+    for i in 0..g.vals.n {
+        if g.vals.items[i] == 0 { g.vals.items[i] = V_DEFER }
+    }
+}
+
+// Matches the type t of argument arg (caller file) against parameter pn's
+// pattern; reports E0804 / E0805 at the argument.
+match_arg :: fn(c: *Checker, g: *GenCtx, pn: ast.Node, t: u32, arg: u32) -> bool {
+    sv := gen_enter(c, g)
+    r := gen_match(c, g, pn.a, t)
+    gen_leave(c, g, sv)
+    if r == 1 {
+        err_at(c, 804, arg, msg_type(c, "an argument of type", t, " does not match the parameter's type pattern"))
+        return false
+    }
+    if r == 2 {
+        err_at(c, 805, arg, "this argument binds a generic name to a different type than an earlier one")
+        return false
+    }
+    return r == 0
+}
+
+// The argument arg of a `$` parameter pn: a type, or a comptime-known
+// value of the parameter's type (generic.arg.comptime).
+dollar_arg :: fn(c: *Checker, g: *GenCtx, pn: ast.Node, arg: u32) -> bool {
+    gf := c.fns.items[g.fi]
+    sv := gen_enter(c, g)
+    pt := gen_param_type(c, g, pn)
+    name := tok_name(c, pn.tok)
+    gen_leave(c, g, sv)
+    if pt == T_ERR { return false }
+    i := gen_index(g, name)
+    if pt == T_TYPE {
+        o := expr(c, arg, 0)
+        if o.mode == .err { return false }
+        if o.mode != .type_ {
+            if absorbing(c, o.ty) {
+                gen_bind(c, g, i, V_DEFER)
+                return true
+            }
+            err_at(c, 450, arg, "a type is expected for this $ parameter")
+            return false
+        }
+        if absorbing(c, o.x) {
+            gen_bind(c, g, i, V_DEFER)
+            return true
+        }
+        gen_bind(c, g, i, type_val(c, o.x))
+        return true
+    }
+    if absorbing(c, pt) {
+        o := expr(c, arg, 0)
+        if o.mode == .err { return false }
+        gen_bind(c, g, i, V_DEFER)
+        return true
+    }
+    o := expr_to(c, arg, pt)
+    if o.mode == .err { return false }
+    v, okv := ct_value(c, o, arg, "an argument for a $ parameter must be known at compile time")
+    if !okv { return false }
+    if v > V_DEFER && c.vals.items[v].ty != pt {
+        x := c.vals.items[v]
+        x.ty = pt
+        v = new_val(c, x)
+    }
+    _ = gf
+    gen_bind(c, g, i, v)
+    return true
+}
+
+// ---- instantiation ---------------------------------------------------------------------------
+
+// The instantiation of generic fi for the bindings of g (created on first
+// use), or 0 after an error (reported at call n of the current file).
+instantiate :: fn(c: *Checker, fi: int, g: *GenCtx, n: u32) -> u32 {
+    gf := c.fns.items[fi]
+    ii := gf.insts
+    while ii != 0 {
+        inn := c.insts.items[ii]
+        same := true
+        for k in 0..inn.nargs {
+            if !same_ct_val(c, c.iargs.items[cast(int, inn.args) + 2 * k + 1], g.vals.items[k]) {
+                same = false
+                break
+            }
+        }
+        if same {
+            if inn.state == IS_SIG {
+                err(c, 812, first_tok(c, n), "the instantiation is needed while its own signature is evaluated")
+                return 0
+            }
+            if inn.state == IS_BAD { return 0 }
+            if inn.req_bad {
+                err(c, 607, first_tok(c, n), "the compile-time arguments violate a requires clause of the generic")
+                return 0
+            }
+            return ii
+        }
+        ii = inn.next
+    }
+    depth := 1
+    if c.cur_inst > 0 { depth = c.insts.items[c.cur_inst].depth + 1 }
+    if depth > MAX_INST_DEPTH {
+        err(c, 890, first_tok(c, n), "too deeply nested generic instantiations (limit.inst.depth)")
+        return 0
+    }
+    // a new instantiation
+    nf := c.fns.n
+    vec.push(&c.fns, c.a, Func.{ sym = gf.sym, file = gf.file, node = gf.node, module = gf.module, outer = gf.outer,
+        unit = c.unit, flags = F_INST | (gf.flags & F_TYPEFN), lo = gf.lo })
+    args := cast(u32, c.iargs.n)
+    for k in 0..g.names.n {
+        vec.push(&c.iargs, c.a, g.names.items[k])
+        vec.push(&c.iargs, c.a, g.vals.items[k])
+    }
+    vec.push(&c.insts, c.a, Inst.{ gen = fi, fn_ = nf, args = args, nargs = g.names.n, state = IS_SIG, depth = depth,
+        lo = gf.lo, hi = gf.node, next = gf.insts, file = gf.file })
+    ii = cast(u32, c.insts.n - 1)
+    new_ann_set(c, ii)
+    c.fns.items[fi].insts = ii
+    c.fns.items[nf].inst = ii
+    c.fns.items[nf].ictx = ii
+    // the signature and the compile-time requires clauses, in the generic context
+    sv := gen_enter(c, g)
+    c.cur_inst = cast(int, ii)
+    ty, rty := inst_signature(c, fi)
+    req := true
+    if ty != T_ERR { req = ct_requires(c, fi) }
+    gen_leave(c, g, sv)
+    if ty == T_ERR {
+        c.insts.items[ii].state = IS_BAD
+        return 0
+    }
+    c.fns.items[nf].ty = ty
+    c.fns.items[nf].rty = rty
+    c.insts.items[ii].state = IS_READY
+    if !req {
+        c.insts.items[ii].req_bad = true
+        err(c, 607, first_tok(c, n), "the compile-time arguments violate a requires clause of the generic")
+        return 0
+    }
+    if gf.flags & F_TYPEFN != 0 {
+        if !run_typefn(c, ii, n) {
+            c.insts.items[ii].state = IS_BAD
+            return 0
+        }
+        return ii
+    }
+    queue_body(c, nf)
+    return ii
+}
+
+// The full and the runtime (without $ parameters) signature of an
+// instantiation of generic fi, in its generic context; T_ERR after an
+// error.
+inst_signature :: fn(c: *Checker, fi: int) -> (u32, u32) {
+    fe := node(c, c.fns.items[fi].node)
+    np := ast.list_len(c.t, fe.a)
+    nr := ast.list_len(c.t, fe.b)
+    sig := vec.make(u32, c.a, np + nr + 2)
+    defer vec.free_slice(c.a, sig)
+    rsig := vec.make(u32, c.a, np + nr + 2)
+    defer vec.free_slice(c.a, rsig)
+    sig[0] = cast(u32, np)
+    sig[np + 1] = cast(u32, nr)
+    variadic := false
+    k := 0
+    for i in 0..np {
+        pn := node(c, ast.list_at(c.t, fe.a, i))
+        t := type_expr(c, pn.a)
+        if t == T_ERR { return T_ERR, T_ERR }
+        if pn.flags & ast.VARIADIC != 0 {
+            variadic = true
+            if !absorbing(c, t) { t = types.slice(&c.tt, t) }
+        }
+        sig[1 + i] = t
+        if pn.flags & ast.DOLLAR == 0 {
+            rsig[1 + k] = t
+            k += 1
+        }
+    }
+    for i in 0..nr {
+        r := ast.list_at(c.t, fe.b, i)
+        if node(c, r).kind == .result { r = node(c, r).a }
+        t := type_expr(c, r)
+        if t == T_ERR { return T_ERR, T_ERR }
+        sig[np + 2 + i] = t
+    }
+    rsig[0] = cast(u32, k)
+    rsig[k + 1] = cast(u32, nr)
+    for i in 0..nr { rsig[k + 2 + i] = sig[np + 2 + i] }
+    uns := fe.flags & ast.UNSAFE != 0
+    return types.func(&c.tt, sig, uns, variadic), types.func(&c.tt, rsig[..k + nr + 2], uns, variadic)
+}
+
+// fn.requires.ct_params: the requires clauses of generic fi that mention
+// no runtime parameter, evaluated in the generic context; false if one is
+// false.
+ct_requires :: fn(c: *Checker, fi: int) -> bool {
+    fe := node(c, c.fns.items[fi].node)
+    rt: vec.Vec(u32)
+    defer vec.free(&rt, c.a)
+    for prm in ast.list_items(c.t, fe.a) {
+        pn := node(c, prm)
+        if pn.flags & ast.DOLLAR == 0 { vec.push(&rt, c.a, tok_name(c, pn.tok)) }
+    }
+    for k in ast.list_items(c.t, c.t.extra.items[fe.c]) {
+        kn := node(c, k)
+        if kn.flags & (ast.ENSURES | ast.AUDIT) != 0 { continue }   // fn.requires.ct_audit
+        if uses_names(c, kn.a, vec.view(&rt)) { continue }
+        c.fc.pure_mode += 1
+        o := rvalue(c, expr(c, kn.a, T_BOOL), kn.a)
+        c.fc.pure_mode -= 1
+        if o.mode == .err || absorbing(c, o.ty) || o.ty != T_BOOL { continue }
+        v, okv := ct_value(c, o, kn.a, "a compile-time requires clause must be known at compile time")
+        if !okv || v <= V_DEFER { continue }
+        if c.vals.items[v].bits == 0 { return false }
+    }
+    return true
+}
+
+// Does expression n refer to one of the names (identifiers only)?
+uses_names :: fn(c: *Checker, n: u32, names: []u32) -> bool {
+    if n == 0 { return false }
+    nd := node(c, n)
+    switch nd.kind {
+    case .ident:
+        nm := tok_name(c, nd.tok)
+        for x in names {
+            if x == nm { return true }
+        }
+        return false
+    case .paren, .unary, .select, .deref, .field_init, .spread, .run, .ptr_type, .opt_type, .slice_type,
+         .distinct_type:
+        return uses_names(c, nd.a, names)
+    case .binary, .index, .array_type:
+        return uses_names(c, nd.a, names) || uses_names(c, nd.b, names)
+    case .slice_expr:
+        return uses_names(c, nd.a, names) || uses_names(c, nd.b, names) || uses_names(c, nd.c, names)
+    case .call:
+        if uses_names(c, nd.a, names) { return true }
+        for x in ast.list_items(c.t, nd.b) {
+            if uses_names(c, x, names) { return true }
+        }
+        return false
+    case .composite:
+        if uses_names(c, nd.a, names) { return true }
+        for x in ast.list_items(c.t, nd.b) {
+            if uses_names(c, x, names) { return true }
+        }
+        return false
+    else:
+        return false
+    }
+}
+
+// Checks the body of instantiation function fi (a job, or on demand).
+check_inst_body :: fn(c: *Checker, fi: int) {
+    f := c.fns.items[fi]
+    if f.flags & (F_DONE | F_BUSY) != 0 { return }
+    ii := f.inst
+    inn := c.insts.items[ii]
+    if inn.state != IS_READY { return }
+    gen := inn.gen
+    c.fns.items[fi].flags |= F_BUSY
+    sv := enter(c, f.file, new_unit(c, f.file), f.module)
+    c.fns.items[fi].unit = c.unit
+    if c.fns.items[gen].flags & F_LOCALGEN != 0 { c.encl = gen }
+    c.cur_inst = cast(int, ii)
+    did := inst_enter(c, ii)
+    // the inferred names (the $ parameters are declared by fn_body)
+    fe := node(c, f.node)
+    for k in 0..inn.nargs {
+        nm := c.iargs.items[cast(int, inn.args) + 2 * k]
+        v := c.iargs.items[cast(int, inn.args) + 2 * k + 1]
+        is_param := false
+        for prm in ast.list_items(c.t, fe.a) {
+            pn := node(c, prm)
+            if pn.flags & ast.DOLLAR != 0 && tok_name(c, pn.tok) == nm { is_param = true }
+        }
+        if is_param { continue }
+        t := T_TYPE
+        if v > V_DEFER && c.vals.items[v].kind != .type_ { t = c.vals.items[v].ty }
+        s := new_sym(c, Sym.{ kind = .const_, state = 2, name = nm, file = f.file, module = f.module, ty = t, val = v,
+            flags = S_LOCAL })
+        vec.push(&c.locals, c.a, Local.{ name = nm, sym = s })
+    }
+    fn_body(c, fi)
+    if did { inst_leave(c, ii) }
+    c.fns.items[fi].flags &= ~F_BUSY
+    restore(c, sv)
+}
+
+// The binding of name in instantiation ii (0: none).
+inst_binding :: fn(c: *Checker, ii: u32, name: u32) -> u32 {
+    inn := c.insts.items[ii]
+    for k in 0..inn.nargs {
+        if c.iargs.items[cast(int, inn.args) + 2 * k] == name { return c.iargs.items[cast(int, inn.args) + 2 * k + 1] }
+    }
+    return 0
+}
+
+// A type-function instantiation: its body is checked now and executed
+// (§12.3); the resulting type, if the instantiation made it, gets the
+// instantiation's canonical name (type.name.canonical).
+run_typefn :: fn(c: *Checker, ii: u32, n: u32) -> bool {
+    nf := c.insts.items[ii].fn_
+    t0 := c.tt.types.n
+    check_inst_body(c, nf)
+    if c.fns.items[nf].flags & F_DONE == 0 { return false }
+    v, okv := ct_call(c, nf, []u32.{}, T_TYPE, first_tok(c, n), false)
+    if !okv { return false }
+    t := cast(u32, c.vals.items[v].bits)
+    c.insts.items[ii].result = t
+    k := types.kind(&c.tt, t)
+    if cast(int, t) >= t0 && (k == .struct_t || k == .enum_t || k == .union_t || k == .distinct_t) {
+        while c.type_inst.n <= cast(int, t) { vec.push(&c.type_inst, c.a, 0) }
+        if c.type_inst.items[cast(int, t)] == 0 {
+            c.type_inst.items[cast(int, t)] = ii
+            b := str.builder(c.ma)
+            _ = str.append(&b, fn_display(c, c.insts.items[ii].gen))
+            write_inst_args(c, ii, &b)
+            types.get(&c.tt, t).name = str.finish(&b)
+        }
+    }
+    return true
+}
+
+// ---- names (fn.name.display, type.name.canonical) -----------------------------------------------
+
+// "(A1, A2, …)": the compile-time arguments of instantiation ii.
+pub write_inst_args :: fn(c: *Checker, ii: u32, b: *str.Builder) {
+    inn := c.insts.items[ii]
+    _ = str.append(b, "(")
+    for k in 0..inn.nargs {
+        if k > 0 { _ = str.append(b, ", ") }
+        write_ct_val(c, c.iargs.items[cast(int, inn.args) + 2 * k + 1], b)
+    }
+    _ = str.append(b, ")")
+}
+
+// A compile-time argument as in type.name.canonical: types by canonical
+// name, integers in decimal, bool as true/false, strings as a quoted
+// literal, enum values as Type.member (SPEC-GAPS G30 for the others).
+write_ct_val :: fn(c: *Checker, v: u32, b: *str.Builder) {
+    if v <= V_DEFER {
+        _ = str.append(b, "?")
+        return
+    }
+    x := c.vals.items[v]
+    switch x.kind {
+    case .type_:
+        types.write_name(&c.tt, cast(u32, x.bits), b)
+    case .int_:
+        t := x.ty
+        switch bkind(c, t) {
+        case .boolean:
+            if x.bits != 0 { _ = str.append(b, "true") } else { _ = str.append(b, "false") }
+        case .enum_t:
+            types.write_name(&c.tt, t, b)
+            bt := types.base(&c.tt, t)
+            for i in 0..types.count(&c.tt, bt) {
+                mb := types.member(&c.tt, bt, i)
+                if mb.value == x.bits {
+                    _ = str.append(b, ".")
+                    _ = str.append(b, name_str(c, mb.name))
+                    break
+                }
+            }
+        case .rune:
+            _ = str.append(b, "'")
+            _ = str.append_rune(b, cast(rune, truncate(u32, x.bits)))
+            _ = str.append(b, "'")
+        else:
+            if types.is_signed(&c.tt, t) || x.bits < 0x8000_0000_0000_0000 {
+                _ = str.append_int(b, bitcast(i64, x.bits))
+            } else {
+                // a u64 above the i64 range
+                d: [20]u8
+                k := 20
+                y := x.bits
+                while y > 0 {
+                    k -= 1
+                    d[k] = truncate(u8, y % 10) + '0'
+                    y /= 10
+                }
+                s, _ := str.from_bytes(c.ma, d[k..])
+                _ = str.append(b, s)
+            }
+        }
+    case .float_:
+        buf: [32]u8
+        bits := 64
+        if bkind(c, x.ty) == .f32 { bits = 32 }
+        k := flt.format(bitcast(f64, x.bits), bits, buf[..])
+        s, _ := str.from_bytes(c.ma, buf[..k])
+        _ = str.append(b, s)
+    case .str_:
+        _ = str.append(b, "\"")
+        for ch in val_str(c, v) {
+            if ch == '"' { _ = str.append(b, "\\\"") } else if ch == '\\' { _ = str.append(b, "\\\\") } else if ch == '\n' {
+                _ = str.append(b, "\\n")
+            } else if ch == '\t' { _ = str.append(b, "\\t") } else {
+                one: [1]u8
+                one[0] = ch
+                s, e := str.from_bytes(c.ma, one[..])
+                if e == ok { _ = str.append(b, s) } else { _ = str.append(b, "?") }
+            }
+        }
+        _ = str.append(b, "\"")
+    case .fn_:
+        _ = str.append(b, fn_display(c, cast(int, x.bits)))
+    case .err_:
+        _ = str.append(b, error_text(c, cast(u32, x.bits), true))
+    case .opt_none:
+        _ = str.append(b, "none")
+    case .opt_some:
+        write_ct_val(c, x.a, b)
+    case .union_:
+        types.write_name(&c.tt, x.ty, b)
+        _ = str.append(b, ".")
+        _ = str.append(b, name_str(c, types.variant(&c.tt, types.base(&c.tt, x.ty), cast(int, x.bits)).name))
+        if x.a != 0 {
+            _ = str.append(b, "(")
+            write_ct_val(c, x.a, b)
+            _ = str.append(b, ")")
+        }
+    case .agg:
+        types.write_name(&c.tt, x.ty, b)
+        _ = str.append(b, ".{")
+        for i in 0..cast(int, x.b) {
+            if i > 0 { _ = str.append(b, ", ") }
+            write_ct_val(c, c.velems.items[cast(int, x.a) + i], b)
+        }
+        _ = str.append(b, "}")
+    else:
+        _ = str.append(b, "?")
+    }
+}

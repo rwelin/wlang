@@ -141,6 +141,9 @@ pub Interp :: struct {
     res:    vec.Vec(u8)         // result bytes of the last call_func
     // traps
     pub report: vec.Vec(u8)     // the last trap report
+    pub trap_site: u32          // the site of the last trap (0: none)
+    pub need: u32               // the IR function an `unsupported` trap could not lower (0: none)
+    pub ct: bool                // compile-time execution: reports list the compile-time call stack
     msg:    vec.Vec(u8)
     trapped: bool
     // host
@@ -474,6 +477,8 @@ frame_retire :: fn(it: *Interp, d: int) -> bool {
 pub call_func :: fn(it: *Interp, f: u32, args: []u8) -> Status {
     it.trapped = false
     it.report.n = 0
+    it.trap_site = 0
+    it.need = 0
     if !prepare(it, f) { return .unsupported }
     p := it.pfn.items[cast(int, f)]
     fp := 0

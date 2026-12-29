@@ -92,6 +92,7 @@ array_type :: fn(c: *Checker, n: u32, nd: ast.Node, infer: bool) -> Opnd {
             _ = type_expr(c, nd.b)
             return type_opnd(T_UNKNOWN)
         }
+        lo.val = lv0
     }
     lv := c.vals.items[lo.val]
     if types.is_signed(&c.tt, lo.ty) && bitcast(i64, lv.bits) < 0 {
@@ -219,6 +220,11 @@ module_path :: fn(c: *Checker, m: int) -> string { return c.prog.modules.items[m
 fn_display :: fn(c: *Checker, fi: int) -> string {
     f := c.fns.items[fi]
     b := str.builder(c.ma)
+    if f.flags & F_INST != 0 {
+        _ = str.append(&b, fn_display(c, c.insts.items[cast(int, f.inst)].gen))
+        write_inst_args(c, f.inst, &b)
+        return str.finish(&b)
+    }
     if f.sym != 0 {
         sy := c.syms.items[f.sym]
         if sy.flags & S_LOCAL != 0 && f.outer >= 0 {

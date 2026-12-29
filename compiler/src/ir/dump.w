@@ -1,9 +1,10 @@
 // ir/dump.w: the text form of `w dump-ir` (ir.md §6).
 source :: import "source"
 
-pub SITE_NAMES :: [19]string.{
+pub SITE_NAMES :: [20]string.{
     "", "call", "overflow", "division", "shift", "cast", "bounds", "string boundary", "stale", "unwrap",
     "any type", "placeholder", "assert", "audit", "requires", "ensures", "panic", "exit code", "unsupported",
+    "type_id",
 }
 
 pub site_name :: fn(k: SiteKind) -> string { return SITE_NAMES[cast(int, k)] }

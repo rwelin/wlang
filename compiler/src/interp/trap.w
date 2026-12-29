@@ -112,6 +112,28 @@ pub raise :: fn(it: *Interp, k: u32, kind: string) -> bool {
         ap(r, a, it.m.funcs.items[cast(int, it.frames.items[it.frames.n - 1].f)].name)
         vec.push(r, a, '\n')
     }
+    if it.ct && it.frames.n > 1 {
+        // the compile-time call stack (ct.trap.error)
+        i := it.frames.n - 1
+        while i > 0 {
+            cpc := it.frames.items[i].call_pc
+            if cpc >= 0 {
+                cs := it.code.items[cpc].e
+                if cs != 0 && it.m.sites.items[cast(int, cs)].file >= 0 {
+                    ap(r, a, "  called from ")
+                    site_loc(it, r, it.m.sites.items[cast(int, cs)])
+                    caller := it.m.funcs.items[cast(int, it.frames.items[i - 1].f)]
+                    if caller.flags & ir.IRF_THUNK == 0 {
+                        ap(r, a, " in ")
+                        ap(r, a, caller.name)
+                    }
+                    vec.push(r, a, '\n')
+                }
+            }
+            i -= 1
+        }
+    }
+    it.trap_site = k
     it.trapped = true
     rec_close_all(it, true)
     return false
@@ -330,6 +352,7 @@ frame_region_trap :: fn(it: *Interp) -> bool {
 }
 
 unsupported_call :: fn(it: *Interp, x: XIns, f: u32) -> bool {
+    it.need = f
     v := msg_start(it)
     ap(v, it.a, "the interpreter cannot run ")
     if cast(int, f) < it.m.funcs.n { ap(v, it.a, it.m.funcs.items[cast(int, f)].name) } else { ap(v, it.a, "this function") }

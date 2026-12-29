@@ -137,6 +137,13 @@ expr2 :: fn(c: *Checker, n: u32, expected: u32) -> Opnd {
     case .composite:
         return composite(c, n, nd, expected)
     case .dollar:
+        if c.gen_sig > 0 {
+            // a generic's parameter type in its generic context: the binding
+            s := lookup(c, nd.a)
+            if s == 0 { return err_opnd() }
+            c.a_sym[n] = s
+            return sym_opnd(c, s, nd.a, true)
+        }
         err(c, 801, nd.tok, "'$' is permitted only in a parameter declaration or parameter type")
         return err_opnd()
     case .fn_expr:
@@ -161,9 +168,15 @@ expr2 :: fn(c: *Checker, n: u32, expected: u32) -> Opnd {
             err_at(c, 906, nd.a, "a compile-time value containing references cannot be used at run time")
             return err_opnd()
         }
-        unimplemented(c, X_COMPTIME, nd.tok)
-        o.val = V_DEFER
         o.mode = .value
+        if known(o.val) || absorbing(c, o.ty) { return o }
+        if ct_scan(c, nd.a) == 2 {
+            err_at(c, 486, nd.a, "the operand of #run must not refer to runtime values")
+            return err_opnd()
+        }
+        v, okv := ct_eval_expr(c, nd.a, o.ty, first_tok(c, nd.a))
+        if !okv { return err_opnd() }
+        o.val = v
         return o
     case .foreign:
         return foreign(c, n, nd)
@@ -643,47 +656,24 @@ rvalue :: fn(c: *Checker, o: Opnd, n: u32) -> Opnd {
 
 // ---- comptime-known requirements ----------------------------------------------------------
 
-// Does the expression contain a call of a function (not a builtin) or a
-// #run, so that its value needs compile-time execution?
-needs_ct :: fn(c: *Checker, n: u32) -> bool {
-    if n == 0 { return false }
-    nd := node(c, n)
-    switch nd.kind {
-    case .call:
-        if c.a_ty[n] == T_UNKNOWN { return true }
-        cal := c.a_sym[nd.a]
-        if cal == 0 || c.syms.items[cal].kind != .builtin { return true }
-        for x in ast.list_items(c.t, nd.b) {
-            if needs_ct(c, x) { return true }
-        }
-        return false
-    case .run: return true
-    case .paren, .unary, .select, .deref: return needs_ct(c, nd.a)
-    case .binary, .index: return needs_ct(c, nd.a) || needs_ct(c, nd.b)
-    case .slice_expr: return needs_ct(c, nd.a) || needs_ct(c, nd.b) || needs_ct(c, nd.c)
-    case .composite:
-        for x in ast.list_items(c.t, nd.b) {
-            if needs_ct(c, x) { return true }
-        }
-        return false
-    case .field_init: return needs_ct(c, nd.a)
-    case .ident:
-        return c.a_val[n] == V_DEFER
-    else:
-        return false
-    }
-}
-
 // The comptime value of operand o of expression n, which must be
-// comptime-known: (value, true), V_DEFER if it needs compile-time
-// execution (after X0900), or (0, false) after E0486.
+// comptime-known: (value, true), executing n if it needs compile-time
+// execution (needs_ct), V_DEFER for an absorbing type, or (0, false)
+// after an error (E0486, E09xx).
 ct_value :: fn(c: *Checker, o: Opnd, n: u32, what: string) -> (u32, bool) {
     if o.mode == .err { return 0, false }
     if absorbing(c, o.ty) { return V_DEFER, true }
     if o.val != 0 { return o.val, true }
     if needs_ct(c, n) {
-        unimplemented(c, X_COMPTIME, first_tok(c, n))
-        return V_DEFER, true
+        // executed at compile time (ct.where.positions)
+        if !absorbing(c, o.ty) && has_refs(c, o.ty) && o.ty != T_STRING {
+            err_at(c, 906, n, "a compile-time value containing references cannot be used at run time")
+            return 0, false
+        }
+        v, okv := ct_eval_expr(c, n, o.ty, first_tok(c, n))
+        if !okv { return 0, false }
+        c.a_val[n] = v
+        return v, true
     }
     err_at(c, 486, n, what)
     return 0, false
@@ -742,7 +732,7 @@ fn_literal :: fn(c: *Checker, n: u32, nd: ast.Node) -> Opnd {
     ft := signature(c, n, fi)
     c.fns.items[fi].ty = ft
     v := new_val(c, Val.{ kind = .fn_, ty = ft, bits = cast(u64, fi) })
-    if c.fc.fn_ < 0 && c.fc.ty == 0 && c.blocks.n == 0 {
+    if c.fc.fn_ < 0 && c.fc.ty == 0 && c.blocks.n == c.blk_floor {
         // at module scope (e.g. in a constant's initialiser): its own job
         queue_body(c, fi)
     } else {

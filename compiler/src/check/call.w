@@ -171,7 +171,7 @@ skip_args :: fn(c: *Checker, nd: ast.Node) {
     }
 }
 
-// ---- generic calls (temporary: milestone 6c instantiates) --------------------------------------
+// ---- generic names and signatures (instantiation: generic.w) ------------------------------------
 
 // The generic names of fn_expr n: `$T` parameters and `$T` in parameter types.
 generic_names :: fn(c: *Checker, n: u32, out: *vec.Vec(u32)) {
@@ -279,14 +279,6 @@ generic_sig :: fn(c: *Checker, n: u32) -> u32 {
         sig[np + 2 + i] = t
     }
     return types.func(&c.tt, sig, fe.flags & ast.UNSAFE != 0, variadic)
-}
-
-generic_call :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int) -> Opnd {
-    o := generic_call1(c, n, nd, fi)
-    if o.mode == .err { return o }
-    if raw_generic(c, n, nd, fi, &o) { return o }
-    unimplemented(c, X_GENERIC, first_tok(c, n))
-    return o
 }
 
 // The generic intrinsics of std/raw (load, store, make_ptr, make_slice,
@@ -1232,36 +1224,71 @@ const_call_record :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int) {
 
 // fn.requires.const_args: evaluates the requires clauses of the recorded
 // calls whose referenced parameters all received comptime-known arguments.
-// A clause that cannot be evaluated without compile-time execution (it
-// calls a function with comptime-known arguments, fn.requires.const_calls)
-// gets the temporary X0900 in milestone 6b.
+// A clause that calls functions is evaluated by executing them
+// (fn.requires.const_calls); a clause that traps or exceeds
+// limit.ct.clause is left to the run-time check (fn.requires.const_limit).
 const_calls :: fn(c: *Checker) {
-    for r in vec.view(&c.ccalls) {
+    k := 0
+    while k < c.ccalls.n {
+        r := c.ccalls.items[k]
+        k += 1
         f := c.fns.items[r.fn_]
         if f.flags & F_DONE == 0 || f.params == 0 { continue }
         set_file(c, f.file)
+        c.unit = r.unit
+        did := false
+        if f.ictx != 0 { did = inst_enter(c, f.ictx) }
         fe := node(c, f.node)
-        for k in ast.list_items(c.t, c.t.extra.items[fe.c]) {
-            kn := node(c, k)
+        bad := false
+        for kk in ast.list_items(c.t, c.t.extra.items[fe.c]) {
+            kn := node(c, kk)
             if kn.flags & ast.ENSURES != 0 { continue }
             if kn.flags & ast.AUDIT != 0 { continue }   // fn.requires.ct_audit
-            c.ceval_exec = false
             v, ok_ := ceval(c, kn.a, r, f)
-            if !ok_ && c.ceval_exec {
-                set_file(c, r.file)
-                c.unit = r.unit
-                unimplemented(c, X_COMPTIME, r.tok)
-                break
-            }
             if !ok_ || c.vals.items[v].kind != .int_ { continue }
             if c.vals.items[v].bits == 0 {
-                set_file(c, r.file)
-                c.unit = r.unit
-                err(c, 608, r.tok, "the call's comptime-known arguments violate a requires clause of the callee")
+                bad = true
                 break
             }
         }
+        if did { inst_leave(c, f.ictx) }
+        if bad {
+            set_file(c, r.file)
+            err(c, 608, r.tok, "the call's comptime-known arguments violate a requires clause of the callee")
+        }
     }
+}
+
+// A call of function fi with constant arguments inside a constant-argument
+// clause (fn.requires.const_calls), executed with the clause budget;
+// results are cached by (function, argument values).
+clause_call :: fn(c: *Checker, fi: int, args: []u32, t: u32, at: u32) -> (u32, bool) {
+    // the cache: records [fn, nargs, args…, result]
+    i := 0
+    while i < c.ccache.n {
+        n := cast(int, c.ccache.items[i + 1])
+        if cast(int, c.ccache.items[i]) == fi && n == len(args) {
+            same := true
+            for j in 0..n {
+                if !val_eq(c, c.ccache.items[i + 2 + j], args[j]) {
+                    same = false
+                    break
+                }
+            }
+            if same {
+                v := c.ccache.items[i + 2 + n]
+                return v, v != 0
+            }
+        }
+        i += n + 3
+    }
+    v, ok_ := ct_call(c, fi, args, t, at, true)
+    if !ok_ { v = 0 }
+    vec.push(&c.ccache, c.a, cast(u32, fi))
+    vec.push(&c.ccache, c.a, cast(u32, len(args)))
+    for x in args { vec.push(&c.ccache, c.a, x) }
+    vec.push(&c.ccache, c.a, v)
+    return v, ok_
 }
 
 // Evaluates clause expression n (in the callee's file) with the arguments
@@ -1343,14 +1370,23 @@ ceval :: fn(c: *Checker, n: u32, r: ConstCall, f: Func) -> (u32, bool) {
     case .call:
         cs := an.sym[nd.a]
         if cs != 0 && c.syms.items[cs].kind != .builtin {
-            // a function call: decidable only by executing it, if its
-            // arguments are comptime-known
-            for a in ast.list_items(c.t, nd.b) {
-                _, oka := ceval(c, a, r, f)
+            // a function call: executed if its arguments are comptime-known
+            // (fn.requires.const_calls)
+            cv := an.val[nd.a]
+            if !known(cv) || c.vals.items[cv].kind != .fn_ { return 0, false }
+            g := cast(int, c.vals.items[cv].bits)
+            gt := c.fns.items[g].ty
+            if gt == 0 || absorbing(c, gt) || types.is_variadic(&c.tt, gt) || types.nresults(&c.tt, gt) < 1 { return 0, false }
+            na := ast.list_len(c.t, nd.b)
+            if na != types.nparams(&c.tt, gt) { return 0, false }
+            args := vec.make(u32, c.a, na + 1)
+            defer vec.free_slice(c.a, args)
+            for i in 0..na {
+                av, oka := ceval(c, ast.list_at(c.t, nd.b, i), r, f)
                 if !oka { return 0, false }
+                args[i] = av
             }
-            c.ceval_exec = true
-            return 0, false
+            return clause_call(c, g, args[..na], types.result(&c.tt, gt, 0), first_tok(c, n))
         }
         if cs == 0 || c.syms.items[cs].kind != .builtin || c.syms.items[cs].aux != cast(u32, B.len) { return 0, false }
         if ast.list_len(c.t, nd.b) != 1 { return 0, false }

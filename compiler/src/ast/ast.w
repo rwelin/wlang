@@ -54,7 +54,8 @@
 //   field_init   tok = field name; a = value                (name = value element)
 //   dollar       tok = '$'; a = name token
 //   fn_expr      tok = fn; a = list of param; b = list of results (types, or
-//                result nodes if named); c = extra record [contracts list, body (0)]
+//                result nodes if named); c = extra record [contracts list, body (0),
+//                first node of the subtree (its nodes are first ..= the fn_expr)]
 //                flags UNSAFE, FN_TYPE (no body: a function type), RESULTS_PAREN,
 //                RESULTS_NAMED
 //   param        tok = name; a = type     flags DOLLAR (`$name`), VARIADIC (`..T`)

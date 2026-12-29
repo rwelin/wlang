@@ -28,8 +28,17 @@ fn_body :: fn(c: *Checker, fi: int) {
         pn := node(c, prm)
         t := T_UNKNOWN
         if known_sig { t = types.param(&c.tt, f.ty, i) }
-        s := new_sym(c, Sym.{ kind = .param, state = 2, name = tok_name(c, pn.tok), file = c.file, node = prm,
-            tok = pn.tok, ty = t, module = c.module, flags = S_LOCAL })
+        s: u32 = 0
+        if f.flags & F_INST != 0 && pn.flags & ast.DOLLAR != 0 {
+            // a $ parameter of an instantiation is a constant: its binding
+            v := inst_binding(c, f.inst, tok_name(c, pn.tok))
+            if v > V_DEFER && c.vals.items[v].kind != .type_ { t = c.vals.items[v].ty }
+            s = new_sym(c, Sym.{ kind = .const_, state = 2, name = tok_name(c, pn.tok), file = c.file, node = prm,
+                tok = pn.tok, ty = t, val = v, module = c.module, flags = S_LOCAL })
+        } else {
+            s = new_sym(c, Sym.{ kind = .param, state = 2, name = tok_name(c, pn.tok), file = c.file, node = prm,
+                tok = pn.tok, ty = t, module = c.module, flags = S_LOCAL })
+        }
         c.a_sym[prm] = s
         if in_this_block(c, tok_name(c, pn.tok)) != 0 { continue }
         _ = declare_local(c, s)
@@ -734,11 +743,14 @@ instr_name :: fn(c: *Checker, n: u32) {
     if o.val == V_DEFER || absorbing(c, o.ty) { return }
     if o.val == 0 {
         if needs_ct(c, n) {
-            unimplemented(c, X_COMPTIME, first_tok(c, n))
+            v, okv := ct_eval_expr(c, n, T_STRING, first_tok(c, n))
+            if !okv { return }
+            o.val = v
+            c.a_val[n] = v
+        } else {
+            err_at(c, 530, n, "the name must be known at compile time")
             return
         }
-        err_at(c, 530, n, "the name must be known at compile time")
-        return
     }
     if len(val_str(c, o.val)) == 0 { err_at(c, 531, n, "the name must not be empty") }
 }

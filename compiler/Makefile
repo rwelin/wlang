@@ -56,8 +56,8 @@ check-valid: build/w1
 	sh tests/check_valid.sh build/w1
 
 check-self: build/w1
-	build/w1 check --partial src
-	build/w1 check --partial --lib tests/std_all
+	build/w1 check src
+	build/w1 check --lib tests/std_all
 	@echo "check-self: ok"
 
 check-asan:
@@ -68,10 +68,7 @@ bench: build/w1
 	sh tests/bench.sh build/w1 $(W0)
 	sh tests/interp_bench.sh build/w1 $(W0)
 
-past-x: build/w1
-	sh tests/past_x.sh build/w1
-
 clean:
 	rm -rf build
 
-.PHONY: all test unit conformance parse-all check-valid check-self check-asan bench past-x clean
+.PHONY: all test unit conformance parse-all check-valid check-self check-asan bench clean

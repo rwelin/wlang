@@ -52,6 +52,13 @@ val_reg :: fn(l: *Lowerer, v: u32, t: u32) -> u32 {
         return kzero(l, t)
     case .opt_some, .agg, .union_:
         return blob_val(l, v, t)
+    case .type_:
+        // only at compile time: a type is its index (ir.md §8)
+        if !l.ct {
+            unsupported(l, 0)
+            return dummy(l)
+        }
+        return kint(l, types.T_TYPE, x.bits)
     else:
         unsupported(l, 0)
         return dummy(l)
@@ -282,7 +289,7 @@ conv :: fn(l: *Lowerer, r: u32, from: u32, to: u32) -> u32 {
 expr_to :: fn(l: *Lowerer, n: u32, t: u32) -> u32 {
     if l.bad { return dummy(l) }
     v := l.a_val[n]
-    if known(v) && t != 0 && !types.is_absorbing(l.tt, t) && l.c.vals.items[v].kind != .type_ {
+    if known(v) && t != 0 && !types.is_absorbing(l.tt, t) && (l.ct || l.c.vals.items[v].kind != .type_) {
         x := l.c.vals.items[v]
         if bkind(l, t) == .opt {
             if x.kind == .opt_none { return kzero(l, t) }
@@ -293,6 +300,17 @@ expr_to :: fn(l: *Lowerer, n: u32, t: u32) -> u32 {
     }
     r := expr(l, n)
     return conv(l, r, l.a_ty[n], t)
+}
+
+// Comptime value v as a value of type t (wrapping into an optional).
+pub const_to :: fn(l: *Lowerer, v: u32, t: u32) -> u32 {
+    x := l.c.vals.items[v]
+    if bkind(l, t) == .opt {
+        if x.kind == .opt_none { return kzero(l, t) }
+        if x.kind == .opt_some { return val_reg(l, v, t) }
+        return wrap(l, val_reg(l, v, elem(l, t)), t)
+    }
+    return val_reg(l, v, t)
 }
 
 // ---- optionals ---------------------------------------------------------------------------------------
@@ -325,10 +343,11 @@ expr :: fn(l: *Lowerer, n: u32) -> u32 {
     v := l.a_val[n]
     t := l.a_ty[n]
     if known(v) {
-        if t == types.T_TYPE || l.c.vals.items[v].kind == .type_ {
+        if !l.ct && (t == types.T_TYPE || l.c.vals.items[v].kind == .type_) {
             unsupported(l, first_tok(l, n))
             return dummy(l)
         }
+        if l.c.vals.items[v].kind == .type_ { return val_reg(l, v, types.T_TYPE) }
         return val_reg(l, v, t)
     }
     nd := node(l, n)
@@ -925,8 +944,12 @@ call :: fn(l: *Lowerer, n: u32) -> u32 {
         fi := cast(int, l.c.syms.items[cs].aux)
         cf := l.c.fns.items[fi]
         if modpath(l, cf.module) == "std/raw" { return raw_call(l, n, nd, ir.raw_intrin(sym_name(l, cf.sym))) }
-        unsupported(l, tok)
-        return 0
+        // an instantiation: the checker put its function value on the callee
+        iv := l.a_val[nd.a]
+        if !known(iv) || l.c.vals.items[iv].kind != .fn_ {
+            unsupported(l, tok)
+            return 0
+        }
     }
     if ct == 0 || types.is_absorbing(l.tt, ct) || types.kind(l.tt, ct) != .func {
         unsupported(l, tok)
@@ -948,7 +971,12 @@ call :: fn(l: *Lowerer, n: u32) -> u32 {
     } else {
         fnreg = expr(l, nd.a)
     }
-    args := call_args(l, nd, ct)
+    args: u32 = 0
+    if direct >= 0 && l.c.fns.items[direct].flags & check.F_INST != 0 {
+        args = inst_args(l, nd, ct, l.c.fns.items[direct])
+    } else {
+        args = call_args(l, nd, ct)
+    }
     nr := types.nresults(l.tt, ct)
     start := l.scratch.n
     for i in 0..nr { vec.push(&l.scratch, l.a, new_reg(l, types.result(l.tt, ct, i))) }
@@ -980,6 +1008,35 @@ call_args :: fn(l: *Lowerer, nd: ast.Node, ft: u32) -> u32 {
     regs: vec.Vec(u32)
     defer vec.free(&regs, l.a)
     for i in 0..fixed { vec.push(&regs, l.a, expr_to(l, list_at(l, nd.b, i), types.param(l.tt, ft, i))) }
+    if variadic {
+        st := types.param(l.tt, ft, np - 1)
+        if na == np && node(l, list_at(l, nd.b, na - 1)).kind == .spread {
+            vec.push(&regs, l.a, expr_to(l, node(l, list_at(l, nd.b, na - 1)).a, st))
+        } else {
+            vec.push(&regs, l.a, var_slice(l, nd, fixed, na, st))
+        }
+    }
+    return ir.list(l.m, vec.view(&regs))
+}
+
+// The argument list of a call of instantiation cf (full signature ft):
+// the arguments of its $ parameters are not passed (they are constants
+// of the instantiation).
+inst_args :: fn(l: *Lowerer, nd: ast.Node, ft: u32, cf: check.Func) -> u32 {
+    fl := &l.c.prog.files.items[cf.file]
+    gt := &fl.parsed.tree
+    fe := gt.nodes.items[cf.node]
+    np := types.nparams(l.tt, ft)
+    variadic := types.is_variadic(l.tt, ft)
+    fixed := np
+    if variadic { fixed = np - 1 }
+    na := list_len(l, nd.b)
+    regs: vec.Vec(u32)
+    defer vec.free(&regs, l.a)
+    for i in 0..fixed {
+        if gt.nodes.items[ast.list_at(gt, fe.a, i)].flags & ast.DOLLAR != 0 { continue }
+        vec.push(&regs, l.a, expr_to(l, list_at(l, nd.b, i), types.param(l.tt, ft, i)))
+    }
     if variadic {
         st := types.param(l.tt, ft, np - 1)
         if na == np && node(l, list_at(l, nd.b, na - 1)).kind == .spread {
@@ -1144,6 +1201,11 @@ builtin :: fn(l: *Lowerer, n: u32, nd: ast.Node, b: check.B) -> u32 {
         emit(l, Ins.{ op = .intrin, dst = one(l, d), a = cast(u32, ir.Intrin.type_name), b = one(l, id) })
         return one(l, d)
     case .type_id:
+        if l.ct {
+            // ct.type_id: type ids are assigned after checking
+            emit(l, Ins.{ op = .trap, site = site(l, .ct_type_id, tok, 0) })
+            return one(l, kint(l, T_U32, 0))
+        }
         return one(l, kint(l, T_U32, cast(u64, tid_of(l, type_arg(l, nd, 0)))))
     case .unwrap:
         a0 := arg(l, nd, 0)

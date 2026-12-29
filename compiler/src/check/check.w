@@ -58,15 +58,13 @@ T_TYPE    :: types.T_TYPE
 T_ANY     :: types.T_ANY
 T_RAWPTR  :: types.T_RAWPTR
 
-// Temporary codes (rendered X0800 / X0900 by diag).
-pub X_GENERIC : int : 10800
-pub X_COMPTIME : int : 10900
-
 pub Options :: struct {
     pub lib:     bool       // no main required (w check --lib, w test)
-    pub partial: bool       // no X0800/X0900 diagnostics
+    pub partial: bool       // (accepted for compatibility; no effect since milestone 6c-2)
     pub audits:  bool       // audits enabled (for constant-argument requires audit clauses)
     pub clock:   ?*core.Clock   // for the phase times of --stats
+    pub ct:      ?CtHooks   // compile-time execution (none: every evaluation fails)
+    pub ct_steps: i64       // limit.ct.steps (0: the default 10^9)
 }
 
 // Phase times in nanoseconds (with Options.clock).
@@ -130,6 +128,9 @@ pub F_QUEUED    : u16 : 32
 pub F_DONE      : u16 : 64     // body checked
 pub F_FOREIGN   : u16 : 128
 pub F_UNSAFE    : u16 : 256
+pub F_INST      : u16 : 512     // an instantiation of a generic function (inst = its Inst)
+pub F_BUSY      : u16 : 1024    // body being checked
+pub F_LOCALGEN  : u16 : 2048    // a block-scope generic (generic.local.scope)
 
 pub Func :: struct {
     pub sym:    u32         // the constant naming it (0: an anonymous literal)
@@ -141,6 +142,77 @@ pub Func :: struct {
     pub unit:   int         // the unit its body belongs to
     pub params: u32         // first parameter symbol (consecutive), when checked
     pub outer:  int         // enclosing function (-1)
+    pub inst:   u32         // F_INST: its instantiation (index into insts)
+    pub rty:    u32         // F_INST: the runtime signature (without the $ parameters)
+    pub insts:  u32         // F_GENERIC: the first of its instantiations (list through Inst.next)
+    pub lo:     u32         // F_GENERIC: first node of its fn_expr subtree
+    pub encl:   u32         // F_LOCALGEN: the names of the enclosing scope (start in encl_names)
+    pub nencl:  u32
+    pub scratch: u32        // F_GENERIC: an annotation set for inference while an instance is active
+    pub active: int         // F_GENERIC: instances whose annotations are in the file's arrays
+    pub ictx:   u32         // the instantiation whose annotation set holds this function's nodes (0: none)
+}
+
+// An instantiation of a generic function or type function (spec §12):
+// the bindings of its generic names, its checker function, its own
+// annotation set for the generic's nodes lo ..= hi (swapped into the
+// file's annotation arrays while it is checked or lowered, `inst_swap`).
+pub Inst :: struct {
+    pub gen:    int         // the generic function
+    pub fn_:    int         // its checker function
+    pub args:   u32         // bindings: start in `iargs` of (name, value) pairs
+    pub nargs:  int
+    pub state:  u8          // IS_SIG, IS_READY, IS_BAD
+    pub req_bad: bool       // a compile-time requires clause is false (E0607 at every call)
+    pub depth:  int         // instantiation nesting (limit.inst.depth)
+    pub lo:     u32
+    pub hi:     u32
+    pub ty:     []u32
+    pub sym:    []u32
+    pub val:    []u32
+    pub result: u32         // type functions: the resulting type
+    pub next:   u32         // next instantiation of the same generic
+    pub file:   int
+    pub on:     bool        // its annotations are in the file's arrays (inst_enter)
+}
+
+IS_SIG   : u8 : 1      // the signature is being evaluated (generic.inst.cycle)
+IS_READY : u8 : 2
+IS_BAD   : u8 : 3      // the signature has an error (reported once)
+
+// A compile-time evaluation in progress (ct.cycle).
+EvalFrame :: struct {
+    rdepth: int         // c.resolving.n when it started
+    file:   int
+    tok:    u32
+    unit:   int
+    failed: bool        // E0907 reported for it
+}
+
+// The compile-time evaluation interface (implemented by module ct, which
+// lowers and interprets; the checker cannot import lower).
+pub CtKind :: enum u8 { expr; call }
+pub CtStatus :: enum u8 { ok; trap; steps; need; foreign; type_id; refs; failed }
+
+pub CtQuery :: struct {
+    pub kind:  CtKind
+    pub file:  int          // expr: the expression's file and node
+    pub node:  u32
+    pub ty:    u32          // the result type
+    pub fn_:   int          // call: the function and one value per parameter
+    pub args:  []u32
+    pub steps: i64          // step budget (limit.ct.steps / limit.ct.clause)
+    // results
+    pub val:   u32          // ok: the value
+    pub need:  int          // need: the function whose body must be checked first
+    pub efile: int          // foreign, type_id: the location of the call
+    pub eoff:  int
+    pub report: []u8        // trap, steps: the trap report (valid until the next query)
+}
+
+pub CtHooks :: struct {
+    pub ctx:  any
+    pub eval: fn(ctx: any, c: *Checker, q: *CtQuery) -> CtStatus
 }
 
 // A call edge for purity (fn.pure.transitive).
@@ -173,10 +245,7 @@ ConstCall :: struct {
 Unit :: struct {
     file:  int
     err:   bool     // an error has been recorded
-    xdiag: bool     // a temporary X diagnostic is pending (reported only if the unit has no error)
     std:   bool
-    xcode: int
-    xoff:  int
 }
 
 // ---- per-file annotations ---------------------------------------------------
@@ -273,8 +342,22 @@ pub Checker :: struct {
     universe_n: int             // symbols 1..universe_n are the universe
     core_system: u32            // type ids of std/core's System and Allocator (0 until resolved)
     fit_override: u32           // enum member values: report E0416 at this token instead of E0440
-    ceval_exec: bool            // ceval met a call that needs compile-time execution
     ct_ctx: int                 // > 0 while checking an expression evaluated at compile time
+    // nested contexts (see enter)
+    loc_floor: int
+    blk_floor: int
+    loop_floor: int
+    encl:   int                 // the local generic being checked (generic.local.scope), -1
+    gen_sig: int                // > 0 in a generic context: `$T` in parameter types names the binding
+    pub encl_names: vec.Vec(u32)
+    // generics
+    pub insts: vec.Vec(Inst)
+    pub iargs: vec.Vec(u32)
+    cur_inst: int               // the instantiation whose body is being checked (-1)
+    pub type_inst: vec.Vec(u32) // type -> the type-function instantiation that made it (0)
+    // compile-time execution
+    evals:  vec.Vec(EvalFrame)
+    ccache: vec.Vec(u32)        // constant-call results: (fn, nargs, args…, result) records
     pub times: Times
     pub n_units: int
     pub n_bodies: int
@@ -310,6 +393,9 @@ run :: fn(c: *Checker) {
     c.n_allocator = intern.intern_string(names, "Allocator")
     c.fc = FnCtx.{ fn_ = -1 }
     c.file = -1
+    c.encl = -1
+    c.cur_inst = -1
+    vec.push(&c.insts, a, Inst.{ gen = -1, fn_ = -1 })
     for i in 0..p.files.n {
         f := &p.files.items[i]
         n := f.parsed.tree.nodes.n
@@ -330,19 +416,27 @@ run :: fn(c: *Checker) {
     // module-scope declarations, in module and file order
     for fi in 0..p.files.n { resolve_file(c, fi) }
     t1 := now(c)
-    // function and test bodies
-    k := 0
+    // function and test bodies (instantiations queue more jobs)
+    k := run_jobs(c, 0)
+    for i in 0..c.tests.n { check_test_body(c, c.test_files.items[i], c.tests.items[i]) }
+    k = run_jobs(c, k)
+    t2 := now(c)
+    purity(c)
+    const_calls(c)
+    k = run_jobs(c, k)
+    check_main(c)
+    clear_generic_ranges(c)
+    c.times = Times.{ decls = t1 - t0, bodies = t2 - t1, rest = now(c) - t2 }
+}
+
+// Checks the queued bodies from job k on; returns the new end.
+run_jobs :: fn(c: *Checker, k0: int) -> int {
+    k := k0
     while k < c.jobs.n {
         check_body(c, c.jobs.items[k])
         k += 1
     }
-    for i in 0..c.tests.n { check_test_body(c, c.test_files.items[i], c.tests.items[i]) }
-    t2 := now(c)
-    purity(c)
-    const_calls(c)
-    check_main(c)
-    flush_unimplemented(c)
-    c.times = Times.{ decls = t1 - t0, bodies = t2 - t1, rest = now(c) - t2 }
+    return k
 }
 
 now :: fn(c: *Checker) -> i64 {
@@ -458,27 +552,6 @@ msg_types :: fn(c: *Checker, prefix: string, t1: u32, mid: string, t2: u32) -> s
     _ = str.append(&b, mid)
     types.write_name(&c.tt, t2, &b)
     return str.finish(&b)
-}
-
-// The temporary diagnostic for a construct milestone 6b does not check.
-unimplemented :: fn(c: *Checker, code: int, t: u32) {
-    if c.opt.partial || c.unit <= 0 { return }
-    u := &c.units.items[c.unit]
-    if u.std || u.xdiag || u.err { return }
-    u.xdiag = true
-    u.xcode = code
-    u.xoff = tok_pos(c, t)
-}
-
-// Reports the pending temporary diagnostics of the units without errors.
-flush_unimplemented :: fn(c: *Checker) {
-    for i in 1..c.units.n {
-        u := c.units.items[i]
-        if !u.xdiag || u.err { continue }
-        msg := "generic functions and type functions are not checked by milestone 6b (temporary, non-conforming)"
-        if u.xcode == X_COMPTIME { msg = "compile-time execution is not implemented by milestone 6b (temporary, non-conforming)" }
-        diag.add(c.ds, c.a, u.file, u.xoff, u.xcode, msg)
-    }
 }
 
 // ---- symbols and scopes ------------------------------------------------------------
@@ -672,7 +745,10 @@ system_type :: fn(c: *Checker) -> u32 {
     return cast(u32, c.vals.items[sy.val].bits)
 }
 
-// The context saved around a nested resolution.
+// The context saved around a nested resolution, body check or
+// instantiation.  Nested contexts push their locals, blocks and loops on
+// top of the interrupted ones and hide them with floors (loc_floor,
+// blk_floor, loop_floor), so the interrupted context is intact afterwards.
 Saved :: struct {
     file:   int
     unit:   int
@@ -680,10 +756,18 @@ Saved :: struct {
     nlocals: int
     nblocks: int
     nloops:  int
+    loc_floor: int
+    blk_floor: int
+    loop_floor: int
+    encl:   int
+    inst:   int
+    gsig:   int
 }
 
 save :: fn(c: *Checker) -> Saved {
-    return Saved.{ file = c.file, unit = c.unit, fc = c.fc, nlocals = c.locals.n, nblocks = c.blocks.n, nloops = c.loops.n }
+    return Saved.{ file = c.file, unit = c.unit, fc = c.fc, nlocals = c.locals.n, nblocks = c.blocks.n, nloops = c.loops.n,
+        loc_floor = c.loc_floor, blk_floor = c.blk_floor, loop_floor = c.loop_floor, encl = c.encl, inst = c.cur_inst,
+        gsig = c.gen_sig }
 }
 
 restore :: fn(c: *Checker, s: Saved) {
@@ -693,6 +777,28 @@ restore :: fn(c: *Checker, s: Saved) {
     c.locals.n = s.nlocals
     c.blocks.n = s.nblocks
     c.loops.n = s.nloops
+    c.loc_floor = s.loc_floor
+    c.blk_floor = s.blk_floor
+    c.loop_floor = s.loop_floor
+    c.encl = s.encl
+    c.cur_inst = s.inst
+    c.gen_sig = s.gsig
+}
+
+// Saves the context and starts a fresh one in file f, unit u, module m (no
+// visible locals, outside any function).
+enter :: fn(c: *Checker, f: int, u: int, m: int) -> Saved {
+    sv := save(c)
+    if f >= 0 { set_file(c, f) }
+    c.unit = u
+    c.loc_floor = c.locals.n
+    c.blk_floor = c.blocks.n
+    c.loop_floor = c.loops.n
+    c.fc = FnCtx.{ fn_ = -1, module = m, locals = c.locals.n, loops = c.loops.n }
+    c.encl = -1
+    c.cur_inst = -1
+    c.gen_sig = 0
+    return sv
 }
 
 // ---- module-scope declarations --------------------------------------------------------
@@ -729,13 +835,7 @@ resolve :: fn(c: *Checker, s: u32) {
         cycle(c, s)
         return
     }
-    sv := save(c)
-    set_file(c, sy.file)
-    c.unit = sy.unit
-    c.fc = FnCtx.{ fn_ = -1, module = sy.module }
-    c.locals.n = 0
-    c.blocks.n = 0
-    c.loops.n = 0
+    sv := enter(c, sy.file, sy.unit, sy.module)
     c.syms.items[s].state = 1
     vec.push(&c.resolving, c.a, s)
     const_decl(c, s, false)
@@ -750,6 +850,7 @@ resolve :: fn(c: *Checker, s: u32) {
 cycle :: fn(c: *Checker, s: u32) {
     start := c.resolving.n - 1
     while start > 0 && c.resolving.items[start] != s { start -= 1 }
+    if ct_cycle(c, start) { return }
     best: u32 = 0
     for i in start..c.resolving.n {
         x := c.resolving.items[i]
@@ -842,24 +943,7 @@ const_decl :: fn(c: *Checker, s: u32, local: bool) {
     }
     // a generic function or type function (generic.decl.form)
     if vn.kind == .fn_expr && vn.flags & ast.FN_TYPE == 0 && is_generic(c, v) {
-        if d.a != 0 {
-            err(c, 809, sy.tok, "a generic function cannot have a declared type")
-            set_err(c, s)
-            return
-        }
-        fi := new_func(c, s, v, 0)
-        c.fns.items[fi].flags |= F_GENERIC
-        if is_typefn(c, v) { c.fns.items[fi].flags |= F_TYPEFN }
-        if !generic_signature(c, v) {
-            set_err(c, s)
-            return
-        }
-        c.fns.items[fi].ty = generic_sig(c, v)
-        p := &c.syms.items[s]
-        p.flags |= S_GENERIC
-        p.aux = cast(u32, fi)
-        p.ty = T_UNKNOWN
-        p.val = new_val(c, Val.{ kind = .fn_, ty = T_UNKNOWN, bits = cast(u64, fi) })
+        generic_decl(c, s, v, local)
         return
     }
     declared: u32 = 0
@@ -1137,7 +1221,10 @@ valid_pattern :: fn(c: *Checker, n: u32) -> bool {
 }
 
 new_func :: fn(c: *Checker, s: u32, n: u32, outer: int) -> int {
-    vec.push(&c.fns, c.a, Func.{ sym = s, file = c.file, node = n, module = c.module, outer = outer, unit = c.unit })
+    ictx: u32 = 0
+    if c.cur_inst > 0 { ictx = cast(u32, c.cur_inst) }
+    vec.push(&c.fns, c.a, Func.{ sym = s, file = c.file, node = n, module = c.module, outer = outer, unit = c.unit,
+        ictx = ictx })
     return c.fns.n - 1
 }
 
@@ -1159,7 +1246,7 @@ set_annot :: fn(c: *Checker, n: u32, t: u32, v: u32) {
 // enclosing functions, then module, then universe), or 0.
 lookup_quiet :: fn(c: *Checker, name: u32) -> u32 {
     i := c.locals.n - 1
-    while i >= 0 {
+    while i >= c.loc_floor {
         if c.locals.items[i].name == name { return c.locals.items[i].sym }
         i -= 1
     }
@@ -1173,7 +1260,7 @@ lookup_quiet :: fn(c: *Checker, name: u32) -> u32 {
 lookup :: fn(c: *Checker, t: u32) -> u32 {
     name := tok_name(c, t)
     i := c.locals.n - 1
-    while i >= 0 {
+    while i >= c.loc_floor {
         l := c.locals.items[i]
         if l.name == name {
             sy := c.syms.items[l.sym]
@@ -1184,6 +1271,10 @@ lookup :: fn(c: *Checker, t: u32) -> u32 {
             return l.sym
         }
         i -= 1
+    }
+    if c.encl >= 0 && encl_has(c, c.encl, name) {
+        err(c, 811, t, msg_name(c, "a local generic function cannot refer to", name, ", a block-scope name of its enclosing function"))
+        return 0
     }
     s := scope_find(c, c.module, name)
     if s == 0 { s = scope_find(c, -1, name) }
@@ -1243,27 +1334,31 @@ in_this_block :: fn(c: *Checker, name: u32) -> u32 {
 
 check_body :: fn(c: *Checker, fi: int) {
     f := c.fns.items[fi]
-    sv := save(c)
-    set_file(c, f.file)
-    c.unit = new_unit(c, f.file)
+    if f.flags & (F_DONE | F_BUSY) != 0 { return }
+    if f.flags & F_INST != 0 {
+        check_inst_body(c, fi)
+        return
+    }
+    sv := enter(c, f.file, new_unit(c, f.file), f.module)
     c.fns.items[fi].unit = c.unit
-    c.locals.n = 0
-    c.blocks.n = 0
-    c.loops.n = 0
-    c.fc = FnCtx.{ fn_ = -1, module = f.module }
+    did := false
+    if f.ictx != 0 {
+        // a function nested in an instantiation: in its annotation set
+        did = inst_enter(c, f.ictx)
+        c.cur_inst = cast(int, f.ictx)
+        g := c.insts.items[f.ictx].gen
+        if c.fns.items[g].flags & F_LOCALGEN != 0 { c.encl = g }
+    }
+    c.fns.items[fi].flags |= F_BUSY
     fn_body(c, fi)
+    c.fns.items[fi].flags &= ~F_BUSY
+    if did { inst_leave(c, f.ictx) }
     restore(c, sv)
 }
 
 check_test_body :: fn(c: *Checker, fi: int, d: u32) {
-    sv := save(c)
-    set_file(c, fi)
-    c.unit = new_unit(c, fi)
-    c.locals.n = 0
-    c.blocks.n = 0
-    c.loops.n = 0
+    sv := enter(c, fi, new_unit(c, fi), c.prog.files.items[fi].module)
     td := node(c, d)
-    c.fc = FnCtx.{ fn_ = -1, module = c.module, locals = 0, loops = 0 }
     c.n_bodies += 1
     push_block(c)
     if td.a != 0 {
