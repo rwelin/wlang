@@ -65,7 +65,6 @@ Parser :: struct {
     ecode:  int
     eoff:   int
     emsg:   string
-    decl_later: bool        // the current top-level declaration has a [later] construct
 }
 
 // Parses the tokens of lx (which must have no lexical error).  AST storage
@@ -167,10 +166,10 @@ expect :: fn(p: *Parser, k: Tok, what: string) -> u32 {
     return t
 }
 
-// Records a [later] construct at token t (the first per declaration).
+// Records a [later] construct at token t (v0.parse.full: each one is
+// reported, E0001 at its first token).
 later :: fn(p: *Parser, t: u32, what: string) {
-    if p.decl_later || p.failed { return }
-    p.decl_later = true
+    if p.failed { return }
     vec.push(&p.out.later, p.a, Later.{ tok = t, what = what })
 }
 
@@ -221,7 +220,6 @@ parse_file :: fn(p: *Parser) -> u32 {
             continue
         }
         if p.k == .eof { break }
-        p.decl_later = false
         d := top_decl(p)
         if p.failed { break }
         push(p, d)
