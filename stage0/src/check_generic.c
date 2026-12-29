@@ -552,6 +552,7 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
     GSave sv;
     GSig *g;
     U32 sig_types[64];
+    int last_spread;
     (void)want;
     gnode = generic_node(s, &gfile);
     sprintf(gname, "%.90s", nm(prog.syms[s].name));
@@ -578,6 +579,9 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
     for (i = 0; i < nargs; i++)
         if (ND(CARG(i)).kind == N_SPREAD && i + 1 != nargs)
             cerr_node(CARG(i), 481, "a spread must be the last argument");
+    /* the argument nodes belong to the caller's file: classify them here,
+       before G_ENTER switches the node table to the generic's file */
+    last_spread = nargs > 0 && ND(CARG(nargs - 1)).kind == N_SPREAD;
 
     coff = node_off(n);
     G_ENTER();
@@ -692,7 +696,7 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
             ai++;
             continue;
         }
-        if (ND(a).kind == N_SPREAD) {
+        if (last_spread && ai + 1 == nargs) {
             g_leave(&sv);
             cerr_node(a, 481, "a spread argument needs a variadic function");
         }
