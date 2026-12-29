@@ -14,6 +14,8 @@
 #                      or codes named by tests)
 #   tools/extract_examples.sh --check (spec section 22 matches the tests)
 #   stage0 `make fuzz` (short default run) and `make bench-check`
+#   compiler `make test` and `make check-asan` (the self-hosted compiler w1,
+#   built by stage0: unit tests, its conformance subset, parse-all)
 
 MAKE_STAGE0 = $(MAKE) -C stage0
 check-all:
@@ -29,6 +31,8 @@ check-all:
 	sh tools/extract_examples.sh --check
 	$(MAKE_STAGE0) fuzz
 	$(MAKE_STAGE0) bench-check
+	$(MAKE) -C compiler test
+	$(MAKE) -C compiler check-asan
 	@echo "check-all: all checks passed"
 
 .PHONY: check-all
