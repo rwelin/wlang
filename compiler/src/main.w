@@ -22,6 +22,8 @@ lex    :: import "lex"
 ast    :: import "ast"
 parse  :: import "parse"
 load   :: import "load"
+check  :: import "check"
+proc   :: import "std/proc"
 
 USAGE :: "usage: w1 <command> [flags] <dir|file.w> [args...]\ncommands: check, run, test, build (spec §20.2); lex, parse, dump-ast (debugging)\n"
 
@@ -31,6 +33,10 @@ Options :: struct {
     format: diag.Format
     lib:    bool
     stats:  bool
+    partial: bool       // no temporary X diagnostics (generics, compile-time execution)
+    release: bool
+    audit_mode: int     // 0: the mode's default, 1: on, 2: off
+    std:    string      // --std DIR
 }
 
 starts_with :: fn(s: string, p: string) -> bool {
@@ -50,7 +56,7 @@ is_number :: fn(s: string) -> bool {
 takes_value :: fn(name: string) -> bool {
     return name == "--diag-format" || name == "--audit" || name == "--ct-steps" ||
         name == "--target" || name == "-o" || name == "--instrument" || name == "--trace-out" ||
-        name == "--profile-summary" || name == "--profile" || name == "--profile-compiler"
+        name == "--profile-summary" || name == "--profile" || name == "--profile-compiler" || name == "--std"
 }
 
 main :: fn(sys: *System) -> int {
@@ -99,13 +105,22 @@ main :: fn(sys: *System) -> int {
             o.lib = true
         } else if name == "--stats" {
             o.stats = true
+        } else if name == "--partial" {
+            o.partial = true
+        } else if name == "--std" {
+            o.std = value
         } else if name == "--audit" && value != "on" && value != "off" ||
                   name == "--ct-steps" && !is_number(value) ||
                   name == "--target" && value != "c" && value != "linux-aarch64" && value != "linux-x86_64" ||
                   name == "--instrument" && value != "off" && value != "zones" && value != "functions" {
             _ = fmt.print(sys.stderr, "w1: invalid value '%' for %\n", value, name)
             return 2
-        } else if takes_value(name) || name == "--release" || name == "--all" || name == "--test" {
+        } else if name == "--release" {
+            o.release = true
+        } else if name == "--audit" {
+            o.audit_mode = 2
+            if value == "on" { o.audit_mode = 1 }
+        } else if takes_value(name) || name == "--all" || name == "--test" {
             // accepted; not used by the commands of this milestone
         } else {
             _ = fmt.print(sys.stderr, "w1: unknown flag %\n", a)
@@ -130,17 +145,10 @@ main :: fn(sys: *System) -> int {
     return 2
 }
 
-// One file of the program after the front end.
-Unit :: struct {
-    lexed:  lex.Lexed
-    parsed: parse.Parsed
-    ok:     bool        // lexed and parsed without error
-}
-
-// Loads, lexes and parses the root module; with `check`, also reports the
-// errors of the later phases that milestone 6a implements.  Returns the
-// exit status.
-front :: fn(sys: *System, o: *Options, check: bool) -> int {
+// Loads, lexes and parses the program (with `check`: every module reachable
+// through imports, and std/core; without: the root module only) and, with
+// `check`, checks it.  Returns the exit status.
+front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
     a := sys.alloc
     ar := mem.arena(a, 65536)
     ma := mem.arena_allocator(&ar)
@@ -152,123 +160,102 @@ front :: fn(sys: *System, o: *Options, check: bool) -> int {
     }
     names := intern.init(a)
     defer intern.release(&names)
-    srcs: vec.Vec(source.Source)
-    units: vec.Vec(Unit)
-    defer free_units(a, &srcs, &units)
-    ds: diag.Diags
-    defer diag.release(&ds, a)
     t0 := time.monotonic_ns(sys.clock)
-    t_lex: i64 = 0
-    t_parse: i64 = 0
-    total_bytes := 0
-    for fi in 0..root.files.n {
-        f := root.files.items[fi]
-        bytes, rerr := fs.read_all(sys.fs, a, f.path)
-        if rerr != ok {
-            _ = fmt.print(sys.stderr, "w1: cannot read %: %\n", f.path, error_message(rerr))
-            return 1
-        }
-        total_bytes += len(bytes)
-        vec.push(&srcs, a, source.make(f.path, f.display, bytes))
-        ta := time.monotonic_ns(sys.clock)
-        lx := lex.lex(bytes, &names, a)
-        tb := time.monotonic_ns(sys.clock)
-        t_lex += tb - ta
-        u := Unit.{ lexed = lx }
-        if lx.err_code != 0 {
-            diag.add(&ds, a, fi, lx.err_off, lx.err_code, lx.err_msg)
-        } else {
-            u.parsed = parse.parse(&u.lexed, &names, a, &ma)
-            t_parse += time.monotonic_ns(sys.clock) - tb
-            if u.parsed.err_code != 0 {
-                diag.add(&ds, a, fi, u.parsed.err_off, u.parsed.err_code, u.parsed.err_msg)
-            } else {
-                u.ok = true
-            }
-        }
-        vec.push(&units, a, u)
+    prog, lerr := load.load(&root, std_root(sys, o, &ma), do_check, sys.fs, &names, sys.clock, a, &ma)
+    defer load.release(&prog, a)
+    if lerr != ok {
+        _ = fmt.print(sys.stderr, "w1: cannot read the program: %\n", error_message(lerr))
+        return 1
     }
     t1 := time.monotonic_ns(sys.clock)
+    ds: diag.Diags
+    defer diag.release(&ds, a)
+    for fi in 0..prog.files.n {
+        f := &prog.files.items[fi]
+        if f.lexed.err_code != 0 {
+            diag.add(&ds, a, fi, f.lexed.err_off, f.lexed.err_code, f.lexed.err_msg)
+        } else if f.parsed.err_code != 0 {
+            diag.add(&ds, a, fi, f.parsed.err_off, f.parsed.err_code, f.parsed.err_msg)
+        }
+    }
     // diag.report.syntax_first: with any lexical or syntax error, nothing else
-    if check && diag.count(&ds) == 0 { later_checks(o, &root, &names, &units, &ds, a, &ma) }
-    if o.stats { write_stats(sys, &srcs, &units, &names, total_bytes, t_lex, t_parse, t1 - t0) }
+    t_check: i64 = 0
+    n_units := 0
+    n_bodies := 0
+    if do_check && diag.count(&ds) == 0 && !syntactic_laters(&prog, &ds, a, &ma) {
+        tc := time.monotonic_ns(sys.clock)
+        c := check.check(&prog, &names, &ds, check.Options.{ lib = o.lib, partial = o.partial,
+            audits = o.audit_mode == 1 || o.audit_mode == 0 && !o.release }, a, &ma)
+        t_check = time.monotonic_ns(sys.clock) - tc
+        n_units = c.n_units
+        n_bodies = c.n_bodies
+        check.release(&c)
+    }
+    if o.stats { write_stats(sys, &prog, &names, t1 - t0, t_check, n_units, n_bodies) }
     if diag.count(&ds) > 0 {
-        _ = diag.write(&ds, vec.view(&srcs), a, sys.stderr, o.format)
+        srcs := vec.make(source.Source, a, prog.files.n)
+        defer vec.free_slice(a, srcs)
+        for i in 0..prog.files.n { srcs[i] = prog.files.items[i].src }
+        _ = diag.write(&ds, srcs, a, sys.stderr, o.format)
         return 1
     }
     return 0
 }
 
-free_units :: fn(a: *Allocator, srcs: *vec.Vec(source.Source), units: *vec.Vec(Unit)) {
-    for i in 0..units.n {
-        u := &units.items[i]
-        lex.release(&u.lexed, a)
-        parse.release(&u.parsed, a)
+// The std root (§20.2): --std DIR, else $W_STD, else <dir of argv0>/../../std
+// (the compiler's build directory is compiler/build).
+std_root :: fn(sys: *System, o: *Options, ma: *Allocator) -> string {
+    if len(o.std) > 0 { return o.std }
+    if e := proc.env(sys.process, "W_STD") {
+        if len(e) > 0 { return e }
     }
-    for i in 0..srcs.n {
-        s := &srcs.items[i]
-        source.release(s, a)
-        mem.free_slice(a, s.bytes)
-    }
-    vec.free(units, a)
-    vec.free(srcs, a)
+    d, _ := load.split_path(sys.args[0])
+    return load.join(ma, d, "../../std")
 }
 
-// The checks after parsing that milestone 6a performs: [later] constructs
-// found by the parser (E0001) and a missing `main` (E0002).  The checker
-// of milestone 6b replaces this.
-later_checks :: fn(o: *Options, root: *load.Root, names: *intern.Interner, units: *vec.Vec(Unit),
-                   ds: *diag.Diags, a: *Allocator, ma: *Allocator) {
-    main_id := intern.intern_string(names, "main")
-    has_main := false
-    syntactic := 0
-    for fi in 0..units.n {
-        u := &units.items[fi]
-        for j in 0..u.parsed.later.n {
-            if !u.parsed.later.items[j].checked { syntactic += 1 }
-        }
-    }
-    for fi in 0..units.n {
-        u := &units.items[fi]
-        for j in 0..u.parsed.later.n {
-            l := u.parsed.later.items[j]
-            // v0.later.syntactic: with a syntactic [later] construct, only those
-            if syntactic > 0 && l.checked { continue }
+// v0.later.syntactic: if some file contains a [later] construct recognised
+// from the syntax alone, E0001 at every one of them and nothing else.
+// Returns whether there was one.
+syntactic_laters :: fn(p: *load.Program, ds: *diag.Diags, a: *Allocator, ma: *Allocator) -> bool {
+    any_ := false
+    for fi in 0..p.files.n {
+        f := &p.files.items[fi]
+        for j in 0..f.parsed.later.n {
+            l := f.parsed.later.items[j]
+            if l.checked { continue }
+            any_ = true
             b := str.builder(ma)
             _ = str.append(&b, l.what)
             _ = str.append(&b, " are not supported by this v0 implementation")
-            diag.add(ds, a, fi, cast(int, u.lexed.toks.items[l.tok].pos), 1, str.finish(&b))
-        }
-        t := &u.parsed.tree
-        decls := t.nodes.items[t.root].a
-        for d in ast.list_items(t, decls) {
-            node := t.nodes.items[d]
-            if node.kind == .const_decl && u.lexed.toks.items[node.tok].aux == main_id { has_main = true }
+            diag.add(ds, a, fi, cast(int, f.lexed.toks.items[l.tok].pos), 1, str.finish(&b))
         }
     }
-    if !has_main && !o.lib && syntactic == 0 {
-        diag.add(ds, a, 0, 0, 2, "the program has no 'main :: fn(sys: *System) -> int'")
-    }
+    return any_
 }
 
-write_stats :: fn(sys: *System, srcs: *vec.Vec(source.Source), units: *vec.Vec(Unit), names: *intern.Interner,
-                  bytes: int, t_lex: i64, t_parse: i64, t_total: i64) {
+write_stats :: fn(sys: *System, p: *load.Program, names: *intern.Interner, t_load: i64, t_check: i64,
+                  units: int, bodies: int) {
     lines := 0
     toks := 0
     nodes := 0
-    for i in 0..srcs.n {
-        for c in srcs.items[i].bytes {
-            if c == '\n' { lines += 1 }
+    for i in 0..p.files.n {
+        for ch in p.files.items[i].src.bytes {
+            if ch == '\n' { lines += 1 }
         }
-        toks += units.items[i].lexed.toks.n
-        nodes += units.items[i].parsed.tree.nodes.n
+        toks += p.files.items[i].lexed.toks.n
+        nodes += p.files.items[i].parsed.tree.nodes.n
     }
     w := sys.stdout
-    _ = fmt.print(w, "bytes   %\nlines   %\ntokens  %\nnodes   %\nnames   %\n", bytes, lines, toks, nodes, intern.count(names))
-    _ = fmt.print(w, "lex     % ms\nparse   % ms\ntotal   % ms (including reading)\n", t_lex / 1000000, t_parse / 1000000, t_total / 1000000)
-    if t_lex + t_parse > 0 {
-        _ = fmt.print(w, "lex+parse % klines/s, % MB/s\n", cast(i64, lines) * 1000000 / (t_lex + t_parse),
-            cast(i64, bytes) * 1000 / (t_lex + t_parse))
+    _ = fmt.print(w, "files   %\nmodules %\nbytes   %\nlines   %\ntokens  %\nnodes   %\nnames   %\n",
+        p.files.n, p.modules.n, p.bytes, lines, toks, nodes, intern.count(names))
+    _ = fmt.print(w, "lex     % ms\nparse   % ms\nload    % ms (including reading)\n", p.t_lex / 1000000, p.t_parse / 1000000, t_load / 1000000)
+    if p.t_lex + p.t_parse > 0 {
+        _ = fmt.print(w, "lex+parse % klines/s, % MB/s\n", cast(i64, lines) * 1000000 / (p.t_lex + p.t_parse),
+            cast(i64, p.bytes) * 1000 / (p.t_lex + p.t_parse))
+    }
+    if t_check > 0 {
+        _ = fmt.print(w, "check   % ms (% units, % bodies), % klines/s\n", t_check / 1000000, units, bodies,
+            cast(i64, lines) * 1000000 / t_check)
     }
 }
 

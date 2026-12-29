@@ -1,0 +1,17 @@
+// Imports every std module, so that `w1 check --lib --partial` checks all of std
+// (make check-self).
+c_ :: import "std/c"
+core_ :: import "std/core"
+diag_ :: import "std/diag"
+fmt_ :: import "std/fmt"
+fs_ :: import "std/fs"
+io_ :: import "std/io"
+list_ :: import "std/list"
+map_ :: import "std/map"
+mem_ :: import "std/mem"
+pool_ :: import "std/pool"
+proc_ :: import "std/proc"
+raw_ :: import "std/raw"
+str_ :: import "std/str"
+thread_ :: import "std/thread"
+time_ :: import "std/time"

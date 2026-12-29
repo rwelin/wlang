@@ -1,0 +1,1327 @@
+// check: the checker of milestone 6b (spec §5–§11, §13.2, §16, §23 for the
+// v0 subset without generics and compile-time execution).
+//
+// Structure (compiler/README.md has the overview):
+//
+// - check.w (this file): the checker state, units and diagnostics,
+//   symbols and scopes, module-scope declarations, the job queue, purity,
+//   the entry point.
+// - texpr.w: type expressions and the definitions of nominal types.
+// - expr.w: expressions (typing, literal typing, places, folding).
+// - call.w: calls, builtins, composite literals.
+// - stmt.w: statements and function bodies.
+// - value.w: compile-time values and folding arithmetic.
+//
+// Order independence (decl.order.module) is demand driven: every
+// module-scope declaration is resolved (type and value) when first
+// needed, with a three-state mark that detects cycles (E0309).  Function
+// and test bodies are jobs, run after all declarations; a body only needs
+// the signatures it uses.  Milestone 6c adds compile-time execution on the
+// same scheme: evaluating a call at compile time checks the callee's body
+// on demand (a body being checked is the `busy` state, E0907).
+//
+// Units (diag.report.per_unit): each module-scope declaration, each
+// function body and each test body is a unit; only the first error of a
+// unit is recorded.  An erroneous declaration gets the type T_ERR, which
+// is compatible with everything, so dependent units report nothing
+// (diag.report.cascade).
+//
+// Generics and compile-time execution (milestone 6c) are not implemented:
+// a call of a generic function or type function has an `unknown` result
+// type, and a constant whose value needs a function call has a deferred
+// value (V_DEFER); both are compatible with everything.  Outside std, the
+// first such construct of a unit is reported with a temporary,
+// non-conforming code X0800 (generics) or X0900 (compile-time execution),
+// unless the driver passes `partial` (w1 check --partial).
+str    :: import "std/str"
+vec    :: import "vec"
+intern :: import "intern"
+lex    :: import "lex"
+ast    :: import "ast"
+load   :: import "load"
+diag   :: import "diag"
+types  :: import "types"
+source :: import "source"
+
+Tok  :: lex.Tok
+Kind :: ast.Kind
+
+T_ERR     :: types.T_ERR
+T_UNKNOWN :: types.T_UNKNOWN
+T_BOOL    :: types.T_BOOL
+T_INT     :: types.T_INT
+T_STRING  :: types.T_STRING
+T_ERROR   :: types.T_ERROR
+T_TYPE    :: types.T_TYPE
+T_ANY     :: types.T_ANY
+T_RAWPTR  :: types.T_RAWPTR
+
+// Temporary codes (rendered X0800 / X0900 by diag).
+pub X_GENERIC : int : 10800
+pub X_COMPTIME : int : 10900
+
+pub Options :: struct {
+    pub lib:     bool       // no main required (w check --lib, w test)
+    pub partial: bool       // no X0800/X0900 diagnostics
+    pub audits:  bool       // audits enabled (for constant-argument requires audit clauses)
+}
+
+// ---- symbols --------------------------------------------------------------
+
+pub SymKind :: enum u8 { none_; const_; var_; param; binding; module_; builtin; type_; ok_; result_ }
+
+// Symbol flags.
+S_PUB     : u16 : 1
+S_ERR     : u16 : 2      // erroneous declaration: uses are silent
+S_READ    : u16 : 4      // a variable that has been read (stmt.error.unread_var)
+S_GENERIC : u16 : 8      // a generic function or type function
+S_LOCAL   : u16 : 16     // block scope
+S_BOXED   : u16 : 32     // a local whose address is taken (mem.box.def)
+S_FOREIGN : u16 : 64     // a #foreign function
+
+pub Sym :: struct {
+    pub kind:   SymKind
+    pub state:  u8          // 0 unresolved, 1 being resolved, 2 done
+    pub flags:  u16
+    pub name:   u32
+    pub file:   int         // -1: universe
+    pub node:   u32         // const_decl, var_decl, param, for_head, …
+    pub tok:    u32         // the name token
+    pub ty:     u32
+    pub val:    u32         // compile-time value (constants)
+    pub module: int
+    pub unit:   int         // module scope: the declaration's unit
+    pub aux:    u32         // builtin: id; module_: module index; const fn: function index
+}
+
+// Builtin function ids (Appendix A).
+pub B :: enum u8 {
+    none_; len; cast; truncate; bitcast; to_any; from_any; any_is; any_id; any_type_name
+    is_c_compatible; unwrap; min; max; abs; add_checked; sub_checked; mul_checked
+    size_of; align_of; type_of; type_name; type_id; type_kind; is_zeroable
+    error_name; error_message; panic; old; type_info; offset_of
+}
+
+BUILTIN_NAMES :: [31]string.{
+    "", "len", "cast", "truncate", "bitcast", "to_any", "from_any", "any_is", "any_id", "any_type_name",
+    "is_c_compatible", "unwrap", "min", "max", "abs", "add_checked", "sub_checked", "mul_checked",
+    "size_of", "align_of", "type_of", "type_name", "type_id", "type_kind", "is_zeroable",
+    "error_name", "error_message", "panic", "old", "type_info", "offset_of",
+}
+
+// ---- functions ------------------------------------------------------------
+
+F_GENERIC   : u16 : 1      // has $ parameters or is a type function
+F_TYPEFN    : u16 : 2
+F_HAS_BODY  : u16 : 4
+F_IMPURE_L  : u16 : 8      // locally impure (fn.pure.local)
+F_IMPURE    : u16 : 16     // impure (fn.pure.transitive)
+F_QUEUED    : u16 : 32
+F_DONE      : u16 : 64     // body checked
+F_FOREIGN   : u16 : 128
+F_UNSAFE    : u16 : 256
+
+pub Func :: struct {
+    pub sym:    u32         // the constant naming it (0: an anonymous literal)
+    pub file:   int
+    pub node:   u32         // the fn_expr node
+    pub ty:     u32         // its function type
+    pub module: int
+    pub flags:  u16
+    pub unit:   int         // the unit its body belongs to
+    pub params: u32         // first parameter symbol (consecutive), when checked
+    pub outer:  int         // enclosing function (-1)
+}
+
+// A call edge for purity (fn.pure.transitive).
+Edge :: struct {
+    from: int
+    to:   int
+}
+
+// A call that must be pure (contracts, asserts, #count values).
+PureReq :: struct {
+    unit: int
+    file: int
+    tok:  u32       // first token of the call
+    fn_:  int
+}
+
+// A direct call with comptime-known arguments whose callee has requires
+// clauses (fn.requires.const_args), evaluated after all bodies.
+ConstCall :: struct {
+    unit:  int
+    file:  int
+    tok:   u32          // first token of the call
+    fn_:   int
+    args:  u32          // start in `cargs` (one value per parameter; 0: unknown)
+    nvar:  int          // number of listed variadic arguments (-1: spread / not variadic)
+}
+
+// ---- units ----------------------------------------------------------------
+
+Unit :: struct {
+    file:  int
+    err:   bool     // an error has been recorded
+    xdiag: bool     // a temporary X diagnostic is pending (reported only if the unit has no error)
+    std:   bool
+    xcode: int
+    xoff:  int
+}
+
+// ---- per-file annotations ---------------------------------------------------
+
+pub Ann :: struct {
+    pub ty:  []u32      // node -> type (expressions)
+    pub sym: []u32      // node -> symbol (names, selections of declarations)
+    pub val: []u32      // node -> compile-time value
+}
+
+// ---- local scopes -----------------------------------------------------------
+
+Local :: struct {
+    name: u32
+    sym:  u32
+}
+
+Loop :: struct {
+    label:     u32      // label name (0: none)
+    label_tok: u32
+    node:      u32
+    infinite:  bool     // `while true`
+    broken:    bool     // a break targets it
+    defer_lvl: int      // defer depth when the loop was entered
+}
+
+// The function (or test) whose body is being checked.
+FnCtx :: struct {
+    fn_:        int     // function index; -1 for a test body
+    ty:         u32     // function type (0 for a test)
+    nres:       int
+    err_last:   bool    // last result is Error
+    locals:     int     // first local of this function in `locals`
+    loops:      int     // first loop of this function in `loops`
+    defers:     int     // defer nesting depth
+    unsafe_lvl: int     // unsafe-context nesting depth
+    pure_mode:  int     // > 0 in a contract, assert or #count value
+    in_ensures: bool
+    in_old:     bool
+    module:     int
+    result_syms: u32    // first named-result symbol (ensures), 0 none
+}
+
+pub Checker :: struct {
+    a:      *Allocator
+    ma:     *Allocator          // messages
+    prog:   *load.Program
+    names:  *intern.Interner
+    ds:     *diag.Diags
+    opt:    Options
+    pub tt: types.Table
+    syms:   vec.Vec(Sym)
+    scope:  []u32               // module-scope table: symbol ids (0: empty), keyed by (module, name)
+    scope_used: int
+    pub ann: vec.Vec(Ann)
+    units:  vec.Vec(Unit)
+    fns:    vec.Vec(Func)
+    jobs:   vec.Vec(int)        // functions whose bodies are to be checked
+    tests:  vec.Vec(u32)        // (file << 32 | node) of test declarations, as pairs below
+    test_files: vec.Vec(int)
+    test_units: vec.Vec(int)
+    edges:  vec.Vec(Edge)
+    preqs:  vec.Vec(PureReq)
+    ccalls: vec.Vec(ConstCall)
+    cargs:  vec.Vec(u32)
+    imports: []int              // per file: first index into prog.imports (-1: none) — see import_of
+    vals:   vec.Vec(Val)
+    velems: vec.Vec(u32)
+    vbytes: vec.Vec(u8)
+    v_true:  u32
+    v_false: u32
+    resolving: vec.Vec(u32)     // module/block constants being resolved (cycle detection)
+    // the current position
+    file:   int
+    module: int
+    unit:   int
+    t:      *ast.Ast
+    lx:     *lex.Lexed
+    fc:     FnCtx
+    locals: vec.Vec(Local)
+    blocks: vec.Vec(int)        // start of each open block in `locals`
+    loops:  vec.Vec(Loop)
+    scratch: vec.Vec(u32)
+    // well-known names
+    n_main:  u32
+    n_blank: u32
+    n_system: u32
+    n_allocator: u32
+    universe_n: int             // symbols 1..universe_n are the universe
+    core_system: u32            // type ids of std/core's System and Allocator (0 until resolved)
+    fit_override: u32           // enum member values: report E0416 at this token instead of E0440
+    ct_ctx: int                 // > 0 while checking an expression evaluated at compile time
+    pub n_units: int
+    pub n_bodies: int
+}
+
+// ---- entry point --------------------------------------------------------------
+
+// Checks the program (which has no lexical or syntax errors); diagnostics
+// go to ds.  The table and annotations stay in c for later phases.
+pub check :: fn(p: *load.Program, names: *intern.Interner, ds: *diag.Diags,
+                o: Options, a: *Allocator, ma: *Allocator) -> Checker {
+    c0 := Checker.{ a = a, ma = ma, prog = p, names = names, ds = ds, opt = o, tt = types.init(a),
+        t = &p.files.items[0].parsed.tree, lx = &p.files.items[0].lexed }
+    run(&c0)
+    return c0
+}
+
+run :: fn(c: *Checker) {
+    a := c.a
+    p := c.prog
+    names := c.names
+    c.scope = vec.make(u32, a, 4096)
+    vec.push(&c.syms, a, Sym.{})
+    vec.push(&c.units, a, Unit.{ file = -1 })
+    vec.push(&c.vals, a, Val.{})
+    vec.push(&c.vals, a, Val.{ kind = .defer_ })
+    vec.push(&c.velems, a, 0)
+    c.v_false = new_val(c, Val.{ kind = .int_, ty = T_BOOL, bits = 0 })
+    c.v_true = new_val(c, Val.{ kind = .int_, ty = T_BOOL, bits = 1 })
+    c.n_main = intern.intern_string(names, "main")
+    c.n_blank = intern.intern_string(names, "_")
+    c.n_system = intern.intern_string(names, "System")
+    c.n_allocator = intern.intern_string(names, "Allocator")
+    c.fc = FnCtx.{ fn_ = -1 }
+    c.file = -1
+    for i in 0..p.files.n {
+        f := &p.files.items[i]
+        n := f.parsed.tree.nodes.n
+        vec.push(&c.ann, a, Ann.{ ty = vec.make(u32, a, n), sym = vec.make(u32, a, n), val = vec.make(u32, a, n) })
+    }
+    c.imports = vec.make(int, a, p.files.n + 1)
+    for i in 0..len(c.imports) { c.imports[i] = -1 }
+    for i in 0..p.imports.n {
+        fi := p.imports.items[i].file
+        if c.imports[fi] < 0 { c.imports[fi] = i }
+    }
+    declare_universe(c)
+    for m in 0..p.modules.n { declare_module(c, m) }
+    // the universe aliases System and Allocator (core.system.def)
+    alias_core(c)
+    test_headers(c)
+    // module-scope declarations, in module and file order
+    for fi in 0..p.files.n { resolve_file(c, fi) }
+    // function and test bodies
+    k := 0
+    while k < c.jobs.n {
+        check_body(c, c.jobs.items[k])
+        k += 1
+    }
+    for i in 0..c.tests.n { check_test_body(c, c.test_files.items[i], c.tests.items[i]) }
+    purity(c)
+    const_calls(c)
+    check_main(c)
+    flush_unimplemented(c)
+}
+
+pub release :: fn(c: *Checker) {
+    a := c.a
+    for i in 0..c.ann.n {
+        vec.free_slice(a, c.ann.items[i].ty)
+        vec.free_slice(a, c.ann.items[i].sym)
+        vec.free_slice(a, c.ann.items[i].val)
+    }
+    vec.free(&c.ann, a)
+    types.release(&c.tt)
+    vec.free(&c.syms, a)
+    vec.free_slice(a, c.scope)
+    vec.free(&c.units, a)
+    vec.free(&c.fns, a)
+    vec.free(&c.jobs, a)
+    vec.free(&c.tests, a)
+    vec.free(&c.test_files, a)
+    vec.free(&c.test_units, a)
+    vec.free(&c.edges, a)
+    vec.free(&c.preqs, a)
+    vec.free(&c.ccalls, a)
+    vec.free(&c.cargs, a)
+    vec.free_slice(a, c.imports)
+    vec.free(&c.vals, a)
+    vec.free(&c.velems, a)
+    vec.free(&c.vbytes, a)
+    vec.free(&c.resolving, a)
+    vec.free(&c.locals, a)
+    vec.free(&c.blocks, a)
+    vec.free(&c.loops, a)
+    vec.free(&c.scratch, a)
+}
+
+// ---- position and diagnostics ---------------------------------------------------
+
+// Makes file f the current one (its tree, tokens and module).
+set_file :: fn(c: *Checker, f: int) {
+    c.file = f
+    fl := &c.prog.files.items[f]
+    c.t = &fl.parsed.tree
+    c.lx = &fl.lexed
+    c.module = fl.module
+}
+
+new_unit :: fn(c: *Checker, f: int) -> int {
+    m := c.prog.files.items[f].module
+    vec.push(&c.units, c.a, Unit.{ file = f, std = c.prog.modules.items[m].std })
+    c.n_units += 1
+    return c.units.n - 1
+}
+
+node :: fn(c: *Checker, n: u32) -> ast.Node { return c.t.nodes.items[n] }
+
+tok_pos :: fn(c: *Checker, t: u32) -> int { return cast(int, c.lx.toks.items[t].pos) }
+
+tok_name :: fn(c: *Checker, t: u32) -> u32 { return c.lx.toks.items[t].aux }
+
+first_tok :: fn(c: *Checker, n: u32) -> u32 { return ast.first_token(c.t, n) }
+
+name_str :: fn(c: *Checker, id: u32) -> string { return intern.name(c.names, id) }
+
+// Records error `code` at token t of the current file, unless the current
+// unit already has one (diag.report.per_unit).
+err :: fn(c: *Checker, code: int, t: u32, msg: string) {
+    u := &c.units.items[c.unit]
+    if u.err { return }
+    u.err = true
+    diag.add(c.ds, c.a, c.file, tok_pos(c, t), code, msg)
+}
+
+// The same at node n's first token.
+err_at :: fn(c: *Checker, code: int, n: u32, msg: string) { err(c, code, first_tok(c, n), msg) }
+
+// A message "PREFIX 'NAME' SUFFIX".
+msg_name :: fn(c: *Checker, prefix: string, id: u32, suffix: string) -> string {
+    b := str.builder(c.ma)
+    _ = str.append(&b, prefix)
+    _ = str.append(&b, " '")
+    _ = str.append(&b, name_str(c, id))
+    _ = str.append(&b, "'")
+    _ = str.append(&b, suffix)
+    return str.finish(&b)
+}
+
+// A message with a type name: "PREFIX T SUFFIX".
+msg_type :: fn(c: *Checker, prefix: string, t: u32, suffix: string) -> string {
+    b := str.builder(c.ma)
+    _ = str.append(&b, prefix)
+    _ = str.append(&b, " ")
+    types.write_name(&c.tt, t, &b)
+    _ = str.append(&b, suffix)
+    return str.finish(&b)
+}
+
+msg_types :: fn(c: *Checker, prefix: string, t1: u32, mid: string, t2: u32) -> string {
+    b := str.builder(c.ma)
+    _ = str.append(&b, prefix)
+    _ = str.append(&b, " ")
+    types.write_name(&c.tt, t1, &b)
+    _ = str.append(&b, mid)
+    types.write_name(&c.tt, t2, &b)
+    return str.finish(&b)
+}
+
+// The temporary diagnostic for a construct milestone 6b does not check.
+unimplemented :: fn(c: *Checker, code: int, t: u32) {
+    if c.opt.partial || c.unit <= 0 { return }
+    u := &c.units.items[c.unit]
+    if u.std || u.xdiag || u.err { return }
+    u.xdiag = true
+    u.xcode = code
+    u.xoff = tok_pos(c, t)
+}
+
+// Reports the pending temporary diagnostics of the units without errors.
+flush_unimplemented :: fn(c: *Checker) {
+    for i in 1..c.units.n {
+        u := c.units.items[i]
+        if !u.xdiag || u.err { continue }
+        msg := "generic functions and type functions are not checked by milestone 6b (temporary, non-conforming)"
+        if u.xcode == X_COMPTIME { msg = "compile-time execution is not implemented by milestone 6b (temporary, non-conforming)" }
+        diag.add(c.ds, c.a, u.file, u.xoff, u.xcode, msg)
+    }
+}
+
+// ---- symbols and scopes ------------------------------------------------------------
+
+new_sym :: fn(c: *Checker, s: Sym) -> u32 {
+    vec.push(&c.syms, c.a, s)
+    return cast(u32, c.syms.n - 1)
+}
+
+sym :: fn(c: *Checker, s: u32) -> *Sym { return &c.syms.items[s] }
+
+scope_hash :: fn(m: int, name: u32) -> u32 {
+    return ((cast(u32, m + 1) *% 0x9E3779B1) ^ name) *% 0x85EBCA6B
+}
+
+// The module-scope symbol `name` of module m (m = -1: the universe), or 0.
+scope_find :: fn(c: *Checker, m: int, name: u32) -> u32 {
+    mask := len(c.scope) - 1
+    i := cast(int, scope_hash(m, name)) & mask
+    while true {
+        s := c.scope[i]
+        if s == 0 { return 0 }
+        sy := &c.syms.items[s]
+        if sy.name == name && sy.module == m { return s }
+        i = (i + 1) & mask
+    }
+}
+
+scope_add :: fn(c: *Checker, s: u32) {
+    sy := c.syms.items[s]
+    mask := len(c.scope) - 1
+    i := cast(int, scope_hash(sy.module, sy.name)) & mask
+    while c.scope[i] != 0 { i = (i + 1) & mask }
+    c.scope[i] = s
+    c.scope_used += 1
+    if c.scope_used * 2 > len(c.scope) {
+        old := c.scope
+        c.scope = vec.make(u32, c.a, 2 * len(old))
+        c.scope_used = 0
+        for x in old {
+            if x != 0 { scope_add(c, x) }
+        }
+        vec.free_slice(c.a, old)
+    }
+}
+
+UNIVERSE_TYPES :: [19]string.{
+    "bool", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "rune", "string",
+    "Error", "rawptr", "any", "type", "int", "uint",
+}
+UNIVERSE_TYPE_IDS :: [19]u32.{ 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 7, 11 }
+
+TYPEKIND_MEMBERS :: [17]string.{
+    "boolean", "integer", "float", "rune", "string", "array", "slice", "pointer", "optional",
+    "record", "enumeration", "tagged", "function", "error_value", "any_value", "raw_pointer", "type_value",
+}
+
+declare_universe :: fn(c: *Checker) {
+    for i in 0..19 {
+        id := intern.intern_string(c.names, UNIVERSE_TYPES[i])
+        t := UNIVERSE_TYPE_IDS[i]
+        s := new_sym(c, Sym.{ kind = .type_, state = 2, name = id, file = -1, module = -1, ty = T_TYPE,
+            val = type_val(c, t) })
+        scope_add(c, s)
+    }
+    // TypeKind (ct.typekind.def)
+    tk := types.nominal(&c.tt, .enum_t, -1, "TypeKind")
+    ms: vec.Vec(types.Member)
+    for i in 0..17 {
+        vec.push(&ms, c.a, types.Member.{ name = intern.intern_string(c.names, TYPEKIND_MEMBERS[i]), value = cast(u64, i) })
+    }
+    types.define_enum(&c.tt, tk, types.T_U32, vec.view(&ms))
+    vec.free(&ms, c.a)
+    c.tt.typekind = tk
+    s1 := new_sym(c, Sym.{ kind = .type_, state = 2, name = intern.intern_string(c.names, "TypeKind"), file = -1,
+        module = -1, ty = T_TYPE, val = type_val(c, tk) })
+    scope_add(c, s1)
+    s2 := new_sym(c, Sym.{ kind = .ok_, state = 2, name = intern.intern_string(c.names, "ok"), file = -1,
+        module = -1, ty = T_ERROR, val = new_val(c, Val.{ kind = .err_, ty = T_ERROR }) })
+    scope_add(c, s2)
+    for i in 1..31 {
+        s := new_sym(c, Sym.{ kind = .builtin, state = 2, name = intern.intern_string(c.names, BUILTIN_NAMES[i]),
+            file = -1, module = -1, aux = cast(u32, i) })
+        scope_add(c, s)
+    }
+    c.universe_n = c.syms.n - 1
+}
+
+// System and Allocator in the universe are std/core's declarations.
+alias_core :: fn(c: *Checker) {
+    m := c.prog.core
+    if m < 0 { return }
+    for nm in [2]u32.{ c.n_system, c.n_allocator } {
+        s := scope_find(c, m, nm)
+        if s == 0 { continue }
+        u := new_sym(c, Sym.{ kind = .const_, state = 0, name = nm, file = -1, module = -1, aux = s })
+        scope_add(c, u)
+    }
+}
+
+// Declares the module-scope names of module m (decl.unique.module,
+// decl.unique.universe) and its tests (test.decl.unique).
+declare_module :: fn(c: *Checker, m: int) {
+    md := c.prog.modules.items[m]
+    for fi in md.first..md.first + md.count {
+        set_file(c, fi)
+        root := c.t.nodes.items[c.t.root]
+        for d in ast.list_items(c.t, root.a) {
+            nd := node(c, d)
+            if nd.kind == .const_decl {
+                declare_top(c, fi, m, d, nd)
+            } else if nd.kind == .test_decl {
+                declare_test(c, fi, m, d, nd)
+            }
+        }
+    }
+}
+
+declare_top :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node) {
+    name := tok_name(c, nd.tok)
+    u := new_unit(c, fi)
+    flags: u16 = 0
+    if nd.flags & ast.PUB != 0 { flags |= S_PUB }
+    s := new_sym(c, Sym.{ kind = .const_, name = name, file = fi, node = d, tok = nd.tok, module = m, unit = u, flags = flags })
+    c.ann.items[fi].sym[d] = s
+    if name == c.n_blank { return }
+    prev := scope_find(c, m, name)
+    c.unit = u
+    if prev != 0 {
+        err(c, 302, nd.tok, msg_name(c, "", name, " is already declared in this module"))
+        c.syms.items[s].flags |= S_ERR
+        return
+    }
+    is_std_core := c.prog.modules.items[m].path == "std/core" && (name == c.n_system || name == c.n_allocator)
+    is_std_c := c.prog.modules.items[m].path == "std/c"
+    if !is_std_core && !is_std_c && scope_find(c, -1, name) != 0 {
+        err(c, 303, nd.tok, msg_name(c, "", name, " is a predeclared name"))
+        c.syms.items[s].flags |= S_ERR
+    }
+    scope_add(c, s)
+}
+
+declare_test :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node) {
+    u := new_unit(c, fi)
+    c.unit = u
+    name := lex.string_value(c.lx, nd.tok)
+    for i in 0..c.tests.n {
+        tf := c.test_files.items[i]
+        if c.prog.files.items[tf].module != m { continue }
+        ot := c.prog.files.items[tf].parsed.tree.nodes.items[c.tests.items[i]].tok
+        if lex.string_value(&c.prog.files.items[tf].lexed, ot) == name {
+            err(c, 4, nd.tok, "a test with this name already exists in the module")
+        }
+    }
+    vec.push(&c.tests, c.a, d)
+    vec.push(&c.test_files, c.a, fi)
+    vec.push(&c.test_units, c.a, u)
+}
+
+// test.decl.param: the parameter must be *System (after the universe
+// aliases of std/core exist).
+test_headers :: fn(c: *Checker) {
+    for i in 0..c.tests.n {
+        set_file(c, c.test_files.items[i])
+        c.unit = c.test_units.items[i]
+        nd := node(c, c.tests.items[i])
+        if nd.a == 0 { continue }
+        pn := node(c, nd.a)
+        t := type_expr(c, pn.a)
+        if !types.is_absorbing(&c.tt, t) && !is_system_ptr(c, t) {
+            err(c, 5, pn.tok, "a test's parameter must have type *System")
+        }
+    }
+}
+
+is_system_ptr :: fn(c: *Checker, t: u32) -> bool {
+    if types.kind(&c.tt, t) != .ptr { return false }
+    return types.get(&c.tt, t).elem == system_type(c)
+}
+
+// std/core's System type (0 if unavailable).
+system_type :: fn(c: *Checker) -> u32 {
+    if c.prog.core < 0 { return 0 }
+    s := scope_find(c, c.prog.core, c.n_system)
+    if s == 0 { return 0 }
+    sv := save(c)
+    resolve(c, s)
+    restore(c, sv)
+    sy := c.syms.items[s]
+    if !known(sy.val) || c.vals.items[sy.val].kind != .type_ { return 0 }
+    return cast(u32, c.vals.items[sy.val].bits)
+}
+
+// The context saved around a nested resolution.
+Saved :: struct {
+    file:   int
+    unit:   int
+    fc:     FnCtx
+    nlocals: int
+    nblocks: int
+    nloops:  int
+}
+
+save :: fn(c: *Checker) -> Saved {
+    return Saved.{ file = c.file, unit = c.unit, fc = c.fc, nlocals = c.locals.n, nblocks = c.blocks.n, nloops = c.loops.n }
+}
+
+restore :: fn(c: *Checker, s: Saved) {
+    if s.file >= 0 { set_file(c, s.file) } else { c.file = -1 }
+    c.unit = s.unit
+    c.fc = s.fc
+    c.locals.n = s.nlocals
+    c.blocks.n = s.nblocks
+    c.loops.n = s.nloops
+}
+
+// ---- module-scope declarations --------------------------------------------------------
+
+resolve_file :: fn(c: *Checker, fi: int) {
+    set_file(c, fi)
+    root := c.t.nodes.items[c.t.root]
+    for d in ast.list_items(c.t, root.a) {
+        s := c.ann.items[fi].sym[d]
+        if s != 0 {
+            resolve(c, s)
+            set_file(c, fi)
+        }
+    }
+}
+
+// Resolves module-scope symbol s (its type and value) if not done yet.
+resolve :: fn(c: *Checker, s: u32) {
+    sy := &c.syms.items[s]
+    if sy.state == 2 { return }
+    if sy.kind == .const_ && sy.file < 0 {
+        // a universe alias of std/core
+        target := sy.aux
+        resolve(c, target)
+        tg := c.syms.items[target]
+        p := &c.syms.items[s]
+        p.ty = tg.ty
+        p.val = tg.val
+        p.flags |= tg.flags & S_ERR
+        p.state = 2
+        return
+    }
+    if sy.state == 1 {
+        cycle(c, s)
+        return
+    }
+    sv := save(c)
+    set_file(c, sy.file)
+    c.unit = sy.unit
+    c.fc = FnCtx.{ fn_ = -1, module = sy.module }
+    c.locals.n = 0
+    c.blocks.n = 0
+    c.loops.n = 0
+    c.syms.items[s].state = 1
+    vec.push(&c.resolving, c.a, s)
+    const_decl(c, s, false)
+    c.resolving.n -= 1
+    c.syms.items[s].state = 2
+    restore(c, sv)
+}
+
+// decl.order.cycle: s is being resolved and is needed again.  The cycle is
+// the part of the resolution stack from s; E0309 is reported at its first
+// declaration in (display path, position) order.
+cycle :: fn(c: *Checker, s: u32) {
+    start := c.resolving.n - 1
+    while start > 0 && c.resolving.items[start] != s { start -= 1 }
+    best: u32 = 0
+    for i in start..c.resolving.n {
+        x := c.resolving.items[i]
+        c.syms.items[x].flags |= S_ERR
+        if best == 0 || before(c, x, best) { best = x }
+    }
+    if best == 0 { best = s }
+    b := c.syms.items[best]
+    sv := save(c)
+    set_file(c, b.file)
+    c.unit = b.unit
+    if b.flags & S_LOCAL != 0 { c.unit = sv.unit }
+    err(c, 309, b.tok, msg_name(c, "the definition of", b.name, " depends on itself"))
+    restore(c, sv)
+}
+
+// Is symbol x declared before y in (display path, position) order?
+before :: fn(c: *Checker, x: u32, y: u32) -> bool {
+    sx := c.syms.items[x]
+    sy := c.syms.items[y]
+    if sx.file != sy.file {
+        return str.compare(c.prog.files.items[sx.file].src.display, c.prog.files.items[sy.file].src.display) < 0
+    }
+    return sx.tok < sy.tok
+}
+
+// The import declaration record of const_decl d in the current file.
+import_of :: fn(c: *Checker, d: u32) -> int {
+    i := c.imports[c.file]
+    if i < 0 { return -1 }
+    while i < c.prog.imports.n && c.prog.imports.items[i].file == c.file {
+        if c.prog.imports.items[i].node == d { return i }
+        i += 1
+    }
+    return -1
+}
+
+// Checks a constant declaration (module scope, or block scope with local
+// set) and sets the symbol's type and value.
+const_decl :: fn(c: *Checker, s: u32, local: bool) {
+    sy := c.syms.items[s]
+    d := node(c, sy.node)
+    v := d.b
+    vn := node(c, v)
+    // import (mod.import.where)
+    if vn.kind == .import_expr {
+        if local {
+            err(c, 316, vn.tok, "an import must be a module-scope declaration")
+            set_err(c, s)
+            return
+        }
+        if d.a != 0 {
+            err_at(c, 321, d.a, "an import cannot have a type annotation")
+            set_err(c, s)
+            return
+        }
+        i := import_of(c, sy.node)
+        if i < 0 {
+            set_err(c, s)
+            return
+        }
+        imp := c.prog.imports.items[i]
+        if imp.code != 0 {
+            msg := "invalid import path (segments of a-z, 0-9 and _ separated by /)"
+            if imp.code == 319 { msg = "the import path names no module (a directory with .w files)" }
+            if imp.code == 320 { msg = "a module cannot import itself" }
+            err(c, imp.code, vn.a, msg)
+            set_err(c, s)
+            return
+        }
+        p := &c.syms.items[s]
+        p.kind = .module_
+        p.aux = cast(u32, imp.module)
+        return
+    }
+    // error declarations (err.decl.where)
+    if vn.kind == .error_expr {
+        if local || d.a != 0 {
+            err(c, 325, vn.tok, "an error declaration must be the whole value of an untyped module-scope constant")
+            set_err(c, s)
+            return
+        }
+        if len(lex.string_value(c.lx, vn.a)) == 0 {
+            err(c, 326, vn.a, "an error message must not be empty")
+        }
+        p := &c.syms.items[s]
+        p.ty = T_ERROR
+        p.val = new_val(c, Val.{ kind = .err_, ty = T_ERROR, bits = cast(u64, s) })
+        return
+    }
+    // a generic function or type function (generic.decl.form)
+    if vn.kind == .fn_expr && vn.flags & ast.FN_TYPE == 0 && is_generic(c, v) {
+        if d.a != 0 {
+            err(c, 809, sy.tok, "a generic function cannot have a declared type")
+            set_err(c, s)
+            return
+        }
+        fi := new_func(c, s, v, 0)
+        c.fns.items[fi].flags |= F_GENERIC
+        if is_typefn(c, v) { c.fns.items[fi].flags |= F_TYPEFN }
+        if !generic_signature(c, v) {
+            set_err(c, s)
+            return
+        }
+        c.fns.items[fi].ty = generic_sig(c, v)
+        p := &c.syms.items[s]
+        p.flags |= S_GENERIC
+        p.aux = cast(u32, fi)
+        p.ty = T_UNKNOWN
+        p.val = new_val(c, Val.{ kind = .fn_, ty = T_UNKNOWN, bits = cast(u64, fi) })
+        return
+    }
+    declared: u32 = 0
+    if d.a != 0 {
+        declared = type_expr(c, d.a)
+        if declared == T_TYPE && vn.kind != .fn_expr {
+            // `X : type : int` declares a type constant
+        }
+    }
+    // a function literal: its signature now, its body as a job
+    if vn.kind == .fn_expr && vn.flags & ast.FN_TYPE == 0 {
+        fi := new_func(c, s, v, c.fc.fn_)
+        ft := signature(c, v, fi)
+        c.fns.items[fi].ty = ft
+        p := &c.syms.items[s]
+        p.aux = cast(u32, fi)
+        p.ty = ft
+        p.val = new_val(c, Val.{ kind = .fn_, ty = ft, bits = cast(u64, fi) })
+        set_annot(c, v, ft, p.val)
+        if declared != 0 && !types.is_absorbing(&c.tt, declared) && declared != ft && !types.is_absorbing(&c.tt, ft) {
+            err(c, 450, vn.tok, msg_types(c, "a function of type", ft, " cannot be the value of a constant of type ", declared))
+        }
+        if local {
+            // a local function: its body belongs to the enclosing unit (and
+            // may call the function recursively, decl.order.const)
+            c.syms.items[s].state = 2
+            fn_body(c, fi)
+        } else {
+            queue_body(c, fi)
+        }
+        return
+    }
+    // a nominal type literal: create the type first so that its members can
+    // refer to it (type.struct.recursive)
+    if d.a == 0 && (vn.kind == .struct_type || vn.kind == .enum_type || vn.kind == .union_type || vn.kind == .distinct_type) {
+        t := nominal_decl(c, s, v, local)
+        p := &c.syms.items[s]
+        p.ty = T_TYPE
+        p.val = type_val(c, t)
+        return
+    }
+    c.ct_ctx += 1
+    o := expr(c, v, declared)
+    c.ct_ctx -= 1
+    if o.mode == .err {
+        set_err(c, s)
+        return
+    }
+    if o.mode == .module {
+        err(c, 311, first_tok(c, v), "a module can only be used as the left operand of '.'")
+        set_err(c, s)
+        return
+    }
+    if o.mode == .builtin {
+        err(c, 465, first_tok(c, v), "a builtin function can only be called")
+        set_err(c, s)
+        return
+    }
+    if o.mode == .generic {
+        err(c, 807, first_tok(c, v), "a generic function is not a value")
+        set_err(c, s)
+        return
+    }
+    if o.mode == .novalue {
+        err(c, 463, first_tok(c, v), "the call has no result")
+        set_err(c, s)
+        return
+    }
+    if o.mode == .multi {
+        err(c, 462, first_tok(c, v), "the call has several results")
+        set_err(c, s)
+        return
+    }
+    if o.mode == .type_ {
+        if declared != 0 && declared != T_TYPE && !types.is_absorbing(&c.tt, declared) {
+            err_at(c, 450, v, "a type cannot be the value of this constant")
+            set_err(c, s)
+            return
+        }
+        p := &c.syms.items[s]
+        p.ty = T_TYPE
+        p.val = type_val(c, o.x)
+        return
+    }
+    ty := o.ty
+    if declared != 0 {
+        o = convert(c, o, v, declared)
+        if o.mode == .err {
+            set_err(c, s)
+            return
+        }
+        ty = declared
+    }
+    if o.val == 0 && !types.is_absorbing(&c.tt, ty) {
+        cv, okv := ct_value(c, o, v, "a constant's value must be known at compile time")
+        if !okv {
+            set_err(c, s)
+            return
+        }
+        o.val = cv
+    }
+    if !types.is_absorbing(&c.tt, ty) && has_refs(c, ty) {
+        err(c, 327, sy.tok, "a constant cannot hold pointers, slices, any or rawptr")
+        set_err(c, s)
+        return
+    }
+    p := &c.syms.items[s]
+    p.ty = ty
+    p.val = o.val
+}
+
+set_err :: fn(c: *Checker, s: u32) {
+    p := &c.syms.items[s]
+    p.flags |= S_ERR
+    p.ty = T_ERR
+    p.val = 0
+}
+
+// Does a value of type t contain a pointer, slice, any or rawptr
+// (decl.const.no_refs; string is permitted)?
+has_refs :: fn(c: *Checker, t: u32) -> bool {
+    ty := types.get(&c.tt, t)
+    switch ty.kind {
+    case .ptr, .slice, .any, .rawptr: return true
+    case .array, .opt: return has_refs(c, ty.elem)
+    case .distinct_t:
+        if ty.elem == 0 { return false }
+        return has_refs(c, ty.elem)
+    case .struct_t:
+        for i in 0..cast(int, ty.count) {
+            if has_refs(c, types.field(&c.tt, t, i).ty) { return true }
+        }
+        return false
+    case .union_t:
+        for i in 0..cast(int, ty.count) {
+            vt := types.variant(&c.tt, t, i).ty
+            if vt != 0 && has_refs(c, vt) { return true }
+        }
+        return false
+    else:
+        return false
+    }
+}
+
+// Is fn_expr n generic: a $ parameter, a $ in a parameter type, or a
+// `type` result (a type function)?
+is_generic :: fn(c: *Checker, n: u32) -> bool {
+    fe := node(c, n)
+    for prm in ast.list_items(c.t, fe.a) {
+        pn := node(c, prm)
+        if pn.flags & ast.DOLLAR != 0 { return true }
+        if has_dollar(c, pn.a) { return true }
+    }
+    return is_typefn(c, n)
+}
+
+is_typefn :: fn(c: *Checker, n: u32) -> bool {
+    fe := node(c, n)
+    if ast.list_len(c.t, fe.b) != 1 { return false }
+    r := ast.list_at(c.t, fe.b, 0)
+    if node(c, r).kind == .result { r = node(c, r).a }
+    rn := node(c, r)
+    if rn.kind != .ident { return false }
+    s := lookup_quiet(c, tok_name(c, rn.tok))
+    if s == 0 { return false }
+    sy := c.syms.items[s]
+    return sy.kind == .type_ && sy.file < 0 && cast(u32, c.vals.items[sy.val].bits) == T_TYPE
+}
+
+// Does the subtree at n contain a `$name`?
+has_dollar :: fn(c: *Checker, n: u32) -> bool {
+    if n == 0 { return false }
+    nd := node(c, n)
+    switch nd.kind {
+    case .dollar: return true
+    case .ident, .int_lit, .float_lit, .char_lit, .string_lit, .true_lit, .false_lit, .none_lit:
+        return false
+    case .ptr_type, .opt_type, .slice_type, .paren, .unary, .deref, .select, .distinct_type:
+        return has_dollar(c, nd.a)
+    case .array_type, .binary, .index:
+        return has_dollar(c, nd.a) || has_dollar(c, nd.b)
+    case .call:
+        if has_dollar(c, nd.a) { return true }
+        for x in ast.list_items(c.t, nd.b) {
+            if has_dollar(c, x) { return true }
+        }
+        return false
+    case .fn_expr:
+        for x in ast.list_items(c.t, nd.a) {
+            if has_dollar(c, node(c, x).a) { return true }
+        }
+        for x in ast.list_items(c.t, nd.b) {
+            if has_dollar(c, x) { return true }
+        }
+        return false
+    case .result:
+        return has_dollar(c, nd.a)
+    else:
+        return false
+    }
+}
+
+// Checks what can be checked of a generic signature without bindings:
+// parameter patterns (E0803), `$` value parameter types (E0813), variadic
+// parameters (E0615) and type-function results (E0810).  Returns false
+// after an error.
+generic_signature :: fn(c: *Checker, n: u32) -> bool {
+    fe := node(c, n)
+    np := ast.list_len(c.t, fe.a)
+    names: vec.Vec(u32)
+    defer vec.free(&names, c.a)
+    generic_names(c, n, &names)
+    for i in 0..np {
+        pn := node(c, ast.list_at(c.t, fe.a, i))
+        if pn.flags & ast.VARIADIC != 0 && (i != np - 1 || pn.flags & ast.DOLLAR != 0) {
+            err(c, 615, pn.tok + 2, "only the last parameter can be variadic, and it cannot be a $ parameter")
+            return false
+        }
+        if !valid_pattern(c, pn.a) {
+            err_at(c, 803, pn.a, "this parameter type cannot be matched against an argument type")
+            return false
+        }
+        if pn.flags & ast.DOLLAR != 0 && !mentions(c, pn.a, vec.view(&names)) {
+            t := type_expr(c, pn.a)
+            if t == T_ERR { return false }
+            if t != T_TYPE && !types.is_absorbing(&c.tt, t) && has_refs(c, t) {
+                err_at(c, 813, pn.a, "a $ value parameter must have a type whose values can be materialised")
+                return false
+            }
+        }
+    }
+    nr := ast.list_len(c.t, fe.b)
+    for i in 0..nr {
+        r := ast.list_at(c.t, fe.b, i)
+        if node(c, r).kind == .result { r = node(c, r).a }
+        rn := node(c, r)
+        if nr > 1 && rn.kind == .ident && is_type_name(c, rn.tok) {
+            t := first_tok(c, ast.list_at(c.t, fe.b, 0))
+            if fe.flags & ast.RESULTS_PAREN != 0 { t -= 1 }
+            err(c, 810, t, "a type function has exactly one result, 'type'")
+            return false
+        }
+    }
+    return true
+}
+
+// Is token t the name `type` (the universe type)?
+is_type_name :: fn(c: *Checker, t: u32) -> bool {
+    s := lookup_quiet(c, tok_name(c, t))
+    if s == 0 { return false }
+    sy := c.syms.items[s]
+    return sy.kind == .type_ && sy.file < 0 && cast(u32, c.vals.items[sy.val].bits) == T_TYPE
+}
+
+// generic.infer.pattern: `$T`, `*P`, `?P`, `[]P`, `[N]P` (N may be `$N`),
+// `F(P1, …)`; any other form must not contain `$`.
+valid_pattern :: fn(c: *Checker, n: u32) -> bool {
+    if !has_dollar(c, n) { return true }
+    nd := node(c, n)
+    switch nd.kind {
+    case .dollar: return true
+    case .ptr_type, .opt_type, .slice_type, .paren: return valid_pattern(c, nd.a)
+    case .array_type:
+        if has_dollar(c, nd.a) && node(c, nd.a).kind != .dollar { return false }
+        return valid_pattern(c, nd.b)
+    case .call:
+        if has_dollar(c, nd.a) { return false }
+        for x in ast.list_items(c.t, nd.b) {
+            if !valid_pattern(c, x) { return false }
+        }
+        return true
+    else:
+        return false
+    }
+}
+
+new_func :: fn(c: *Checker, s: u32, n: u32, outer: int) -> int {
+    vec.push(&c.fns, c.a, Func.{ sym = s, file = c.file, node = n, module = c.module, outer = outer, unit = c.unit })
+    return c.fns.n - 1
+}
+
+queue_body :: fn(c: *Checker, fi: int) {
+    f := &c.fns.items[fi]
+    if f.flags & F_QUEUED != 0 { return }
+    f.flags |= F_QUEUED
+    vec.push(&c.jobs, c.a, fi)
+}
+
+set_annot :: fn(c: *Checker, n: u32, t: u32, v: u32) {
+    an := &c.ann.items[c.file]
+    an.ty[n] = t
+    an.val[n] = v
+}
+
+// ---- name lookup ------------------------------------------------------------------
+
+// The symbol `name` visible here without reporting anything (locals of all
+// enclosing functions, then module, then universe), or 0.
+lookup_quiet :: fn(c: *Checker, name: u32) -> u32 {
+    i := c.locals.n - 1
+    while i >= 0 {
+        if c.locals.items[i].name == name { return c.locals.items[i].sym }
+        i -= 1
+    }
+    s := scope_find(c, c.module, name)
+    if s != 0 { return s }
+    return scope_find(c, -1, name)
+}
+
+// The symbol named by identifier token t, or 0 after reporting E0301 /
+// E0323.
+lookup :: fn(c: *Checker, t: u32) -> u32 {
+    name := tok_name(c, t)
+    i := c.locals.n - 1
+    while i >= 0 {
+        l := c.locals.items[i]
+        if l.name == name {
+            sy := c.syms.items[l.sym]
+            if i < c.fc.locals && (sy.kind == .var_ || sy.kind == .param || sy.kind == .binding) {
+                err(c, 323, t, msg_name(c, "a function literal cannot refer to", name, ", a runtime local of the enclosing function"))
+                return 0
+            }
+            return l.sym
+        }
+        i -= 1
+    }
+    s := scope_find(c, c.module, name)
+    if s == 0 { s = scope_find(c, -1, name) }
+    if s == 0 {
+        err(c, 301, t, msg_name(c, "undefined name", name, ""))
+        return 0
+    }
+    return s
+}
+
+push_block :: fn(c: *Checker) { vec.push(&c.blocks, c.a, c.locals.n) }
+
+// Closes the innermost block: reports an Error variable declared in it
+// that was never read (stmt.error.unread_var).
+pop_block :: fn(c: *Checker) {
+    start := c.blocks.items[c.blocks.n - 1]
+    c.blocks.n -= 1
+    for i in start..c.locals.n {
+        sy := c.syms.items[c.locals.items[i].sym]
+        if sy.kind == .var_ && sy.ty == T_ERROR && sy.flags & S_READ == 0 && sy.flags & S_ERR == 0 {
+            err(c, 502, sy.tok, msg_name(c, "the Error variable", sy.name, " is never read"))
+        }
+    }
+    c.locals.n = start
+}
+
+// Declares local symbol s (decl.shadow.local: a name may not repeat a
+// name of an enclosing block or the function scope).  Returns false after
+// E0304.
+declare_local :: fn(c: *Checker, s: u32) -> bool {
+    sy := c.syms.items[s]
+    if sy.name == c.n_blank { return true }
+    i := c.locals.n - 1
+    while i >= c.fc.locals {
+        if c.locals.items[i].name == sy.name {
+            err(c, 304, sy.tok, msg_name(c, "", sy.name, " is already declared in this function"))
+            return false
+        }
+        i -= 1
+    }
+    vec.push(&c.locals, c.a, Local.{ name = sy.name, sym = s })
+    return true
+}
+
+// Is local name `name` declared in the innermost block?
+in_this_block :: fn(c: *Checker, name: u32) -> u32 {
+    start := c.blocks.items[c.blocks.n - 1]
+    i := c.locals.n - 1
+    while i >= start {
+        if c.locals.items[i].name == name { return c.locals.items[i].sym }
+        i -= 1
+    }
+    return 0
+}
+
+// ---- function bodies (jobs) --------------------------------------------------------
+
+check_body :: fn(c: *Checker, fi: int) {
+    f := c.fns.items[fi]
+    sv := save(c)
+    set_file(c, f.file)
+    c.unit = new_unit(c, f.file)
+    c.fns.items[fi].unit = c.unit
+    c.locals.n = 0
+    c.blocks.n = 0
+    c.loops.n = 0
+    c.fc = FnCtx.{ fn_ = -1, module = f.module }
+    fn_body(c, fi)
+    restore(c, sv)
+}
+
+check_test_body :: fn(c: *Checker, fi: int, d: u32) {
+    sv := save(c)
+    set_file(c, fi)
+    c.unit = new_unit(c, fi)
+    c.locals.n = 0
+    c.blocks.n = 0
+    c.loops.n = 0
+    td := node(c, d)
+    c.fc = FnCtx.{ fn_ = -1, module = c.module, locals = 0, loops = 0 }
+    c.n_bodies += 1
+    push_block(c)
+    if td.a != 0 {
+        pn := node(c, td.a)
+        t := type_expr(c, pn.a)
+        s := new_sym(c, Sym.{ kind = .param, state = 2, name = tok_name(c, pn.tok), file = fi, node = td.a,
+            tok = pn.tok, ty = t, module = c.module, flags = S_LOCAL })
+        c.ann.items[fi].sym[td.a] = s
+        _ = declare_local(c, s)
+    }
+    _ = check_block(c, td.b)
+    pop_block(c)
+    restore(c, sv)
+}
+
+// ---- purity (fn.pure.transitive) --------------------------------------------------------
+
+purity :: fn(c: *Checker) {
+    n := c.fns.n
+    // reverse adjacency: callers of each function
+    count := vec.make(int, c.a, n + 1)
+    defer vec.free_slice(c.a, count)
+    for e in vec.view(&c.edges) { count[e.to + 1] += 1 }
+    for i in 0..n { count[i + 1] += count[i] }
+    callers := vec.make(int, c.a, c.edges.n + 1)
+    defer vec.free_slice(c.a, callers)
+    fill := vec.make(int, c.a, n + 1)
+    defer vec.free_slice(c.a, fill)
+    for e in vec.view(&c.edges) {
+        callers[count[e.to] + fill[e.to]] = e.from
+        fill[e.to] += 1
+    }
+    work: vec.Vec(int)
+    defer vec.free(&work, c.a)
+    for i in 0..n {
+        if c.fns.items[i].flags & F_IMPURE_L != 0 {
+            c.fns.items[i].flags |= F_IMPURE
+            vec.push(&work, c.a, i)
+        }
+    }
+    while work.n > 0 {
+        g := vec.pop(&work)
+        for k in count[g]..count[g + 1] {
+            f := callers[k]
+            if c.fns.items[f].flags & F_IMPURE == 0 {
+                c.fns.items[f].flags |= F_IMPURE
+                vec.push(&work, c.a, f)
+            }
+        }
+    }
+    for r in vec.view(&c.preqs) {
+        if c.fns.items[r.fn_].flags & F_IMPURE == 0 { continue }
+        set_file(c, r.file)
+        c.unit = r.unit
+        nm: u32 = 0
+        if c.fns.items[r.fn_].sym != 0 { nm = c.syms.items[c.fns.items[r.fn_].sym].name }
+        if nm != 0 {
+            err(c, 602, r.tok, msg_name(c, "a contract, assert or #count value can only call pure functions;", nm, " is impure"))
+        } else {
+            err(c, 602, r.tok, "a contract, assert or #count value can only call pure functions")
+        }
+    }
+}
+
+// ---- the entry point (entry.main.sig) ----------------------------------------------------
+
+check_main :: fn(c: *Checker) {
+    s := scope_find(c, 0, c.n_main)
+    if s == 0 {
+        if !c.opt.lib && c.prog.modules.items[0].count > 0 {
+            c.unit = 0
+            c.units.items[0].err = false
+            diag.add(c.ds, c.a, 0, 0, 2, "the program has no 'main :: fn(sys: *System) -> int'")
+        }
+        return
+    }
+    sy := c.syms.items[s]
+    if sy.flags & S_ERR != 0 { return }
+    set_file(c, sy.file)
+    c.unit = new_unit(c, sy.file)
+    ok_sig := false
+    if sy.kind == .const_ && types.kind(&c.tt, sy.ty) == .func {
+        ft := sy.ty
+        st := system_type(c)
+        ok_sig = types.nparams(&c.tt, ft) == 1 && types.nresults(&c.tt, ft) == 1 &&
+            types.result(&c.tt, ft, 0) == T_INT && !types.is_unsafe_fn(&c.tt, ft) && !types.is_variadic(&c.tt, ft) &&
+            (st == 0 || types.param(&c.tt, ft, 0) == types.ptr(&c.tt, st))
+    }
+    if sy.flags & S_GENERIC != 0 { ok_sig = false }
+    if !ok_sig && sy.ty != T_ERR {
+        err(c, 3, sy.tok, "main must have type fn(sys: *System) -> int")
+    }
+}

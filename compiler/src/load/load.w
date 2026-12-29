@@ -1,15 +1,30 @@
-// load: finding the files of a program (spec §11.1).
+// load: finding, reading, lexing and parsing the files of a program
+// (spec §11.1, §11.2).
 //
-// Milestone 6a loads the root module only: `find_root` resolves the
-// program argument of the driver (a directory, or a single `.w` file,
-// mod.root.file) to the project directory and the root module's files in
-// byte-wise sorted name order, with their display paths (diag.loc.path).
-// 6b adds imports: resolving `import "…"` paths against the packages
-// (`std` and the project, mod.import.resolve) and loading every reachable
-// module once.
-fs  :: import "std/fs"
-str :: import "std/str"
-vec :: import "vec"
+// `find_root` resolves the program argument of the driver (a directory, or
+// a single `.w` file, mod.root.file) to the project directory and the root
+// module's files in byte-wise sorted name order.  `load` then builds the
+// module graph: it reads, lexes and parses each module's files and follows
+// the imports of every file (the module-scope constants whose whole
+// initialiser is `import "…"` without a type, mod.import.where), resolving
+// paths against the packages (`std` and the project, mod.import.resolve).
+// Each module is loaded once, whatever the number of importers; cycles are
+// fine (mod.import.cycles).  `std/core` is always loaded: the universe
+// aliases `System` and `Allocator` name its types (core.system.def).
+//
+// The loader does no checking beyond the import paths: the outcome of each
+// import declaration (its target module, or E0318/E0319/E0320) is recorded
+// in `Program.imports` for the checker, which reports it as an error of the
+// declaration's unit.  Lexical and syntax errors stay in the files.
+fs     :: import "std/fs"
+core   :: import "std/core"
+str    :: import "std/str"
+vec    :: import "vec"
+intern :: import "intern"
+source :: import "source"
+lex    :: import "lex"
+parse  :: import "parse"
+ast    :: import "ast"
 
 pub FileRef :: struct {
     pub path:    string     // OS path, for reading
@@ -24,13 +39,52 @@ pub Root :: struct {
 
 pub NoFiles :: error "the directory contains no .w files"
 
+// One module (a directory, mod.dir.files).
+pub Module :: struct {
+    pub path:  string   // canonical module path (mod.path.canonical): main, a/b, std/str
+    pub dir:   string   // OS directory
+    pub std:   bool     // part of the std package
+    pub first: int      // its files are files[first .. first + count]
+    pub count: int
+}
+
+// One source file of the program after lexing and parsing.
+pub File :: struct {
+    pub src:    source.Source
+    pub module: int
+    pub lexed:  lex.Lexed
+    pub parsed: parse.Parsed
+    pub ok:     bool        // lexed and parsed without error
+}
+
+// The outcome of one import declaration.
+pub Import :: struct {
+    pub file:   int
+    pub node:   u32     // the const_decl node
+    pub module: int     // target module, -1 if the path did not resolve
+    pub code:   int     // 0, or E0318 / E0319 / E0320 (at the path STRING)
+}
+
+pub Program :: struct {
+    pub project:  string
+    pub std_root: string
+    pub single:   bool
+    pub modules:  vec.Vec(Module)   // modules[0] is the root module
+    pub files:    vec.Vec(File)
+    pub imports:  vec.Vec(Import)
+    pub core:     int               // the std/core module (-1 if missing)
+    pub bytes:    int               // total source bytes
+    pub t_lex:    i64               // nanoseconds spent lexing and parsing
+    pub t_parse:  i64
+}
+
 ends_with :: fn(s: string, suffix: string) -> bool {
     if len(suffix) > len(s) { return false }
     return s[len(s) - len(suffix)..] == suffix
 }
 
 // The directory part of path p ("." if none) and the file name.
-split_path :: fn(p: string) -> (dir: string, base: string) {
+pub split_path :: fn(p: string) -> (dir: string, base: string) {
     i := len(p)
     while i > 0 && p[i - 1] != '/' { i -= 1 }
     if i == 0 { return ".", p }
@@ -56,6 +110,28 @@ clone :: fn(a: *Allocator, s: string) -> string {
     return c
 }
 
+// The .w file names of directory dir, sorted byte-wise; NoFiles if none.
+list_w_files :: fn(f: *fs.Fs, a: *Allocator, dir: string) -> (vec.Vec(string), Error) {
+    ws: vec.Vec(string)
+    names, err := fs.list_dir(f, a, dir)
+    if err != ok { return ws, err }
+    defer fs.free_list(a, names)
+    for nm in names {
+        if !ends_with(nm, ".w") || nm == "." || nm == ".." { continue }
+        vec.push(&ws, a, clone(a, nm))
+        // insertion sort: directories are small
+        j := ws.n - 1
+        while j > 0 && str.compare(ws.items[j - 1], ws.items[j]) > 0 {
+            t := ws.items[j]
+            ws.items[j] = ws.items[j - 1]
+            ws.items[j - 1] = t
+            j -= 1
+        }
+    }
+    if ws.n == 0 { return ws, NoFiles }
+    return ws, ok
+}
+
 // Resolves the driver's program argument.  Strings are allocated from a.
 pub find_root :: fn(f: *fs.Fs, a: *Allocator, prog: string) -> (Root, Error) {
     r := Root.{}
@@ -68,30 +144,178 @@ pub find_root :: fn(f: *fs.Fs, a: *Allocator, prog: string) -> (Root, Error) {
     }
     dir := prog
     while len(dir) > 1 && ends_with(dir, "/") { dir = dir[..len(dir) - 1] }
-    names, err := fs.list_dir(f, a, dir)
-    if err != ok { return r, err }
-    defer fs.free_list(a, names)
-    // the .w files, sorted byte-wise (insertion sort: directories are small)
-    ws: vec.Vec(string)
+    ws, err := list_w_files(f, a, dir)
     defer vec.free(&ws, a)
-    for nm in names {
-        if !ends_with(nm, ".w") || nm == "." || nm == ".." { continue }
-        vec.push(&ws, a, nm)
-        j := ws.n - 1
-        while j > 0 && str.compare(ws.items[j - 1], ws.items[j]) > 0 {
-            t := ws.items[j]
-            ws.items[j] = ws.items[j - 1]
-            ws.items[j - 1] = t
-            j -= 1
-        }
-    }
-    if ws.n == 0 { return r, NoFiles }
+    if err != ok { return r, err }
     r.project = clone(a, dir)
     for i in 0..ws.n {
         nm := ws.items[i]
-        vec.push(&r.files, a, FileRef.{ path = join(a, dir, nm), display = clone(a, nm) })
+        vec.push(&r.files, a, FileRef.{ path = join(a, dir, nm), display = nm })
     }
     return r, ok
+}
+
+// Is p a valid import path (mod.import.path): segments of [a-z0-9_]+
+// separated by '/'?
+pub valid_path :: fn(p: string) -> bool {
+    if len(p) == 0 { return false }
+    seg := 0
+    for i in 0..len(p) {
+        c := p[i]
+        if c == '/' {
+            if seg == 0 { return false }
+            seg = 0
+        } else if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' {
+            seg += 1
+        } else {
+            return false
+        }
+    }
+    return seg > 0
+}
+
+Loader :: struct {
+    p:     *Program
+    fs:    *fs.Fs
+    a:     *Allocator       // long-lived data (sources, tokens, trees)
+    ma:    *Allocator       // strings (paths, messages)
+    names: *intern.Interner
+    clock: *core.Clock
+}
+
+// Loads the program whose root module is r: every module reachable through
+// imports, and std/core (with follow; otherwise the root module only).  Read errors are returned (fatal for the driver).
+pub load :: fn(r: *Root, std_root: string, follow: bool, f: *fs.Fs, names: *intern.Interner, clock: *core.Clock,
+               a: *Allocator, ma: *Allocator) -> (Program, Error) {
+    p := Program.{ project = r.project, std_root = std_root, single = r.single, core = -1 }
+    ld := Loader.{ p = &p, fs = f, a = a, ma = ma, names = names, clock = clock }
+    vec.push(&p.modules, a, Module.{ path = "main", dir = r.project, first = 0, count = r.files.n })
+    for i in 0..r.files.n {
+        err := add_file(&ld, 0, r.files.items[i].path, r.files.items[i].display)
+        if err != ok { return p, err }
+    }
+    if !follow { return p, ok }
+    // the root module first, then the imported modules breadth-first; the
+    // file list grows as modules are added
+    fi := 0
+    core_done := false
+    while true {
+        while fi < p.files.n {
+            err := scan_imports(&ld, fi)
+            if err != ok { return p, err }
+            fi += 1
+        }
+        if core_done { break }
+        core_done = true
+        m, err := find_module(&ld, "std/core")
+        if err != ok { return p, err }
+        p.core = m
+    }
+    return p, ok
+}
+
+pub release :: fn(p: *Program, a: *Allocator) {
+    for i in 0..p.files.n {
+        f := &p.files.items[i]
+        lex.release(&f.lexed, a)
+        parse.release(&f.parsed, a)
+        source.release(&f.src, a)
+        if len(f.src.bytes) > 0 { vec.free_slice(a, f.src.bytes) }
+    }
+    vec.free(&p.files, a)
+    vec.free(&p.modules, a)
+    vec.free(&p.imports, a)
+}
+
+// Reads, lexes and parses one file of module m.
+add_file :: fn(ld: *Loader, m: int, path: string, display: string) -> Error {
+    a := ld.a
+    bytes, err := fs.read_all(ld.fs, a, path)
+    if err != ok { return err }
+    ld.p.bytes += len(bytes)
+    f := File.{ src = source.make(path, display, bytes), module = m }
+    t0 := time_ns(ld)
+    f.lexed = lex.lex(bytes, ld.names, a)
+    t1 := time_ns(ld)
+    ld.p.t_lex += t1 - t0
+    if f.lexed.err_code == 0 {
+        f.parsed = parse.parse(&f.lexed, ld.names, a, ld.ma)
+        ld.p.t_parse += time_ns(ld) - t1
+        f.ok = f.parsed.err_code == 0
+    }
+    vec.push(&ld.p.files, a, f)
+    return ok
+}
+
+time_ns :: fn(ld: *Loader) -> i64 { return ld.clock.monotonic(ld.clock.data) }
+
+// Follows the import declarations of file fi.
+scan_imports :: fn(ld: *Loader, fi: int) -> Error {
+    f := &ld.p.files.items[fi]
+    if f.lexed.err_code != 0 { return ok }
+    m := f.module
+    t := &f.parsed.tree
+    if t.root == 0 { return ok }
+    decls := t.nodes.items[t.root].a
+    for i in 0..ast.list_len(t, decls) {
+        f2 := &ld.p.files.items[fi]     // (the file table may have grown)
+        t2 := &f2.parsed.tree
+        d := ast.list_at(t2, decls, i)
+        node := t2.nodes.items[d]
+        if node.kind != .const_decl || node.a != 0 || node.b == 0 { continue }
+        v := t2.nodes.items[node.b]
+        if v.kind != .import_expr { continue }
+        path := lex.string_value(&f2.lexed, v.a)
+        imp := Import.{ file = fi, node = d, module = -1 }
+        if !valid_path(path) {
+            imp.code = 318
+        } else {
+            target, err := find_module(ld, path)
+            if err != ok { return err }
+            if target < 0 {
+                imp.code = 319
+            } else if target == m {
+                imp.code = 320
+            } else {
+                imp.module = target
+            }
+        }
+        vec.push(&ld.p.imports, ld.a, imp)
+    }
+    return ok
+}
+
+// The module of import path `path` (valid syntax), loading it if needed;
+// -1 if the path names no directory with a .w file.
+find_module :: fn(ld: *Loader, path: string) -> (int, Error) {
+    p := ld.p
+    is_std := path == "std" || (len(path) > 4 && path[..4] == "std/")
+    canon := path
+    for i in 0..p.modules.n {
+        if p.modules.items[i].path == canon && i != 0 { return i, ok }
+    }
+    // the root module is "main" (a project path "main" is a subdirectory)
+    dir := ""
+    if is_std {
+        if path == "std" { return -1, ok }
+        dir = join(ld.ma, p.std_root, path[4..])
+    } else {
+        dir = join(ld.ma, p.project, path)
+    }
+    ws, err := list_w_files(ld.fs, ld.ma, dir)
+    defer vec.free(&ws, ld.ma)
+    if err != ok { return -1, ok }
+    m := p.modules.n
+    vec.push(&p.modules, ld.a, Module.{ path = clone(ld.ma, canon), dir = dir, std = is_std,
+        first = p.files.n, count = ws.n })
+    for i in 0..ws.n {
+        nm := ws.items[i]
+        // display path (diag.loc.path): relative to the project; std/… for std
+        display := join(ld.ma, canon, nm)
+        err2 := add_file(ld, m, join(ld.ma, dir, nm), display)
+        if err2 != ok { return -1, err2 }
+    }
+    return m, ok
 }
 
 test "split and join paths" (sys: *System) {
@@ -107,4 +331,10 @@ test "split and join paths" (sys: *System) {
     j = join(sys.alloc, ".", "y.w")
     assert(j == "y.w")
     str.free(sys.alloc, j)
+}
+
+test "import paths" {
+    assert(valid_path("std/str") && valid_path("a") && valid_path("a_1/b2"))
+    assert(!valid_path("") && !valid_path("/a") && !valid_path("a/") && !valid_path("a//b"))
+    assert(!valid_path("A") && !valid_path("a-b") && !valid_path("./a"))
 }

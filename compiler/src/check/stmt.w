@@ -1,0 +1,954 @@
+// check/stmt.w: function bodies and statements (spec §8, §9, §16, §23).
+
+// Checks the body of function fi (in the current file and unit): its
+// parameters, contracts and statements.
+fn_body :: fn(c: *Checker, fi: int) {
+    f := c.fns.items[fi]
+    fe := node(c, f.node)
+    if f.ty == T_ERR || f.ty == 0 { return }
+    outer := c.fc
+    c.fc = FnCtx.{ fn_ = fi, ty = f.ty, locals = c.locals.n, loops = c.loops.n, module = c.module }
+    c.n_bodies += 1
+    if fe.flags & ast.UNSAFE != 0 {
+        c.fc.unsafe_lvl = 1
+        c.fns.items[fi].flags |= F_IMPURE_L
+    }
+    known_sig := !absorbing(c, f.ty)
+    if known_sig {
+        c.fc.nres = types.nresults(&c.tt, f.ty)
+        if c.fc.nres > 0 { c.fc.err_last = types.result(&c.tt, f.ty, c.fc.nres - 1) == T_ERROR }
+    } else {
+        c.fc.nres = -1
+    }
+    push_block(c)
+    np := ast.list_len(c.t, fe.a)
+    c.fns.items[fi].params = cast(u32, c.syms.n)
+    for i in 0..np {
+        prm := ast.list_at(c.t, fe.a, i)
+        pn := node(c, prm)
+        t := T_UNKNOWN
+        if known_sig { t = types.param(&c.tt, f.ty, i) }
+        s := new_sym(c, Sym.{ kind = .param, state = 2, name = tok_name(c, pn.tok), file = c.file, node = prm,
+            tok = pn.tok, ty = t, module = c.module, flags = S_LOCAL })
+        c.ann.items[c.file].sym[prm] = s
+        if in_this_block(c, tok_name(c, pn.tok)) != 0 { continue }
+        _ = declare_local(c, s)
+    }
+    // named results (visible in ensures only)
+    nr := ast.list_len(c.t, fe.b)
+    rstart := c.syms.n
+    if fe.flags & ast.RESULTS_NAMED != 0 {
+        for i in 0..nr {
+            r := ast.list_at(c.t, fe.b, i)
+            rn := node(c, r)
+            t := T_UNKNOWN
+            if known_sig { t = types.result(&c.tt, f.ty, i) }
+            _ = new_sym(c, Sym.{ kind = .result_, state = 2, name = tok_name(c, rn.tok), file = c.file, node = r,
+                tok = rn.tok, ty = t, module = c.module, flags = S_LOCAL })
+        }
+    }
+    rend := c.syms.n
+    contracts := c.t.extra.items[fe.c]
+    body := c.t.extra.items[fe.c + 1]
+    for k in ast.list_items(c.t, contracts) {
+        kn := node(c, k)
+        ens := kn.flags & ast.ENSURES != 0
+        mark := c.locals.n
+        if ens {
+            for s in rstart..rend { vec.push(&c.locals, c.a, Local.{ name = c.syms.items[s].name, sym = cast(u32, s) }) }
+        }
+        c.fc.pure_mode += 1
+        c.fc.in_ensures = ens
+        o := rvalue(c, expr(c, kn.a, T_BOOL), kn.a)
+        c.fc.in_ensures = false
+        c.fc.pure_mode -= 1
+        c.locals.n = mark
+        if o.mode != .err && !absorbing(c, o.ty) && o.ty != T_BOOL {
+            err_at(c, 601, kn.a, "a contract must be a bool")
+        }
+    }
+    if body != 0 {
+        term := check_block(c, body)
+        if !term && c.fc.nres > 0 {
+            err(c, 513, node(c, body).b, "the function can reach the end of its body without returning")
+        }
+    }
+    pop_block(c)
+    c.fns.items[fi].flags |= F_DONE
+    c.fc = outer
+}
+
+// A block statement; returns whether it terminates (stmt.term.def).
+check_block :: fn(c: *Checker, b: u32) -> bool {
+    push_block(c)
+    t := stmts(c, node(c, b).a)
+    pop_block(c)
+    return t
+}
+
+stmts :: fn(c: *Checker, l: u32) -> bool {
+    term := false
+    for s in ast.list_items(c.t, l) { term = stmt(c, s) }
+    return term
+}
+
+stmt :: fn(c: *Checker, s: u32) -> bool {
+    nd := node(c, s)
+    switch nd.kind {
+    case .const_decl:
+        local_const(c, s, nd)
+        return false
+    case .var_decl:
+        var_decl(c, s, nd)
+        return false
+    case .define:
+        define(c, s, nd)
+        return false
+    case .assign:
+        assign(c, s, nd)
+        return false
+    case .op_assign:
+        op_assign(c, s, nd)
+        return false
+    case .expr_stmt:
+        return expr_stmt(c, nd)
+    case .block:
+        return check_block(c, s)
+    case .if_stmt:
+        return if_stmt(c, nd)
+    case .while_stmt:
+        return loop_stmt(c, s, nd, 0, 0)
+    case .for_stmt:
+        return loop_stmt(c, s, nd, 0, 0)
+    case .labeled:
+        return labeled(c, nd)
+    case .switch_stmt:
+        return switch_stmt(c, s, nd)
+    case .return_stmt:
+        return_stmt(c, nd)
+        return true
+    case .break_stmt, .continue_stmt:
+        jump(c, nd)
+        return false
+    case .defer_stmt:
+        c.fc.defers += 1
+        _ = stmt(c, nd.a)
+        c.fc.defers -= 1
+        return false
+    case .unsafe_block:
+        c.fc.unsafe_lvl += 1
+        impure(c)
+        t := check_block(c, nd.a)
+        c.fc.unsafe_lvl -= 1
+        return t
+    case .assert_stmt:
+        assert_stmt(c, nd)
+        return false
+    case .zone_stmt:
+        instr_name(c, nd.a)
+        return check_block(c, nd.b)
+    case .count_stmt:
+        instr_name(c, nd.a)
+        if nd.b != 0 {
+            c.fc.pure_mode += 1
+            _ = expr_to(c, nd.b, T_INT)
+            c.fc.pure_mode -= 1
+        }
+        return false
+    else:
+        // parallel, #unchecked, #insert: [later], rejected before checking
+        return false
+    }
+}
+
+// ---- declarations -----------------------------------------------------------------
+
+local_const :: fn(c: *Checker, s: u32, nd: ast.Node) {
+    sy := new_sym(c, Sym.{ kind = .const_, state = 1, name = tok_name(c, nd.tok), file = c.file, node = s,
+        tok = nd.tok, module = c.module, unit = c.unit, flags = S_LOCAL })
+    c.ann.items[c.file].sym[s] = sy
+    if !declare_local(c, sy) {
+        set_err(c, sy)
+        c.syms.items[sy].state = 2
+        return
+    }
+    vec.push(&c.resolving, c.a, sy)
+    const_decl(c, sy, true)
+    c.resolving.n -= 1
+    c.syms.items[sy].state = 2
+}
+
+// A new block-scope variable of type t declared at name token tok.
+new_var :: fn(c: *Checker, n: u32, tok: u32, t: u32) -> u32 {
+    s := new_sym(c, Sym.{ kind = .var_, state = 2, name = tok_name(c, tok), file = c.file, node = n,
+        tok = tok, ty = t, module = c.module, flags = S_LOCAL })
+    if t == T_ERR { c.syms.items[s].flags |= S_ERR }
+    return s
+}
+
+var_decl :: fn(c: *Checker, s: u32, nd: ast.Node) {
+    t := type_expr(c, nd.a)
+    if t == T_TYPE {
+        err(c, 485, nd.tok, "a variable cannot have type 'type'")
+        t = T_ERR
+    }
+    if t != T_ERR {
+        if nd.b != 0 {
+            o := expr_to(c, nd.b, t)
+            if o.mode == .err { t = T_ERR }
+        } else if !absorbing(c, t) && !lit_zeroable(c, t) {
+            err_at(c, 330, nd.a, msg_type(c, "a variable without initialiser needs a zeroable type;", t, " is not"))
+            t = T_ERR
+        }
+    }
+    v := new_var(c, s, nd.tok, t)
+    c.ann.items[c.file].sym[s] = v
+    _ = declare_local(c, v)
+}
+
+// The values of a right-hand side list: one per value, or the results of
+// a single multi-result call.  `want` is the number of left elements;
+// `exp` gives the expected type of each (0: none).  Returns the types
+// (in c.scratch from `start`), or false after an error.
+rhs_values :: fn(c: *Checker, rl: u32, want: int, exp: []u32, first_left: u32) -> bool {
+    nv := ast.list_len(c.t, rl)
+    if nv == 1 && want > 1 {
+        v := ast.list_at(c.t, rl, 0)
+        o := expr(c, v, 0)
+        if o.mode == .err { return false }
+        if o.mode == .value && absorbing(c, o.ty) {
+            for i in 0..want { vec.push(&c.scratch, c.a, T_UNKNOWN) }
+            return true
+        }
+        if o.mode != .multi {
+            if o.mode == .novalue {
+                err(c, 463, first_tok(c, v), "the call has no result")
+                return false
+            }
+            err(c, 526, first_left, "the number of values differs from the number of left elements")
+            return false
+        }
+        nr := types.nresults(&c.tt, o.x)
+        if nr != want {
+            err(c, 526, first_left, "the number of values differs from the number of left elements")
+            return false
+        }
+        for i in 0..want {
+            rt := types.result(&c.tt, o.x, i)
+            if exp[i] != 0 && !absorbing(c, exp[i]) && !absorbing(c, rt) && rt != exp[i] {
+                err(c, 450, first_tok(c, v), msg_types(c, "a value of type", rt, " is not assignable to ", exp[i]))
+                return false
+            }
+            vec.push(&c.scratch, c.a, rt)
+        }
+        return true
+    }
+    if nv != want {
+        err(c, 526, first_left, "the number of values differs from the number of left elements")
+        return false
+    }
+    for i in 0..nv {
+        v := ast.list_at(c.t, rl, i)
+        o := expr(c, v, exp[i])
+        if o.mode == .err { return false }
+        if exp[i] != 0 {
+            o = convert(c, o, v, exp[i])
+            if o.mode == .err { return false }
+            vec.push(&c.scratch, c.a, exp[i])
+            continue
+        }
+        if o.mode == .type_ {
+            err_at(c, 485, v, "a type cannot be the value of a variable")
+            return false
+        }
+        o = rvalue(c, o, v)
+        if o.mode == .err { return false }
+        vec.push(&c.scratch, c.a, o.ty)
+    }
+    return true
+}
+
+define :: fn(c: *Checker, s: u32, nd: ast.Node) {
+    nl := ast.list_len(c.t, nd.a)
+    first_left := first_tok(c, ast.list_at(c.t, nd.a, 0))
+    exp := vec.make(u32, c.a, nl)
+    defer vec.free_slice(c.a, exp)
+    existing := vec.make(u32, c.a, nl)
+    defer vec.free_slice(c.a, existing)
+    any_new := false
+    for i in 0..nl {
+        ln := node(c, ast.list_at(c.t, nd.a, i))
+        name := tok_name(c, ln.tok)
+        if name == c.n_blank { continue }
+        dup := false
+        for j in 0..i {
+            if tok_name(c, node(c, ast.list_at(c.t, nd.a, j)).tok) == name { dup = true }
+        }
+        if dup {
+            err(c, 304, ln.tok, msg_name(c, "", name, " appears twice on the left of ':='"))
+            return
+        }
+        e := in_this_block(c, name)
+        if e != 0 {
+            sy := c.syms.items[e]
+            if sy.kind != .var_ {
+                err(c, 477, ln.tok, msg_name(c, "", name, " is not a variable"))
+                return
+            }
+            existing[i] = e
+            exp[i] = sy.ty
+            if absorbing(c, sy.ty) { exp[i] = T_UNKNOWN }
+            continue
+        }
+        // a name of an enclosing block of this function (stmt.define.enclosing)
+        k := c.locals.n - 1
+        while k >= c.fc.locals {
+            if c.locals.items[k].name == name {
+                err(c, 304, ln.tok, msg_name(c, "", name, " is already declared in this function"))
+                return
+            }
+            k -= 1
+        }
+        any_new = true
+    }
+    if !any_new {
+        err(c, 525, first_left, "':=' must declare at least one new variable")
+        return
+    }
+    start := c.scratch.n
+    ok_ := rhs_values(c, nd.b, nl, exp, first_left)
+    for i in 0..nl {
+        ln := node(c, ast.list_at(c.t, nd.a, i))
+        name := tok_name(c, ln.tok)
+        if name == c.n_blank || existing[i] != 0 { continue }
+        t := T_ERR
+        if ok_ { t = c.scratch.items[start + i] }
+        if t == T_TYPE {
+            err(c, 485, ln.tok, "a variable cannot have type 'type'")
+            t = T_ERR
+        }
+        v := new_var(c, ast.list_at(c.t, nd.a, i), ln.tok, t)
+        c.ann.items[c.file].sym[ast.list_at(c.t, nd.a, i)] = v
+        vec.push(&c.locals, c.a, Local.{ name = name, sym = v })
+    }
+    c.scratch.n = start
+}
+
+// The place at target node n of an assignment (E0477), not counted as a read.
+target :: fn(c: *Checker, n: u32) -> Opnd {
+    nd := node(c, n)
+    o := Opnd.{}
+    if nd.kind == .ident {
+        if tok_name(c, nd.tok) == c.n_blank { return Opnd.{ mode = .value, ty = 0, flags = O_BLANK } }
+        s := lookup(c, nd.tok)
+        if s == 0 { return err_opnd() }
+        c.ann.items[c.file].sym[n] = s
+        o = sym_opnd(c, s, nd.tok, false)
+    } else {
+        o = expr(c, n, 0)
+    }
+    if o.mode == .err { return o }
+    if o.mode != .place {
+        err_at(c, 477, n, "the target of an assignment must be a place")
+        return err_opnd()
+    }
+    if o.flags & O_LOCAL == 0 { impure(c) }
+    return o
+}
+
+assign :: fn(c: *Checker, s: u32, nd: ast.Node) {
+    nl := ast.list_len(c.t, nd.a)
+    first_left := first_tok(c, ast.list_at(c.t, nd.a, 0))
+    exp := vec.make(u32, c.a, nl)
+    defer vec.free_slice(c.a, exp)
+    for i in 0..nl {
+        o := target(c, ast.list_at(c.t, nd.a, i))
+        if o.mode == .err { return }
+        exp[i] = o.ty
+        if o.flags & O_BLANK == 0 && (o.ty == 0 || absorbing(c, o.ty)) { exp[i] = T_UNKNOWN }
+    }
+    start := c.scratch.n
+    _ = rhs_values(c, nd.b, nl, exp, first_left)
+    c.scratch.n = start
+}
+
+op_assign :: fn(c: *Checker, s: u32, nd: ast.Node) {
+    o := target(c, nd.a)
+    if o.mode == .err { return }
+    if o.flags & O_BLANK != 0 {
+        err_at(c, 477, nd.a, "the target of an assignment must be a place")
+        return
+    }
+    op := nd.op
+    shift := op == .shl_assign || op == .shr_assign
+    exp := o.ty
+    if absorbing(c, o.ty) { exp = T_UNKNOWN }
+    v := rvalue(c, expr(c, nd.b, exp), nd.b)
+    if v.mode == .err || absorbing(c, o.ty) || absorbing(c, v.ty) { return }
+    if shift {
+        if !types.is_integer(&c.tt, o.ty) || !types.is_integer(&c.tt, v.ty) {
+            if bkind(c, o.ty) == .rawptr && c.fc.unsafe_lvl == 0 {
+                _ = rawptr_err(c, first_tok(c, s))
+                return
+            }
+            err(c, 446, first_tok(c, s), "shifts are defined on integers only")
+        }
+        return
+    }
+    if v.ty != o.ty {
+        err(c, 445, first_tok(c, s), msg_types(c, "the operands have different types", o.ty, " and ", v.ty))
+        return
+    }
+    if !arith_defined(c, op, o.ty) {
+        if bkind(c, o.ty) == .rawptr && c.fc.unsafe_lvl == 0 {
+            _ = rawptr_err(c, first_tok(c, s))
+            return
+        }
+        err(c, 446, first_tok(c, s), msg_type(c, "the operator is not defined on", o.ty, ""))
+    }
+}
+
+// An expression statement (a call); returns whether it is a call of
+// panic (a terminating statement).
+expr_stmt :: fn(c: *Checker, nd: ast.Node) -> bool {
+    e := nd.a
+    o := expr1(c, e, 0)
+    en := node(c, e)
+    if en.kind == .call {
+        cs := c.ann.items[c.file].sym[en.a]
+        if cs != 0 && c.syms.items[cs].kind == .builtin && c.syms.items[cs].aux == cast(u32, B.panic) { return true }
+    }
+    switch o.mode {
+    case .err, .novalue: return false
+    case .multi:
+        for i in 0..types.nresults(&c.tt, o.x) {
+            if types.result(&c.tt, o.x, i) == T_ERROR {
+                err(c, 501, first_tok(c, e), "the call's Error result is ignored (assign it to '_' to discard it)")
+                return false
+            }
+        }
+    case .value:
+        if o.ty == T_ERROR {
+            err(c, 501, first_tok(c, e), "the call's Error result is ignored (assign it to '_' to discard it)")
+        }
+    else:
+        _ = expr_mode_err(c, o, e)
+    }
+    return false
+}
+
+// ---- control flow ------------------------------------------------------------------------
+
+// The condition of if/while: a bool, or `v := e` with e optional.  Pushes
+// a block holding the binding (the caller pops it).
+condition :: fn(c: *Checker, n: u32) {
+    push_block(c)
+    nd := node(c, n)
+    if nd.kind == .cond_bind {
+        o := rvalue(c, expr(c, nd.a, 0), nd.a)
+        t := T_ERR
+        if o.mode != .err {
+            if absorbing(c, o.ty) {
+                t = T_UNKNOWN
+            } else if tkind(c, o.ty) != .opt {
+                err_at(c, 504, nd.a, msg_type(c, "'x := e' needs an optional; e has type", o.ty, ""))
+            } else {
+                t = elem_of(c, o.ty)
+            }
+        }
+        s := new_sym(c, Sym.{ kind = .binding, state = 2, name = tok_name(c, nd.tok), file = c.file, node = n,
+            tok = nd.tok, ty = t, module = c.module, flags = S_LOCAL })
+        if t == T_ERR { c.syms.items[s].flags |= S_ERR }
+        c.ann.items[c.file].sym[n] = s
+        _ = declare_local(c, s)
+        return
+    }
+    o := rvalue(c, expr(c, n, T_BOOL), n)
+    if o.mode != .err && !absorbing(c, o.ty) && o.ty != T_BOOL {
+        err_at(c, 503, n, msg_type(c, "the condition must be a bool, not", o.ty, ""))
+    }
+}
+
+if_stmt :: fn(c: *Checker, nd: ast.Node) -> bool {
+    condition(c, nd.a)
+    t1 := check_block(c, nd.b)
+    pop_block(c)
+    if nd.c == 0 { return false }
+    t2 := false
+    if node(c, nd.c).kind == .if_stmt {
+        t2 = if_stmt(c, node(c, nd.c))
+    } else {
+        t2 = check_block(c, nd.c)
+    }
+    return t1 && t2
+}
+
+labeled :: fn(c: *Checker, nd: ast.Node) -> bool {
+    name := tok_name(c, nd.tok)
+    for i in c.fc.loops..c.loops.n {
+        if c.loops.items[i].label == name {
+            err(c, 507, nd.tok, msg_name(c, "the label", name, " repeats the label of an enclosing loop"))
+            break
+        }
+    }
+    ln := node(c, nd.a)
+    return loop_stmt(c, nd.a, ln, name, nd.tok)
+}
+
+is_true_lit :: fn(c: *Checker, n: u32) -> bool {
+    nd := node(c, n)
+    if nd.kind == .paren { return is_true_lit(c, nd.a) }
+    return nd.kind == .true_lit
+}
+
+loop_stmt :: fn(c: *Checker, s: u32, nd: ast.Node, label: u32, label_tok: u32) -> bool {
+    if nd.kind != .while_stmt && nd.kind != .for_stmt {
+        _ = stmt(c, s)
+        return false
+    }
+    infinite := nd.kind == .while_stmt && is_true_lit(c, nd.a)
+    li := c.loops.n
+    vec.push(&c.loops, c.a, Loop.{ label = label, label_tok = label_tok, node = s, infinite = infinite, defer_lvl = c.fc.defers })
+    if nd.kind == .while_stmt {
+        condition(c, nd.a)
+        _ = check_block(c, nd.b)
+        pop_block(c)
+    } else {
+        push_block(c)
+        for_head(c, nd.a)
+        _ = check_block(c, nd.b)
+        pop_block(c)
+    }
+    broken := c.loops.items[li].broken
+    c.loops.n = li
+    return infinite && !broken
+}
+
+// Declares a for binding at token t (`_` declares nothing).
+for_binding :: fn(c: *Checker, h: u32, t: u32, ty: u32) {
+    s := new_sym(c, Sym.{ kind = .binding, state = 2, name = tok_name(c, t), file = c.file, node = h,
+        tok = t, ty = ty, module = c.module, flags = S_LOCAL })
+    if ty == T_ERR { c.syms.items[s].flags |= S_ERR }
+    _ = declare_local(c, s)
+}
+
+for_head :: fn(c: *Checker, h: u32) {
+    hd := node(c, h)
+    is_ref := hd.flags & ast.REF != 0
+    if hd.c != 0 {
+        // a range
+        x, y := operands(c, hd.b, hd.c)
+        t := T_ERR
+        if x.mode != .err && y.mode != .err {
+            if x.mode == .type_ || !absorbing(c, x.ty) && !types.is_integer(&c.tt, x.ty) {
+                err_at(c, 524, hd.b, "range bounds must be integers")
+            } else if y.mode == .type_ || !absorbing(c, y.ty) && !types.is_integer(&c.tt, y.ty) {
+                err_at(c, 524, hd.c, "range bounds must be integers")
+            } else if !absorbing(c, x.ty) && !absorbing(c, y.ty) && x.ty != y.ty {
+                err_at(c, 524, hd.c, "range bounds must have the same type")
+            } else {
+                t = x.ty
+                if absorbing(c, t) { t = y.ty }
+            }
+        }
+        if hd.a != 0 {
+            err(c, 523, hd.a, "a range loop has only one binding")
+            t = T_ERR
+        } else if is_ref && t != T_ERR {
+            err_at(c, 522, hd.b, "'for &x' is not permitted on a range")
+            t = T_ERR
+        }
+        for_binding(c, h, hd.tok, t)
+        return
+    }
+    o := rvalue(c, expr(c, hd.b, 0), hd.b)
+    et := T_ERR
+    it := T_INT
+    if o.mode != .err {
+        if absorbing(c, o.ty) {
+            et = T_UNKNOWN
+        } else {
+            bt := types.base(&c.tt, o.ty)
+            switch tkind(c, bt) {
+            case .array:
+                et = elem_of(c, bt)
+                if is_ref {
+                    if o.mode != .place {
+                        err_at(c, 522, hd.b, "'for &x' needs a slice, *[N]T or an array place")
+                        et = T_ERR
+                    } else if o.flags & O_LOCAL != 0 && o.sym != 0 {
+                        c.syms.items[o.sym].flags |= S_BOXED
+                    }
+                }
+            case .slice:
+                et = elem_of(c, bt)
+            case .ptr:
+                pt := types.base(&c.tt, elem_of(c, bt))
+                if tkind(c, pt) == .array {
+                    et = elem_of(c, pt)
+                } else if absorbing(c, pt) {
+                    et = T_UNKNOWN
+                } else {
+                    err_at(c, 521, hd.b, msg_type(c, "a value of type", o.ty, " cannot be iterated"))
+                }
+            case .string:
+                et = types.T_RUNE
+                if is_ref {
+                    err_at(c, 522, hd.b, "'for &x' is not permitted on a string")
+                    et = T_ERR
+                }
+            else:
+                err_at(c, 521, hd.b, msg_type(c, "a value of type", o.ty, " cannot be iterated"))
+            }
+        }
+    }
+    if is_ref && et != T_ERR && !absorbing(c, et) { et = types.ptr(&c.tt, et) }
+    for_binding(c, h, hd.tok, et)
+    if hd.a != 0 { for_binding(c, h, hd.a, it) }
+}
+
+jump :: fn(c: *Checker, nd: ast.Node) {
+    target := -1
+    if nd.a != 0 {
+        name := tok_name(c, nd.a)
+        i := c.loops.n - 1
+        while i >= c.fc.loops {
+            if c.loops.items[i].label == name {
+                target = i
+                break
+            }
+            i -= 1
+        }
+        if target < 0 {
+            err(c, 506, nd.a, msg_name(c, "no enclosing loop has the label", name, ""))
+            return
+        }
+    } else {
+        if c.loops.n > c.fc.loops { target = c.loops.n - 1 }
+        if target < 0 {
+            err(c, 505, nd.tok, "'break' and 'continue' must be inside a loop")
+            return
+        }
+    }
+    if c.loops.items[target].defer_lvl < c.fc.defers {
+        err(c, 508, nd.tok, "'break' and 'continue' cannot leave a defer body")
+        return
+    }
+    if nd.kind == .break_stmt { c.loops.items[target].broken = true }
+}
+
+return_stmt :: fn(c: *Checker, nd: ast.Node) {
+    if c.fc.defers > 0 {
+        err(c, 510, nd.tok, "'return' is not permitted in a defer body")
+        return
+    }
+    nv := ast.list_len(c.t, nd.a)
+    nres := c.fc.nres
+    if c.fc.fn_ < 0 && c.fc.ty == 0 { nres = 0 }   // a test body
+    if nres < 0 {
+        // unknown signature
+        for v in ast.list_items(c.t, nd.a) {
+            if is_blank(c, v) { continue }
+            if expr(c, v, T_UNKNOWN).mode == .err { return }
+        }
+        return
+    }
+    ft := c.fc.ty
+    if nv == 0 {
+        if nres != 0 { err(c, 511, nd.tok, "wrong number of return values") }
+        return
+    }
+    if nres == 0 {
+        err(c, 511, nd.tok, "the function has no results")
+        return
+    }
+    if nv == 1 && nres > 1 && !is_blank(c, ast.list_at(c.t, nd.a, 0)) {
+        v := ast.list_at(c.t, nd.a, 0)
+        o := expr(c, v, 0)
+        if o.mode == .err { return }
+        if o.mode == .multi {
+            same := types.nresults(&c.tt, o.x) == nres
+            if same {
+                for i in 0..nres {
+                    a := types.result(&c.tt, o.x, i)
+                    b := types.result(&c.tt, ft, i)
+                    if a != b && !absorbing(c, a) && !absorbing(c, b) { same = false }
+                }
+            }
+            if !same { err(c, 512, first_tok(c, v), "the call's result types differ from the function's") }
+            return
+        }
+        if o.mode == .value && absorbing(c, o.ty) { return }
+        err(c, 511, nd.tok, "wrong number of return values")
+        return
+    }
+    if nv != nres {
+        err(c, 511, nd.tok, "wrong number of return values")
+        return
+    }
+    has_blank := false
+    for i in 0..nv {
+        v := ast.list_at(c.t, nd.a, i)
+        if is_blank(c, v) {
+            if !c.fc.err_last || i == nv - 1 {
+                err(c, 613, node(c, v).tok, "'_' is permitted only for results before a last Error result")
+                return
+            }
+            has_blank = true
+            continue
+        }
+        if expr_to(c, v, types.result(&c.tt, ft, i)).mode == .err { return }
+    }
+    if has_blank {
+        last := ast.list_at(c.t, nd.a, nv - 1)
+        ln := node(c, last)
+        if ln.kind == .ident && c.ann.items[c.file].sym[last] != 0 && c.syms.items[c.ann.items[c.file].sym[last]].kind == .ok_ {
+            err(c, 614, ln.tok, "a return with '_' cannot return the literal 'ok'")
+        }
+    }
+}
+
+is_blank :: fn(c: *Checker, n: u32) -> bool {
+    nd := node(c, n)
+    return nd.kind == .ident && tok_name(c, nd.tok) == c.n_blank
+}
+
+assert_stmt :: fn(c: *Checker, nd: ast.Node) {
+    c.fc.pure_mode += 1
+    o := rvalue(c, expr(c, nd.a, T_BOOL), nd.a)
+    if o.mode != .err && !absorbing(c, o.ty) && o.ty != T_BOOL {
+        err_at(c, 609, nd.a, msg_type(c, "the assert condition must be a bool, not", o.ty, ""))
+    } else if o.mode != .err && nd.b != 0 {
+        _ = format_args(c, nd.b, nd.c, 0)
+    }
+    c.fc.pure_mode -= 1
+}
+
+// The name of #zone / #count (instr.zone.name).
+instr_name :: fn(c: *Checker, n: u32) {
+    o := expr_to(c, n, T_STRING)
+    if o.mode == .err { return }
+    if o.val == V_DEFER || absorbing(c, o.ty) { return }
+    if o.val == 0 {
+        if needs_ct(c, n) {
+            unimplemented(c, X_COMPTIME, first_tok(c, n))
+            return
+        }
+        err_at(c, 530, n, "the name must be known at compile time")
+        return
+    }
+    if len(val_str(c, o.val)) == 0 { err_at(c, 531, n, "the name must not be empty") }
+}
+
+// ---- switch (§8.7) -----------------------------------------------------------------------------
+
+switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
+    o := rvalue(c, expr(c, nd.a, 0), nd.a)
+    t := T_ERR
+    if o.mode != .err { t = o.ty }
+    if t != T_ERR && !absorbing(c, t) && tkind(c, t) == .ptr && bkind(c, elem_of(c, t)) == .union_t { t = elem_of(c, t) }
+    k := types.Kind.err
+    if t != T_ERR { k = bkind(c, t) }
+    if t != T_ERR && !absorbing(c, t) {
+        switch k {
+        case .i8, .i16, .i32, .i64, .u8, .u16, .u32, .u64, .rune, .boolean, .enum_t, .error_val, .union_t, .any:
+        case .string:
+            err(c, 1, nd.tok, "switch on strings is not supported by v0")
+            t = T_ERR
+        else:
+            err_at(c, 514, nd.a, msg_type(c, "a value of type", t, " cannot be switched on"))
+            t = T_ERR
+        }
+    }
+    if t == T_ERR || absorbing(c, t) {
+        // check the clause bodies only (an unknown operand type is assumed
+        // to be covered, for the terminating-statement analysis)
+        all := true
+        for cl in ast.list_items(c.t, nd.b) {
+            push_block(c)
+            if absorbing(c, t) && node(c, cl).flags & ast.ELSE == 0 {
+                for v in ast.list_items(c.t, node(c, cl).a) { unknown_case(c, v) }
+            }
+            if !stmts(c, node(c, cl).b) { all = false }
+            pop_block(c)
+        }
+        return all && t != T_ERR
+    }
+    bt := types.base(&c.tt, t)
+    if types.get(&c.tt, bt).flags & types.F_BAD != 0 { return false }
+    seen: vec.Vec(u64)
+    defer vec.free(&seen, c.a)
+    has_else := false
+    all_term := true
+    bad := false
+    for cl in ast.list_items(c.t, nd.b) {
+        cn := node(c, cl)
+        push_block(c)
+        if cn.flags & ast.ELSE != 0 {
+            if has_else {
+                err(c, 517, cn.tok, "a switch has at most one else clause")
+                bad = true
+            }
+            has_else = true
+        } else if !bad {
+            ok_ := true
+            if k == .union_t {
+                ok_ = union_case(c, cn, bt, &seen)
+            } else if k == .any {
+                ok_ = any_case(c, cn, &seen)
+            } else {
+                ok_ = value_case(c, cn, t, &seen)
+            }
+            if !ok_ { bad = true }
+        }
+        if !stmts(c, cn.b) { all_term = false }
+        pop_block(c)
+    }
+    if bad { return false }
+    exhaustive := has_else
+    if !has_else {
+        switch k {
+        case .enum_t: exhaustive = seen.n == types.count(&c.tt, bt)
+        case .union_t: exhaustive = seen.n == types.count(&c.tt, bt)
+        case .boolean: exhaustive = seen.n == 2
+        else:
+        }
+        if !exhaustive {
+            err(c, 516, nd.tok, "the switch is not exhaustive and has no else clause")
+            return false
+        }
+    }
+    return all_term
+}
+
+// A case item of a switch on an unknown type: values are checked, `.v(x)`
+// and `T(x)` bindings get the unknown type.
+unknown_case :: fn(c: *Checker, v: u32) {
+    vn := node(c, v)
+    if vn.kind == .call && ast.list_len(c.t, vn.b) == 1 && node(c, ast.list_at(c.t, vn.b, 0)).kind == .ident {
+        cn := node(c, vn.a)
+        if cn.kind != .implicit_sel { _ = expr(c, vn.a, T_UNKNOWN) }
+        bt := node(c, ast.list_at(c.t, vn.b, 0)).tok
+        s := new_sym(c, Sym.{ kind = .binding, state = 2, name = tok_name(c, bt), file = c.file, node = v,
+            tok = bt, ty = T_UNKNOWN, module = c.module, flags = S_LOCAL })
+        _ = declare_local(c, s)
+        return
+    }
+    _ = expr(c, v, T_UNKNOWN)
+}
+
+seen_add :: fn(c: *Checker, seen: *vec.Vec(u64), x: u64) -> bool {
+    for i in 0..seen.n {
+        if seen.items[i] == x { return false }
+    }
+    vec.push(seen, c.a, x)
+    return true
+}
+
+value_case :: fn(c: *Checker, cn: ast.Node, t: u32, seen: *vec.Vec(u64)) -> bool {
+    for v in ast.list_items(c.t, cn.a) {
+        o := expr_to(c, v, t)
+        if o.mode == .err { return false }
+        val, ok_ := ct_value(c, o, v, "a case value must be known at compile time")
+        if !ok_ { return false }
+        if !known(val) { continue }
+        if !seen_add(c, seen, c.vals.items[val].bits) {
+            err_at(c, 515, v, "duplicate case value")
+            return false
+        }
+    }
+    return true
+}
+
+// The name token of a union case item `.v` / `U.v`, or 0.
+variant_tok :: fn(c: *Checker, n: u32) -> u32 {
+    nd := node(c, n)
+    if nd.kind == .implicit_sel { return nd.a }
+    if nd.kind == .select { return nd.tok }
+    return 0
+}
+
+union_case :: fn(c: *Checker, cn: ast.Node, ut: u32, seen: *vec.Vec(u64)) -> bool {
+    nv := ast.list_len(c.t, cn.a)
+    for v in ast.list_items(c.t, cn.a) {
+        vn := node(c, v)
+        item := v
+        bind: u32 = 0
+        if vn.kind == .call {
+            item = vn.a
+            if ast.list_len(c.t, vn.b) != 1 || node(c, ast.list_at(c.t, vn.b, 0)).kind != .ident || nv > 1 {
+                err_at(c, 519, v, "a union case is '.v', '.v(name)' or a list of variants without bindings")
+                return false
+            }
+            bind = node(c, ast.list_at(c.t, vn.b, 0)).tok
+        }
+        nt := variant_tok(c, item)
+        if nt == 0 {
+            err_at(c, 519, v, "a union case is '.v', '.v(name)' or a list of variants without bindings")
+            return false
+        }
+        if node(c, item).kind == .select {
+            b := expr(c, node(c, item).a, 0)
+            if b.mode == .err { return false }
+            if b.mode != .type_ || b.x != ut {
+                err_at(c, 519, v, "a union case is '.v', '.v(name)' or a list of variants without bindings")
+                return false
+            }
+        }
+        i := types.find_variant(&c.tt, ut, tok_name(c, nt))
+        if i < 0 {
+            err(c, 453, nt, msg_name(c, "the union has no variant", tok_name(c, nt), ""))
+            return false
+        }
+        pt := types.variant(&c.tt, ut, i).ty
+        if bind != 0 && pt == 0 {
+            err_at(c, 519, v, "a payloadless variant has no payload to bind")
+            return false
+        }
+        if !seen_add(c, seen, cast(u64, i)) {
+            err_at(c, 515, v, "duplicate case variant")
+            return false
+        }
+        if bind != 0 {
+            s := new_sym(c, Sym.{ kind = .binding, state = 2, name = tok_name(c, bind), file = c.file, node = v,
+                tok = bind, ty = pt, module = c.module, flags = S_LOCAL })
+            _ = declare_local(c, s)
+        }
+    }
+    return true
+}
+
+any_case :: fn(c: *Checker, cn: ast.Node, seen: *vec.Vec(u64)) -> bool {
+    nv := ast.list_len(c.t, cn.a)
+    for v in ast.list_items(c.t, cn.a) {
+        vn := node(c, v)
+        tn := v
+        bind: u32 = 0
+        if vn.kind == .call {
+            tn = vn.a
+            if ast.list_len(c.t, vn.b) != 1 || node(c, ast.list_at(c.t, vn.b, 0)).kind != .ident || nv > 1 {
+                err_at(c, 520, v, "a type-switch case is 'T(name)', 'T' or a list of types")
+                return false
+            }
+            bind = node(c, ast.list_at(c.t, vn.b, 0)).tok
+        }
+        o := expr(c, tn, 0)
+        if o.mode == .err { return false }
+        if o.mode != .type_ {
+            if absorbing(c, o.ty) { continue }
+            err_at(c, 520, v, "a type-switch case is 'T(name)', 'T' or a list of types")
+            return false
+        }
+        if absorbing(c, o.x) { continue }
+        if !seen_add(c, seen, cast(u64, o.x)) {
+            err_at(c, 515, v, "duplicate case type")
+            return false
+        }
+        if bind != 0 {
+            s := new_sym(c, Sym.{ kind = .binding, state = 2, name = tok_name(c, bind), file = c.file, node = v,
+                tok = bind, ty = o.x, module = c.module, flags = S_LOCAL })
+            _ = declare_local(c, s)
+        }
+    }
+    return true
+}
