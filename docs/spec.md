@@ -1668,15 +1668,26 @@ pub Writer :: struct {
 pub File     :: struct { pub handle: u64 }
 pub OpenMode :: enum { read; write_create; append }
 
+// The detail type of a plain Error result (§10.5).
+pub NoDetail :: struct {}
+
+// The detail of every fallible Fs member (§10.5).
+pub FsOp     :: enum { open; close; read; write; size; remove; list_dir }
+pub FsDetail :: struct {
+    pub op:   FsOp
+    pub path: string     // the path argument; "" for the handle-based members
+    pub os:   int        // implementation-defined OS error number; 0 if none
+}
+
 pub Fs :: struct {
     pub data:     any
-    pub open:     fn(data: any, path: string, mode: OpenMode) -> (File, Error)
-    pub close:    fn(data: any, f: File) -> Error
-    pub read:     fn(data: any, f: File, buf: []u8) -> (n: int, err: Error)
-    pub write:    fn(data: any, f: File, bytes: []u8) -> Error
-    pub size:     fn(data: any, f: File) -> (n: int, err: Error)
-    pub remove:   fn(data: any, path: string) -> Error
-    pub list_dir: fn(data: any, a: *Allocator, path: string) -> ([]string, Error)
+    pub open:     fn(data: any, path: string, mode: OpenMode) -> (File, Error(FsDetail))
+    pub close:    fn(data: any, f: File) -> Error(FsDetail)
+    pub read:     fn(data: any, f: File, buf: []u8) -> (n: int, err: Error(FsDetail))
+    pub write:    fn(data: any, f: File, bytes: []u8) -> Error(FsDetail)
+    pub size:     fn(data: any, f: File) -> (n: int, err: Error(FsDetail))
+    pub remove:   fn(data: any, path: string) -> Error(FsDetail)
+    pub list_dir: fn(data: any, a: *Allocator, path: string) -> ([]string, Error(FsDetail))
 }
 
 pub Clock :: struct {
@@ -1703,6 +1714,7 @@ pub Unsupported      :: error "operation not supported"
 ```
 
 - [core.writer.str] Writers have separate byte and string entry points so that writing a `string` never requires viewing its bytes as a mutable `[]u8`.
+- [core.fs.detail] When a member of the runtime's `Fs` fails, its detail has `op` set to the member (`.open` for `open`, …) and `path` set to the path argument for `open`, `remove` and `list_dir` (`""` for the others). `os` is implementation-defined (an OS error number, or 0 where the implementation has none); programs and conformance tests must not depend on it.
 - [core.alloc.runtime] The runtime's `alloc` honours the allocator contract (§14.8) and traps `bad free` (`mem.free.checks`) on double, interior, static and frame frees and on blocks it did not allocate.
 
 ### 18.4 Core library signatures [v0]
@@ -1737,8 +1749,9 @@ pub profiling           :: fn(parent: *Allocator) -> Profiling              // [
 pub profiling_allocator :: fn(p: *Profiling) -> Allocator                  // [later]
 
 // std/str
-pub from_bytes   :: fn(a: *Allocator, b: []u8) -> (string, Error)       // InvalidUtf8
-pub view_bytes   :: unsafe fn(b: []u8) -> (string, Error)              // no copy; caller must not mutate b while viewed
+pub Utf8Detail   :: struct { pub offset: int }                          // where the input is not UTF-8
+pub from_bytes   :: fn(a: *Allocator, b: []u8) -> (string, Error(Utf8Detail))   // InvalidUtf8
+pub view_bytes   :: unsafe fn(b: []u8) -> (string, Error(Utf8Detail))  // no copy; caller must not mutate b while viewed
 pub to_bytes     :: fn(a: *Allocator, s: string) -> ([]u8, Error)
 pub clone        :: fn(a: *Allocator, s: string) -> (string, Error)
 pub free         :: fn(a: *Allocator, s: string)
@@ -1766,14 +1779,17 @@ pub Fs :: core.Fs
 pub File :: core.File
 pub OpenMode :: core.OpenMode
 pub NotFound :: core.NotFound
-pub open      :: fn(f: *Fs, path: string, mode: OpenMode) -> (File, Error)
-pub close     :: fn(f: *Fs, file: File) -> Error
-pub read      :: fn(f: *Fs, file: File, buf: []u8) -> (n: int, err: Error)
-pub write     :: fn(f: *Fs, file: File, bytes: []u8) -> Error
-pub read_all  :: fn(f: *Fs, a: *Allocator, path: string) -> ([]u8, Error)
-pub write_all :: fn(f: *Fs, path: string, bytes: []u8) -> Error
-pub list_dir  :: fn(f: *Fs, a: *Allocator, path: string) -> ([]string, Error)
+pub Detail :: core.FsDetail
+pub Op     :: core.FsOp
+pub open      :: fn(f: *Fs, path: string, mode: OpenMode) -> (File, Error(Detail))
+pub close     :: fn(f: *Fs, file: File) -> Error(Detail)
+pub read      :: fn(f: *Fs, file: File, buf: []u8) -> (n: int, err: Error(Detail))
+pub write     :: fn(f: *Fs, file: File, bytes: []u8) -> Error(Detail)
+pub read_all  :: fn(f: *Fs, a: *Allocator, path: string) -> ([]u8, Error(Detail))
+pub write_all :: fn(f: *Fs, path: string, bytes: []u8) -> Error(Detail)
+pub list_dir  :: fn(f: *Fs, a: *Allocator, path: string) -> ([]string, Error(Detail))
 pub free_list :: fn(a: *Allocator, names: []string)
+pub show      :: fn(w: *Writer, err: Error, d: Detail) -> Error         // "OP PATH: MSG"
 
 // std/fmt — "%" is replaced by the next argument, "%%" is a literal "%"
 pub placeholders :: fn(format: string) -> int                       // pure
@@ -1794,7 +1810,7 @@ pub wall_ns      :: fn(c: *Clock) -> i64
 // std/proc
 pub env :: fn(p: *Process, name: string) -> ?string
 
-// std/diag — explicit error context
+// std/diag — sinks for tools that report several diagnostics per call
 pub Loc  :: struct { pub file: string; pub line: int; pub col: int }
 pub Sink :: struct {
     pub data:   any
@@ -1816,6 +1832,9 @@ pub addr :: unsafe fn(b: []u8) -> rawptr
 ```
 
 - [std.fmt.write_any] `fmt.write_any` (and so `print` and `append`) formats: signed integers of every width in decimal (`write_int`), unsigned integers of every width in decimal (`write_uint`), `f64` with `trap.format.float` (`write_float`), `f32` by converting it to `f64` first, `string` verbatim, `rune` as its UTF-8 encoding, `bool` as `true`/`false`, `Error` as `error_name(e)`, and any other type as `<` + `any_type_name(a)` + `>`.
+- [std.fs.detail] `fs.open`, `close`, `read`, `write` and `list_dir` forward the capability's detail (`core.fs.detail`). When `fs.read_all` fails, `op` is the step that failed (`.open`, `.size` or `.read`; a failed allocation, and a file that ends early with `IoFailure`, report `.read`), `path` is its path argument, and `os` is that step's. `fs.write_all` is the same with the steps `.open`, `.write` and `.close`.
+- [std.fs.show] `fs.show(w, err, d)` writes `OP PATH: MSG` to `w`, where OP is the member name of `d.op` (`open`, `list_dir`, …), PATH is `d.path` and MSG is `error_message(err)`; when `d.path` is empty, PATH and the space before it are left out. It writes no newline and does not include `d.os` (which is implementation-defined); it returns the writer's error.
+- [std.str.utf8_detail] When `str.from_bytes` or `str.view_bytes` fails with `InvalidUtf8`, the detail's `offset` is the byte offset in `b` of the first byte of the first sequence that is not well-formed UTF-8.
 - [std.diag.writer_sink] `diag.writer_sink(w)` reports by writing `FILE:LINE:COL: MSG` and LF to `w`.
 - [std.contracts.pure] Functions documented as pure above, and every function whose implementation is pure by §9.8 (`str.compare`, `str.find`, `str.starts_with`, `str.decode`, `pool.valid`, `list.count`, `list.get`, `map.get`, `map.has`, `map.count`, `map.hash_int`, `map.hash_string`, …), may be used in contracts.
 
@@ -2094,16 +2113,23 @@ main :: fn(sys: *System) -> int {
 
 `fmt.print`'s `requires placeholders(format) == len(args)` is evaluated at compile time here, because the format is a literal and the argument list is listed (§9.5): `fmt.print(w, "% %", x)` is a compile error.
 
-### 22.3 Rich error context through an explicit sink [v0]
+### 22.3 Error details [v0]
 
 <!-- example: 22_3.w -->
 ```
-diag :: import "std/diag"
+fmt :: import "std/fmt"
+io  :: import "std/io"
 
 pub BadLine :: error "malformed key=value line"
 
-// Counts "key=value" lines. The first bad line is reported through d.
-pub count_pairs :: fn(path: string, text: string, d: *diag.Sink) -> (pairs: int, err: Error)
+// Where count_pairs failed.
+pub LineDetail :: struct {
+    pub line: int
+    pub col:  int
+}
+
+// Counts "key=value" lines; the detail of BadLine is the first bad line.
+pub count_pairs :: fn(text: string) -> (pairs: int, err: Error(LineDetail))
     ensures pairs >= 0
 {
     count := 0
@@ -2113,8 +2139,7 @@ pub count_pairs :: fn(path: string, text: string, d: *diag.Sink) -> (pairs: int,
     for c in text {
         if c == '\n' {
             if !empty && !seen_eq {
-                diag.report(d, BadLine, diag.Loc.{ file = path, line = line, col = 1 }, "expected '='")
-                return _, BadLine
+                return _, BadLine, LineDetail.{ line = line, col = 1 }
             }
             if seen_eq { count += 1 }
             line += 1
@@ -2127,14 +2152,20 @@ pub count_pairs :: fn(path: string, text: string, d: *diag.Sink) -> (pairs: int,
     }
     if !empty {
         if !seen_eq {
-            diag.report(d, BadLine, diag.Loc.{ file = path, line = line, col = 1 }, "expected '='")
-            return _, BadLine
+            return _, BadLine, LineDetail.{ line = line, col = 1 }
         }
         count += 1
     }
     return count, ok
 }
+
+// "LINE:COL: MSG", for callers that print the failure.
+pub show :: fn(w: *io.Writer, err: Error, d: LineDetail) -> Error {
+    return fmt.print(w, "%:%: %", d.line, d.col, error_message(err))
+}
 ```
+
+A caller that only needs the error writes `n, err := count_pairs(text)`; one that reports it binds the detail too, `n, err, d := count_pairs(text)`, and calls `show` (§10.5). The detail costs nothing on success: `count_pairs` stores it only on the error path, and only when its caller asked for it. A tool that reports several diagnostics per call, such as a compiler, passes a `diag.Sink` instead (§18.4).
 
 ### 22.4 A generic container with contracts and a test [v0]
 
@@ -2461,7 +2492,7 @@ pub placeholders :: fn(format: string) -> int {
     return n
 }
 
-pub print :: fn(w: *Writer, format: string, args: ..any) -> Error
+pub print :: fn(w: *io.Writer, format: string, args: ..any) -> Error
     requires placeholders(format) == len(args)
 {
     next := 0
@@ -2488,7 +2519,7 @@ pub print :: fn(w: *Writer, format: string, args: ..any) -> Error
     return io.write_str(w, format[start..])
 }
 
-pub write_any :: fn(w: *Writer, a: any) -> Error {
+pub write_any :: fn(w: *io.Writer, a: any) -> Error {
     switch a {
     case i64(v):
         return write_int(w, v)
@@ -2565,6 +2596,88 @@ main :: fn(sys: *System) -> int {
 ```
 
 `w run --instrument=zones --profile-summary=- prog.w` prints the program's output and then, to standard error, the lines `count checksum.bytes 10000`, `zone checksum 1000` and `zone round 1000` (§23.6). Without `--instrument` the zones and counts compile to nothing and `checksum` is pure either way.
+
+### 22.12 Wrapping a cause [v0]
+
+<!-- example: 22_12.w -->
+```
+fmt :: import "std/fmt"
+fs  :: import "std/fs"
+io  :: import "std/io"
+mem :: import "std/mem"
+str :: import "std/str"
+
+pub BadLine :: error "malformed key=value line"
+
+// The detail of load: the step that failed, with that step's own detail.
+pub LoadDetail :: union {
+    read:  fs.Detail
+    utf8:  str.Utf8Detail
+    parse: int              // the line
+}
+
+// The number of key=value lines of text; BadLine's detail is the line.
+parse :: fn(text: string) -> (int, Error(int)) {
+    count := 0
+    line := 1
+    seen_eq := false
+    empty := true
+    for c in text {
+        if c == '\n' {
+            if !empty && !seen_eq { return _, BadLine, line }
+            if seen_eq { count += 1 }
+            line += 1
+            seen_eq = false
+            empty = true
+        } else {
+            empty = false
+            if c == '=' { seen_eq = true }
+        }
+    }
+    if !empty && !seen_eq { return _, BadLine, line }
+    if seen_eq { count += 1 }
+    return count, ok
+}
+
+pub load :: fn(sys: *System, path: string) -> (pairs: int, err: Error(LoadDetail)) {
+    data, err, rd := fs.read_all(sys.fs, sys.alloc, path)
+    if err != ok { return _, err, .read(rd) }
+    defer mem.free_slice(sys.alloc, data)
+    text := ""
+    ud := str.Utf8Detail.{}
+    unsafe { text, err, ud = str.view_bytes(data) }
+    if err != ok { return _, err, .utf8(ud) }
+    n, perr, line := parse(text)
+    if perr != ok { return _, perr, .parse(line) }
+    return n, ok
+}
+
+pub show :: fn(w: *io.Writer, err: Error, d: LoadDetail) -> Error {
+    switch d {
+    case .read(r): return fs.show(w, err, r)
+    case .utf8(u): return fmt.print(w, "byte %: %", u.offset, error_message(err))
+    case .parse(line): return fmt.print(w, "line %: %", line, error_message(err))
+    }
+}
+
+main :: fn(sys: *System) -> int {
+    status := 0
+    for path in sys.args[1..] {
+        n, err, d := load(sys, path)
+        if err != ok {
+            _ = fmt.print(sys.stderr, "config %: ", path)
+            _ = show(sys.stderr, err, d)
+            _ = io.write_str(sys.stderr, "\n")
+            status = 1
+            continue
+        }
+        _ = fmt.print(sys.stdout, "%: % pairs\n", path, n)
+    }
+    return status
+}
+```
+
+Each layer keeps its callee's detail as a payload of its own detail type and passes the error code up unchanged, so `main` can still compare `err == fs.NotFound`. The error codes stay plain `Error` values; only the functions that fail in more than one way say how. With the files `good.ini` (`a=1`), `bad.ini` (`a=1`, `oops`) and no `missing.ini`, `config good.ini missing.ini bad.ini` prints `good.ini: 1 pairs` and reports `config missing.ini: open missing.ini: not found` and `config bad.ini: line 2: malformed key=value line`.
 
 ## 23. Instrumentation and profiling
 

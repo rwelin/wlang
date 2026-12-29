@@ -1605,6 +1605,84 @@ static w_slice w_rt_list_dir(w_any data, w_ref a, w_slice path, w_u32 *err)
     return r;
 }
 
+/* ---- Fs error details (spec 10.5, core.fs.detail) ----
+ * ds is the caller's std/core.FsDetail slot {op u32 @0, path string @8,
+ * os int @32} or 0; os is errno. */
+static void w_fs_detail(unsigned char *ds, w_u32 err, w_u32 op, const w_slice *path)
+{
+    w_i64 os = W_KS(errno);
+    if (!ds || err == 0)
+        return;
+    memset(ds, 0, 40);
+    memcpy(ds, &op, 4);
+    if (path)
+        memcpy(ds + 8, path, 24);
+    memcpy(ds + 32, &os, 8);
+}
+
+static w_file w_rtd_open(w_any data, w_slice path, w_u32 mode, w_u32 *err, unsigned char *ds)
+{
+    w_file r;
+    errno = 0;
+    r = w_rt_open(data, path, mode, err);
+    w_fs_detail(ds, *err, 0, &path);
+    return r;
+}
+
+static w_u32 w_rtd_close(w_any data, w_file file, unsigned char *ds)
+{
+    w_u32 e;
+    errno = 0;
+    e = w_rt_close(data, file);
+    w_fs_detail(ds, e, 1, 0);
+    return e;
+}
+
+static w_i64 w_rtd_fread(w_any data, w_file file, w_slice buf, w_u32 *err, unsigned char *ds)
+{
+    w_i64 n;
+    errno = 0;
+    n = w_rt_fread(data, file, buf, err);
+    w_fs_detail(ds, *err, 2, 0);
+    return n;
+}
+
+static w_u32 w_rtd_fwrite(w_any data, w_file file, w_slice bytes, unsigned char *ds)
+{
+    w_u32 e;
+    errno = 0;
+    e = w_rt_fwrite(data, file, bytes);
+    w_fs_detail(ds, e, 3, 0);
+    return e;
+}
+
+static w_i64 w_rtd_fsize(w_any data, w_file file, w_u32 *err, unsigned char *ds)
+{
+    w_i64 n;
+    errno = 0;
+    n = w_rt_fsize(data, file, err);
+    w_fs_detail(ds, *err, 4, 0);
+    return n;
+}
+
+static w_u32 w_rtd_remove(w_any data, w_slice path, unsigned char *ds)
+{
+    w_u32 e;
+    errno = 0;
+    e = w_rt_remove(data, path);
+    w_fs_detail(ds, e, 5, &path);
+    return e;
+}
+
+static w_slice w_rtd_list_dir(w_any data, w_ref a, w_slice path, w_u32 *err, unsigned char *ds)
+{
+    w_slice r;
+    errno = 0;
+    r = w_rt_list_dir(data, a, path, err);
+    w_fs_detail(ds, *err, 6, &path);
+    return r;
+}
+
 /* ---- Clock, Process ---- */
 static w_i64 w_rt_mono(w_any data)
 {
@@ -1707,13 +1785,13 @@ static w_ref w_make_system(int argc, char **argv, int test, w_u32 owner)
     w_put_fn(c + 24, (w_fnptr)w_rt_write);
     w_put_fn(c + 32, (w_fnptr)w_rt_write);
     c = w_cap_new(sys, 88, 80, W_HO_FS, 0);
-    w_put_fn(c + 24, (w_fnptr)w_rt_open);
-    w_put_fn(c + 32, (w_fnptr)w_rt_close);
-    w_put_fn(c + 40, (w_fnptr)w_rt_fread);
-    w_put_fn(c + 48, (w_fnptr)w_rt_fwrite);
-    w_put_fn(c + 56, (w_fnptr)w_rt_fsize);
-    w_put_fn(c + 64, (w_fnptr)w_rt_remove);
-    w_put_fn(c + 72, (w_fnptr)w_rt_list_dir);
+    w_put_fn(c + 24, (w_fnptr)w_rtd_open);
+    w_put_fn(c + 32, (w_fnptr)w_rtd_close);
+    w_put_fn(c + 40, (w_fnptr)w_rtd_fread);
+    w_put_fn(c + 48, (w_fnptr)w_rtd_fwrite);
+    w_put_fn(c + 56, (w_fnptr)w_rtd_fsize);
+    w_put_fn(c + 64, (w_fnptr)w_rtd_remove);
+    w_put_fn(c + 72, (w_fnptr)w_rtd_list_dir);
     c = w_cap_new(sys, 104, 40, W_HO_CLOCK, 0);
     w_put_fn(c + 24, (w_fnptr)w_rt_mono);
     w_put_fn(c + 32, (w_fnptr)w_rt_wall);

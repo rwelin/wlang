@@ -1,0 +1,6 @@
+open a/b.txt: not found|
+read: gone away|
+list_dir dir: not found|
+remove x y: gone away|
+open missing.txt: not found
+size: not found true

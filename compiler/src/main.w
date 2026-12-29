@@ -212,10 +212,12 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
     names := intern.init(a)
     defer intern.release(&names)
     t0 := time.monotonic_ns(sys.clock)
-    prog, lerr := load.load(&root, std_root(sys, o, &ma), do_check, sys.fs, &names, sys.clock, a, &ma)
+    prog, lerr, ld := load.load(&root, std_root(sys, o, &ma), do_check, sys.fs, &names, sys.clock, a, &ma)
     defer load.release(&prog, a)
     if lerr != ok {
-        _ = fmt.print(sys.stderr, "w1: cannot read the program: %\n", error_message(lerr))
+        _ = fmt.print(sys.stderr, "w1: cannot read %: ", ld.file)
+        _ = fs.show(sys.stderr, lerr, ld.fs)
+        _ = io.write_str(sys.stderr, "\n")
         return 1
     }
     t1 := time.monotonic_ns(sys.clock)
@@ -340,15 +342,20 @@ write_stats :: fn(sys: *System, p: *load.Program, names: *intern.Interner, t_loa
     }
 }
 
+// "w1: cannot read PATH: OP: MSG" (exit status 1).
+read_failed :: fn(sys: *System, path: string, err: Error, d: fs.Detail) -> int {
+    _ = fmt.print(sys.stderr, "w1: cannot read %: ", path)
+    _ = fs.show(sys.stderr, err, fs.Detail.{ op = d.op })
+    _ = io.write_str(sys.stderr, "\n")
+    return 1
+}
+
 // w1 lex FILE: one line per token, "LINE:COL KIND [TEXT]"; automatic
 // semicolons are marked "(auto)".
 dump_tokens :: fn(sys: *System, path: string) -> int {
     a := sys.alloc
-    bytes, err := fs.read_all(sys.fs, a, path)
-    if err != ok {
-        _ = fmt.print(sys.stderr, "w1: cannot read %: %\n", path, error_message(err))
-        return 1
-    }
+    bytes, err, d := fs.read_all(sys.fs, a, path)
+    if err != ok { return read_failed(sys, path, err, d) }
     defer mem.free_slice(a, bytes)
     names := intern.init(a)
     defer intern.release(&names)
@@ -390,11 +397,8 @@ dump_tokens :: fn(sys: *System, path: string) -> int {
 // w1 dump-ast FILE
 dump_tree :: fn(sys: *System, path: string) -> int {
     a := sys.alloc
-    bytes, err := fs.read_all(sys.fs, a, path)
-    if err != ok {
-        _ = fmt.print(sys.stderr, "w1: cannot read %: %\n", path, error_message(err))
-        return 1
-    }
+    bytes, err, d := fs.read_all(sys.fs, a, path)
+    if err != ok { return read_failed(sys, path, err, d) }
     defer mem.free_slice(a, bytes)
     ar := mem.arena(a, 65536)
     ma := mem.arena_allocator(&ar)

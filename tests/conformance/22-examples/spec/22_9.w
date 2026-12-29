@@ -26,7 +26,7 @@ pub placeholders :: fn(format: string) -> int {
     return n
 }
 
-pub print :: fn(w: *Writer, format: string, args: ..any) -> Error
+pub print :: fn(w: *io.Writer, format: string, args: ..any) -> Error
     requires placeholders(format) == len(args)
 {
     next := 0
@@ -53,7 +53,7 @@ pub print :: fn(w: *Writer, format: string, args: ..any) -> Error
     return io.write_str(w, format[start..])
 }
 
-pub write_any :: fn(w: *Writer, a: any) -> Error {
+pub write_any :: fn(w: *io.Writer, a: any) -> Error {
     switch a {
     case i64(v):
         return write_int(w, v)

@@ -1886,6 +1886,66 @@ w_slice w_rt_env(w_any data, w_slice name) {
 }
 
 /* the System (spec §18.2): args, then the seven capability references */
+/* ---- Fs error details (spec 10.5, core.fs.detail) ----
+ * ds is the caller's std/core.FsDetail slot {op u32 @0, path string @8,
+ * os int @32} or 0; os is errno. */
+static void w_fs_detail(unsigned char *ds, w_u32 err, w_u32 op, const w_slice *path) {
+    w_i64 os = W_IS(errno);
+    if (!ds || err == 0) return;
+    memset(ds, 0, 40);
+    memcpy(ds, &op, 4);
+    if (path) memcpy(ds + 8, path, 24);
+    memcpy(ds + 32, &os, 8);
+}
+static w_File w_rtd_open(w_any data, w_slice path, w_u32 mode, w_u32 *err, unsigned char *ds) {
+    w_File r;
+    errno = 0;
+    r = w_rt_open(data, path, mode, err);
+    w_fs_detail(ds, *err, 0, &path);
+    return r;
+}
+static w_u32 w_rtd_close(w_any data, w_File fh, unsigned char *ds) {
+    w_u32 e;
+    errno = 0;
+    e = w_rt_close(data, fh);
+    w_fs_detail(ds, e, 1, 0);
+    return e;
+}
+static w_i64 w_rtd_fread(w_any data, w_File fh, w_slice buf, w_u32 *err, unsigned char *ds) {
+    w_i64 n;
+    errno = 0;
+    n = w_rt_fread(data, fh, buf, err);
+    w_fs_detail(ds, *err, 2, 0);
+    return n;
+}
+static w_u32 w_rtd_fwrite(w_any data, w_File fh, w_slice b, unsigned char *ds) {
+    w_u32 e;
+    errno = 0;
+    e = w_rt_fwrite(data, fh, b);
+    w_fs_detail(ds, e, 3, 0);
+    return e;
+}
+static w_i64 w_rtd_fsize(w_any data, w_File fh, w_u32 *err, unsigned char *ds) {
+    w_i64 n;
+    errno = 0;
+    n = w_rt_fsize(data, fh, err);
+    w_fs_detail(ds, *err, 4, 0);
+    return n;
+}
+static w_u32 w_rtd_remove(w_any data, w_slice path, unsigned char *ds) {
+    w_u32 e;
+    errno = 0;
+    e = w_rt_remove(data, path);
+    w_fs_detail(ds, e, 5, &path);
+    return e;
+}
+static w_slice w_rtd_list(w_any data, w_ref a, w_slice path, w_u32 *err, unsigned char *ds) {
+    w_slice r;
+    errno = 0;
+    r = w_rt_list(data, a, path, err);
+    w_fs_detail(ds, *err, 6, &path);
+    return r;
+}
 static w_any w_host_obj(w_u32 kind, w_u32 arg) {
     w_any d;
     d.addr = w_host_alloc(8, &d.hoff);
@@ -1929,8 +1989,8 @@ static w_ref w_make_system(int testing, int argc, char **argv) {
     memcpy(s.addr + 56, &c, 16);
     c = w_cap(40, w_host_obj(W_O_OUT, testing ? 2 : 1), f, 2);
     memcpy(s.addr + 72, &c, 16);
-    f[0] = (w_fnptr)w_rt_open; f[1] = (w_fnptr)w_rt_close; f[2] = (w_fnptr)w_rt_fread; f[3] = (w_fnptr)w_rt_fwrite;
-    f[4] = (w_fnptr)w_rt_fsize; f[5] = (w_fnptr)w_rt_remove; f[6] = (w_fnptr)w_rt_list;
+    f[0] = (w_fnptr)w_rtd_open; f[1] = (w_fnptr)w_rtd_close; f[2] = (w_fnptr)w_rtd_fread; f[3] = (w_fnptr)w_rtd_fwrite;
+    f[4] = (w_fnptr)w_rtd_fsize; f[5] = (w_fnptr)w_rtd_remove; f[6] = (w_fnptr)w_rtd_list;
     c = w_cap(80, w_host_obj(W_O_FS, 0), f, 7);
     memcpy(s.addr + 88, &c, 16);
     f[0] = (w_fnptr)w_rt_mono; f[1] = (w_fnptr)w_rt_wall;

@@ -157,6 +157,29 @@ host_out :: fn(it: *Interp, w: u64, b: []u8) -> bool {
 }
 
 host_call :: unsafe fn(it: *Interp, k: u32, x: XIns, fp: rawptr) -> bool {
+    ds := host_slot(it, x, fp)
+    if !host_call0(it, k, x, fp) { return false }
+    if ds >= 0 && k >= H_OPEN && k <= H_LIST { fs_detail(it, k, x, fp, ds) }
+    return true
+}
+
+// spec core.fs.detail: fills the caller's std/core.FsDetail slot {op u32
+// @0, path string @8, os int @32} of a failed Fs call; the interpreter has
+// no OS error numbers (os 0).
+fs_detail :: unsafe fn(it: *Interp, k: u32, x: XIns, fp: rawptr, ds: int) {
+    ei := 1
+    if k == H_CLOSE || k == H_FWRITE || k == H_REMOVE { ei = 0 }
+    if r64(fp, dst(it, x, ei)) == 0 { return }
+    q := raw.offset(it.vbase, ds)
+    raw.fill(q, 0, 40)
+    raw.store(q, k - H_OPEN)
+    pa := -1
+    if k == H_OPEN || k == H_REMOVE { pa = 1 }
+    if k == H_LIST { pa = 2 }
+    if pa > 0 { raw.copy(raw.offset(q, 8), at(fp, arg(it, x, pa)), 24) }
+}
+
+host_call0 :: unsafe fn(it: *Interp, k: u32, x: XIns, fp: rawptr) -> bool {
     obj := r64(fp, arg(it, x, 0))
     switch k {
     case H_ALLOC:

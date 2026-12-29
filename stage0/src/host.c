@@ -396,9 +396,67 @@ static void h_env(Interp *I, U8 **a, U8 **r)
     }
 }
 
+/* ---- Fs error details (spec 10.5, core.fs.detail) ----
+ * r[nres] is the caller's std/core.FsDetail slot {op u32 @0, path string
+ * @8, os int @32} or 0.  The interpreter has no OS error numbers: os = 0. */
+
+enum { FS_OPEN, FS_CLOSE, FS_READ, FS_WRITE, FS_SIZE, FS_REMOVE, FS_LIST_DIR };
+
+static void fs_detail(U8 *err, U8 *slot, U32 op, const U8 *path)
+{
+    if (!slot || w_lo(reg_w(err)) == 0)
+        return;
+    memset(slot, 0, 40);
+    wr32(slot, op);
+    if (path)
+        memcpy(slot + 8, path, 24);
+}
+
+static void hd_open(Interp *I, U8 **a, U8 **r)
+{
+    h_open(I, a, r);
+    fs_detail(r[1], r[2], FS_OPEN, a[1]);
+}
+
+static void hd_close(Interp *I, U8 **a, U8 **r)
+{
+    h_close(I, a, r);
+    fs_detail(r[0], r[1], FS_CLOSE, 0);
+}
+
+static void hd_fread(Interp *I, U8 **a, U8 **r)
+{
+    h_fread(I, a, r);
+    fs_detail(r[1], r[2], FS_READ, 0);
+}
+
+static void hd_fwrite(Interp *I, U8 **a, U8 **r)
+{
+    h_fwrite(I, a, r);
+    fs_detail(r[0], r[1], FS_WRITE, 0);
+}
+
+static void hd_size(Interp *I, U8 **a, U8 **r)
+{
+    h_size(I, a, r);
+    fs_detail(r[1], r[2], FS_SIZE, 0);
+}
+
+static void hd_remove(Interp *I, U8 **a, U8 **r)
+{
+    h_remove(I, a, r);
+    fs_detail(r[0], r[1], FS_REMOVE, a[1]);
+}
+
+static void hd_list_dir(Interp *I, U8 **a, U8 **r)
+{
+    h_list_dir(I, a, r);
+    fs_detail(r[1], r[2], FS_LIST_DIR, a[2]);
+}
+
 const HostFn host_fns[] = {
-    h_write, h_write, h_read, h_alloc, h_free, h_open, h_close, h_fread, h_fwrite, h_size, h_remove,
-    h_list_dir, h_mono, h_wall, h_env
+    h_write, h_write, h_read, h_alloc, h_free, hd_open, hd_close, hd_fread, hd_fwrite, hd_size, hd_remove,
+    hd_list_dir, h_mono, h_wall, h_env
 };
 const U32 host_nfns = sizeof host_fns / sizeof host_fns[0];
 enum { HFN_WRITE, HFN_WRITE_STR, HFN_READ, HFN_ALLOC, HFN_FREE, HFN_OPEN, HFN_CLOSE, HFN_FREAD, HFN_FWRITE, HFN_SIZE,

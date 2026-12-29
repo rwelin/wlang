@@ -38,15 +38,23 @@ pub Writer :: struct {
 pub File     :: struct { pub handle: u64 }
 pub OpenMode :: enum { read; write_create; append }
 
+// The detail of every fallible Fs member (spec §10.5, core.fs.detail).
+pub FsOp     :: enum { open; close; read; write; size; remove; list_dir }
+pub FsDetail :: struct {
+    pub op:   FsOp
+    pub path: string     // the path argument; "" for the handle-based members
+    pub os:   int        // implementation-defined OS error number; 0 if none
+}
+
 pub Fs :: struct {
     pub data:     any
-    pub open:     fn(data: any, path: string, mode: OpenMode) -> (File, Error)
-    pub close:    fn(data: any, f: File) -> Error
-    pub read:     fn(data: any, f: File, buf: []u8) -> (n: int, err: Error)
-    pub write:    fn(data: any, f: File, bytes: []u8) -> Error
-    pub size:     fn(data: any, f: File) -> (n: int, err: Error)
-    pub remove:   fn(data: any, path: string) -> Error
-    pub list_dir: fn(data: any, a: *Allocator, path: string) -> ([]string, Error)
+    pub open:     fn(data: any, path: string, mode: OpenMode) -> (File, Error(FsDetail))
+    pub close:    fn(data: any, f: File) -> Error(FsDetail)
+    pub read:     fn(data: any, f: File, buf: []u8) -> (n: int, err: Error(FsDetail))
+    pub write:    fn(data: any, f: File, bytes: []u8) -> Error(FsDetail)
+    pub size:     fn(data: any, f: File) -> (n: int, err: Error(FsDetail))
+    pub remove:   fn(data: any, path: string) -> Error(FsDetail)
+    pub list_dir: fn(data: any, a: *Allocator, path: string) -> ([]string, Error(FsDetail))
 }
 
 pub Clock :: struct {

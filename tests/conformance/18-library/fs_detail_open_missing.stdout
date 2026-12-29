@@ -1,0 +1,8 @@
+true true no_such_file.txt
+true true no_such_file.txt
+true true no_such_dir
+true true []
+true true []
+true true []
+true true []
+true true [] 0

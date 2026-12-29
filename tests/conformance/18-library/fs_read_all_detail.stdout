@@ -1,0 +1,11 @@
+read_all open: not found open in.txt 2
+read_all size: input/output failure size in.txt 9
+read_all read: input/output failure read in.txt 4
+read_all remove: no error open  0
+short: input/output failure read short.txt 0
+write_all open: not found open out.txt 2
+write_all write: input/output failure write out.txt 28
+write_all close: input/output failure close out.txt 5
+write_all remove: no error open  0
+open: open direct.txt 2
+list_dir: list_dir dir 20

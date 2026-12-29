@@ -1,9 +1,16 @@
-diag :: import "std/diag"
+fmt :: import "std/fmt"
+io  :: import "std/io"
 
 pub BadLine :: error "malformed key=value line"
 
-// Counts "key=value" lines. The first bad line is reported through d.
-pub count_pairs :: fn(path: string, text: string, d: *diag.Sink) -> (pairs: int, err: Error)
+// Where count_pairs failed.
+pub LineDetail :: struct {
+    pub line: int
+    pub col:  int
+}
+
+// Counts "key=value" lines; the detail of BadLine is the first bad line.
+pub count_pairs :: fn(text: string) -> (pairs: int, err: Error(LineDetail))
     ensures pairs >= 0
 {
     count := 0
@@ -13,8 +20,7 @@ pub count_pairs :: fn(path: string, text: string, d: *diag.Sink) -> (pairs: int,
     for c in text {
         if c == '\n' {
             if !empty && !seen_eq {
-                diag.report(d, BadLine, diag.Loc.{ file = path, line = line, col = 1 }, "expected '='")
-                return _, BadLine
+                return _, BadLine, LineDetail.{ line = line, col = 1 }
             }
             if seen_eq { count += 1 }
             line += 1
@@ -27,10 +33,14 @@ pub count_pairs :: fn(path: string, text: string, d: *diag.Sink) -> (pairs: int,
     }
     if !empty {
         if !seen_eq {
-            diag.report(d, BadLine, diag.Loc.{ file = path, line = line, col = 1 }, "expected '='")
-            return _, BadLine
+            return _, BadLine, LineDetail.{ line = line, col = 1 }
         }
         count += 1
     }
     return count, ok
+}
+
+// "LINE:COL: MSG", for callers that print the failure.
+pub show :: fn(w: *io.Writer, err: Error, d: LineDetail) -> Error {
+    return fmt.print(w, "%:%: %", d.line, d.col, error_message(err))
 }

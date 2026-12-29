@@ -4,8 +4,14 @@ core :: import "std/core"
 
 pub InvalidUtf8 :: core.InvalidUtf8
 
-// Is b valid UTF-8 (no overlong forms, surrogates or values > U+10FFFF)?
-valid_utf8 :: fn(b: []u8) -> bool {
+// The detail of InvalidUtf8 (spec std.str.utf8_detail).
+pub Utf8Detail :: struct {
+    pub offset: int     // byte offset of the first byte of the first invalid sequence
+}
+
+// The offset of the first sequence of b that is not valid UTF-8 (overlong
+// forms, surrogates, values > U+10FFFF, truncated), or -1.
+utf8_error :: fn(b: []u8) -> int {
     i := 0
     n := len(b)
     while i < n {
@@ -28,20 +34,20 @@ valid_utf8 :: fn(b: []u8) -> bool {
             if c == 0xF0 { lo = 0x90 }
             if c == 0xF4 { hi = 0x8F }
         } else {
-            return false
+            return i
         }
-        if i + need >= n { return false }
+        if i + need >= n { return i }
         for k in 1..need + 1 {
             d := b[i + k]
             if k == 1 {
-                if d < lo || d > hi { return false }
+                if d < lo || d > hi { return i }
             } else if d < 0x80 || d > 0xBF {
-                return false
+                return i
             }
         }
         i += need + 1
     }
-    return true
+    return -1
 }
 
 // A new allocation holding a copy of the n bytes at src.
@@ -57,8 +63,9 @@ copy_out :: fn(a: *Allocator, src: rawptr, n: int) -> (raw.Block, Error)
     return b, err
 }
 
-pub from_bytes :: fn(a: *Allocator, b: []u8) -> (string, Error) {
-    if !valid_utf8(b) { return _, InvalidUtf8 }
+pub from_bytes :: fn(a: *Allocator, b: []u8) -> (string, Error(Utf8Detail)) {
+    bad := utf8_error(b)
+    if bad >= 0 { return _, InvalidUtf8, Utf8Detail.{ offset = bad } }
     if len(b) == 0 { return "", ok }
     src := raw.Block.{}
     unsafe { src = raw.slice_block(b) }
@@ -69,8 +76,9 @@ pub from_bytes :: fn(a: *Allocator, b: []u8) -> (string, Error) {
     return s, ok
 }
 
-pub view_bytes :: unsafe fn(b: []u8) -> (string, Error) {
-    if !valid_utf8(b) { return _, InvalidUtf8 }
+pub view_bytes :: unsafe fn(b: []u8) -> (string, Error(Utf8Detail)) {
+    bad := utf8_error(b)
+    if bad >= 0 { return _, InvalidUtf8, Utf8Detail.{ offset = bad } }
     if len(b) == 0 { return "", ok }
     return raw.make_string(raw.slice_block(b), len(b)), ok
 }

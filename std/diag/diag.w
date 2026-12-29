@@ -1,4 +1,6 @@
-// std/diag — explicit error context (spec §18.4).
+// std/diag — diagnostic sinks for tools that report several diagnostics
+// per call (spec §18.4); a single failure is described by an error detail
+// (spec §10.5).
 io :: import "std/io"
 fmt :: import "std/fmt"
 str :: import "std/str"

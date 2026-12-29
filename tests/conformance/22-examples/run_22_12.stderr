@@ -1,0 +1,2 @@
+config missing.ini: open missing.ini: not found
+config bad.ini: line 2: malformed key=value line

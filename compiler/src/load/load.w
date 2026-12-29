@@ -40,6 +40,17 @@ pub Root :: struct {
 
 pub NoFiles :: error "the directory contains no .w files"
 
+// The detail of a load error (spec §10.5): the file or module directory
+// (its display path) and the failed operation (fs.path is "").
+pub Detail :: struct {
+    pub file: string
+    pub fs:   fs.Detail
+}
+
+detail :: fn(file: string, d: fs.Detail) -> Detail {
+    return Detail.{ file = file, fs = fs.Detail.{ op = d.op, os = d.os } }
+}
+
 // One module (a directory, mod.dir.files).
 pub Module :: struct {
     pub path:  string   // canonical module path (mod.path.canonical): main, a/b, std/str
@@ -112,10 +123,10 @@ clone :: fn(a: *Allocator, s: string) -> string {
 }
 
 // The .w file names of directory dir, sorted byte-wise; NoFiles if none.
-list_w_files :: fn(f: *fs.Fs, a: *Allocator, dir: string) -> (vec.Vec(string), Error) {
+list_w_files :: fn(f: *fs.Fs, a: *Allocator, dir: string) -> (vec.Vec(string), Error(fs.Detail)) {
     ws: vec.Vec(string)
-    names, err := fs.list_dir(f, a, dir)
-    if err != ok { return ws, err }
+    names, err, d := fs.list_dir(f, a, dir)
+    if err != ok { return ws, err, d }
     defer fs.free_list(a, names)
     for nm in names {
         if !ends_with(nm, ".w") || nm == "." || nm == ".." { continue }
@@ -187,13 +198,13 @@ Loader :: struct {
 // Loads the program whose root module is r: every module reachable through
 // imports, and std/core (with follow; otherwise the root module only).  Read errors are returned (fatal for the driver).
 pub load :: fn(r: *Root, std_root: string, follow: bool, f: *fs.Fs, names: *intern.Interner, clock: *core.Clock,
-               a: *Allocator, ma: *Allocator) -> (Program, Error) {
+               a: *Allocator, ma: *Allocator) -> (Program, Error(Detail)) {
     p := Program.{ project = r.project, std_root = std_root, single = r.single, core = -1 }
     ld := Loader.{ p = &p, fs = f, a = a, ma = ma, names = names, clock = clock }
     vec.push(&p.modules, a, Module.{ path = "main", dir = r.project, first = 0, count = r.files.n })
     for i in 0..r.files.n {
-        err := add_file(&ld, 0, r.files.items[i].path, r.files.items[i].display)
-        if err != ok { return p, err }
+        err, d := add_file(&ld, 0, r.files.items[i].path, r.files.items[i].display)
+        if err != ok { return p, err, d }
     }
     if !follow { return p, ok }
     // the root module first, then the imported modules breadth-first; the
@@ -202,18 +213,18 @@ pub load :: fn(r: *Root, std_root: string, follow: bool, f: *fs.Fs, names: *inte
     core_done := false
     while true {
         while fi < p.files.n {
-            err := scan_imports(&ld, fi)
-            if err != ok { return p, err }
+            err, d := scan_imports(&ld, fi)
+            if err != ok { return p, err, d }
             fi += 1
         }
         if core_done { break }
         core_done = true
-        m, err := find_module(&ld, "std/core")
-        if err != ok { return p, err }
+        m, err, d := find_module(&ld, "std/core")
+        if err != ok { return p, err, d }
         p.core = m
         if r.runtime {
-            _, rerr := find_module(&ld, "std/rt")
-            if rerr != ok { return p, rerr }
+            _, rerr, rd := find_module(&ld, "std/rt")
+            if rerr != ok { return p, rerr, rd }
         }
     }
     return p, ok
@@ -233,10 +244,10 @@ pub release :: fn(p: *Program, a: *Allocator) {
 }
 
 // Reads, lexes and parses one file of module m.
-add_file :: fn(ld: *Loader, m: int, path: string, display: string) -> Error {
+add_file :: fn(ld: *Loader, m: int, path: string, display: string) -> Error(Detail) {
     a := ld.a
-    bytes, err := fs.read_all(ld.fs, a, path)
-    if err != ok { return err }
+    bytes, err, d := fs.read_all(ld.fs, a, path)
+    if err != ok { return err, detail(display, d) }
     ld.p.bytes += len(bytes)
     f := File.{ src = source.make(path, display, bytes), module = m }
     t0 := time_ns(ld)
@@ -255,7 +266,7 @@ add_file :: fn(ld: *Loader, m: int, path: string, display: string) -> Error {
 time_ns :: fn(ld: *Loader) -> i64 { return ld.clock.monotonic(ld.clock.data) }
 
 // Follows the import declarations of file fi.
-scan_imports :: fn(ld: *Loader, fi: int) -> Error {
+scan_imports :: fn(ld: *Loader, fi: int) -> Error(Detail) {
     f := &ld.p.files.items[fi]
     if f.lexed.err_code != 0 { return ok }
     m := f.module
@@ -275,8 +286,8 @@ scan_imports :: fn(ld: *Loader, fi: int) -> Error {
         if !valid_path(path) || path == "main" {
             imp.code = 318      // mod.import.path, mod.import.main
         } else {
-            target, err := find_module(ld, path)
-            if err != ok { return err }
+            target, err, fd := find_module(ld, path)
+            if err != ok { return err, fd }
             if target < 0 {
                 imp.code = 319
             } else if target == m {
@@ -291,8 +302,9 @@ scan_imports :: fn(ld: *Loader, fi: int) -> Error {
 }
 
 // The module of import path `path` (valid syntax), loading it if needed;
-// -1 if the path names no directory with a .w file.
-find_module :: fn(ld: *Loader, path: string) -> (int, Error) {
+// -1 if the path names no directory with a .w file.  Other failures to
+// list the directory are errors.
+find_module :: fn(ld: *Loader, path: string) -> (int, Error(Detail)) {
     p := ld.p
     is_std := path == "std" || (len(path) > 4 && path[..4] == "std/")
     canon := path
@@ -307,9 +319,10 @@ find_module :: fn(ld: *Loader, path: string) -> (int, Error) {
     } else {
         dir = join(ld.ma, p.project, path)
     }
-    ws, err := list_w_files(ld.fs, ld.ma, dir)
+    ws, err, d := list_w_files(ld.fs, ld.ma, dir)
     defer vec.free(&ws, ld.ma)
-    if err != ok { return -1, ok }
+    if err == NoFiles || err == fs.NotFound || err == core.NotDirectory { return -1, ok }
+    if err != ok { return -1, err, detail(canon, d) }
     m := p.modules.n
     vec.push(&p.modules, ld.a, Module.{ path = clone(ld.ma, canon), dir = dir, std = is_std,
         first = p.files.n, count = ws.n })
@@ -317,8 +330,8 @@ find_module :: fn(ld: *Loader, path: string) -> (int, Error) {
         nm := ws.items[i]
         // display path (diag.loc.path): relative to the project; std/… for std
         display := join(ld.ma, canon, nm)
-        err2 := add_file(ld, m, join(ld.ma, dir, nm), display)
-        if err2 != ok { return -1, err2 }
+        err2, d2 := add_file(ld, m, join(ld.ma, dir, nm), display)
+        if err2 != ok { return -1, err2, d2 }
     }
     return m, ok
 }

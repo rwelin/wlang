@@ -12,6 +12,18 @@ interpreter intrinsics.
 
 `diag.collector_free` is part of spec §18.4.
 
+Error details (spec §10.5): `core.NoDetail` (aliased in the universe) is
+the detail type of a plain `Error`. The `Fs` capability's members return
+`Error(core.FsDetail)` (`op`, `path`, an implementation-defined `os`),
+filled by every runtime: the stage-0 host (`stage0/src/host.c`) and C
+runtime (`stage0/rt/body.c`), the w1 interpreter host
+(`compiler/src/interp/host.w`), the w1 C runtime (`compiler/rt/body.c`)
+and the native runtime (`std/rt/sys.w`). `fs` re-exports it as
+`fs.Detail`/`fs.Op`, fills it for `read_all`/`write_all`
+(`std.fs.detail`) and prints it with `fs.show`; `str.from_bytes` and
+`str.view_bytes` return `Error(str.Utf8Detail)` (the offset of the first
+invalid sequence). `diag.Sink` is for tools that report many diagnostics.
+
 Generic code is real W, instantiated by the checker (stage 3b): `mem`
 (`new`, `make`, `make_fill`, `grow`, `free`, `free_slice`, `copy`, and the
 leak-counting `Tracking` allocator), `pool` (spec §18.6), `list` (§18.7)

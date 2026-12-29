@@ -308,13 +308,11 @@ callee_slot :: unsafe fn(it: *Interp, x: XIns, fp: rawptr, fo: int) -> int {
     return fo + cast(int, x.d)
 }
 
-// The detail slot a host function called by x fills, or 0.
-host_slot :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> rawptr {
-    none_: rawptr
-    if x.f == 0 { return none_ }
-    ds := callee_slot(it, x, fp, it.frames.items[it.frames.n - 1].fp)
-    if ds < 0 { return none_ }
-    return raw.offset(it.vbase, ds)
+// The value stack offset of the detail slot a host function called by x
+// fills, or -1.
+host_slot :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> int {
+    if x.f == 0 { return -1 }
+    return callee_slot(it, x, fp, it.frames.items[it.frames.n - 1].fp)
 }
 
 // The less frequent instructions.

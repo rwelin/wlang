@@ -190,18 +190,23 @@ rt_write_str :: fn(data: any, s: string) -> Error { return out(data, str_addr(s)
 
 // ---- Fs -----------------------------------------------------------------------------------
 
+// spec core.fs.detail: os is the Linux errno (0 if none).
+fsd :: fn(op: core.FsOp, path: string, os: int) -> core.FsDetail {
+    return core.FsDetail.{ op = op, path = path, os = os }
+}
+
 file_fd :: fn(st: *State, f: core.File) -> int {
     h := f.handle
     if h == 0 || h > cast(u64, st.files.n / 8) { return -1 }
     return bitcast(i64, buf_u64_at(&st.files, cast(int, h - 1)))
 }
 
-rt_open :: fn(data: any, path: string, mode: core.OpenMode) -> (core.File, Error) {
+rt_open :: fn(data: any, path: string, mode: core.OpenMode) -> (core.File, Error(core.FsDetail)) {
     st := state()
     tmp: Buf
     p := cpath(st, &tmp, path)
     defer unmap(tmp.p, tmp.cap)
-    if p == 0 { return core.File.{}, core.InvalidArgument }
+    if p == 0 { return core.File.{}, core.InvalidArgument, fsd(.open, path, 0) }
     flags := 0x80000
     switch mode {
     case .read: flags |= 0
@@ -209,11 +214,11 @@ rt_open :: fn(data: any, path: string, mode: core.OpenMode) -> (core.File, Error
     case .append: flags |= 1 | 0x40 | 0x400
     }
     fd := sys4(SYS_OPENAT, AT_FDCWD, cast(int, p), flags, 438)
-    if fd < 0 { return core.File.{}, errno_err(-fd) }
+    if fd < 0 { return core.File.{}, errno_err(-fd), fsd(.open, path, -fd) }
     sb := scratch(st)
     if sys2(SYS_FSTAT, fd, cast(int, sb)) == 0 && ld32(sb + 16) & 61440 == 16384 {
         _ = sys1(SYS_CLOSE, fd)
-        return core.File.{}, core.IsDirectory
+        return core.File.{}, core.IsDirectory, fsd(.open, path, 21)
     }
     n := st.files.n / 8
     i := 0
@@ -228,19 +233,20 @@ scratch :: fn(st: *State) -> uint {
     unsafe { return cast(uint, raw.block_of(&st.scratch).addr) }
 }
 
-rt_close :: fn(data: any, f: core.File) -> Error {
+rt_close :: fn(data: any, f: core.File) -> Error(core.FsDetail) {
     st := state()
     fd := file_fd(st, f)
-    if fd < 0 { return core.InvalidArgument }
+    if fd < 0 { return core.InvalidArgument, fsd(.close, "", 0) }
     buf_set_u64(&st.files, cast(int, f.handle - 1), 0xFFFF_FFFF_FFFF_FFFF)
-    if sys1(SYS_CLOSE, fd) < 0 { return core.IoFailure }
+    r := sys1(SYS_CLOSE, fd)
+    if r < 0 { return core.IoFailure, fsd(.close, "", -r) }
     return ok
 }
 
-rt_fread :: fn(data: any, f: core.File, buf: []u8) -> (n: int, err: Error) {
+rt_fread :: fn(data: any, f: core.File, buf: []u8) -> (n: int, err: Error(core.FsDetail)) {
     st := state()
     fd := file_fd(st, f)
-    if fd < 0 { return 0, core.InvalidArgument }
+    if fd < 0 { return 0, core.InvalidArgument, fsd(.read, "", 0) }
     if len(buf) == 0 { return 0, ok }
     p := slice_addr(buf)
     _ = buf[0]
@@ -248,52 +254,53 @@ rt_fread :: fn(data: any, f: core.File, buf: []u8) -> (n: int, err: Error) {
     while got < len(buf) {
         r := sys3(SYS_READ, fd, cast(int, p) + got, len(buf) - got)
         if r == -4 { continue }
-        if r < 0 { return got, core.IoFailure }
+        if r < 0 { return got, core.IoFailure, fsd(.read, "", -r) }
         if r == 0 { break }
         got += r
     }
     return got, ok
 }
 
-rt_fwrite :: fn(data: any, f: core.File, bytes: []u8) -> Error {
+rt_fwrite :: fn(data: any, f: core.File, bytes: []u8) -> Error(core.FsDetail) {
     st := state()
     fd := file_fd(st, f)
-    if fd < 0 { return core.InvalidArgument }
+    if fd < 0 { return core.InvalidArgument, fsd(.write, "", 0) }
     if len(bytes) == 0 { return ok }
     _ = bytes[0]
-    if !write_fd(fd, slice_addr(bytes), len(bytes)) { return core.IoFailure }
+    if !write_fd(fd, slice_addr(bytes), len(bytes)) { return core.IoFailure, fsd(.write, "", 0) }
     return ok
 }
 
-rt_fsize :: fn(data: any, f: core.File) -> (n: int, err: Error) {
+rt_fsize :: fn(data: any, f: core.File) -> (n: int, err: Error(core.FsDetail)) {
     st := state()
     fd := file_fd(st, f)
-    if fd < 0 { return 0, core.InvalidArgument }
+    if fd < 0 { return 0, core.InvalidArgument, fsd(.size, "", 0) }
     sb := scratch(st)
-    if sys2(SYS_FSTAT, fd, cast(int, sb)) != 0 { return 0, core.IoFailure }
+    r := sys2(SYS_FSTAT, fd, cast(int, sb))
+    if r != 0 { return 0, core.IoFailure, fsd(.size, "", -r) }
     return bitcast(i64, ld64(sb + 48)), ok
 }
 
-rt_remove :: fn(data: any, path: string) -> Error {
+rt_remove :: fn(data: any, path: string) -> Error(core.FsDetail) {
     st := state()
     tmp: Buf
     p := cpath(st, &tmp, path)
     defer unmap(tmp.p, tmp.cap)
-    if p == 0 { return core.InvalidArgument }
+    if p == 0 { return core.InvalidArgument, fsd(.remove, path, 0) }
     r := sys3(SYS_UNLINKAT, AT_FDCWD, cast(int, p), 0)
     if r == -21 { r = sys3(SYS_UNLINKAT, AT_FDCWD, cast(int, p), 0x200) }
-    if r < 0 { return errno_err(-r) }
+    if r < 0 { return errno_err(-r), fsd(.remove, path, -r) }
     return ok
 }
 
-rt_list :: fn(data: any, a: *Allocator, path: string) -> ([]string, Error) {
+rt_list :: fn(data: any, a: *Allocator, path: string) -> ([]string, Error(core.FsDetail)) {
     st := state()
     tmp: Buf
     p := cpath(st, &tmp, path)
     defer unmap(tmp.p, tmp.cap)
-    if p == 0 { return _, core.InvalidArgument }
+    if p == 0 { return _, core.InvalidArgument, fsd(.list_dir, path, 0) }
     fd := sys4(SYS_OPENAT, AT_FDCWD, cast(int, p), 0x80000 | 0x4000, 0)
-    if fd < 0 { return _, errno_err(-fd) }
+    if fd < 0 { return _, errno_err(-fd), fsd(.list_dir, path, -fd) }
     // names: NUL-separated in `names`, their offsets in `offs`
     names: Buf
     defer unmap(names.p, names.cap)
@@ -306,7 +313,7 @@ rt_list :: fn(data: any, a: *Allocator, path: string) -> ([]string, Error) {
         r := sys3(SYS_GETDENTS64, fd, cast(int, d.p), 65536)
         if r < 0 {
             _ = sys1(SYS_CLOSE, fd)
-            return _, errno_err(-r)
+            return _, errno_err(-r), fsd(.list_dir, path, -r)
         }
         if r == 0 { break }
         at := 0
@@ -339,14 +346,14 @@ rt_list :: fn(data: any, a: *Allocator, path: string) -> ([]string, Error) {
     arr: []string
     unsafe {
         blk, err := a.alloc(a.data, 24 * n, 8)
-        if err != ok { return _, core.OutOfMemory }
+        if err != ok { return _, core.OutOfMemory, fsd(.list_dir, path, 0) }
         raw.fill(blk.addr, 0, 24 * n)
         arr = raw.make_slice(string, blk, n)
         for i in 0..n {
             x := buf_u64_at(&offs, i)
             nl := cast(int, x & 0xFFFF)
             sb, e2 := a.alloc(a.data, max(nl, 1), 1)
-            if e2 != ok { return _, core.OutOfMemory }
+            if e2 != ok { return _, core.OutOfMemory, fsd(.list_dir, path, 0) }
             mcopy(cast(uint, sb.addr), names.p + cast(uint, x >> 16), nl)
             arr[i] = raw.make_string(sb, nl)
         }

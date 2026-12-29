@@ -1,1 +1,1 @@
-bad.txt:2:1: expected '='
+bad.txt:2:1: malformed key=value line
