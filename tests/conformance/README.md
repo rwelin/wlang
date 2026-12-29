@@ -110,7 +110,10 @@ build time, `instr.flag.build`), then `$W_CC -std=c89 -pedantic-errors
 $W_CFLAGS`, then the executable, run in the working directory under the
 name `PROG` (so `sys.args[0]` is the same as with `w run`). The expected
 results are the same files. A failing build step counts like a failing
-run. `JOBS=N` (default 4) builds N programs in parallel. Tests that the
+run. `JOBS=N` (default 4) builds N programs in parallel. `W_CC` may be a
+command with arguments (it is split at spaces): this repository's
+Makefiles pass `sh tools/cc_cached.sh gcc`, which reuses the executable of
+an identical earlier compilation (`tools/cc_cached.sh`). Tests that the
 C target is known to fail are listed in `XFAIL_C` (default
 `known-failures-c.txt`; stage0's `make test-c-asan` uses
 `known-failures-c-asan.txt`).

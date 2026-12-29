@@ -531,6 +531,18 @@ the work.)
 
 ## Testing
 
+From the top level, `make check` (the quick check) runs `conformance`,
+`test-c`, `test-native`, `parse-all`, `check-valid`, `check-self` and
+`bootstrap-fresh` below, and `make check-all` runs every target of this
+section, `check-asan` and `test-c-asan` too; both skip a check whose inputs
+did not change since it last passed, and run the checks in parallel (see
+the top-level README). `make test` here runs its suites one after the
+other, every time. The C the tests generate is compiled through
+`../tools/cc_cached.sh` (cache `../build/cc-cache`; `W_CCACHE=` turns it
+off), so an unchanged test program, unit-test program or compiler is not
+compiled again; `JOBS=N` (default 4) is the number of parallel builds of
+the conformance runs on the C and native targets.
+
 - **Unit tests**: `test` blocks in the modules (`lex/tests.w`,
   `parse/tests.w`, and tests in `vec`, `intern`, `source`, `diag`, `load`,
   `check`),
@@ -548,7 +560,10 @@ the work.)
   (`17-traps/stack_overflow`, as for stage0: ASan warns about the deep C
   stack the probe allows; `ctarget.stack`).
 - **Self-build**: `make self` (stage2 builds itself identically, and checks
-  the sources).
+  the sources). stage2 is compiled at `SELF_CFLAGS` (default -O1): the
+  same C, `bootstrap/w1.c`, is compiled at -O0, -O1 and -O2 by
+  `make bootstrap-check`; `make bench` uses a -O2 build of it
+  (`build/stage2-O2`).
 - **Native target**: `make test-native` (`tests/native_tests.sh`) runs the
   whole conformance suite with `W_BACKEND=native` (executables built with
   `w1 build --target=linux-aarch64`), the std tests of `list`, `map`,
@@ -624,7 +639,7 @@ check 1M lines 6.3 s).
 
 `make bench` (`tests/c_bench.sh`), Raspberry Pi 5, gcc 14 -O2, wall times:
 
-| workload | stage0-built w1 (build/w1) | w1-built w1 (build/stage2) |
+| workload | stage0-built w1 (build/w1) | w1-built w1 (build/stage2-O2) |
 |---|---|---|
 | `check` of the 1M-line check benchmark | 2900 ms | 2071 ms |
 | `check src` (the compiler) | 127 ms | 88 ms |

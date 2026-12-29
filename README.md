@@ -48,14 +48,40 @@ executable directly (`chmod +x prog`; see `docs/native-aarch64.md`).
 ## Testing
 
 ```
+make check             the quick check: stage0's tests, w1's conformance subset, C and
+                       native targets, parse/check tests, bootstrap freshness, rule IDs
+make check-all         everything (both compilers, every C configuration, sanitizers,
+                       fuzzing, benchmark threshold, self-builds, the bootstrap fixpoint)
+make check-clean       forget which checks passed (the next run repeats all of them)
+```
+
+Run `make check` after an everyday change, and `make check-all` before
+committing a change to a compiler, the runtime, std or the suite. On a
+Raspberry Pi 5, `make check` takes about 4½ minutes from a clean tree and
+under a minute after editing a compiler source; `make check-all` about 26
+minutes from a clean tree and a few minutes after a change that leaves most
+generated C unchanged. Both remember the checks that passed (stamps in
+`build/ok/`) and run a check again only when a file it depends on changed
+(`make check-clean` forgets them); they run the checks in parallel
+(`CHECK_JOBS`, default: the number of processors) and print the output of
+each check when it finishes. The C programs the tests generate are
+compiled through a cache (`tools/cc_cached.sh`, `build/cc-cache`;
+`make cc-cache-clean` empties it): an unchanged program is not compiled
+again. The top of the `Makefile` lists what each target covers; what
+only `check-all` runs is mainly the sanitizer and emulated-integer
+configurations, fuzzing, the benchmark threshold, the self-builds and the
+five bootstrap builds.
+
+The single suites can be run directly too:
+
+```
 make bootstrap-check   bootstrap/w1.c rebuilds itself identically (several C configurations; and from stage0)
 make -C compiler test  w1: unit tests, conformance subset, C and native targets, self-builds, bootstrap freshness
 make -C stage0 test    stage0: golden tests and the conformance suite
-make check-all         everything (both compilers, sanitizers, fuzzing, coverage, bootstrap)
 ```
 
 After changing `compiler/src` or `std`, run `make bootstrap-update` and
-commit `bootstrap/w1.c` (`make -C compiler test` fails while it is stale).
+commit `bootstrap/w1.c` (`make check` fails while it is stale).
 
 ## The two compilers
 
