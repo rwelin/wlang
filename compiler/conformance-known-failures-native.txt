@@ -1,0 +1,4 @@
+# Tests that w1's native target (run.sh with W_BACKEND=native) is known to fail: PATH REASON.
+03-syntax/foreign_type_ctx.w  calls #foreign functions: not supported on linux-aarch64 (mem.target.native_foreign)
+14-memory/foreign_call.w      calls #foreign functions: not supported on linux-aarch64 (mem.target.native_foreign)
+22-examples/run_22_10.w       calls #foreign functions: not supported on linux-aarch64 (mem.target.native_foreign)

@@ -14,6 +14,7 @@ interp :: import "interp"
 fs     :: import "std/fs"
 time   :: import "std/time"
 cgen   :: import "cgen"
+native :: import "native"
 
 
 pub Options :: struct {
@@ -28,11 +29,13 @@ pub Options :: struct {
     pub tests:       bool       // build --test
     pub lib:         bool       // build --lib
     pub prog:        string     // the program path (build: the default output name)
+    pub target:      string     // build: c or linux-aarch64
 }
 
 // w build --target=c: the program as one C89 file (spec §14.13).
 pub build :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options) -> int {
     a := sys.alloc
+    if o.target == "linux-aarch64" { return build_native(sys, prog, c, o) }
     co := cgen.Options.{ audits = o.audits, instrument = o.instrument, trace_out = o.trace_out,
         summary_out = o.summary_out, tests = o.tests, all = o.all, lib = o.lib }
     r := cgen.generate(prog, c, &co, a)
@@ -67,8 +70,48 @@ pub build :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Option
     return 0
 }
 
+// w build --target=linux-aarch64: a static executable (docs/native-aarch64.md).
+build_native :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options) -> int {
+    a := sys.alloc
+    no := native.Options.{ audits = o.audits, instrument = o.instrument, trace_out = o.trace_out,
+        summary_out = o.summary_out, tests = o.tests, all = o.all }
+    r := native.generate(prog, c, &no, a)
+    if r.msg != "" {
+        b := str.builder(a)
+        _ = str.append(&b, "w1: cannot build ")
+        _ = str.append(&b, o.prog)
+        _ = str.append(&b, ": ")
+        _ = str.append(&b, r.msg)
+        _ = str.append(&b, "\n")
+        m := str.finish(&b)
+        _ = io.write_str(sys.stderr, m)
+        str.free(a, m)
+        return 1
+    }
+    defer vec.free_slice(a, r.bin)
+    path := o.out
+    if path == "" { path = default_name(a, o.prog, "") }
+    err := fs.write_all(sys.fs, path, r.bin)
+    if err != ok {
+        b := str.builder(a)
+        _ = str.append(&b, "w1: cannot write ")
+        _ = str.append(&b, path)
+        _ = str.append(&b, ": ")
+        _ = str.append(&b, error_message(err))
+        _ = str.append(&b, "\n")
+        m := str.finish(&b)
+        _ = io.write_str(sys.stderr, m)
+        str.free(a, m)
+        return 1
+    }
+    return 0
+}
+
 // NAME.c for the program path DIR/NAME or DIR/NAME.w.
-default_output :: fn(a: *Allocator, p: string) -> string {
+default_output :: fn(a: *Allocator, p: string) -> string { return default_name(a, p, ".c") }
+
+// NAME + ext for the program path DIR/NAME or DIR/NAME.w.
+default_name :: fn(a: *Allocator, p: string, ext: string) -> string {
     e := len(p)
     while e > 1 && p[e - 1] == '/' { e -= 1 }
     st := e
@@ -77,7 +120,7 @@ default_output :: fn(a: *Allocator, p: string) -> string {
     if len(name) > 2 && name[len(name) - 2..] == ".w" { name = name[..len(name) - 2] }
     b := str.builder(a)
     _ = str.append(&b, name)
-    _ = str.append(&b, ".c")
+    _ = str.append(&b, ext)
     return str.finish(&b)
 }
 

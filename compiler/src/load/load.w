@@ -35,6 +35,7 @@ pub Root :: struct {
     pub project: string             // the project directory ("." if none)
     pub files:   vec.Vec(FileRef)   // the root module's files, sorted
     pub single:  bool               // the program is a single file
+    pub runtime: bool               // also load std/rt (the native runtime, docs/native-aarch64.md)
 }
 
 pub NoFiles :: error "the directory contains no .w files"
@@ -210,6 +211,10 @@ pub load :: fn(r: *Root, std_root: string, follow: bool, f: *fs.Fs, names: *inte
         m, err := find_module(&ld, "std/core")
         if err != ok { return p, err }
         p.core = m
+        if r.runtime {
+            _, rerr := find_module(&ld, "std/rt")
+            if rerr != ok { return p, rerr }
+        }
     }
     return p, ok
 }

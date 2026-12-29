@@ -20,6 +20,13 @@
 #   make test-c-emul  the same, generated C compiled with -DW_EMULATE_I64 -DW_NO_POSIX
 #                     (the configuration of a C89-only host)
 #   make test-c-asan  the same, generated C compiled with ASan + UBSan
+#   make test-native  the native target (w1 build --target=linux-aarch64, on an
+#                     aarch64 Linux host): the whole conformance suite with
+#                     W_BACKEND=native, the std tests and the compiler's own
+#                     tests as native executables, #foreign rejection
+#   make self-native  build/w1n: w1 built natively by build/w1; w1n builds itself
+#                     (identical executable), writes the same C as build/w1, and
+#                     passes the conformance subset
 #   make self         stage2: build/w1 builds itself (build/stage2.c, gcc -O2);
 #                     stage2 builds itself again and the C must be identical
 #   make bootstrap-fresh  ../bootstrap/w1.c is what build/w1 generates from src
@@ -51,7 +58,7 @@ build/w1.c: $(SRC) $(W0)
 build/w1: build/w1.c
 	$(CC) $(W1CFLAGS) -o build/w1 build/w1.c -lm
 
-test: unit conformance parse-all check-valid check-self test-c test-c-emul self bootstrap-fresh
+test: unit conformance parse-all check-valid check-self test-c test-c-emul test-native self self-native bootstrap-fresh
 
 unit: $(W0)
 	cd src && ../$(W0) test --all .
@@ -85,6 +92,12 @@ test-c-emul: build/w1
 test-c-asan: build/w1
 	CC=$(CC) sh tests/c_tests.sh build/w1 build/c-asan "$(CSAN) $(CWARN)" asan
 
+test-native: build/w1
+	sh tests/native_tests.sh build/w1 build/native
+
+self-native: build/w1
+	sh tests/self_native.sh build/w1 build
+
 # The generated C is not committed (build/ only).
 build/stage2: build/w1
 	build/w1 build --target=c -o build/stage2.c src
@@ -112,4 +125,4 @@ bench: build/w1 build/stage2
 clean:
 	rm -rf build
 
-.PHONY: all test unit conformance parse-all check-valid check-self test-c test-c-emul test-c-asan self bootstrap-fresh check-asan bench clean
+.PHONY: all test unit conformance parse-all check-valid check-self test-c test-c-emul test-c-asan test-native self-native self bootstrap-fresh check-asan bench clean

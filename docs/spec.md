@@ -1348,6 +1348,8 @@ Allocators are capabilities (§18.3) implemented with `unsafe` code. Every alloc
 - [mem.target.ct_memory] The compile-time evaluator may use any internal memory model. Only target-visible properties are observable at compile time: sizes, alignments, offsets, integer behaviour. Addresses (`cast(uint, r)` on a `rawptr`) are unspecified at compile time.
 - [mem.target.frame_pointers] **Frame pointers.** On native targets every function — compiled W code and the runtime — maintains a frame-pointer chain in every build mode (aarch64: `x29` points to the saved `{x29, x30}` pair; x86-64: `rbp` to the saved `{rbp, return address}` pair), so that backtraces (§17.2), the sampling profiler (§23.5) and external profilers can unwind the stack without unwind tables. The `c` target's output must not prevent this (*Note:* compile it with `-fno-omit-frame-pointer` where available).
 
+- [mem.target.native_foreign] **`#foreign` on native targets.** A v0 implementation's native targets need not support `#foreign` (they may produce executables without a C toolchain or C library): `w build --target=linux-aarch64` of a program that uses a `#foreign` function — calls it or takes its value, in code reachable from the entry point or the tests being built — may fail with a message on standard error (no diagnostic code) and exit status 1, writing no output file. `build.driver.run_foreign`'s requirement that `w build` builds such programs applies to the `c` target. The target and its runtime are described in `docs/native-aarch64.md`.
+
 ### 14.12 C interop
 
 **Foreign functions [v0].**

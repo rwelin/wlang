@@ -344,6 +344,7 @@
 05-types/slice_zero.w
 05-types/string_construct.w
 05-types/string_index_not_place.w
+05-types/string_ne.w
 05-types/string_no_cast.w
 05-types/string_no_less.w
 05-types/string_no_plus.w

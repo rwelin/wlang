@@ -23,7 +23,11 @@
 #                   its argv[0] is PROG as with `w run`.  The expected
 #                   results are the same.  Known failures of this backend
 #                   are listed in XFAIL_C (default: known-failures-c.txt).
-#   JOBS=N          W_BACKEND=c: build and compile N programs in parallel
+#   W_BACKEND=native  the same through the native target: w build
+#                   --target=linux-aarch64 -o PROG FLAGS [--test] PROG (then
+#                   chmod +x), then the executable.  Known failures:
+#                   XFAIL_NATIVE (default: known-failures-native.txt).
+#   JOBS=N          W_BACKEND=c/native: build N programs in parallel
 #                   (default 4; needs xargs -P, else serial)
 #
 # Exit status 0 iff no test failed (expected failures listed in XFAIL that
@@ -42,6 +46,10 @@ SUITE=$(cd "$(dirname "$0")" && pwd)
 BACKEND=${W_BACKEND:-interp}
 XFAIL_C=${XFAIL_C:-$SUITE/known-failures-c.txt}
 case $XFAIL_C in /*) ;; *) XFAIL_C=$(pwd)/$XFAIL_C ;; esac
+if [ "$BACKEND" = native ]; then
+    XFAIL_C=${XFAIL_NATIVE:-$SUITE/known-failures-native.txt}
+    case $XFAIL_C in /*) ;; *) XFAIL_C=$(pwd)/$XFAIL_C ;; esac
+fi
 XFAIL=${XFAIL:-$SUITE/known-failures.txt}
 case $XFAIL in /*) ;; *) XFAIL=$(pwd)/$XFAIL ;; esac
 TMO=${W_TIMEOUT:-60}
@@ -92,7 +100,7 @@ test_info() {
 uses_c() {
     case $kind in
     c-run) return 0 ;;
-    run|trap|test|instr) [ "$BACKEND" = c ] ;;
+    run|trap|test|instr) [ "$BACKEND" = c ] || [ "$BACKEND" = native ] ;;
     *) return 1 ;;
     esac
 }
@@ -112,6 +120,15 @@ cbuild() {
     instr) bflags="--instrument=zones --profile-summary=$TMP/summary"
            [ "$cmd" = test ] && bflags="$bflags --test" ;;
     esac
+    if [ "$BACKEND" = native ] && [ "$kind" != c-run ]; then
+        if (cd "$d/work" && $TO "$W" build --target=linux-aarch64 -o "$d/bin/$prog" $bflags $flags "$prog" \
+                < /dev/null > "$d/out" 2> "$d/err" && chmod +x "$d/bin/$prog"); then
+            echo 0 > "$d/status"
+        else
+            echo $? > "$d/status"
+        fi
+        return
+    fi
     if (cd "$d/work" && $TO "$W" build --target=c -o "$d/prog.c" $bflags $flags "$prog" \
             < /dev/null > "$d/out" 2> "$d/err" &&
         ${W_CC:-cc} -std=c89 -pedantic-errors ${W_CFLAGS:-} -o "$d/bin/$prog" "$d/prog.c" -lm \
@@ -146,8 +163,8 @@ selected() {
     return 1
 }
 
-# W_BACKEND=c: build all programs first (in parallel when possible)
-if [ "$BACKEND" = c ] && [ "${UPDATE:-}" != 1 ]; then
+# W_BACKEND=c/native: build all programs first (in parallel when possible)
+if { [ "$BACKEND" = c ] || [ "$BACKEND" = native ]; } && [ "${UPDATE:-}" != 1 ]; then
     : > "$TMP/cbuild.list"
     for T in $tests; do
         selected || continue
@@ -197,7 +214,11 @@ for T in $tests; do
         # the executable built by cbuild (c-run: always; others: W_BACKEND=c)
         d=$(cdir "$T")
         [ -f "$d/status" ] || cbuild "$T"
-        set -- build --target=c $flags "$prog"
+        if [ "$BACKEND" = native ] && [ "$kind" != c-run ]; then
+            set -- build --target=linux-aarch64 $flags "$prog"
+        else
+            set -- build --target=c $flags "$prog"
+        fi
         st=$(cat "$d/status")
         if [ "$st" = 0 ]; then
             # (the outer subshell reports a death by SIGABRT, to /dev/null)
@@ -254,7 +275,7 @@ for T in $tests; do
     if [ -f "$XFAIL" ]; then
         known=$(awk -v t="$T" '$1 == t { $1 = ""; sub(/^ /, ""); print; exit }' "$XFAIL")
     fi
-    if [ -z "$known" ] && [ "$BACKEND" = c ] && uses_c && [ -f "$XFAIL_C" ]; then
+    if [ -z "$known" ] && [ "$BACKEND" != interp ] && uses_c && [ -f "$XFAIL_C" ]; then
         known=$(awk -v t="$T" '$1 == t { $1 = ""; sub(/^ /, ""); print; exit }' "$XFAIL_C")
     fi
     if [ -z "$why" ]; then

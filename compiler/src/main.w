@@ -182,9 +182,9 @@ main :: fn(sys: *System) -> int {
     if o.cmd == "lex" { return dump_tokens(sys, o.prog) }
     if o.cmd == "dump-ast" { return dump_tree(sys, o.prog) }
     if o.cmd == "build" {
-        if o.target != "c" {
+        if o.target != "c" && o.target != "linux-aarch64" {
             // w1 has no way to run a C compiler (the System cannot spawn processes)
-            _ = io.write_str(sys.stderr, "w1: build needs --target=c (w1 writes the C file; compile it with a C89 compiler and -lm)\n")
+            _ = io.write_str(sys.stderr, "w1: build needs --target=c (w1 writes the C file; compile it with a C89 compiler and -lm) or --target=linux-aarch64 (a static executable)\n")
             return 2
         }
         if o.test_build { o.lib = true }
@@ -207,6 +207,8 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
         _ = fmt.print(sys.stderr, "w1: cannot load %: %\n", o.prog, error_message(err))
         return 1
     }
+    root.runtime = o.cmd == "build" && o.target == "linux-aarch64"
+
     names := intern.init(a)
     defer intern.release(&names)
     t0 := time.monotonic_ns(sys.clock)
@@ -274,7 +276,7 @@ backend :: fn(sys: *System, o: *Options, prog: *load.Program, c: *check.Checker)
     audits := o.audit_mode == 1 || o.audit_mode == 0 && !o.release
     dopt := driver.Options.{ audits = audits, instrument = o.instrument, trace_out = o.trace_out,
         summary_out = o.summary_out, args = o.args, all = o.all, stats = o.stats, out = o.out,
-        tests = o.test_build, lib = o.lib && !o.test_build, prog = o.prog }
+        tests = o.test_build, lib = o.lib && !o.test_build, prog = o.prog, target = o.target }
     if o.cmd == "dump-ir" { return driver.dump_ir(sys, prog, c, &dopt) }
     if o.cmd == "run" { return driver.run(sys, prog, c, &dopt) }
     if o.cmd == "build" { return driver.build(sys, prog, c, &dopt) }
