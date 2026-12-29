@@ -592,10 +592,11 @@ static void put_fname(Buf *b, U32 irf)
     buf_putn(b, (const char *)irm.data + irm.funcs[irf].name, irm.funcs[irf].name_len);
 }
 
+/* test.output.format: leak sites are the innermost call outside std */
 static int irf_is_user(U32 irf)
 {
     U32 fu = irm.funcs[irf].func;
-    return fu && prog.funcs[fu].module == 0;
+    return fu && !prog.mods[prog.funcs[fu].module].is_std && !(irm.funcs[irf].flags & IRF_THUNK);
 }
 
 U32 user_site(Interp *I, U32 cur)

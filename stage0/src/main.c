@@ -9,6 +9,13 @@
  *   w check [options] <file-or-dir>
  *                         load, parse and typecheck the program whose root
  *                         module is the directory (or the single file)
+ *   w build [options] [--target=c] [-o PATH] [--test [--all]] [--cc=CC] <file-or-dir>
+ *                         check, then write the program as one C89 file
+ *                         (--target=c; default PATH: NAME.c) or, without
+ *                         --target, compile that file with CC (default
+ *                         $CC, else cc) into the executable PATH (default
+ *                         NAME).  --test builds the test runner (w test)
+ *                         instead of main (stage0 extension).
  *   w dump-types [options] [--all] <file-or-dir>
  *                         check, then print every declaration's type and
  *                         value and the layout of every named type (std
@@ -36,6 +43,7 @@
 #include "check.h"
 #include "ir.h"
 #include "interp.h"
+#include "cgen.h"
 
 extern double load_seconds;
 extern unsigned long load_lines;
@@ -46,7 +54,8 @@ static void usage(void)
           "       w parse [--stats] <file.w>\n"
           "       w dump-ast <file.w>\n"
           "       w check [FLAGS] [--lib] [--stats] <file-or-dir>\n"
-          "       w dump-types [FLAGS] [--all] <file-or-dir>\n", stderr);
+          "       w dump-types [FLAGS] [--all] <file-or-dir>\n"
+          "       w build [FLAGS] [--target=c] [-o PATH] [--test [--all]] [--cc=CC] <file-or-dir>\n", stderr);
     fputs("       w dump-ir [FLAGS] [--all] [--stats] <file-or-dir>\n"
           "       w run [FLAGS] <file-or-dir> [args...]\n"
           "       w test [FLAGS] [--all] <file-or-dir>\n"
@@ -82,7 +91,7 @@ static char *default_std(const char *argv0)
     return r;
 }
 
-enum { M_CHECK, M_DUMP_TYPES, M_DUMP_IR, M_RUN, M_TEST, M_EVAL_CONSTS };
+enum { M_CHECK, M_DUMP_TYPES, M_DUMP_IR, M_RUN, M_TEST, M_EVAL_CONSTS, M_BUILD };
 
 /* build.driver.flag_order: "--name=value" or "--name value".  If argv[*i]
  * is flag `name`, returns its value (consuming the next argument for the
@@ -114,20 +123,118 @@ static int driver_error(int code, const char *fmt, const char *arg)
     return 1;
 }
 
+/* default output name: the program's base name without .w */
+static char *default_out(const char *path, const char *ext)
+{
+    const char *b = path, *p;
+    size_t n;
+    char *r;
+    for (p = path; *p; p++)
+        if (*p == '/' && p[1])
+            b = p + 1;
+    n = strlen(b);
+    while (n && b[n - 1] == '/')
+        n--;
+    if (n > 2 && strncmp(b + n - 2, ".w", 2) == 0)
+        n -= 2;
+    r = (char *)xmalloc(n + strlen(ext) + 2);
+    memcpy(r, b, n);
+    strcpy(r + n, ext);
+    return r;
+}
+
+/* w build: the C target (spec 14.11), optionally compiled by a C compiler */
+static int build_c(const char *path, const char *out_path, int target_c, const char *cc, int test, int all,
+                   InstrOptions io)
+{
+    CgenOptions co;
+    Buf out;
+    FILE *f;
+    char *cpath = 0, *def = 0, *cmd;
+    int rc = 0;
+    memset(&co, 0, sizeof co);
+    co.test = test;
+    co.all = all;
+    co.instr = io;
+    out.p = 0;
+    out.n = out.cap = 0;
+    if (!cgen_program(&co, &out)) {
+        buf_free(&out);
+        return 1;
+    }
+    if (target_c && !cc) {
+        if (!out_path)
+            out_path = def = default_out(path, ".c");
+        cpath = (char *)xmalloc(strlen(out_path) + 1);
+        strcpy(cpath, out_path);
+    } else {
+        if (!out_path)
+            out_path = def = default_out(path, "");
+        cpath = (char *)xmalloc(strlen(out_path) + 3);
+        sprintf(cpath, "%s.c", out_path);
+    }
+    f = strcmp(cpath, "-") == 0 ? stdout : fopen(cpath, "wb");
+    if (!f || (out.n && fwrite(out.p, 1, out.n, f) != out.n) || (f != stdout && fclose(f) != 0)) {
+        rc = driver_error(0, "cannot write %s", cpath);
+    } else if (!target_c || cc) {
+        const char *c = cc ? cc : getenv("CC");
+        if (!c || !*c)
+            c = "cc";
+        cmd = (char *)xmalloc(strlen(c) + strlen(cpath) + strlen(out_path) + 64);
+        sprintf(cmd, "%s -std=c89 -O2 -o '%s' '%s' -lm", c, out_path, cpath);
+        if (system(cmd) != 0)
+            rc = driver_error(0, "the C compiler failed: %s", cmd);
+        free(cmd);
+    }
+    free(cpath);
+    free(def);
+    buf_free(&out);
+    return rc;
+}
+
 static int run_check(int argc, char **argv, int mode)
 {
     CheckOptions opt;
     const char *std = 0, *v;
     char *defstd = 0;
     int i, all = 0, stats = 0, ok, audits = 1, dump = mode == M_DUMP_TYPES, rc = 0;
-    int prog_argc = 0;
+    int prog_argc = 0, target_c = 0, build_test = 0;
+    const char *out_path = 0, *cc = 0;
     char **prog_argv = 0;
     clock_t t0, t1;
     InstrOptions io;
     memset(&opt, 0, sizeof opt);
     memset(&io, 0, sizeof io);
-    opt.require_main = mode == M_CHECK || mode == M_RUN;
+    opt.require_main = mode == M_CHECK || mode == M_RUN || mode == M_BUILD;
     for (i = 2; i < argc; i++) {
+        if (mode == M_BUILD) {
+            if ((v = flag_value(argc, argv, &i, "--target")) != 0) {
+                if (strcmp(v, "c") == 0)
+                    target_c = 1;
+                else if (strcmp(v, "linux-aarch64") == 0 || strcmp(v, "linux-x86_64") == 0)
+                    return driver_error(1, "--target=%s is not supported in v0 (use --target=c)", v);
+                else
+                    usage();
+                continue;
+            }
+            if ((v = flag_value(argc, argv, &i, "-o")) != 0) {
+                out_path = v;
+                continue;
+            }
+            if ((v = flag_value(argc, argv, &i, "--cc")) != 0) {
+                cc = v;
+                continue;
+            }
+            if (strcmp(argv[i], "--test") == 0) {
+                build_test = 1;
+                opt.require_main = 0;
+                continue;
+            }
+            if (strcmp(argv[i], "--all") == 0) {
+                all = 1;
+                continue;
+            }
+        }
         if ((v = flag_value(argc, argv, &i, "--std")) != 0)
             std = v;
         else if ((v = flag_value(argc, argv, &i, "--root")) != 0)
@@ -190,7 +297,7 @@ static int run_check(int argc, char **argv, int mode)
             usage();
     }
     instr_opts = io;
-    opt.all_tests = mode == M_TEST && all;
+    opt.all_tests = (mode == M_TEST || (mode == M_BUILD && build_test)) && all;
     audits = audits == 2 ? 1 : audits == -1 ? 0 : audits;
     if (!opt.path)
         usage();
@@ -243,6 +350,11 @@ static int run_check(int argc, char **argv, int mode)
     if (ok && mode == M_TEST) {
         ir_init(audits);
         rc = interp_tests(all);
+        ir_free();
+    }
+    if (ok && mode == M_BUILD) {
+        ir_init(audits);
+        rc = build_c(opt.path, out_path, target_c, cc, build_test, all, io);
         ir_free();
     }
     if (stats) {
@@ -365,6 +477,8 @@ int main(int argc, char **argv)
         return run_check(argc, argv, M_TEST);
     if (strcmp(cmd, "eval-consts") == 0)
         return run_check(argc, argv, M_EVAL_CONSTS);
+    if (strcmp(cmd, "build") == 0)
+        return run_check(argc, argv, M_BUILD);
     for (i = 2; i < argc; i++) {
         if (strcmp(argv[i], "--stats") == 0)
             stats = 1;

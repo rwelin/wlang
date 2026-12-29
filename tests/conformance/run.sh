@@ -15,10 +15,22 @@
 #   W_TIMEOUT=SECS  per-command time limit (default 60) if timeout(1) exists
 #   VERBOSE=1       print every test, not only failures
 #   KEEP=1          keep the scratch directory
+#   W_BACKEND=c     run the run/trap/test/instr tests through the C target
+#                   instead of the compiler's own runner (default: interp):
+#                   w build --target=c FLAGS [--test] PROG, then
+#                   $W_CC -std=c89 -pedantic-errors $W_CFLAGS (W_CC
+#                   defaults to cc), then the executable, named PROG so that
+#                   its argv[0] is PROG as with `w run`.  The expected
+#                   results are the same.  Known failures of this backend
+#                   are listed in XFAIL_C (default: known-failures-c.txt).
+#   JOBS=N          W_BACKEND=c: build and compile N programs in parallel
+#                   (default 4; needs xargs -P, else serial)
 #
 # Exit status 0 iff no test failed (expected failures listed in XFAIL that
 # still fail do not count; an XFAIL test that passes does).
 set -u
+# (internal) run.sh --cbuild W TMP T: builds test T for W_BACKEND=c
+if [ "${1:-}" = --cbuild ]; then CBUILD=1; shift; else CBUILD=; fi
 if [ $# -lt 1 ]; then
     echo "usage: $0 <compiler> [filter...]" >&2
     exit 2
@@ -27,11 +39,12 @@ W=$1
 shift
 case $W in /*) ;; *) W=$(pwd)/$W ;; esac
 SUITE=$(cd "$(dirname "$0")" && pwd)
+BACKEND=${W_BACKEND:-interp}
+XFAIL_C=${XFAIL_C:-$SUITE/known-failures-c.txt}
+case $XFAIL_C in /*) ;; *) XFAIL_C=$(pwd)/$XFAIL_C ;; esac
 XFAIL=${XFAIL:-$SUITE/known-failures.txt}
 case $XFAIL in /*) ;; *) XFAIL=$(pwd)/$XFAIL ;; esac
 TMO=${W_TIMEOUT:-60}
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/wconf.XXXXXX") || exit 2
-if [ "${KEEP:-}" = 1 ]; then echo "scratch: $TMP"; else trap 'rm -rf "$TMP"' EXIT; fi
 TO=
 if command -v timeout > /dev/null 2>&1; then TO="timeout $TMO"; fi
 
@@ -59,6 +72,65 @@ header() {
         END { print out }' "$1"
 }
 
+# test_info T: sets name meta prog base kind flags args cmd stderr_mode rules
+test_info() {
+    case $1 in
+    */) name=${1%/}; meta=$SUITE/$name.meta; prog=$(basename "$name") ;;
+    *)  name=${1%.w}; meta=$SUITE/$1; prog=$(basename "$1")
+        [ -f "$SUITE/$name.meta" ] && meta=$SUITE/$name.meta ;;
+    esac
+    base=$SUITE/$name
+    kind=$(header "$meta" kind)
+    flags=$(header "$meta" flags)
+    args=$(header "$meta" args)
+    cmd=$(header "$meta" cmd)
+    stderr_mode=$(header "$meta" stderr)
+    rules=$(header "$meta" rules)
+}
+
+# W_BACKEND=c: the tests that run a program, and where their executable is
+uses_c() {
+    case $kind in
+    c-run) return 0 ;;
+    run|trap|test|instr) [ "$BACKEND" = c ] ;;
+    *) return 1 ;;
+    esac
+}
+cdir() { echo "$TMP/c/$(echo "$1" | tr '/.' '__')"; }
+
+# cbuild T: w build --target=c, then the C compiler; the executable is
+# $(cdir T)/bin/PROG, the status of the first failing step is in status
+cbuild() {
+    test_info "$1"
+    d=$(cdir "$1")
+    rm -rf "$d"; mkdir -p "$d/work" "$d/bin"
+    cp -R "$SUITE/${1%/}" "$d/work/"
+    [ -d "$base.files" ] && cp -R "$base.files/." "$d/work/"
+    bflags=
+    case $kind in
+    test) bflags=--test ;;
+    instr) bflags="--instrument=zones --profile-summary=$TMP/summary"
+           [ "$cmd" = test ] && bflags="$bflags --test" ;;
+    esac
+    if (cd "$d/work" && $TO "$W" build --target=c -o "$d/prog.c" $bflags $flags "$prog" \
+            < /dev/null > "$d/out" 2> "$d/err" &&
+        ${W_CC:-cc} -std=c89 -pedantic-errors ${W_CFLAGS:-} -o "$d/bin/$prog" "$d/prog.c" -lm \
+            > "$d/out" 2> "$d/err"); then
+        echo 0 > "$d/status"
+    else
+        echo $? > "$d/status"
+    fi
+}
+
+if [ -n "$CBUILD" ]; then
+    TMP=$1
+    cbuild "$2"
+    exit 0
+fi
+
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/wconf.XXXXXX") || exit 2
+if [ "${KEEP:-}" = 1 ]; then echo "scratch: $TMP"; else trap 'rm -rf "$TMP"' EXIT; fi
+
 # list all tests: S/NAME.w (a file test) and S/NAME/ with S/NAME.meta
 tests=$(cd "$SUITE" && {
     for f in */*.w; do [ -f "$f" ] && echo "$f"; done
@@ -74,22 +146,29 @@ selected() {
     return 1
 }
 
+# W_BACKEND=c: build all programs first (in parallel when possible)
+if [ "$BACKEND" = c ] && [ "${UPDATE:-}" != 1 ]; then
+    : > "$TMP/cbuild.list"
+    for T in $tests; do
+        selected || continue
+        test_info "$T"
+        uses_c && echo "$T" >> "$TMP/cbuild.list"
+    done
+    mkdir -p "$TMP/c"
+    if [ -s "$TMP/cbuild.list" ]; then
+        if xargs -P 1 -n 1 true < /dev/null > /dev/null 2>&1; then
+            xargs -P "${JOBS:-4}" -n 1 sh "$SUITE/run.sh" --cbuild "$W" "$TMP" < "$TMP/cbuild.list"
+        else
+            while read -r T; do cbuild "$T"; done < "$TMP/cbuild.list"
+        fi
+    fi
+fi
+
 pass=0; fail=0; xfail=0; xpass=0; skipped=0
 failed_list=
 for T in $tests; do
     selected || continue
-    case $T in
-    */) name=${T%/}; meta=$SUITE/$name.meta; prog=$(basename "$name") ;;
-    *)  name=${T%.w}; meta=$SUITE/$T; prog=$(basename "$T")
-        [ -f "$SUITE/$name.meta" ] && meta=$SUITE/$name.meta ;;
-    esac
-    base=$SUITE/$name
-    kind=$(header "$meta" kind)
-    flags=$(header "$meta" flags)
-    args=$(header "$meta" args)
-    cmd=$(header "$meta" cmd)
-    stderr_mode=$(header "$meta" stderr)
-    rules=$(header "$meta" rules)
+    test_info "$T"
     if [ -z "$kind" ] || [ -z "$rules" ]; then
         echo "BAD  $T: missing kind: or rules: header"
         fail=$((fail + 1)); failed_list="$failed_list $T"
@@ -114,7 +193,21 @@ for T in $tests; do
     *) echo "BAD  $T: unknown kind '$kind'"; fail=$((fail + 1)); failed_list="$failed_list $T"; continue ;;
     esac
     [ -f "$base.code" ] && want_code=$(cat "$base.code")
-    if [ "$kind" = c-run ]; then
+    if uses_c && [ "${UPDATE:-}" != 1 ]; then
+        # the executable built by cbuild (c-run: always; others: W_BACKEND=c)
+        d=$(cdir "$T")
+        [ -f "$d/status" ] || cbuild "$T"
+        set -- build --target=c $flags "$prog"
+        st=$(cat "$d/status")
+        if [ "$st" = 0 ]; then
+            # (the outer subshell reports a death by SIGABRT, to /dev/null)
+            ( (cd "$TMP/work" && PATH="$d/bin:$PATH" exec $TO "$prog" $args) < "$stdin" > "$TMP/out.raw" \
+                2> "$TMP/err.raw"; exit $?) 2> /dev/null
+        else
+            cp "$d/out" "$TMP/out.raw"; cp "$d/err" "$TMP/err.raw"
+            (exit "$st")
+        fi
+    elif [ "$kind" = c-run ]; then
         # build C, compile it as C89, run the executable
         (cd "$TMP/work" && rm -f "$TMP/prog.c" "$TMP/prog" &&
             $TO "$W" "$@" < /dev/null > "$TMP/out.raw" 2> "$TMP/err.raw" &&
@@ -161,6 +254,9 @@ for T in $tests; do
     if [ -f "$XFAIL" ]; then
         known=$(awk -v t="$T" '$1 == t { $1 = ""; sub(/^ /, ""); print; exit }' "$XFAIL")
     fi
+    if [ -z "$known" ] && [ "$BACKEND" = c ] && uses_c && [ -f "$XFAIL_C" ]; then
+        known=$(awk -v t="$T" '$1 == t { $1 = ""; sub(/^ /, ""); print; exit }' "$XFAIL_C")
+    fi
     if [ -z "$why" ]; then
         if [ -n "$known" ]; then
             echo "XPASS $T (listed in $(basename "$XFAIL"): remove it)"
@@ -186,5 +282,5 @@ for T in $tests; do
     fi
 done
 [ "${UPDATE:-}" = 1 ] && exit 0
-echo "conformance: $pass passed, $fail failed, $xfail expected failures, $xpass unexpected passes"
+echo "conformance${W_BACKEND:+ ($BACKEND backend)}: $pass passed, $fail failed, $xfail expected failures, $xpass unexpected passes"
 [ $fail = 0 ] && [ $xpass = 0 ]

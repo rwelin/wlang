@@ -7,6 +7,14 @@
 #   make test-asan  run all tests against the sanitizer build
 #   make test-emul  run all tests against build/w-emul, built with
 #                   -DW_EMULATE_I64 (the interpreter's portable 64-bit path)
+#   make test-c     the conformance suite on the C target (run.sh
+#                   W_BACKEND=c: w build --target=c, gcc -O2 -Wall -Wextra
+#                   -Werror, run), the C interop test (tests/c_interop) and
+#                   the std tests built as C test programs
+#   make test-c-emul  the same with the generated C compiled -DW_EMULATE_I64
+#   make test-c-asan  the same with the generated C compiled with
+#                   -fsanitize=address,undefined (known failures:
+#                   ../tests/conformance/known-failures-c-asan.txt)
 #   make update-golden  rewrite expected test outputs (review the diff)
 #   make bench      generate large files and report lex+parse and
 #                   lex+parse+check throughput
@@ -30,14 +38,20 @@ SRCS = src/base.c src/arena.c src/intern.c src/u64.c src/token.c src/file.c \
        src/value.c src/load.c src/check.c src/check_type.c src/check_expr.c \
        src/check_call.c src/check_stmt.c src/check_decl.c src/check_ct.c \
        src/check_generic.c src/purity.c \
-       src/fltfmt.c src/instr.c src/dump.c src/ir.c src/lower.c src/interp.c src/host.c src/main.c
+       src/fltfmt.c src/instr.c src/dump.c src/ir.c src/lower.c src/interp.c src/host.c src/cgen.c \
+       src/main.c $(BUILD)/rt_text.c
 LIBS = -lm
 HDRS = $(wildcard src/*.h)
+# the C target's runtime (rt/), embedded into the compiler as text
+RT = rt/head.h rt/body.c src/fltfmt.c
 
 all: $(BUILD)/w
 
 $(BUILD):
 	mkdir -p $(BUILD)
+
+$(BUILD)/rt_text.c: $(RT) rt/embed.sh | $(BUILD)
+	sh rt/embed.sh $(RT) > $@
 
 $(BUILD)/w: $(SRCS) $(HDRS) | $(BUILD)
 	$(CC) $(STRICT) $(CFLAGS) -o $@ $(SRCS) $(LIBS)
@@ -113,6 +127,31 @@ test-emul: $(BUILD)/w-emul $(BUILD)/runner $(BUILD)/trace_check
 	sh tests/instr_check.sh $(BUILD)/w-emul $(BUILD)/trace_check $(CURDIR)/$(BUILD)/instr
 	$(call run_std_tests,$(BUILD)/w-emul)
 
+# The C target: the conformance suite through run.sh W_BACKEND=c, the C
+# interop harness and the std tests, with the generated C compiled by
+# $(CC) -std=c89 -pedantic-errors plus $(1) (run.sh adds nothing else).
+CWARN = -Wall -Wextra -Werror
+define run_c_tests
+	W_BACKEND=c W_CC=$(CC) W_CFLAGS="$(1)" $(2) $(RUNTESTS) $(BUILD)/w
+	CC=$(CC) CFLAGS_EXTRA="$(1)" sh tests/c_interop/run.sh $(BUILD)/w $(CURDIR)/$(BUILD)/c_interop
+	@mkdir -p $(BUILD)/cstd; for m in $(STDTESTS); do $(BUILD)/w build --target=c --test -o $(BUILD)/cstd/$$m.c ../std/$$m && $(CC) -std=c89 -pedantic-errors $(1) -o $(BUILD)/cstd/$$m $(BUILD)/cstd/$$m.c -lm && $(BUILD)/cstd/$$m > $(BUILD)/cstd/$$m.out 2>&1 || { echo "FAIL std test $$m (C target)"; cat $(BUILD)/cstd/$$m.out; exit 1; }; done; echo "std tests (C target): $(STDTESTS) passed"
+endef
+CSAN = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
+# detect_leaks=0: W programs may exit without freeing (not an error);
+# detect_stack_use_after_return=0: the stack-overflow probe needs locals on
+# the real C stack
+CSAN_ENV = ASAN_OPTIONS=detect_leaks=0:detect_stack_use_after_return=0 \
+	XFAIL_C=../tests/conformance/known-failures-c-asan.txt
+
+test-c: $(BUILD)/w
+	$(call run_c_tests,-O2 $(CWARN))
+
+test-c-emul: $(BUILD)/w
+	$(call run_c_tests,-O2 -DW_EMULATE_I64 $(CWARN))
+
+test-c-asan: $(BUILD)/w
+	$(call run_c_tests,$(CSAN) $(CWARN),$(CSAN_ENV))
+
 # Rewrites expected outputs from the current compiler.  Review the diff!
 update-golden: $(BUILD)/w $(BUILD)/runner
 	mkdir -p $(BUILD)/tests
@@ -140,4 +179,4 @@ fuzz: $(BUILD)/w-asan $(BUILD)/fuzz
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all debug asan test test-asan test-emul update-golden bench bench-check fuzz clean
+.PHONY: all debug asan test test-asan test-emul test-c test-c-emul test-c-asan update-golden bench bench-check fuzz clean

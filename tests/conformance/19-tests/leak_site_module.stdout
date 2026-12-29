@@ -1,0 +1,4 @@
+test "leaks in a module" ... FAIL
+leak: 1 allocation was not freed
+  8 bytes allocated at store/store.w:4:15 in store.keep
+0 passed, 1 failed
