@@ -1,8 +1,12 @@
 # stage0 — the C89 prototype compiler
 
 Strict C89 (`-std=c89 -pedantic-errors -Wall -Wextra -Werror`), C89 standard
-library only. Its job is to compile the self-hosted W compiler once
-(`docs/design.md` §13). Currently: lexer, parser, AST, diagnostics, module
+library only. It compiled the self-hosted W compiler w1 until w1 could
+compile itself (milestone 6e: `bootstrap/w1.c`); since then it is the
+**reference implementation**: the conformance suite runs on it, spec gaps
+are resolved in it as in w1, and it still builds w1, whose output must equal
+`bootstrap/w1.c` (`make bootstrap-check`, `docs/design.md` §13). It is not
+needed to build W. Currently: lexer, parser, AST, diagnostics, module
 loading, the type table and layouts, the v0 type checker (stage 2), and the
 IR, lowering, IR interpreter and host `System` (stage 3a), and generic
 instantiation and compile-time execution in the checker (stage 3b):

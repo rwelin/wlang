@@ -8,16 +8,21 @@ suite are enough to rewrite the compiler. Where they were not enough, the
 gap and the assumption w1 makes are recorded in [SPEC-GAPS.md](SPEC-GAPS.md).
 stage0 misbehaviour found on the way is in [stage0-bugs/](stage0-bugs/).
 
-Until w1 can compile itself (milestone 6e), it is built by stage0:
-`stage0/build/w build --target=c` translates `src/` to C, and gcc compiles
-that (`-std=c89 -O2`).
+Since milestone 6e w1 compiles itself: `../bootstrap/w1.c` is w1 translated
+to C by w1, and `make bootstrap` at the top level builds the compiler from
+it with nothing but a C compiler (see "The bootstrap" below). For
+development, `make` in this directory still builds `build/w1` with stage0
+(`stage0/build/w build --target=c` translates `src/` to C, gcc compiles it
+with `-std=c89 -O2`): that build is the second, independent route to the
+same compiler, and its output must equal `bootstrap/w1.c`.
 
 ```
 make -C compiler              build/w1
 make -C compiler test         unit tests + conformance + parse-all + check-valid + check-self
-                              + test-c + test-c-emul + self
+                              + test-c + test-c-emul + self + bootstrap-fresh
 make -C compiler test-c       the C target: whole conformance suite, std and unit tests as C
-make -C compiler test-c-emul  the same with -DW_EMULATE_I64
+make -C compiler test-c-emul  the same with -DW_EMULATE_I64 -DW_NO_POSIX (a C89-only host)
+make -C compiler bootstrap-fresh  ../bootstrap/w1.c is what the current src and std give
 make -C compiler test-c-asan  the same with ASan + UBSan (run by the top-level check-all)
 make -C compiler self         stage2 (w1 built by w1) builds itself; stage3.c == stage2.c
 make -C compiler check-asan   stage0's ASan build over the sources (bug 001)
@@ -156,9 +161,9 @@ as `name :: import "name"`.
   interpreter through module `ct`).
 - **6d** (done): C backend (`w1 build --target=c`), the runtime in `rt/`,
   instrumentation on the C target; stage2 builds itself identically.
-- **6e**: bootstrap: w1 built by stage0 (stage1) builds itself (stage2),
-  which builds itself again (stage3); stage2 == stage3; commit the
-  bootstrap C so stage0 is no longer needed.
+- **6e** (done): bootstrap: the C of w1 built by w1 is committed as
+  `bootstrap/w1.c`, a fixpoint (w1 built from it regenerates it byte for
+  byte); stage0 is no longer needed to build W.
 
 ### The checker (milestone 6b)
 
@@ -391,7 +396,7 @@ UBSan.
   reports and frame-region exhaustion) is set only before calls to
   functions that need it and before indirect calls; `w_us` (leak sites)
   only in test builds, in non-std functions.
-- **Runtime** (`rt/`). Traps with the §17 report (sites and texts are
+- **Runtime** (`rt/`). Floats are formatted exactly (trap.format.float.exact: bignums in base 10⁴, no `printf`/`strtod`, so `f32` is not double-rounded and every host gives the same text); float `min`/`max` are `w_fmin`/`w_fmax` (builtin.minmax.float). Traps with the §17 report (sites and texts are
   offsets into one static table), the heap (size classes on `malloc`,
   in-line 16-byte headers, generations bumped on free, retired headers
   never reused, double/foreign/static/frame free detection), the frame
@@ -405,23 +410,6 @@ UBSan.
   then, unless the W type matches, through a `volatile` function pointer to
   the W view (`div`, `strlen` returning `u64`, …). 64-bit integers cross as
   `long`/`unsigned long` (`W_TOC_*`/`W_OFC_*`).
-
-### Notes for 6e
-
-- **Determinism.** w1's output depends only on its input: functions,
-  types, globals, sites and texts are numbered in lowering/worklist order
-  (which is source order from the roots), interned names give stable
-  suffixes, and no hash order, pointer value or time stamp reaches the C
-  file (the header comment holds no date). Already now `build/w1` (stage1)
-  → stage2.c, and stage2 → stage3.c gives a byte-identical file (`make
-  self`).
-- **Bootstrap.** stage2.c is 6.3 MB (173k lines); gcc -O2 compiles it in
-  about 46 s on the Pi 5 (-O1: 26 s; stage0's w1.c at -O2: 58 s). A committed bootstrap C would
-  be that file; `make self` checks the fixpoint. The std path is found via
-  `--std`, `$W_STD` or `argv[0]/../../std`, so a stage2 outside
-  `compiler/build/` needs `W_STD`.
-- **Open points.** `#export` ([later]) has no lowering or C entry; `--lib`
-  exports `w_lib_init`, `w_lib_system`, `w_lib_flush` for a C host.
 
 ### Notes for 6d (from 6c-2)
 
@@ -449,6 +437,58 @@ UBSan.
 - `type` values never reach runtime IR (E0485 in the checker); the
   compile-time lowerer materialises them as `u32` type indices.
 
+## The bootstrap (milestone 6e)
+
+```
+make bootstrap          build/bin/w1 from bootstrap/w1.c: cc -std=c89 -O2 -o build/bin/w1 bootstrap/w1.c -lm
+make bootstrap-check    the fixpoint in every configuration, and w1 built by stage0 agrees
+make bootstrap-update   regenerate bootstrap/w1.c after changing compiler/src or std
+make bootstrap-fresh    fail if bootstrap/w1.c is stale (also part of make -C compiler test)
+```
+
+(top-level targets; `bootstrap/gen.sh`, `update.sh` and `check_fresh.sh` do
+the work.)
+
+- **The file.** `bootstrap/w1.c` (6.3 MB, 174k lines) is a header comment
+  — how it was made, a sha256 over the paths and contents of every `.w`
+  file of `compiler/src` and `std`, how to build it — followed by the
+  unmodified output of `w1 build --target=c compiler/src`: a fully checked
+  build (every bounds, generation and overflow check is there), the runtime
+  of `rt/` included. gcc -O2 compiles it in about 46 s on the Pi 5 (-O1:
+  26 s, -O0: about 12 s).
+- **From scratch.** On a machine with only a C89 compiler: `cc -std=c89 -O2
+  -o w1 bootstrap/w1.c -lm`, plus `-DW_EMULATE_I64` without a 64-bit
+  integer type and `-DW_NO_POSIX` without POSIX (then `fs.list_dir` runs
+  `ls` through `system()`, clocks use `clock()`/`time()`). The binary finds
+  `std` through `--std`, `$W_STD`, or `../../std` from its own directory
+  (`build/bin/w1` in this tree).
+- **Fixpoint.** `make bootstrap-check` compiles `bootstrap/w1.c` five ways
+  (`-DW_NATIVE_I64` and `-DW_EMULATE_I64`, each at -O0 and -O2, and
+  `-O1 -DW_EMULATE_I64 -DW_NO_POSIX`), always with `-std=c89
+  -pedantic-errors -Wall -Wextra -Werror`, lets each binary regenerate the
+  file from the sources and compares byte for byte; it does the same with
+  `build/w1` (w1 built by stage0). Part of the top-level `check-all`.
+- **Updating.** `make bootstrap-update` starts from `build/bin/w1`, compiles
+  the sources, builds the result and repeats until the generated file stops
+  changing (one round normally, two after a code-generator change), then
+  writes `bootstrap/w1.c`. If the committed compiler cannot compile the new
+  sources (they use something it does not implement yet), start from the
+  stage0 build: `make bootstrap-update BOOT_W1=compiler/build/w1`.
+- **Determinism.** The output depends only on the sources: functions,
+  types, globals, sites and texts are numbered in lowering/worklist order
+  (source order from the roots), no hash order, pointer value, time stamp
+  or path outside the program reaches the C file, and trap reports use the
+  spec's display paths (relative to the project directory). Checked: the
+  same file results from `src`, `./src/`, an absolute path, `.` inside
+  `src`, a copy of `src` elsewhere, another working directory, an empty
+  environment (only `W_STD`), `--std` pointing at a copy of `std`, and any
+  flag order.
+- **stage0** stays the reference implementation (docs/design.md §13): the
+  conformance suite runs on both compilers, and stage0 still builds w1.
+- **Open points.** `#export` ([later]) has no lowering or C entry; `--lib`
+  exports `w_lib_init`, `w_lib_system`, `w_lib_flush` for a C host. A
+  native backend would add stage2/stage3 binaries to the chain.
+
 ## Testing
 
 - **Unit tests**: `test` blocks in the modules (`lex/tests.w`,
@@ -460,7 +500,7 @@ UBSan.
   (`tests/c_tests.sh`) run the whole conformance suite with
   `W_BACKEND=c` (every test; run/trap/test/instr/c-run tests are built with
   `w1 build --target=c` and compiled with `gcc -std=c89 -pedantic-errors
-  -Wall -Wextra -Werror` plus `-O2`, `-O2 -DW_EMULATE_I64`, or `-O1 -g
+  -Wall -Wextra -Werror` plus `-O2`, `-O2 -DW_EMULATE_I64 -DW_NO_POSIX`, or `-O1 -g
   -fsanitize=address,undefined`), the tests of std `list`, `map`, `mem`,
   `pool`, and the compiler's unit tests as C programs. Known failures:
   [conformance-known-failures-c.txt](conformance-known-failures-c.txt)
