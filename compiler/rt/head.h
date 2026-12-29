@@ -7,7 +7,7 @@
  * 64-bit type), W_NO_POSIX (C89 fallbacks instead of the POSIX hook).
  *
  * Every identifier defined here and in part 2 begins with w_ or W_ (the
- * generated program's functions begin with wf_, its types with t).
+ * generated program's functions begin with "wf" and an underscore, its types with t).
  */
 #ifndef W_NO_POSIX
 #define _POSIX_C_SOURCE 200112L

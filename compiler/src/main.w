@@ -72,7 +72,8 @@ is_number :: fn(s: string) -> bool {
 takes_value :: fn(name: string) -> bool {
     return name == "--diag-format" || name == "--audit" || name == "--ct-steps" ||
         name == "--target" || name == "-o" || name == "--instrument" || name == "--trace-out" ||
-        name == "--profile-summary" || name == "--profile" || name == "--profile-compiler" || name == "--std"
+        name == "--profile-summary" || name == "--profile" || name == "--profile-compiler" || name == "--std" ||
+        name == "--cc"
 }
 
 main :: fn(sys: *System) -> int {

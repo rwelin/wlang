@@ -9,7 +9,7 @@ RT_HEAD :: `/* ---- W C target runtime, part 1: prelude (compiler/rt/head.h) ---
  * 64-bit type), W_NO_POSIX (C89 fallbacks instead of the POSIX hook).
  *
  * Every identifier defined here and in part 2 begins with w_ or W_ (the
- * generated program's functions begin with wf_, its types with t).
+ * generated program's functions begin with "wf" and an underscore, its types with t).
  */
 #ifndef W_NO_POSIX
 #define _POSIX_C_SOURCE 200112L
@@ -1823,7 +1823,10 @@ static int w_run_tests(void) {
         w_cs = 0;
         w_us = 0;
         if (setjmp(w_test_jb) == 0) {
-            w_test_call((int)w_ti, sys);
+            /* through a volatile pointer: the tests must not be inlined
+               into this function (their locals would be live across setjmp) */
+            void (*volatile w_tc)(int, w_ref) = w_test_call;
+            w_tc((int)w_ti, sys);
         } else {
             ok = 0;
             w_frame_reset();
@@ -1878,7 +1881,16 @@ static int w_run_tests(void) {
 }
 #endif
 
-#if !W_LIB
+#if W_LIB
+/* --lib: the program's functions are external; a C host calls w_lib_init
+   once and passes w_lib_system() as the System of W functions. */
+void w_lib_init(void);
+w_ref w_lib_system(int argc, char **argv);
+void w_lib_flush(void);
+void w_lib_init(void) { w_init(); }
+w_ref w_lib_system(int argc, char **argv) { return w_make_system(0, argc, argv); }
+void w_lib_flush(void) { w_flush_all(); }
+#else
 int main(int argc, char **argv) {
     w_init();
 #if W_TEST

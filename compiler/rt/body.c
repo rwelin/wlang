@@ -1458,7 +1458,10 @@ static int w_run_tests(void) {
         w_cs = 0;
         w_us = 0;
         if (setjmp(w_test_jb) == 0) {
-            w_test_call((int)w_ti, sys);
+            /* through a volatile pointer: the tests must not be inlined
+               into this function (their locals would be live across setjmp) */
+            void (*volatile w_tc)(int, w_ref) = w_test_call;
+            w_tc((int)w_ti, sys);
         } else {
             ok = 0;
             w_frame_reset();
@@ -1513,7 +1516,16 @@ static int w_run_tests(void) {
 }
 #endif
 
-#if !W_LIB
+#if W_LIB
+/* --lib: the program's functions are external; a C host calls w_lib_init
+   once and passes w_lib_system() as the System of W functions. */
+void w_lib_init(void);
+w_ref w_lib_system(int argc, char **argv);
+void w_lib_flush(void);
+void w_lib_init(void) { w_init(); }
+w_ref w_lib_system(int argc, char **argv) { return w_make_system(0, argc, argv); }
+void w_lib_flush(void) { w_flush_all(); }
+#else
 int main(int argc, char **argv) {
     w_init();
 #if W_TEST

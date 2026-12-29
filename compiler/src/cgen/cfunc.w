@@ -1646,10 +1646,16 @@ conv :: fn(g: *Gen, x: ir.Ins) {
         if is_f32(g, st) { s(g, ", w_f, 32, 1, ") } else { s(g, ", w_f, 64, 1, ") }
         type_text(g, dt)
         s(g, ");\n      if (W_UNLIKELY(!(w_f ")
-        if sg {
+        if sg && n == 64 {
             s(g, ">= -")
             pow2(g, n - 1)
             s(g, " && w_f < ")
+            pow2(g, n - 1)
+        } else if sg {
+            // (values in (-2^(n-1) - 1, -2^(n-1)) truncate to the minimum)
+            s(g, "> -")
+            pow2(g, n - 1)
+            s(g, " - 1.0 && w_f < ")
             pow2(g, n - 1)
         } else {
             s(g, "> -1.0 && w_f < ")
@@ -1813,6 +1819,11 @@ enum_check :: fn(g: *Gen, dt: u32, ssg: bool, k: u32) {
         if lo == hi {
             s(g, " || W_EQ(w_v, ")
             lit(g, lt, bitcast(u64, lo))
+            s(g, ")")
+        } else if !ssg && lo == 0 {
+            // (an unsigned value is never below 0: gcc's -Wtype-limits)
+            s(g, " || W_LE_U(w_v, ")
+            lit(g, lt, bitcast(u64, hi))
             s(g, ")")
         } else {
             s(g, " || (W_GE_")
