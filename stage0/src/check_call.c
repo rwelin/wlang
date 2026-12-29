@@ -452,9 +452,15 @@ U32 check_builtin(U32 n, U32 bi, U32 want)
             cerr_node(a0, 467, "'%s' needs integer, float or rune arguments, not '%s'", bi_names[bi], type_str(t));
         if (ANN_VAL(a0) && ANN_VAL(a1)) {
             Val *p = VAL(ANN_VAL(a0)), *q = VAL(ANN_VAL(a1));
-            int c = k == TY_FLOAT ? (p->u.f < q->u.f ? -1 : p->u.f > q->u.f) :
-                    vint_cmp(p->u.i, q->u.i, k == TY_INT && type_is_signed(t));
-            v = (bi == BI_MIN ? c <= 0 : c >= 0) ? ANN_VAL(a0) : ANN_VAL(a1);
+            int c;
+            if (k == TY_FLOAT)
+                c = flt_minmax_a(p->u.f, q->u.f, bi == BI_MAX) ? -1 : 1;
+            else {
+                c = vint_cmp(p->u.i, q->u.i, k == TY_INT && type_is_signed(t));
+                if (bi == BI_MAX)
+                    c = -c;
+            }
+            v = c <= 0 ? ANN_VAL(a0) : ANN_VAL(a1);
         }
         r = t;
         break;

@@ -380,6 +380,8 @@ W_RT double w_fcast(double d, double lo, double hi, w_u32 site, int fbits, const
 W_RT float w_f32(double d);
 W_RT double w_fdiv(double a, double b);
 W_RT int w_fself(double a, double b, int op);
+W_RT double w_fmin(double a, double b);
+W_RT double w_fmax(double a, double b);
 W_RT double w_fbits(w_u32 hi, w_u32 lo);
 W_RT w_u64 w_ptrbits(const void *p);
 W_RT void *w_bitsptr(w_u64 v);

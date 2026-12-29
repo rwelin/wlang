@@ -244,3 +244,22 @@ int double_to_int(double d, int bits, int sgn, U64 *r)
         *r = i64_neg(*r);
     return 1;
 }
+
+static int flt_neg(double a)
+{
+    static const double negz = -0.0;
+    return a < 0 || (a == 0 && memcmp(&a, &negz, sizeof a) == 0);
+}
+
+int flt_minmax_a(double a, double b, int is_max)
+{
+    if (a != a)
+        return 1;
+    if (b != b)
+        return 0;
+    if (a < b)
+        return !is_max;
+    if (b < a)
+        return is_max;
+    return is_max ? !flt_neg(a) : flt_neg(a);
+}

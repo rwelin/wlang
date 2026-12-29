@@ -1,4 +1,4 @@
-// rules: ctarget.c89 mem.target.c_requirements build.driver.commands
+// rules: ctarget.c89 mem.target.c_requirements build.driver.commands build.driver.target_default
 // kind: c-run
 // args: one two
 fmt :: import "std/fmt"

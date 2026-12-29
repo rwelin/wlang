@@ -880,6 +880,7 @@
 17-traps/double_free.w
 17-traps/ensures.w
 17-traps/exit_code.w
+17-traps/format_float32_near_midpoint.w
 17-traps/frame_region.w
 17-traps/overflow_abs.w
 17-traps/overflow_add.w
@@ -982,3 +983,4 @@
 A-builtins/expr_builtin_arity.w
 A-builtins/expr_len_int.w
 A-builtins/expr_unwrap_non_optional.w
+A-builtins/minmax_float.w

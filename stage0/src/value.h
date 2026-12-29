@@ -86,5 +86,9 @@ int vint_cmp(U64 a, U64 b, int sgn);
 double u64_to_double(U64 v, int sgn);
 /* Truncates toward zero; returns 0 if NaN or out of range of the type. */
 int double_to_int(double d, int bits, int sgn, U64 *r);
+/* min/max of floats (spec builtin.minmax.float): 1 if the result is a, 0 if
+ * it is b.  A NaN operand is the result (a if both are); otherwise the
+ * smaller (is_max: larger) value, with -0.0 below +0.0. */
+int flt_minmax_a(double a, double b, int is_max);
 
 #endif

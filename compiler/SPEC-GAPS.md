@@ -400,7 +400,7 @@ operand's error comes first; stage0 and w1 already did this. Test
 
 ## Milestone 6d (the C target)
 
-### G35 — `w build` without `--target=c` when the compiler cannot run a C compiler
+### G35 — `w build` without `--target=c` when the compiler cannot run a C compiler (RESOLVED)
 
 stage0's `w build` without `--target=c` writes the C file and runs `$CC`
 on it (`--cc=CC`). w1 runs on the W `System` (§18.1), which has no way to
@@ -410,8 +410,15 @@ build` requires `--target=c` and otherwise fails with a usage-style error
 default output is `NAME.c` next to the working directory, `NAME` the
 program directory's or file's name without `.w`. A native target (later)
 removes the gap.
+**Resolution:** **RESOLVED** (`build.driver.target_default`): `--target=c` is
+supported by every v0 implementation and only writes the C file; without
+`--target` an implementation builds an executable if it can (stage0 runs
+`$CC`), and one that cannot (w1) reports a usage error — exactly w1's
+assumption. The default `-o` path is implementation-defined. No change to
+either compiler; covered by `14-memory/c_hello` (`--target=c`); what happens
+without `--target` is implementation-defined by design.
 
-### G36 — `min`/`max` of floats with NaN or signed zeros
+### G36 — `min`/`max` of floats with NaN or signed zeros (RESOLVED)
 
 §21 lists `min(a, b)`, `max(a, b)` for floats but does not say what they
 return for a NaN operand or for `-0.0` vs `0.0`, and stage0's interpreter
@@ -419,11 +426,59 @@ and its C target disagree on the zeros. **Assumption:** `min(a, b)` is `a
 < b ? a : b` and `max(a, b)` is `a > b ? a : b` in IEEE comparison (so a
 NaN in `a` yields `b`, a NaN in `b` yields `b`, and equal zeros yield
 `b`), in w1's interpreter (it uses W's own `min`) and C target alike.
+**Resolution:** **RESOLVED** (`builtin.minmax.float`), differently from the
+assumption: the result is always an operand, bit for bit; a NaN operand is
+the result (`a` if both are NaN), otherwise the smaller (larger) value with
+`-0.0` below `0.0`. So `min`/`max` are commutative up to which NaN is
+returned, and identical in constant folding, interpreters and the C target.
+**stage0 changed:** its constant folding returned `a` on equal operands while
+its interpreter and C target returned `b` (that was the disagreement on
+zeros); all three now use one rule (`flt_minmax_a` in `value.c`, `w_fmin`/
+`w_fmax` in the runtime). **w1 changed:** constant folding
+(`check.float_minmax_first`) and the C target (`w_fmin`/`w_fmax` in
+`rt/body.c`); the interpreter uses W's own `min`/`max`, so it follows from
+the compiler that built w1. Test `A-builtins/minmax_float` (run time and
+compile time, `f64` and `f32`, NaN payloads).
 
-### G37 — correct rounding of `f32` values in the float format on a C89-only host
+### G37 — correct rounding of `f32` values in the float format on a C89-only host (RESOLVED)
 
 `trap.format.float` needs "the candidate correctly rounded to the float's
 width" for `f32`. C89 has only `strtod`; rounding its double result to
 `float` can double-round. **Assumption:** the runtime uses `strtof`
 (POSIX/C99) unless compiled with `-DW_NO_POSIX`, and then accepts the
 double-rounded read-back; no conformance test distinguishes them.
+**Resolution:** **RESOLVED** (`trap.format.float.exact`): the text depends only
+on the value and its width, candidates are rounded directly to `f32`, and an
+implementation must not depend on the host C library for it. An exhaustive
+search over all positive finite `f32` values found 120 midpoints between
+adjacent `f32` values whose nearest 9-digit decimal lies within half an
+`f64` ulp of the midpoint without being equal to it (the only places where
+reading back through `f64` can differ); for exactly one value, `0x15ae43fe`,
+the shortest form changes: `7.038531e-26` reads back as it via `f64` but is
+correctly rounded to `0x15ae43fd`, so the right text is `7.0385313e-26`.
+**w1 changed:**
+the C runtime's formatter (`w_fmt_float` in `rt/body.c`) no longer uses
+`sprintf`/`strtod`/`strtof` or the byte order: it computes the value and its
+rounding interval exactly in base-10⁴ bignums (`unsigned long` arithmetic,
+C89) and picks the first n-digit rounding inside the interval, as stage0's
+`fltfmt.c` (Steele–White digit generation) already did. Test
+`17-traps/format_float32_near_midpoint` pins that value and others next to
+such midpoints (w1 built with `-DW_NO_POSIX` failed it before). Found on the way: w1's runtime did not compile with
+`-DW_NO_POSIX -Werror` (unused `w_call_alloc`/`w_name_cmp`) and could not list
+directories, so a w1 built that way could not load modules; `fs.list_dir`
+now runs `ls -1a DIR/.` through `system()` when built with `-DW_NO_POSIX`
+(as stage0's runtime does).
+
+## Milestone 6e (bootstrap)
+
+### G38 — expected type for untyped arguments of `min`, `max` (and `abs`) (open)
+
+`x : u8 = min(3, 4)`, `E : u8 : max(1, 2)` and `D : f32 : min(0.5, 0.25)`:
+stage0 accepts them (the expected type reaches the untyped arguments),
+w1 reports E0450 (the arguments take their default types `i64`/`f64`, as
+`expr.expected.positions` lists no builtin arguments). No conformance test
+covers it. **Assumption (w1):** builtin arguments are not expected-type
+positions. Found while writing `A-builtins/minmax_float`, which avoids the
+question; to be settled in the spec (either add the arguments of `min`,
+`max`, `abs` to `expr.expected.positions`, or say that they are not, and
+fix stage0).

@@ -1568,6 +1568,7 @@ audit(is_sorted(xs))
 - [trap.format.float] **Float format** (also used by `fmt.write_float`, §18.4): NaN is `nan`; infinities are `inf` and `-inf`. Otherwise take the shortest decimal significand `d₁d₂…dₙ` (1 ≤ n ≤ 17) such that the value `d₁.d₂…dₙ × 10ᵉ`, correctly rounded to the float's width, equals the value (for each n, the candidate is the value correctly rounded to n significant digits; the first n that reads back exactly is used), with trailing zeros of the significand removed. Then, with sign `-` for negative values including `-0.0`:
   - if `-5 ≤ e < 17`: positional notation with at least one digit on each side of the `.`: `0.001`, `1.5`, `100.0`, `-0.0`;
   - otherwise: `d₁.d₂…dₙ` (or `d₁.0` when n = 1) followed by `e`, the sign of the exponent (`+` or `-`) and at least two exponent digits: `1.0e+20`, `2.5e-07`.
+- [trap.format.float.exact] The text depends only on the value and its width: for `f32` the candidates are read back by rounding them directly to `f32` (rounding to `f64` first and then to `f32` can give a different value), and an implementation must not depend on the host's C library conversions for it, so every implementation and target produces the same text.
 
 ## 18. Program entry and the core library
 
@@ -1959,6 +1960,7 @@ test "divmod" {
 
 - [build.driver.flag_order] Flags precede `<prog>`; everything after `<prog>` for `w run` is passed to the program. Flags may be given as `--name=value` or `--name value`.
 - [build.driver.usage] A command line the driver does not accept — an unknown command or flag, a flag that takes a value given none or an invalid one (`--audit=maybe`, `--ct-steps=x`), a value given to a flag that takes none (`--release=1`), a missing `<prog>` — is a **usage error**: the driver writes a message to standard error (no diagnostic code, not even in `--diag-format=codes`), does nothing else, and exits with status 2.
+- [build.driver.target_default] `--target=c` is supported by every v0 implementation: `w build` then writes the program as one C file (`ctarget.c89`, at the `-o` path; without `-o` at an implementation-defined path) and runs no other program. Without `--target`, `w build` produces an executable for the host if the implementation can (e.g. by running a C compiler on that C file); an implementation that cannot produce executables treats `w build` without `--target` as a usage error (`build.driver.usage`).
 - [build.driver.run_foreign] When `w run` executes the program in an interpreter, it may support calls to only an implementation-defined set of `#foreign` functions; calling any other `#foreign` function at run time traps with an implementation-defined kind (e.g. `unsupported`). The program is still accepted, and `w build` must build it.
 - [build.driver.stdout] For `w run`, the program's standard output and error are the driver's; compile diagnostics go to standard error before the program runs.
 - [later] A build program `build.w` in the project root, run at compile time with a compiler API, configures packages, targets and generated code (`design.md` §15).
@@ -2622,6 +2624,7 @@ CountStmt = "#count" Expr [ "," Expr ] .
 
 - [builtin.args.count] A builtin called with the wrong number of arguments is an error (E0460 at the first excess argument, E0461 at the builtin's name).
 - [builtin.args.kind] An argument of a kind the builtin does not accept (e.g. `len` of an integer, `to_any` of a non-pointer, `unwrap` of a non-optional, `abs` of an unsigned integer, `min` of two different types, a non-type where a type is required) is an error (E0467 at the argument).
+- [builtin.minmax.float] For floats, `min(a, b)` and `max(a, b)` are defined on every pair of values and their result is always one of the operands, bit for bit: if `a` is NaN the result is `a`; otherwise, if `b` is NaN the result is `b`; otherwise it is the smaller (for `max`: the larger) operand, where `-0.0` counts as smaller than `0.0` (`min(0.0, -0.0)` is `-0.0`, `max(-0.0, 0.0)` is `0.0`). Compile-time evaluation, interpreters and every target give the same result.
 - [builtin.panic.format] `panic`'s format follows `assert.format.literal`, `assert.format.count` and `assert.format.types` (E0610–E0612).
 
 ## Appendix B. LL(1) notes

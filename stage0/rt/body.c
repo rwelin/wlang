@@ -795,6 +795,31 @@ static int w_fself(double a, double b, int op)
     }
 }
 
+/* min and max of floats (spec builtin.minmax.float): a NaN operand is the
+ * result (the first one if both are); otherwise the smaller (larger) value,
+ * with -0.0 below +0.0. */
+static W_UNUSED int w_fneg(double a)
+{
+    static const double negz = -0.0;
+    return a < 0 || (a == 0 && memcmp(&a, &negz, sizeof a) == 0);
+}
+static double w_fmin(double a, double b)
+{
+    if (a != a) return a;
+    if (b != b) return b;
+    if (a < b) return a;
+    if (b < a) return b;
+    return w_fneg(a) ? a : b;
+}
+static double w_fmax(double a, double b)
+{
+    if (a != a) return a;
+    if (b != b) return b;
+    if (a > b) return a;
+    if (b > a) return b;
+    return w_fneg(a) ? b : a;
+}
+
 /* IEEE division with a zero divisor, without C undefined behaviour */
 static double w_fdiv(double a, double b)
 {

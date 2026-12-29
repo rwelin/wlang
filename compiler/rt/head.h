@@ -341,6 +341,8 @@ w_i64 w_fmt_f64(w_slice buf, double x, w_u32 k);
 w_slice w_type_name(w_u32 tid);
 w_slice w_error_name(w_u32 e, int message);
 float w_f64_to_f32(double d);
+double w_fmin(double a, double b);
+double w_fmax(double a, double b);
 double w_f64_of(w_u32 hi, w_u32 lo);
 float w_f32_of(w_u32 bits);
 void w_rel_str(void *p, w_u32 at, w_u32 off, w_u32 len);

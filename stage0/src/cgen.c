@@ -1532,10 +1532,10 @@ static void emit_arith(IrIns *in)
             line(f32 ? "%s = (float)fabs(%s);" : "%s = fabs(%s);", cd, ca);
             return;
         case IR_MIN:
-            line("%s = %s < %s ? %s : %s;", cd, ca, cb, ca, cb);
+            line(f32 ? "%s = (float)w_fmin(%s, %s);" : "%s = w_fmin(%s, %s);", cd, ca, cb);
             return;
         case IR_MAX:
-            line("%s = %s > %s ? %s : %s;", cd, ca, cb, ca, cb);
+            line(f32 ? "%s = (float)w_fmax(%s, %s);" : "%s = w_fmax(%s, %s);", cd, ca, cb);
             return;
         default:
             line("w_trap_internal(\"float operation %s\");", ir_op_names[in->op]);

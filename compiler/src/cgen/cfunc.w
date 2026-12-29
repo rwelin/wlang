@@ -1266,15 +1266,13 @@ wrapping :: fn(g: *Gen, x: ir.Ins) {
     reg(g, x.dst)
     s(g, " = ")
     if is_float_t(g, t) {
-        // min, max
+        // min, max (builtin.minmax.float)
+        if is_f32(g, t) { s(g, "(float)") }
+        if x.op == .min { s(g, "w_fmin(") } else { s(g, "w_fmax(") }
         op(g, x.a)
-        if x.op == .min { s(g, " < ") } else { s(g, " > ") }
+        s(g, ", ")
         op(g, x.b)
-        s(g, " ? ")
-        op(g, x.a)
-        s(g, " : ")
-        op(g, x.b)
-        s(g, ";\n")
+        s(g, ");\n")
         return
     }
     sg := isgn(g, t)

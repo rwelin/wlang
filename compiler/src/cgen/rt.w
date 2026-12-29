@@ -343,6 +343,8 @@ w_i64 w_fmt_f64(w_slice buf, double x, w_u32 k);
 w_slice w_type_name(w_u32 tid);
 w_slice w_error_name(w_u32 e, int message);
 float w_f64_to_f32(double d);
+double w_fmin(double a, double b);
+double w_fmax(double a, double b);
 double w_f64_of(w_u32 hi, w_u32 lo);
 float w_f32_of(w_u32 bits);
 void w_rel_str(void *p, w_u32 at, w_u32 off, w_u32 len);
@@ -635,34 +637,143 @@ static void w_put_i(w_buf *b, w_i64 x) {
 }
 static void w_put_tx(w_buf *b, w_u32 off, w_u32 n) { w_put(b, w_tx + off, n); }
 
-/* ---- floats (trap.format.float) ---- */
+/* ---- floats (trap.format.float) ----
+ * Exact and independent of the C library's conversions, so that f32 values
+ * are not double-rounded and every host gives the same text.  A finite
+ * nonzero value is M * 2^q (M < 2^p, p = 53 or 24).  It reads back from a
+ * decimal c iff c lies strictly between the midpoints to its neighbours,
+ * L = (4M - 2) * 2^(q-2) and U = (4M + 2) * 2^(q-2) (L = (4M - 1) * 2^(q-2)
+ * when M = 2^(p-1) and q is not the minimum: the next value below is half
+ * as far), or on one of them when M is even (ties to even).  X = 4M *
+ * 2^(q-2), L and U are computed exactly as decimal integers over the same
+ * power of ten (for q - 2 < 0 by multiplying with 5^(2-q)); the candidate
+ * with n digits is X's digit string rounded to n digits (ties to even). */
+#define W_FD 1200                   /* decimal digits of the largest operand (~800) */
+#define W_FL (W_FD / 4)             /* base-10^4 limbs */
+typedef struct { int n; unsigned long l[W_FL]; } w_fbig;
+static void w_fb_mul(w_fbig *b, unsigned long f) {
+    unsigned long c = 0;
+    int i;
+    for (i = 0; i < b->n; i++) { c += b->l[i] * f; b->l[i] = c % 10000; c /= 10000; }
+    while (c) { b->l[b->n++] = c % 10000; c /= 10000; }
+}
+/* b = 2^s (s >= 0) or 5^-s (s < 0); factors up to 2^18 / 5^8 keep limb * f
+ * + carry below 2^32 */
+static void w_fb_pow(w_fbig *b, int s) {
+    b->n = 1; b->l[0] = 1;
+    for (; s >= 18; s -= 18) w_fb_mul(b, 1UL << 18);
+    if (s > 0) w_fb_mul(b, 1UL << s);
+    for (; s <= -8; s += 8) w_fb_mul(b, 390625UL);
+    for (; s < 0; s++) w_fb_mul(b, 5);
+}
+/* r = b * m, m an integer < 2^55 held in a double */
+static void w_fb_mulm(w_fbig *r, const w_fbig *b, double m) {
+    unsigned long md[6], c;
+    int nm = 0, i, j;
+    while (m > 0) { double t = fmod(m, 10000.0); md[nm++] = (unsigned long)t; m = (m - t) / 10000.0; }
+    for (i = 0; i < b->n + nm; i++) r->l[i] = 0;
+    for (j = 0; j < nm; j++) {
+        c = 0;
+        for (i = 0; i < b->n; i++) {
+            c += r->l[i + j] + b->l[i] * md[j];
+            r->l[i + j] = c % 10000; c /= 10000;
+        }
+        for (i = b->n + j; c; i++) { c += r->l[i]; r->l[i] = c % 10000; c /= 10000; }
+    }
+    r->n = b->n + nm;
+    while (r->n > 1 && r->l[r->n - 1] == 0) r->n--;
+}
+/* r = a + f * b (sub: a - f * b, which must not be negative), f 1 or 2 */
+static void w_fb_addmul(w_fbig *r, const w_fbig *a, const w_fbig *b, unsigned long f, int sub) {
+    long c = 0;
+    int i;
+    for (i = 0; i < a->n; i++) {
+        long y = i < b->n ? (long)(b->l[i] * f) : 0;
+        c += (long)a->l[i] + (sub ? -y : y);
+        if (c < 0) { long br = (9999 - c) / 10000; r->l[i] = (unsigned long)(c + br * 10000); c = -br; }
+        else { r->l[i] = (unsigned long)c % 10000; c /= 10000; }
+    }
+    r->n = a->n;
+    if (c > 0) r->l[r->n++] = (unsigned long)c;
+    while (r->n > 1 && r->l[r->n - 1] == 0) r->n--;
+}
+/* the digits of b (no leading zeros) into d; returns the count */
+static int w_fb_digits(const w_fbig *b, char *d) {
+    int i, j, k = 0;
+    unsigned long v = b->l[b->n - 1];
+    char t[4];
+    for (j = 0; v; j++) { t[j] = (char)('0' + v % 10); v /= 10; }
+    while (j > 0) d[k++] = t[--j];
+    for (i = b->n - 2; i >= 0; i--) {
+        v = b->l[i];
+        for (j = 3; j >= 0; j--) { d[k + j] = (char)('0' + v % 10); v /= 10; }
+        k += 4;
+    }
+    return k;
+}
+/* compares the integer c[0..nc) followed by z zeros with d[0..nd) */
+static int w_fd_cmp(const char *c, int nc, int z, const char *d, int nd) {
+    int i;
+    if (nc + z != nd) return nc + z < nd ? -1 : 1;
+    for (i = 0; i < nd; i++) {
+        char x = i < nc ? c[i] : '0';
+        if (x != d[i]) return x < d[i] ? -1 : 1;
+    }
+    return 0;
+}
 static int w_fmt_float(double x, int bits, char *out) {
-    char buf[48], dig[24];
-    int n = 0, nd = 0, e = 0, p, i, neg;
-    double ax;
-    unsigned char sb[8];
+    static const double negz = -0.0;
+    static w_fbig bp, bx, bl, bu;
+    static int bps, bpset;
+    static char dx[W_FD], dl[W_FD], du[W_FD];
+    char dig[24];
+    int n = 0, nd = 0, e = 0, i, neg, p, q, qmin, ex, lx, nl, nu, k, even;
+    double ax, m;
     if (x != x) { strcpy(out, "nan"); return 3; }
-    memcpy(sb, &x, 8);
-    neg = (sb[7] & 0x80) != 0;
+    neg = x < 0 || (x == 0 && memcmp(&x, &negz, sizeof x) == 0);
     ax = neg ? -x : x;
     if (ax > DBL_MAX) { strcpy(out, neg ? "-inf" : "inf"); return neg ? 4 : 3; }
     if (bits == 32 && ax > FLT_MAX) { strcpy(out, neg ? "-inf" : "inf"); return neg ? 4 : 3; }
     if (ax == 0.0) {
         dig[0] = '0'; nd = 1; e = 0;
     } else {
-        for (p = 1; p <= 17; p++) {
-            double y;
-            sprintf(buf, "%.*e", p - 1, ax);
-#ifndef W_NO_POSIX
-            if (bits == 32) { if (strtof(buf, NULL) == (float)ax) break; continue; }
-#endif
-            y = strtod(buf, NULL);
-            if (bits == 32 ? (float)y == (float)ax : y == ax) break;
+        p = bits == 32 ? 24 : 53;
+        qmin = bits == 32 ? -149 : -1074;
+        (void)frexp(ax, &ex);
+        q = ex - p;
+        if (q < qmin) q = qmin;
+        m = ldexp(ax, -q);
+        even = fmod(m, 2.0) == 0.0;
+        if (!bpset || bps != q - 2) { w_fb_pow(&bp, q - 2); bps = q - 2; bpset = 1; }   /* the unit 2^(q-2) */
+        w_fb_mulm(&bx, &bp, 4 * m);
+        w_fb_addmul(&bu, &bx, &bp, 2, 0);
+        w_fb_addmul(&bl, &bx, &bp, m == ldexp(1.0, p - 1) && q > qmin ? 1 : 2, 1);
+        lx = w_fb_digits(&bx, dx);
+        nl = w_fb_digits(&bl, dl);
+        nu = w_fb_digits(&bu, du);
+        k = q - 2 < 0 ? 2 - q : 0;      /* X = value * 10^k */
+        for (nd = 1; nd < lx; nd++) {
+            int up = 0, z = lx - nd, c1, c2;
+            /* round dx to nd digits, ties to even */
+            if (dx[nd] > '5') up = 1;
+            else if (dx[nd] == '5') {
+                for (i = nd + 1; i < lx && dx[i] == '0'; i++) {}
+                up = i < lx || (dx[nd - 1] - '0') % 2 == 1;
+            }
+            memcpy(dig, dx, (size_t)nd);
+            if (up) {
+                for (i = nd - 1; i >= 0 && dig[i] == '9'; i--) dig[i] = '0';
+                if (i >= 0) dig[i]++;
+                else { dig[0] = '1'; z++; }   /* 99..9 -> 100..0: digits 1 then zeros */
+            }
+            c1 = w_fd_cmp(dig, nd, z, dl, nl);
+            c2 = w_fd_cmp(dig, nd, z, du, nu);
+            if ((c1 > 0 && c2 < 0) || (even && (c1 == 0 || c2 == 0))) {
+                e = nd + z - 1 - k;
+                break;
+            }
         }
-        for (i = 0; buf[i] && buf[i] != 'e'; i++) {
-            if (buf[i] >= '0' && buf[i] <= '9') dig[nd++] = buf[i];
-        }
-        e = atoi(buf + i + 1);
+        if (nd == lx && lx < 24) { memcpy(dig, dx, (size_t)lx); e = lx - 1 - k; }
         while (nd > 1 && dig[nd - 1] == '0') nd--;
     }
     if (neg) out[n++] = '-';
@@ -692,6 +803,27 @@ static int w_fmt_float(double x, int bits, char *out) {
     }
     out[n] = 0;
     return n;
+}
+/* min and max of floats (builtin.minmax.float): a NaN operand is the
+ * result (the first if both are); otherwise the smaller (larger) value, with
+ * -0.0 below +0.0. */
+static int w_fneg(double a) {
+    static const double negz = -0.0;
+    return a < 0 || (a == 0 && memcmp(&a, &negz, sizeof a) == 0);
+}
+double w_fmin(double a, double b) {
+    if (a != a) return a;
+    if (b != b) return b;
+    if (a < b) return a;
+    if (b < a) return b;
+    return w_fneg(a) ? a : b;
+}
+double w_fmax(double a, double b) {
+    if (a != a) return a;
+    if (b != b) return b;
+    if (a > b) return a;
+    if (b > a) return b;
+    return w_fneg(a) ? b : a;
 }
 float w_f64_to_f32(double d) {
     double a = d < 0 ? -d : d;
@@ -1623,62 +1755,96 @@ static int w_name_cmp(const void *a, const void *b) {
     const char *x = *(const char *const *)a, *y = *(const char *const *)b;
     return strcmp(x, y);
 }
+static void w_add_name(char ***names, size_t *n, size_t *cap, const char *nm) {
+    char *c;
+    if (*n == *cap) {
+        char **nn;
+        *cap = *cap ? *cap * 2 : 16;
+        nn = (char **)realloc(*names, *cap * sizeof(char *));
+        if (!nn) w_oom();
+        *names = nn;
+    }
+    c = (char *)malloc(strlen(nm) + 1);
+    if (!c) w_oom();
+    strcpy(c, nm);
+    (*names)[(*n)++] = c;
+}
+/* the names in directory p, except . and ..; 0 or an Error */
+static w_u32 w_read_dir(const char *p, char ***names, size_t *n) {
+    size_t cap = 0;
+#ifndef W_NO_POSIX
+    DIR *d;
+    struct dirent *e;
+    errno = 0;
+    d = opendir(p);
+    if (!d) return errno ? w_errno_err(errno) : w_err(W_E_NOTFOUND);
+    while ((e = readdir(d)) != 0) {
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+        w_add_name(names, n, &cap, e->d_name);
+    }
+    closedir(d);
+    return 0;
+#else
+    /* C89 library only: run ls(1) through system() into a temporary file */
+    char tmp[L_tmpnam + 1], *cmd, line[4096];
+    const char *q;
+    FILE *f;
+    int rc;
+    for (q = p; *q; q++) if (*q == '\'') return w_err(W_E_INVAL);
+    if (!tmpnam(tmp)) return w_err(W_E_IO);
+    cmd = (char *)malloc(strlen(p) + strlen(tmp) + 64);
+    if (!cmd) w_oom();
+    sprintf(cmd, "ls -1a '%s/.' > '%s' 2>/dev/null", p, tmp);
+    rc = system(cmd);
+    free(cmd);
+    f = fopen(tmp, "r");
+    if (!f) return w_err(W_E_IO);
+    while (rc == 0 && fgets(line, sizeof line, f)) {
+        size_t l = strlen(line);
+        while (l && (line[l - 1] == '\n' || line[l - 1] == '\r')) line[--l] = 0;
+        if (strcmp(line, ".") == 0 || strcmp(line, "..") == 0) continue;
+        w_add_name(names, n, &cap, line);
+    }
+    fclose(f);
+    remove(tmp);
+    return rc == 0 ? 0 : w_err(W_E_NOTFOUND);
+#endif
+}
 w_slice w_rt_list(w_any data, w_ref a, w_slice path, w_u32 *err) {
     w_slice r;
+    char *p = w_cstr(path), **names = 0;
+    size_t n = 0, i;
+    w_u32 e;
+    w_rawptr arr, ah, sp, sh;
     memset(&r, 0, sizeof r);
     (void)data;
-#ifndef W_NO_POSIX
-    {
-        char *p = w_cstr(path), **names = 0;
-        size_t n = 0, cap = 0, i;
-        DIR *d;
-        struct dirent *e;
-        w_rawptr arr, ah, sp, sh;
-        if (!p) { *err = w_err(W_E_INVAL); return r; }
-        errno = 0;
-        d = opendir(p);
-        free(p);
-        if (!d) { *err = w_errno_err(errno); return r; }
-        while ((e = readdir(d)) != 0) {
-            char *c;
-            if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
-            if (n == cap) {
-                char **nn;
-                cap = cap ? cap * 2 : 16;
-                nn = (char **)realloc(names, cap * sizeof(char *));
-                if (!nn) w_oom();
-                names = nn;
-            }
-            c = (char *)malloc(strlen(e->d_name) + 1);
-            if (!c) w_oom();
-            strcpy(c, e->d_name);
-            names[n++] = c;
-        }
-        closedir(d);
-        if (n) qsort(names, n, sizeof(char *), w_name_cmp);
-        *err = 0;
-        if (!w_call_alloc(a, 24 * n, 8, &arr, &ah)) {
-            *err = w_err(W_E_OOM);
-        } else {
-            for (i = 0; i < n && *err == 0; i++) {
-                size_t len = strlen(names[i]);
-                w_slice s;
-                if (!w_call_alloc(a, len, 1, &sp, &sh)) { *err = w_err(W_E_OOM); break; }
-                memcpy(sp, names[i], len);
-                s.addr = sp; s.gen = w_hgen(sh); s.hoff = (w_u32)(sp - sh); s.len = W_SZ(len);
-                memcpy(arr + 24 * i, &s, 24);
-            }
-            if (*err == 0) { r.addr = arr; r.gen = w_hgen(ah); r.hoff = (w_u32)(arr - ah); r.len = W_SZ(n); }
-        }
+    if (!p) { *err = w_err(W_E_INVAL); return r; }
+    e = w_read_dir(p, &names, &n);
+    free(p);
+    if (e) {
         for (i = 0; i < n; i++) free(names[i]);
         free(names);
+        *err = e;
         return r;
     }
-#else
-    (void)a; (void)path;
-    *err = w_err(W_E_UNSUP);
+    if (n) qsort(names, n, sizeof(char *), w_name_cmp);
+    *err = 0;
+    if (!w_call_alloc(a, 24 * n, 8, &arr, &ah)) {
+        *err = w_err(W_E_OOM);
+    } else {
+        for (i = 0; i < n && *err == 0; i++) {
+            size_t len = strlen(names[i]);
+            w_slice s;
+            if (!w_call_alloc(a, len, 1, &sp, &sh)) { *err = w_err(W_E_OOM); break; }
+            memcpy(sp, names[i], len);
+            s.addr = sp; s.gen = w_hgen(sh); s.hoff = (w_u32)(sp - sh); s.len = W_SZ(len);
+            memcpy(arr + 24 * i, &s, 24);
+        }
+        if (*err == 0) { r.addr = arr; r.gen = w_hgen(ah); r.hoff = (w_u32)(arr - ah); r.len = W_SZ(n); }
+    }
+    for (i = 0; i < n; i++) free(names[i]);
+    free(names);
     return r;
-#endif
 }
 /* Clock */
 w_i64 w_rt_mono(w_any data) {

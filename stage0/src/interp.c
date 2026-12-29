@@ -1997,10 +1997,10 @@ static void exec(Interp *I, U32 stop)
             RF(in->d) = fabs(RF(in->a));
             break;
         case X_FMIN:
-            RF(in->d) = RF(in->a) < RF(in->b) ? RF(in->a) : RF(in->b);
+            RF(in->d) = flt_minmax_a(RF(in->a), RF(in->b), 0) ? RF(in->a) : RF(in->b);
             break;
         case X_FMAX:
-            RF(in->d) = RF(in->a) > RF(in->b) ? RF(in->a) : RF(in->b);
+            RF(in->d) = flt_minmax_a(RF(in->a), RF(in->b), 1) ? RF(in->a) : RF(in->b);
             break;
         case X_EQ:
             RW(in->d) = WK(WEQ(RW(in->a), RW(in->b)));

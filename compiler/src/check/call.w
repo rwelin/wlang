@@ -830,13 +830,13 @@ builtin_call :: fn(c: *Checker, n: u32, nd: ast.Node, id: u32, expected: u32) ->
         if v == 2 {
             a := c.vals.items[x.val]
             bb := c.vals.items[y.val]
-            lt := false
+            first := false
             if k == .f32 || k == .f64 {
-                lt = bitcast(f64, a.bits) < bitcast(f64, bb.bits)
+                first = float_minmax_first(bitcast(f64, a.bits), bitcast(f64, bb.bits), b == .max)
             } else {
-                lt = int_cmp(int_kind(c, x.ty), .lt, a.bits, bb.bits)
+                first = (b == .min) == int_cmp(int_kind(c, x.ty), .lt, a.bits, bb.bits)
             }
-            if (b == .min) == lt { v = x.val } else { v = y.val }
+            if first { v = x.val } else { v = y.val }
         }
         return value_opnd(x.ty, v)
     case .abs:
@@ -1403,4 +1403,16 @@ ceval :: fn(c: *Checker, n: u32, r: ConstCall, f: Func) -> (u32, bool) {
     else:
         return 0, false
     }
+}
+
+// min/max of floats (builtin.minmax.float): whether the result is the
+// first operand. A NaN operand is the result (the first if both are);
+// otherwise the smaller (larger) value, with -0.0 below +0.0.
+float_minmax_first :: fn(p: f64, q: f64, is_max: bool) -> bool {
+    if p != p { return true }
+    if q != q { return false }
+    if p < q { return !is_max }
+    if q < p { return is_max }
+    neg := bitcast(u64, p) >> 63 != 0
+    return is_max != neg
 }
