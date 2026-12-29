@@ -1,0 +1,8 @@
+[2]i64
+main.S
+main.C(i64)
+main.C(i64)
+bool
+main.F(u8)
+true true
+main.G(i64) main.H(i64) main.H(i64).N

@@ -877,7 +877,12 @@ write_ct_val :: fn(c: *Checker, v: u32, b: *str.Builder) {
             }
         case .rune:
             _ = str.append(b, "'")
-            _ = str.append_rune(b, cast(rune, truncate(u32, x.bits)))
+            r := truncate(u32, x.bits)
+            if r < 0x80 {
+                write_quoted_byte(b, truncate(u8, r), '\'')
+            } else {
+                _ = str.append_rune(b, cast(rune, r))
+            }
             _ = str.append(b, "'")
         else:
             if types.is_signed(&c.tt, t) || x.bits < 0x8000_0000_0000_0000 {
@@ -905,14 +910,19 @@ write_ct_val :: fn(c: *Checker, v: u32, b: *str.Builder) {
         _ = str.append(b, s)
     case .str_:
         _ = str.append(b, "\"")
-        for ch in val_str(c, v) {
-            if ch == '"' { _ = str.append(b, "\\\"") } else if ch == '\\' { _ = str.append(b, "\\\\") } else if ch == '\n' {
-                _ = str.append(b, "\\n")
-            } else if ch == '\t' { _ = str.append(b, "\\t") } else {
-                one: [1]u8
-                one[0] = ch
-                s, e := str.from_bytes(c.ma, one[..])
+        bs := val_str(c, v)
+        i := 0
+        while i < len(bs) {
+            if bs[i] < 0x80 {
+                write_quoted_byte(b, bs[i], '"')
+                i += 1
+            } else {
+                // a non-ASCII sequence: copied verbatim (strings are valid UTF-8)
+                j := i + 1
+                while j < len(bs) && bs[j] >= 0x80 { j += 1 }
+                s, e := str.from_bytes(c.ma, bs[i..j])
                 if e == ok { _ = str.append(b, s) } else { _ = str.append(b, "?") }
+                i = j
             }
         }
         _ = str.append(b, "\"")
@@ -936,13 +946,51 @@ write_ct_val :: fn(c: *Checker, v: u32, b: *str.Builder) {
     case .agg:
         types.write_name(&c.tt, x.ty, b)
         _ = str.append(b, ".{")
-        for i in 0..cast(int, x.b) {
+        bt := types.base(&c.tt, x.ty)
+        is_struct := types.kind(&c.tt, bt) == .struct_t
+        n := cast(int, x.b)
+        if n == 0 {
+            // the aggregate zero (zero_val): every element zero
+            if is_struct { n = types.count(&c.tt, bt) } else if types.kind(&c.tt, bt) == .array { n = cast(int, types.get(&c.tt, bt).len) }
+        }
+        for i in 0..n {
             if i > 0 { _ = str.append(b, ", ") }
-            write_ct_val(c, c.velems.items[cast(int, x.a) + i], b)
+            et: u32 = 0
+            if is_struct {
+                fd := types.field(&c.tt, bt, i)
+                _ = str.append(b, name_str(c, fd.name))
+                _ = str.append(b, " = ")
+                et = fd.ty
+            } else {
+                et = types.get(&c.tt, bt).elem
+            }
+            if x.b == 0 { write_ct_val(c, zero_val(c, et), b) } else { write_ct_val(c, c.velems.items[cast(int, x.a) + i], b) }
         }
         _ = str.append(b, "}")
     else:
         _ = str.append(b, "?")
+    }
+}
+
+// One ASCII byte of a quoted string or rune literal (type.name.ct_value):
+// \\, the quote q, LF, CR and tab escaped, other control bytes as \\xHH.
+write_quoted_byte :: fn(b: *str.Builder, ch: u8, q: u8) {
+    if ch == q || ch == '\\' {
+        _ = str.append(b, "\\")
+        _ = str.append_rune(b, cast(rune, ch))
+    } else if ch == '\n' {
+        _ = str.append(b, "\\n")
+    } else if ch == '\r' {
+        _ = str.append(b, "\\r")
+    } else if ch == '\t' {
+        _ = str.append(b, "\\t")
+    } else if ch < 0x20 || ch == 0x7f {
+        hex :: "0123456789abcdef"
+        _ = str.append(b, "\\x")
+        _ = str.append(b, hex[cast(int, ch >> 4)..cast(int, ch >> 4) + 1])
+        _ = str.append(b, hex[cast(int, ch & 15)..cast(int, ch & 15) + 1])
+    } else {
+        _ = str.append_rune(b, cast(rune, ch))
     }
 }
 

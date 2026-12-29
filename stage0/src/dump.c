@@ -6,17 +6,22 @@
 #include "checkint.h"
 #include "fltfmt.h"
 
-static void put_str(Buf *out, Str s)
+/* The bytes of a string or rune literal between quotes q
+ * (type.name.ct_value): \\, the quote, LF, CR and tab escaped, other
+ * control bytes as \\xHH, everything else verbatim. */
+static void put_quoted(Buf *out, const char *p, U32 n, int q)
 {
     U32 i;
-    buf_putc(out, '"');
-    for (i = 0; i < s.len; i++) {
-        unsigned char c = (unsigned char)s.p[i];
-        if (c == '"' || c == '\\') {
+    buf_putc(out, q);
+    for (i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)p[i];
+        if (c == q || c == '\\') {
             buf_putc(out, '\\');
             buf_putc(out, c);
         } else if (c == '\n') {
             buf_puts(out, "\\n");
+        } else if (c == '\r') {
+            buf_puts(out, "\\r");
         } else if (c == '\t') {
             buf_puts(out, "\\t");
         } else if (c < 0x20 || c == 0x7F) {
@@ -27,7 +32,38 @@ static void put_str(Buf *out, Str s)
             buf_putc(out, c);
         }
     }
-    buf_putc(out, '"');
+    buf_putc(out, q);
+}
+
+static void put_str(Buf *out, Str s)
+{
+    put_quoted(out, s.p, s.len, '"');
+}
+
+static void put_rune(Buf *out, unsigned long r)
+{
+    char u[4];
+    U32 n;
+    if (r < 0x80) {
+        u[0] = (char)r;
+        n = 1;
+    } else if (r < 0x800) {
+        u[0] = (char)(0xC0 | (r >> 6));
+        u[1] = (char)(0x80 | (r & 0x3F));
+        n = 2;
+    } else if (r < 0x10000) {
+        u[0] = (char)(0xE0 | (r >> 12));
+        u[1] = (char)(0x80 | ((r >> 6) & 0x3F));
+        u[2] = (char)(0x80 | (r & 0x3F));
+        n = 3;
+    } else {
+        u[0] = (char)(0xF0 | (r >> 18));
+        u[1] = (char)(0x80 | ((r >> 12) & 0x3F));
+        u[2] = (char)(0x80 | ((r >> 6) & 0x3F));
+        u[3] = (char)(0x80 | (r & 0x3F));
+        n = 4;
+    }
+    put_quoted(out, u, n, '\'');
 }
 
 static void put_u64(Buf *out, U64 v, int sgn)
@@ -58,6 +94,72 @@ void canon_val(Buf *out, U32 v)
     canon_mode = 0;
 }
 
+/* The zero value of type t in canonical form (type.name.ct_value). */
+static void put_zero(Buf *out, U32 t)
+{
+    U32 b = type_base(t), i;
+    Type *ty = TYPE(b);
+    switch (ty->kind) {
+    case TY_BOOL:
+        buf_puts(out, "false");
+        return;
+    case TY_FLOAT:
+        buf_puts(out, "0.0");
+        return;
+    case TY_RUNE:
+        put_rune(out, 0);
+        return;
+    case TY_STRING:
+        buf_puts(out, "\"\"");
+        return;
+    case TY_ERROR:
+        buf_puts(out, "ok");
+        return;
+    case TY_OPT:
+        buf_puts(out, "none");
+        return;
+    case TY_ENUM:
+        type_print(t, out);
+        for (i = 0; i < ty->b; i++)
+            if (u64_is_zero(tt.fields[ty->a + i].val)) {
+                buf_putc(out, '.');
+                buf_puts(out, nm(tt.fields[ty->a + i].name));
+            }
+        return;
+    case TY_STRUCT:
+    case TY_ARRAY: {
+        U32 n = ty->kind == TY_STRUCT ? ty->b : (U32)u64_to_ul(ty->len);
+        type_print(t, out);
+        buf_puts(out, ".{");
+        for (i = 0; i < n; i++) {
+            if (i)
+                buf_puts(out, ", ");
+            if (ty->kind == TY_STRUCT) {
+                buf_puts(out, nm(tt.fields[ty->a + i].name));
+                buf_puts(out, " = ");
+                put_zero(out, tt.fields[ty->a + i].type);
+            } else
+                put_zero(out, ty->a);
+            ty = TYPE(b);
+        }
+        buf_putc(out, '}');
+        return;
+    }
+    case TY_UNION:
+        type_print(t, out);
+        buf_putc(out, '.');
+        buf_puts(out, nm(tt.fields[ty->a].name));
+        if (tt.fields[ty->a].type) {
+            buf_putc(out, '(');
+            put_zero(out, tt.fields[ty->a].type);
+            buf_putc(out, ')');
+        }
+        return;
+    default:
+        buf_putc(out, '0');
+    }
+}
+
 static void put_val(Buf *out, U32 v)
 {
     Val *x;
@@ -85,6 +187,8 @@ static void put_val(Buf *out, U32 v)
                     return;
                 }
             put_u64(out, x->u.i, type_is_signed(TYPE(b)->c));
+        } else if (TKIND(b) == TY_RUNE && canon_mode) {
+            put_rune(out, u64_to_ul(x->u.i));
         } else if (TKIND(b) == TY_RUNE) {
             sprintf(num, "U+%04lX", u64_to_ul(x->u.i));
             buf_puts(out, num);
@@ -117,6 +221,10 @@ static void put_val(Buf *out, U32 v)
         return;
     case VK_FN: {
         Func *fu = &prog.funcs[x->u.r.a];
+        if (canon_mode) {
+            func_display(x->u.r.a, out);
+            return;
+        }
         buf_puts(out, "fn ");
         if (fu->sym)
             sym_canonical(fu->sym, out);
@@ -135,6 +243,10 @@ static void put_val(Buf *out, U32 v)
         put_val(out, x->u.r.a);
         return;
     case VK_AGG:
+        if (canon_mode) {
+            type_print(x->type, out);
+            buf_putc(out, '.');
+        }
         buf_putc(out, '{');
         for (i = 0; i < x->u.r.b; i++) {
             if (i)
@@ -148,6 +260,8 @@ static void put_val(Buf *out, U32 v)
         buf_putc(out, '}');
         return;
     case VK_UNION:
+        if (canon_mode)
+            type_print(x->type, out);
         buf_putc(out, '.');
         buf_puts(out, nm(tt.fields[TYPE(b)->a + x->u.r.a].name));
         if (x->u.r.b) {
@@ -157,6 +271,10 @@ static void put_val(Buf *out, U32 v)
         }
         return;
     case VK_ZERO:
+        if (canon_mode) {
+            put_zero(out, x->type);
+            return;
+        }
         buf_puts(out, TKIND(b) == TY_OPT ? "none" : "{}");
         return;
     default:

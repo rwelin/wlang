@@ -587,8 +587,16 @@ Variant     = IDENT [ ":" TypeExpr ] .
   - `*T`, `[]T`, `[N]T` (N in decimal), `?T` by prefixing the component's canonical name;
   - function types as `fn(P1, P2) -> R` or `-> (R1, R2)` (parameter types only, `..T` for a variadic parameter, no `->` part without results), prefixed with `unsafe ` for unsafe function types;
   - a nominal type that is the value of a module-scope constant: the canonical module path (`main` for the root module), `.`, the constant's name (`std/str.Builder`); of a block-scope constant: the display name of the enclosing function (§9.9), `.`, the constant's name (`main.main.Node`);
-  - the result of a type-function instantiation: the type function's canonical name followed by the arguments in parentheses, separated by `, `: types by canonical name, integers in decimal, `bool` as `true`/`false`, strings as a double-quoted literal, enum values as `Type.member` (`std/list.List(i64)`, `main.P(i64, 3, "q")`);
+  - a nominal type created by a type-function instantiation and returned as its result (`generic.typefn.created`), even if it is also the value of a block-scope constant of the body: the type function's canonical name followed by the arguments in parentheses, separated by `, `, each in its canonical form (`type.name.ct_value`) (`std/list.List(i64)`, `main.P(i64, 3, "q")`);
   - any other nominal type (anonymous): the module path, `.<`, the keyword (`struct`, `enum`, `union`, `distinct`), a space, the display path and `line:col` of the keyword, `>` (`main.<struct a.w:12:8>`).
+- [type.name.ct_value] The **canonical form of a compile-time argument** (used by `type.name.canonical` and `fn.name.display`) is, by the argument's type (a `distinct` type as its base type, except that `Type` below is the distinct type's name):
+  - a type: its canonical name; an integer: decimal, with `-` for negative values; `bool`: `true`/`false`; a float: `trap.format.float` for its width (`1.5`, `-0.0`, `1.0e+300`);
+  - a `rune` as a character literal and a `string` as a string literal: the delimiting quote (`'` or `"`), the bytes of its UTF-8 encoding, the quote; where `\` and that quote are written `\\` and `\'` or `\"`, LF `\n`, CR `\r`, tab `\t`, every other byte below 0x20 and 0x7F as `\x` and two lowercase hex digits (`\x00`), and every other byte verbatim (`'x'`, `'\''`, `'"'`, `'é'`, `"a\"b\n"`);
+  - an enum value: `Type.member`; an `Error`: `error_name(e)` (`main.Oops`, `ok`); a function: its display name (`fn.name.display`);
+  - an optional: `none`, or the payload's form;
+  - a union value: `Type.variant`, followed by the payload's form in parentheses if the variant has a payload (`main.U.i(4)`, `main.U.n`);
+  - an array: `Type.{` the elements' forms separated by `, ` `}` (`[2]i64.{1, 2}`); a struct: `Type.{` `name = ` and the form of each field, in declaration order, separated by `, ` `}` (`main.S.{a = 1, b = true}`);
+  where `Type` is the canonical name of the value's type. A zero value (`T.{}`) has the same form as the equal value written out (`main.S.{a = 0, b = false}`).
 
 ### 5.21 Zero values, zeroability and poison values [v0]
 
@@ -1098,7 +1106,7 @@ lex :: import "front/lexer"
 - [generic.infer.order] Parameters are processed left to right. For a parameter whose type pattern contains unbound `$` variables, the argument is typed without an expected type and its type is matched against the pattern:
   - `$T` matches any type and binds `T` (an untyped literal argument is first given its default type);
   - `*P`, `?P`, `[]P`, `[N]P` (where `N` may be `$N`) match the corresponding type constructor and recurse;
-  - `F(P1, …, Pk)` where `F` is a type function matches a type that is the result of the instantiation `F(A1, …, Ak)`, recursing on each `Pi` against `Ai`;
+  - `F(P1, …, Pk)` where `F` is a type function matches a type created by the instantiation `F(A1, …, Ak)` (`generic.typefn.created`), recursing on each `Pi` against `Ai`;
   - anything else must be identical to the argument type.
 - [generic.infer.pattern] A parameter type containing `$` in any other form (e.g. as an operand of an operator) cannot be matched (E0803 at the parameter type).
 - [generic.infer.mismatch] An argument whose type does not match its pattern is an error (E0804 at the argument).
@@ -1121,6 +1129,7 @@ pub List :: fn($T: type) -> type {
 
 - [generic.typefn.result] A type function has the single result `type` (E0810 at the result list); every one of its parameters is a `$` parameter.
 - [generic.typefn.memo] Type-function calls are memoized like instantiations (§5.20), so `List(int)` denotes one type. The created struct's fields are visible according to the type function's module.
+- [generic.typefn.created] The result of an instantiation `F(A1, …, Ak)` is **created by** it if it is a nominal type (`struct`, `enum`, `union`, `distinct`) whose type expression was evaluated by the execution of that instantiation's own body (not by another type function it calls). Only such a result is named after the instantiation (`type.name.canonical`) and matched by a pattern `F(P1, …, Pk)` (`generic.infer.order`); any other result — a structural or predeclared type, or a nominal type created elsewhere (a module-scope type, or `C(T)` returned by `D :: fn($T: type) -> type { return C(T) }`) — keeps its own canonical name and is matched only as that type (`D(int)` is `main.C(i64)` and matches `C($T)`, not `D($T)`; `fn($T: type) -> type { return [2]T }` gives `[2]i64`).
 
 ### 12.4 Constraints are `requires` clauses
 

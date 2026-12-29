@@ -1,0 +1,2 @@
+trap: panic: stop
+  at canonical_ct_values_display.w:7:5 in main.g('\t', main.S.{a = 1, b = "q"})
