@@ -321,6 +321,11 @@ static U32 resolve_import(U32 from_file, U32 node, Str path)
                    (int)path.len, path.p);
         return U32_MAX;
     }
+    if (path.len == 4 && memcmp(path.p, "main", 4) == 0) {
+        /* mod.import.main: the canonical path of the root module */
+        diag_error(f, off, 318, "invalid import path \"main\" (reserved for the root module)");
+        return U32_MAX;
+    }
     rel = (char *)xmalloc(path.len + 1);
     memcpy(rel, path.p, path.len);
     rel[path.len] = 0;

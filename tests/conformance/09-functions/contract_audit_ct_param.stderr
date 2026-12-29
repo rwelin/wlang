@@ -1,0 +1,4 @@
+trap: requires: precondition failed
+  at contract_audit_ct_param.w:7:20 in main.pos(0)
+  condition: N > 0
+  called from contract_audit_ct_param.w:12:12

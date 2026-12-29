@@ -5,6 +5,7 @@
 #include <string.h>
 #include "checkint.h"
 #include "ir.h"
+#include "fltparse.h"
 
 /* ---- small helpers ---- */
 
@@ -49,7 +50,7 @@ int is_untyped_lit(U32 n)
             n = nd->a;
             break;
         case N_UNARY:
-            if (nd->op != T_MINUS)
+            if (nd->op != T_MINUS && nd->op != T_TILDE)   /* expr.untyped.def */
                 return 0;
             n = nd->a;
             break;
@@ -181,16 +182,24 @@ static int lit_ok(U32 n, U32 t)
     }
 }
 
-static double parse_float_tok(U32 tok)
+/* Does untyped literal expression n contain a CHAR literal? */
+static int lit_has_char(U32 n)
 {
-    const Token *t = &ck.toks[tok];
-    char buf[512];
-    U32 i, j = 0;
-    for (i = 0; i < t->len && j + 1 < sizeof buf; i++)
-        if (ck.f->src[t->off + i] != '_')
-            buf[j++] = (char)ck.f->src[t->off + i];
-    buf[j] = 0;
-    return strtod(buf, 0);
+    Node *nd = &ND(n);
+    switch (nd->kind) {
+    case N_INT: case N_FLOAT: return 0;
+    case N_CHAR: return 1;
+    case N_PAREN: case N_UNARY: return lit_has_char(nd->a);
+    default: return lit_has_char(nd->a) || lit_has_char(nd->b);
+    }
+}
+
+/* The FLOAT literal tok correctly rounded to float type t (spec
+ * expr.untyped.float_value); 0 if it rounds to an infinity. */
+static int parse_float_tok(U32 tok, U32 t, double *out)
+{
+    const Token *k = &ck.toks[tok];
+    return flt_parse((const char *)ck.f->src + k->off, k->len, type_int_bits(t) == 32 ? 32 : 64, out);
 }
 
 static double round_float(U32 t, double d)
@@ -256,11 +265,21 @@ static const char *lit_desc(U32 n, char *buf)
     return buf;
 }
 
-/* Evaluates an untyped literal expression in type t; annotates. */
+/* Evaluates an untyped literal expression in type t; annotates.  top is
+ * the outermost node of the chain of parentheses and '-' signs directly
+ * around a literal that n belongs to, or 0 if n starts one: a literal's
+ * fit errors are reported there (expr.untyped.fit). */
+static U32 lit_eval2(U32 n, U32 t, U32 top);
+
 static U32 lit_eval(U32 n, U32 t)
 {
+    return lit_eval2(n, t, 0);
+}
+
+static U32 lit_eval2(U32 n, U32 t, U32 top)
+{
     Node *nd = &ND(n);
-    U32 b = type_base(t), v = 0;
+    U32 b = type_base(t), v = 0, at = top ? top : n;
     int k = TKIND(b), bits = TYPE(b)->bits, sgn = (TYPE(b)->flags & TFL_SIGNED) != 0;
     char buf[64];
     switch (nd->kind) {
@@ -268,18 +287,18 @@ static U32 lit_eval(U32 n, U32 t)
         U64 x = ck.f->ints[nd->a];
         if (k == TY_INT) {
             if (!vint_fits(x, 0, bits, sgn))
-                cerr_node(n, 440, "%s does not fit in '%s'", lit_desc(n, buf), type_str(t));
+                cerr_node(at, 440, "%s does not fit in '%s'", lit_desc(n, buf), type_str(t));
             v = val_int(t, x);
         } else if (k == TY_FLOAT) {
             /* expr.untyped.int: the value must be exactly representable */
             double d = round_float(t, u64_to_double(x, 0));
             U64 back;
             if (!double_to_int(d, 64, 0, &back) || !u64_eq(back, x))
-                cerr_node(n, 440, "%s is not exactly representable in '%s'", lit_desc(n, buf), type_str(t));
+                cerr_node(at, 440, "%s is not exactly representable in '%s'", lit_desc(n, buf), type_str(t));
             v = val_float(t, d);
         } else {
             if (!is_scalar_value(x))
-                cerr_node(n, 440, "%s is not a Unicode scalar value", lit_desc(n, buf));
+                cerr_node(at, 440, "%s is not a Unicode scalar value", lit_desc(n, buf));
             v = val_int(t, x);
         }
         break;
@@ -287,18 +306,31 @@ static U32 lit_eval(U32 n, U32 t)
     case N_CHAR: {
         U64 x = u64_from_ul((unsigned long)nd->a);
         if (k == TY_INT && !vint_fits(x, 0, bits, sgn))
-            cerr_node(n, 440, "%s does not fit in '%s'", lit_desc(n, buf), type_str(t));
+            cerr_node(at, 440, "%s does not fit in '%s'", lit_desc(n, buf), type_str(t));
         v = val_int(t, x);
         break;
     }
-    case N_FLOAT:
-        v = val_float(t, round_float(t, parse_float_tok(nd->tok)));
+    case N_FLOAT: {
+        double d;
+        if (!parse_float_tok(nd->tok, t, &d))
+            cerr_node(at, 440, "the float literal rounds to infinity in '%s'", type_str(t));
+        v = val_float(t, d);
         break;
+    }
     case N_PAREN:
-        v = lit_eval(nd->a, t);
+        v = lit_eval2(nd->a, t, at);
         break;
     case N_UNARY: {
         U32 inner = strip_paren(nd->a);
+        if (nd->op == T_TILDE) {
+            /* an operation on its operand, in the type taken */
+            U32 x;
+            if (k != TY_INT)
+                cerr_node(n, 446, "operator '~' is not defined on '%s'", type_str(t));
+            x = lit_eval2(nd->a, t, 0);
+            v = val_int(t, vint_not(VAL(x)->u.i, bits, sgn));
+            break;
+        }
         if (k == TY_RUNE)
             cerr_node(n, 446, "operator '-' is not defined on 'rune'");
         if (k == TY_INT && ND(inner).kind == N_INT) {
@@ -306,14 +338,14 @@ static U32 lit_eval(U32 n, U32 t)
             U64 x = ck.f->ints[ND(inner).a], r;
             if (!sgn) {
                 if (!u64_is_zero(x))
-                    cerr_node(n, 440, "negative value does not fit in '%s'", type_str(t));
+                    cerr_node(at, 440, "negative value does not fit in '%s'", type_str(t));
                 r = U64_ZERO;
             } else {
                 if (!u64_fits_bits(x, 63) && !u64_eq(x, I64_MIN))
-                    cerr_node(n, 440, "value does not fit in '%s'", type_str(t));
+                    cerr_node(at, 440, "value does not fit in '%s'", type_str(t));
                 r = i64_neg(x);
                 if (!i64_fits_bits(r, (unsigned)bits))
-                    cerr_node(n, 440, "value does not fit in '%s'", type_str(t));
+                    cerr_node(at, 440, "value does not fit in '%s'", type_str(t));
             }
             ann_set(inner, t, 0);
             {
@@ -325,13 +357,16 @@ static U32 lit_eval(U32 n, U32 t)
             }
             v = val_int(t, r);
         } else {
-            U32 x = lit_eval(nd->a, t);
+            /* '-' continues the chain only directly around a literal */
+            int chain = ND(inner).kind == N_INT || ND(inner).kind == N_FLOAT || ND(inner).kind == N_CHAR ||
+                        (ND(inner).kind == N_UNARY && ND(inner).op == T_MINUS);
+            U32 x = lit_eval2(nd->a, t, chain ? at : 0);
             if (k == TY_FLOAT) {
                 v = val_float(t, -VAL(x)->u.f);
             } else {
                 U64 r;
                 if (vint_neg(VAL(x)->u.i, bits, sgn, &r) != VOP_OK)
-                    cerr_node(n, 440, "negative value does not fit in '%s'", type_str(t));
+                    cerr_node(chain ? at : n, 440, "negative value does not fit in '%s'", type_str(t));
                 v = val_int(t, r);
             }
         }
@@ -361,6 +396,8 @@ static U32 lit_expr(U32 n, U32 want)
     int cls = lit_class(n);
     if (target && TKIND(target) == TY_OPT)
         target = TYPE(target)->a;
+    if (cls == LC_FLOAT && lit_has_char(n))   /* expr.untyped.mixed */
+        cerr_node(n, 445, "an untyped expression mixes float and character literals");
     if (target && lit_ok(n, target))
         t = target;
     else

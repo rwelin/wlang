@@ -1,0 +1,2 @@
+rules: mod.import.main mod.path.canonical
+kind: run

@@ -175,7 +175,7 @@ EXPONENT = ( "e" | "E" ) [ "+" | "-" ] DECIMALS .
 
 - [lex.float.dot] A `.` is part of a number only if immediately followed by a digit, so `0..n` lexes as `0` `..` `n`, and `1.` is `1` followed by `.`. Hex floats do not exist.
 - [lex.float.exponent] An `e`/`E` (after an optional sign) must be followed by a digit (E0114).
-- [lex.float.round] The value is the decimal value rounded to nearest-even in the target type.
+- [lex.float.round] The value is the exact decimal value correctly rounded (to nearest, ties to even) to the target type, the float type the literal takes (§7.1): rounded once, directly — an `f32` literal is not first rounded to `f64` (`expr.untyped.float_value`).
 - [lex.float.underscore] `lex.int.underscore` and `lex.int.suffix` apply to float literals (E0110, E0112).
 
 ### 2.10 Character and string literals
@@ -564,7 +564,7 @@ Variant     = IDENT [ ":" TypeExpr ] .
 ### 5.17 `type` [v0]
 
 - [type.type.ct_only] The type of types. Values of type `type` exist only at compile time (§13). `type` values support `==`, `!=` and the type builtins (Appendix A).
-- [type.type.no_runtime] A runtime variable, field, element, non-`$` parameter or non-type-function result of type `type`, and any other use of a `type` value at run time, is an error (E0485: for a variable, at its name; for a field, element or result, at its type expression; otherwise at the expression). (A non-`$` parameter of type `type` is E0424, `generic.param.type_needs_dollar`.)
+- [type.type.no_runtime] A runtime variable, field, element, non-`$` parameter or non-type-function result of type `type`, and any other use of a `type` value at run time, is an error (E0485: for a variable, field, element or result whose type is written, at that type expression; for a variable whose type is inferred, `t := int`, at its initialiser value; otherwise at the expression). [type.type.mismatch] A `type` value where a value of another type is required is not assignable (E0450, `expr.assignable`), not E0485: `return int` in a function returning `int`. (A non-`$` parameter of type `type` is E0424, `generic.param.type_needs_dollar`.)
 
 ### 5.18 `distinct T` [v0]
 
@@ -635,7 +635,7 @@ Variant     = IDENT [ ":" TypeExpr ] .
 - [decl.order.module] Module-scope declarations are order-independent: any may refer to any other in the module.
 - [decl.order.var] A block-scope variable is visible from the end of its declaration to the end of the block.
 - [decl.order.const] A block-scope constant is visible from the start of its declaration (so a local function constant can recurse).
-- [decl.order.cycle] A cycle in the evaluation of constants or types — a constant whose value depends on itself, a type whose definition needs its own size, alignment or completed layout, a type function used in its own definition — other than through pointer, slice or optional-pointer indirection in type definitions, is an error (E0309 at the name of the cycle's first declaration in (display path, position) order).
+- [decl.order.cycle] A cycle in the evaluation of constants or types — a constant whose value depends on itself, a type whose definition needs its own size, alignment or completed layout, a type function used in its own definition — other than through pointer, slice or optional-pointer indirection in type definitions, is an error (E0309 at the name of the cycle's first declaration in (display path, position) order). [decl.order.cycle_uses] A declaration's evaluation needs another declaration whenever it uses it, by name or through a builtin type query (`size_of(S)`, `align_of(S)`), a composite literal `S.{…}` or a type-function call; a cycle formed by such uses is reported in the same way, so `S :: struct { a: [size_of(S)]u8 }` is E0309 at `S`.
 
 ### 6.4 Shadowing and uniqueness
 
@@ -663,20 +663,22 @@ v0 uses declaration-site rules only; no flow analysis.
 
 #### 7.1.1 Untyped literals
 
-[expr.untyped.def] An **untyped literal expression** is an INT, FLOAT or CHAR literal, `-` applied to one, a parenthesized one, or a binary arithmetic/bitwise operator both of whose operands are untyped literal expressions. Every expression that is not an untyped literal expression has a type.
+[expr.untyped.def] An **untyped literal expression** is an INT, FLOAT or CHAR literal, `-` or `~` applied to one, a parenthesized one, or a binary arithmetic/bitwise operator (including `<<` and `>>`) both of whose operands are untyped literal expressions. Every expression that is not an untyped literal expression has a type. So `a : u8 = ~0` is 255 and `b : i8 = -128` fits: the expected type reaches the literal through `-` and `~` (`~` on a FLOAT or CHAR is E0446 at the `~`, as `-` on a CHAR).
 
 #### 7.1.2 Expected type
 
-[expr.expected.positions] These positions supply an **expected type**: the declared type in `x : T = e` and `X : T : e`; a parameter's type for a call argument (after `$` inference, §12.2); a result type for a `return` expression; a field type in a struct literal; the element type in an array literal; the left side's type in assignment `p = e` and `p op= e`; the operand type for the values of a `case` of a switch; the other operand of a binary operator or comparison when that operand is typed; `int` for the value of `#count` (§23.3). The type argument in `cast(T, e)` is *not* an expected type (the operand is typed on its own).
+[expr.expected.positions] These positions supply an **expected type**: the declared type in `x : T = e` and `X : T : e`; a parameter's type for a call argument (after `$` inference, §12.2); a result type for a `return` expression; a field type in a struct literal; the element type in an array literal; the left side's type in assignment `p = e` and `p op= e`; the operand type for the values of a `case` of a switch; the other operand of a binary operator or comparison when that operand is typed, except for shifts; the expected type of a shift `a << n` / `a >> n`, for an untyped `a` (`x : u8 = 1 << n` shifts a `u8`); `int` for the value of `#count` (§23.3). The type argument in `cast(T, e)` is *not* an expected type (the operand is typed on its own). [expr.expected.shift] The two operands of a shift supply no expected type to each other: with a typed count `n`, an untyped `a` takes the expected type of the shift (or its default type), not `n`'s type; with a typed `a`, an untyped count takes its default type `int` (`a << 300` with `a : u8` is valid and traps at run time, `type.int.shift`). If both are untyped, the shift is part of one untyped literal expression (`expr.untyped.binary`).
 
 #### 7.1.3 Typing rule
 
-- [expr.untyped.default] An untyped literal expression takes the expected type if there is one, otherwise the default: `int` for INT, `f64` for FLOAT, `rune` for CHAR. If the expected type is not one the literal may take by the rules below (e.g. `string` for an INT, `int` for a FLOAT, `?int` for either), the literal takes its default type instead, and the construct reports the mismatch as for any typed value: E0450 in an assignment position (`x : string = 1`), E0445 as an operand of a binary operator (`o + 1` with `o: ?int`).
+- [expr.untyped.class] The **class** of an untyped literal expression is FLOAT if any literal in it is a FLOAT, otherwise INT if any is an INT, otherwise CHAR. Its **default type** is that of its class: `int` for INT, `f64` for FLOAT, `rune` for CHAR (so `x := 'a' + 1` is an `int`, `y := 1 + 2.0` an `f64`). It **may take** a type `T` iff every literal in it may take `T` by the rules below (fit aside: a value that does not fit is E0440 after `T` is taken). [expr.untyped.mixed] An expression of class FLOAT that contains a CHAR literal can take no type and is an error (E0445 at its first token): `1.0 + 'a'`.
+- [expr.untyped.default] An untyped literal expression takes the expected type if there is one and it may take it, otherwise its default type. If the expected type is not one the literal may take by the rules below (e.g. `string` for an INT, `int` for a FLOAT, `?int` for either), the literal takes its default type instead, and the construct reports the mismatch as for any typed value: E0450 in an assignment position (`x : string = 1`), E0445 as an operand of a binary operator (`o + 1` with `o: ?int`).
 - [expr.untyped.int] An INT may take any integer type, float type, `rune`, or `distinct` of these, and must be exactly representable (E0440).
 - [expr.untyped.float] A FLOAT may take a float type (or a `distinct` of one) only (E0450).
 - [expr.untyped.char] A CHAR may take `rune` or any integer type in which its code point fits (so `s[i] == 'a'` compares `u8` with `u8`) (E0440).
 - [expr.untyped.binary] If both operands of a binary operator are untyped, the whole expression is typed as one literal: every literal in it takes the type the whole expression takes, and each operation is then evaluated at compile time in that type with its runtime semantics (so `x : u8 = 200 + 100 - 50` is an error: `200 + 100` overflows `u8`; E0441).
-- [expr.untyped.fit] A literal value that does not fit its type is an error (E0440 at the first token of the literal expression).
+- [expr.untyped.fit] A literal value that does not fit its type is an error (E0440 at the first token of the literal expression: the literal together with the `-` signs and parentheses applied directly to it, so `-(-128)` in `i8` is reported at the first `-`; a `~` is an operation on its operand, evaluated in the type taken, so `~0` in `u8` is 255 and `~256` in `u8` is reported at `256`).
+- [expr.untyped.float_value] A FLOAT literal's value is its exact decimal value rounded once to the float type it takes (`lex.float.round`), not by way of another float type; its value does not fit (E0440) iff that rounding gives an infinity — its magnitude is at least the type's largest finite value plus half an ulp (`x : f32 = 3.4028235e38` fits, `x : f32 = 1e39` does not). Underflow is not an error: the value rounds to a subnormal or to zero. There are no exact (arbitrary-precision) float constants: every operation of an untyped float expression is an IEEE operation in the type taken (`expr.untyped.binary`), so `0.1 + 0.2 == 0.3` is `false` in `f64`.
 - [expr.named_const.typed] Named constants are typed (`N :: 10` has type `int`); write `N : u8 : 10` for another type.
 
 #### 7.1.4 The implicit conversions
@@ -724,6 +726,7 @@ Selection errors are located at the selected IDENT.
 - [expr.call.args] The arguments match the parameters positionally, excluding parameters inferred from types (`x: $T` binds `T` — §12.2), and must be assignable to the parameter types (E0450 at the argument). Too many arguments is an error (E0460 at the first excess argument); too few is an error (E0461 at the callee).
 - [expr.call.results] A call to a function with 0 results is a statement only (E0463 if used as a value). A call with 1 result is an expression of that type. A call with ≥ 2 results may appear only as the entire right side of `:=` or `=` with that many left elements, as the entire operand list of `return` in a function with identical result types, or as a statement (§8.3) (E0462 elsewhere, at the call).
 - [expr.call.unsafe] A call to an `unsafe fn` is permitted only in an unsafe context (§14.9; E0701 at the call).
+- [expr.call.order] In checking order (`diag.report.per_unit`) a call is checked as: the callee; then the call's own conditions that do not depend on the arguments, in this order — the callee is callable (E0459, E0464), a call through a function value in a pure context (E0603), a `#foreign` function at compile time (E0904), an unsafe call outside an unsafe context (E0701); then the arguments from left to right (the first excess argument is E0460 when it is reached, and is not checked itself); then E0461. For a call of a generic function the arguments are checked during inference (§12.2), before E0701.
 - Calls to variadic functions are described in §9.7.
 - [expr.call.type_conv] A call whose callee is a type (not a type function) is an error (E0464): conversions are written `cast(T, x)`.
 - [expr.call.builtin_value] A builtin may only be called; using its name as a value is an error (E0465).
@@ -889,6 +892,7 @@ else: stmts
 - [stmt.switch.any] For `any` operands, each case is `T(name)` or `T`, where `T` is a type expression (written as a call; parenthesize compound types: `case ([]u8)(b):`). The case matches if the dynamic type id is `type_id(T)`; `name` is bound to an immutable **copy** of the referenced value (generation-checked load). A list of types without bindings is allowed (E0520 for other forms). Each type at most once (`int` and `i64` are the same type; E0515).
 - [stmt.switch.exhaustive] A switch on an enum, union or `bool` must cover every member/variant/value or have an `else` clause; a switch on any other type must have an `else` clause (E0516 at `switch`).
 - [stmt.switch.one_else] At most one `else` clause (E0517 at the second).
+- [stmt.switch.error_operand] If the operand has an error (§0.4), the switch is not an error in itself: it counts as exhaustive (so `stmt.term.def` and E0513 depend only on its clause bodies), and E0514, E0515, E0516 and the checks of case values against the operand type are not reported for it.
 - [stmt.switch.no_fallthrough] Exactly one clause runs; there is no fallthrough. An empty clause body does nothing.
 
 ### 8.8 `defer`
@@ -953,7 +957,8 @@ name :: fn(p1: T1, p2: T2) -> (r1: R1, r2: R2)
 - [fn.ensures.error_fn] **Error functions:** if the function's last result is `Error`, `ensures` clauses are evaluated only on returns whose error is `ok`.
 - [fn.contract.audit] `requires audit E` / `ensures audit E` are evaluated only when audits are enabled (§20). Disabled clauses are not evaluated and never assumed.
 - [fn.requires.ct_params] **Compile-time clauses:** a `requires` clause that mentions only `$` parameters and comptime-known values is evaluated at instantiation; a violation is a compile error at the call (E0607 at the first token of the call, §12.4).
-- [fn.requires.const_args] **Constant-argument clauses:** at a direct call (not through a function value), a `requires` clause all of whose referenced parameters receive comptime-known arguments is evaluated at compile time; a violation is a compile error at the call site, even if the call is never executed (E0608 at the first token of the call). For this rule `len(xs)` of a variadic parameter receiving a listed (not spread) argument list is comptime-known; the arguments themselves are not. [fn.requires.const_limit] An evaluation exceeding `limit.ct.clause`, or one that traps, leaves the clause to the runtime check (deterministically). This is how `fmt.print` checks its format string (§18.4).
+- [fn.requires.ct_audit] `requires audit` clauses are never evaluated at compile time — neither as compile-time clauses (`fn.requires.ct_params`) nor as constant-argument clauses (`fn.requires.const_args`), whether or not audits are enabled; they are only checked at run time when audits are enabled (`fn.contract.audit`).
+- [fn.requires.const_args] **Constant-argument clauses:** at a direct call (not through a function value), a `requires` clause all of whose referenced parameters receive comptime-known arguments is evaluated at compile time; a violation is a compile error at the call site, even if the call is never executed (E0608 at the first token of the call). For this rule `len(xs)` of a variadic parameter receiving a listed (not spread) argument list is comptime-known; the arguments themselves are not. [fn.requires.const_limit] An evaluation exceeding `limit.ct.clause`, or one that traps, leaves the clause to the runtime check (deterministically). This is how `fmt.print` checks its format string (§18.4). [fn.requires.const_calls] The evaluation is compile-time execution (§13): a clause that calls functions (necessarily pure ones, `fn.contract.pure`) is evaluated by executing them, and a violation is E0608 like any other; only `fn.requires.const_limit` leaves a clause to the run-time check.
 - [fn.contract.pure] **Purity:** a contract expression (and the condition and message arguments of `assert`/`audit`, and the value of `#count`) is *pure*: it may call only **pure functions** (§9.8; E0602 at the call) and builtins (`panic` excluded, E0604), and may not call through a function value (E0603). (Assignment is a statement, so an expression cannot assign.) Since every capability operation is a call through a function value, contracts can perform neither allocation nor I/O; and since pure functions write only their own locals, a contract cannot change state the program observes.
 - [fn.contract.indirect] Calls through function values check the callee's contracts too.
 - [fn.requires.main] For `main` and test functions (called by the runtime) the `requires` report has no "called from" line (§17.2).
@@ -1053,7 +1058,7 @@ lex :: import "front/lexer"
 
 - [mod.import.decl] An import is an ordinary module-scope constant declaration whose value is a module. It is visible in every file of the importing module (module scope, §6.1).
 - [mod.import.where] `import` must be the entire initialiser of a module-scope constant without a type annotation: a block-scope import is an error (E0316 at `import`), as is `import` anywhere else in an expression (E0317 at `import`), or an import with a type annotation (E0321 at the type).
-- [mod.import.path] **Path syntax:** one or more segments separated by `/`, each segment matching `[a-z0-9_]+` (E0318 at the STRING).
+- [mod.import.path] **Path syntax:** one or more segments separated by `/`, each segment matching `[a-z0-9_]+` (E0318 at the STRING). [mod.import.main] The path `main` is reserved: it is the canonical path of the root module (`mod.path.canonical`), which cannot be imported, so `import "main"` is an error (E0318 at the STRING) even if the project directory has a subdirectory `main` (paths below it, `main/x`, are ordinary).
 - [mod.import.resolve] **Resolution:** if the first segment names a package (`std`, or a configured root), the rest of the path is relative to that package's directory; otherwise the whole path is relative to the project directory. A path that does not name a directory containing at least one `.w` file is an error (E0319 at the STRING). [mod.import.self] A module may not import itself (E0320 at the STRING).
 - [mod.path.canonical] **Canonical module path:** `std/…` for the standard library; the project-relative path for project modules; `main` for the root module.
 - [mod.import.cycles] Import cycles are permitted (declarations are order-independent across the whole program).
@@ -2697,7 +2702,7 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0315 | non-empty literal of a struct with internal fields outside its module | the literal | `mod.vis.field_literal`, `expr.lit.struct_internal` |
 | E0316 | import at block scope | `import` | `mod.import.where` |
 | E0317 | `import` not the entire initialiser of a module constant | `import` | `mod.import.where` |
-| E0318 | invalid import path | the STRING | `mod.import.path` |
+| E0318 | invalid import path | the STRING | `mod.import.path`, `mod.import.main` |
 | E0319 | import path names no module | the STRING | `mod.import.resolve` |
 | E0320 | module imports itself | the STRING | `mod.import.self` |
 | E0321 | import with a type annotation | the type | `mod.import.where` |
@@ -2732,12 +2737,12 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0422 | `$` parameter in a function type | the `$` | `type.fn.no_dollar` |
 | E0423 | function type with a `type` result; `type` result other than the single result of a type function | the result type | `type.fn.no_type_result` |
 | E0424 | parameter of type `type` that is not `$` | the parameter name | `generic.param.type_needs_dollar` |
-| E0440 | literal value does not fit its type | the literal expression | `expr.untyped.int`, `expr.untyped.char`, `expr.untyped.fit` |
+| E0440 | literal value does not fit its type | the literal expression | `expr.untyped.int`, `expr.untyped.char`, `expr.untyped.fit`, `expr.untyped.float_value` |
 | E0441 | comptime-known expression traps: overflow, division, shift | the runtime trap location (§17.3) | `ct.known.fold`, `expr.untyped.binary` |
 | E0442 | comptime-known expression traps: bounds, string boundary | the runtime trap location | `ct.known.fold`, `type.array.index_ct` |
 | E0443 | comptime-known expression traps: cast | the runtime trap location | `ct.known.fold` |
 | E0444 | comptime-known expression traps otherwise (e.g. `unwrap(none)`) | the runtime trap location | `ct.known.fold` |
-| E0445 | operands of different types | the binary expression | `expr.op.mismatch`, `type.int.same` |
+| E0445 | operands of different types | the binary expression; for `expr.untyped.mixed`, the untyped literal expression | `expr.op.mismatch`, `type.int.same`, `expr.untyped.mixed` |
 | E0446 | operator not defined on the operand type | the operator expression (prefix: the operator) | `expr.op.undefined` |
 | E0450 | value not assignable to the required type | the value | `expr.assignable` |
 | E0451 | `.{`, `.m` or `none` without a usable expected type | the `.{` / `.` / `none` | `expr.lit.untyped`, `expr.implicit.expected` |
@@ -2765,7 +2770,7 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0477 | assignment to something that is not a place | the target | `expr.place.assign`, `fn.param.immutable` |
 | E0478 | `&` of something that is not an addressable place | the operand | `expr.addr.forbidden`, `expr.lit.value`, `mem.variant.no_ref` |
 | E0481 | invalid spread | the `..` | `fn.variadic.spread_rules` |
-| E0485 | a `type` value or `type`-typed entity used at run time | a variable's name; the type expression of a field, element or result; otherwise the expression | `type.type.no_runtime`, `ct.materialise.refs`, `fn.variadic.any` |
+| E0485 | a `type` value or `type`-typed entity used at run time | the written type of a variable, field, element or result; the initialiser of a variable whose type is inferred; otherwise the expression | `type.type.no_runtime`, `ct.materialise.refs`, `fn.variadic.any` |
 | E0486 | expression must be comptime-known but is not | the expression | `type.array.len`, `type.enum.values`, `generic.arg.comptime`, `stmt.switch.values`, `type.expr.position` |
 | E0490 | type nesting limit exceeded | the innermost type expression | `limit.nest.type` |
 

@@ -765,7 +765,8 @@ U32 check_generic_call(U32 n, U32 s, U32 want)
         cl = XL(ND(gnode).c);
         for (k = 0; k < LLEN(cl); k++) {
             U32 c = LAT(cl, k), e = ND(c).a, v, t;
-            if (ND(c).flags & CONTRACT_ENSURES)
+            /* fn.requires.ct_audit: audit clauses only at run time */
+            if (ND(c).flags & (CONTRACT_ENSURES | CONTRACT_AUDIT))
                 continue;
             if (mentions_runtime(e, params))
                 continue;

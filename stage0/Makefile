@@ -40,7 +40,7 @@ SRCS = src/base.c src/arena.c src/intern.c src/u64.c src/token.c src/file.c \
        src/value.c src/load.c src/check.c src/check_type.c src/check_expr.c \
        src/check_call.c src/check_stmt.c src/check_decl.c src/check_ct.c \
        src/check_generic.c src/purity.c \
-       src/fltfmt.c src/instr.c src/dump.c src/ir.c src/lower.c src/interp.c src/host.c src/cgen.c \
+       src/fltfmt.c src/fltparse.c src/instr.c src/dump.c src/ir.c src/lower.c src/interp.c src/host.c src/cgen.c \
        src/main.c $(BUILD)/rt_text.c
 LIBS = -lm
 HDRS = $(wildcard src/*.h)
@@ -76,6 +76,9 @@ $(BUILD)/fltfmt_test: tests/fltfmt_test.c src/fltfmt.c src/fltfmt.h | $(BUILD)
 $(BUILD)/fltfmt_test_san: tests/fltfmt_test.c src/fltfmt.c src/fltfmt.h | $(BUILD)
 	$(CC) $(STRICT) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -o $@ tests/fltfmt_test.c src/fltfmt.c -lm
 
+$(BUILD)/fltparse_test: tests/fltparse_test.c src/fltparse.c src/fltparse.h src/fltfmt.c src/fltfmt.h | $(BUILD)
+	$(CC) $(STRICT) -O2 -o $@ tests/fltparse_test.c src/fltparse.c src/fltfmt.c -lm
+
 $(BUILD)/trace_check: tests/trace_check.c | $(BUILD)
 	$(CC) $(STRICT) -O2 -o $@ tests/trace_check.c
 
@@ -101,9 +104,10 @@ endef
 debug: $(BUILD)/w-debug
 asan: $(BUILD)/w-asan
 
-test: $(BUILD)/w $(BUILD)/u64_test $(BUILD)/fltfmt_test $(BUILD)/runner $(BUILD)/trace_check
+test: $(BUILD)/w $(BUILD)/u64_test $(BUILD)/fltfmt_test $(BUILD)/fltparse_test $(BUILD)/runner $(BUILD)/trace_check
 	$(BUILD)/u64_test
 	$(BUILD)/fltfmt_test
+	$(BUILD)/fltparse_test
 	mkdir -p $(BUILD)/tests
 	$(BUILD)/runner $(BUILD)/w $(BUILD)/tests $(TESTS)
 	$(RUNTESTS) $(BUILD)/w

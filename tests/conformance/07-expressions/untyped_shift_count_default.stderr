@@ -1,0 +1,2 @@
+trap: shift: shift count 300 is out of range for u8
+  at untyped_shift_count_default.w:7:10 in main.main
