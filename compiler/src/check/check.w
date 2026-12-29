@@ -34,6 +34,7 @@
 // non-conforming code X0800 (generics) or X0900 (compile-time execution),
 // unless the driver passes `partial` (w1 check --partial).
 str    :: import "std/str"
+core   :: import "std/core"
 vec    :: import "vec"
 intern :: import "intern"
 lex    :: import "lex"
@@ -64,6 +65,14 @@ pub Options :: struct {
     pub lib:     bool       // no main required (w check --lib, w test)
     pub partial: bool       // no X0800/X0900 diagnostics
     pub audits:  bool       // audits enabled (for constant-argument requires audit clauses)
+    pub clock:   ?*core.Clock   // for the phase times of --stats
+}
+
+// Phase times in nanoseconds (with Options.clock).
+pub Times :: struct {
+    pub decls:  i64
+    pub bodies: i64
+    pub rest:   i64
 }
 
 // ---- symbols --------------------------------------------------------------
@@ -245,6 +254,11 @@ pub Checker :: struct {
     unit:   int
     t:      *ast.Ast
     lx:     *lex.Lexed
+    nodes:  []ast.Node          // c.t.nodes, c.lx.toks and the annotations of the current file
+    toks:   []lex.Token
+    a_ty:   []u32
+    a_sym:  []u32
+    a_val:  []u32
     fc:     FnCtx
     locals: vec.Vec(Local)
     blocks: vec.Vec(int)        // start of each open block in `locals`
@@ -259,6 +273,7 @@ pub Checker :: struct {
     core_system: u32            // type ids of std/core's System and Allocator (0 until resolved)
     fit_override: u32           // enum member values: report E0416 at this token instead of E0440
     ct_ctx: int                 // > 0 while checking an expression evaluated at compile time
+    pub times: Times
     pub n_units: int
     pub n_bodies: int
 }
@@ -309,8 +324,10 @@ run :: fn(c: *Checker) {
     // the universe aliases System and Allocator (core.system.def)
     alias_core(c)
     test_headers(c)
+    t0 := now(c)
     // module-scope declarations, in module and file order
     for fi in 0..p.files.n { resolve_file(c, fi) }
+    t1 := now(c)
     // function and test bodies
     k := 0
     while k < c.jobs.n {
@@ -318,10 +335,17 @@ run :: fn(c: *Checker) {
         k += 1
     }
     for i in 0..c.tests.n { check_test_body(c, c.test_files.items[i], c.tests.items[i]) }
+    t2 := now(c)
     purity(c)
     const_calls(c)
     check_main(c)
     flush_unimplemented(c)
+    c.times = Times.{ decls = t1 - t0, bodies = t2 - t1, rest = now(c) - t2 }
+}
+
+now :: fn(c: *Checker) -> i64 {
+    if k := c.opt.clock { return k.monotonic(k.data) }
+    return 0
 }
 
 pub release :: fn(c: *Checker) {
@@ -365,6 +389,13 @@ set_file :: fn(c: *Checker, f: int) {
     c.t = &fl.parsed.tree
     c.lx = &fl.lexed
     c.module = fl.module
+    // the hot arrays of the file, cached (one indirection less per access)
+    c.nodes = vec.view(&fl.parsed.tree.nodes)
+    c.toks = vec.view(&fl.lexed.toks)
+    an := c.ann.items[f]
+    c.a_ty = an.ty
+    c.a_sym = an.sym
+    c.a_val = an.val
 }
 
 new_unit :: fn(c: *Checker, f: int) -> int {
@@ -374,11 +405,11 @@ new_unit :: fn(c: *Checker, f: int) -> int {
     return c.units.n - 1
 }
 
-node :: fn(c: *Checker, n: u32) -> ast.Node { return c.t.nodes.items[n] }
+node :: fn(c: *Checker, n: u32) -> ast.Node { return c.nodes[n] }
 
-tok_pos :: fn(c: *Checker, t: u32) -> int { return cast(int, c.lx.toks.items[t].pos) }
+tok_pos :: fn(c: *Checker, t: u32) -> int { return cast(int, c.toks[t].pos) }
 
-tok_name :: fn(c: *Checker, t: u32) -> u32 { return c.lx.toks.items[t].aux }
+tok_name :: fn(c: *Checker, t: u32) -> u32 { return c.toks[t].aux }
 
 first_tok :: fn(c: *Checker, n: u32) -> u32 { return ast.first_token(c.t, n) }
 
@@ -1116,9 +1147,8 @@ queue_body :: fn(c: *Checker, fi: int) {
 }
 
 set_annot :: fn(c: *Checker, n: u32, t: u32, v: u32) {
-    an := &c.ann.items[c.file]
-    an.ty[n] = t
-    an.val[n] = v
+    c.a_ty[n] = t
+    c.a_val[n] = v
 }
 
 // ---- name lookup ------------------------------------------------------------------

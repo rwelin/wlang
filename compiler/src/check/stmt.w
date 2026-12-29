@@ -30,7 +30,7 @@ fn_body :: fn(c: *Checker, fi: int) {
         if known_sig { t = types.param(&c.tt, f.ty, i) }
         s := new_sym(c, Sym.{ kind = .param, state = 2, name = tok_name(c, pn.tok), file = c.file, node = prm,
             tok = pn.tok, ty = t, module = c.module, flags = S_LOCAL })
-        c.ann.items[c.file].sym[prm] = s
+        c.a_sym[prm] = s
         if in_this_block(c, tok_name(c, pn.tok)) != 0 { continue }
         _ = declare_local(c, s)
     }
@@ -166,7 +166,7 @@ stmt :: fn(c: *Checker, s: u32) -> bool {
 local_const :: fn(c: *Checker, s: u32, nd: ast.Node) {
     sy := new_sym(c, Sym.{ kind = .const_, state = 1, name = tok_name(c, nd.tok), file = c.file, node = s,
         tok = nd.tok, module = c.module, unit = c.unit, flags = S_LOCAL })
-    c.ann.items[c.file].sym[s] = sy
+    c.a_sym[s] = sy
     if !declare_local(c, sy) {
         set_err(c, sy)
         c.syms.items[sy].state = 2
@@ -202,7 +202,7 @@ var_decl :: fn(c: *Checker, s: u32, nd: ast.Node) {
         }
     }
     v := new_var(c, s, nd.tok, t)
-    c.ann.items[c.file].sym[s] = v
+    c.a_sym[s] = v
     _ = declare_local(c, v)
 }
 
@@ -328,7 +328,7 @@ define :: fn(c: *Checker, s: u32, nd: ast.Node) {
             t = T_ERR
         }
         v := new_var(c, ast.list_at(c.t, nd.a, i), ln.tok, t)
-        c.ann.items[c.file].sym[ast.list_at(c.t, nd.a, i)] = v
+        c.a_sym[ast.list_at(c.t, nd.a, i)] = v
         vec.push(&c.locals, c.a, Local.{ name = name, sym = v })
     }
     c.scratch.n = start
@@ -342,7 +342,7 @@ target :: fn(c: *Checker, n: u32) -> Opnd {
         if tok_name(c, nd.tok) == c.n_blank { return Opnd.{ mode = .value, ty = 0, flags = O_BLANK } }
         s := lookup(c, nd.tok)
         if s == 0 { return err_opnd() }
-        c.ann.items[c.file].sym[n] = s
+        c.a_sym[n] = s
         o = sym_opnd(c, s, nd.tok, false)
     } else {
         o = expr(c, n, 0)
@@ -415,7 +415,7 @@ expr_stmt :: fn(c: *Checker, nd: ast.Node) -> bool {
     o := expr1(c, e, 0)
     en := node(c, e)
     if en.kind == .call {
-        cs := c.ann.items[c.file].sym[en.a]
+        cs := c.a_sym[en.a]
         if cs != 0 && c.syms.items[cs].kind == .builtin && c.syms.items[cs].aux == cast(u32, B.panic) { return true }
     }
     switch o.mode {
@@ -459,7 +459,7 @@ condition :: fn(c: *Checker, n: u32) {
         s := new_sym(c, Sym.{ kind = .binding, state = 2, name = tok_name(c, nd.tok), file = c.file, node = n,
             tok = nd.tok, ty = t, module = c.module, flags = S_LOCAL })
         if t == T_ERR { c.syms.items[s].flags |= S_ERR }
-        c.ann.items[c.file].sym[n] = s
+        c.a_sym[n] = s
         _ = declare_local(c, s)
         return
     }
@@ -702,7 +702,7 @@ return_stmt :: fn(c: *Checker, nd: ast.Node) {
     if has_blank {
         last := ast.list_at(c.t, nd.a, nv - 1)
         ln := node(c, last)
-        if ln.kind == .ident && c.ann.items[c.file].sym[last] != 0 && c.syms.items[c.ann.items[c.file].sym[last]].kind == .ok_ {
+        if ln.kind == .ident && c.a_sym[last] != 0 && c.syms.items[c.a_sym[last]].kind == .ok_ {
             err(c, 614, ln.tok, "a return with '_' cannot return the literal 'ok'")
         }
     }

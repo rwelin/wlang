@@ -185,10 +185,14 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
     if do_check && diag.count(&ds) == 0 && !syntactic_laters(&prog, &ds, a, &ma) {
         tc := time.monotonic_ns(sys.clock)
         c := check.check(&prog, &names, &ds, check.Options.{ lib = o.lib, partial = o.partial,
-            audits = o.audit_mode == 1 || o.audit_mode == 0 && !o.release }, a, &ma)
+            audits = o.audit_mode == 1 || o.audit_mode == 0 && !o.release, clock = sys.clock }, a, &ma)
         t_check = time.monotonic_ns(sys.clock) - tc
         n_units = c.n_units
         n_bodies = c.n_bodies
+        if o.stats {
+            _ = fmt.print(sys.stdout, "check: declarations % ms, bodies % ms, purity/contracts/main % ms\n",
+                c.times.decls / 1000000, c.times.bodies / 1000000, c.times.rest / 1000000)
+        }
         check.release(&c)
     }
     if o.stats { write_stats(sys, &prog, &names, t1 - t0, t_check, n_units, n_bodies) }

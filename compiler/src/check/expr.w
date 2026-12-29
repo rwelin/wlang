@@ -100,10 +100,9 @@ generic_name_tok :: fn(c: *Checker, n: u32) -> u32 {
 // expr with annotation of the node.
 expr1 :: fn(c: *Checker, n: u32, expected: u32) -> Opnd {
     o := expr2(c, n, expected)
-    an := &c.ann.items[c.file]
-    an.ty[n] = o.ty
-    an.val[n] = o.val
-    if o.sym != 0 { an.sym[n] = o.sym }
+    c.a_ty[n] = o.ty
+    c.a_val[n] = o.val
+    if o.sym != 0 { c.a_sym[n] = o.sym }
     return o
 }
 
@@ -204,7 +203,7 @@ ident :: fn(c: *Checker, n: u32, nd: ast.Node) -> Opnd {
     }
     s := lookup(c, nd.tok)
     if s == 0 { return err_opnd() }
-    c.ann.items[c.file].sym[n] = s
+    c.a_sym[n] = s
     return sym_opnd(c, s, nd.tok, true)
 }
 
@@ -350,10 +349,10 @@ leaf_value :: fn(c: *Checker, n: u32) -> (bool, u64, f64, bool) {
         v := lex.int_value(c.lx, nd.tok)
         return false, v, cast(f64, v), false
     case .char_lit:
-        v := cast(u64, c.lx.toks.items[nd.tok].aux)
+        v := cast(u64, c.toks[nd.tok].aux)
         return false, v, cast(f64, v), false
     case .float_lit:
-        sp := c.lx.floats.items[cast(int, c.lx.toks.items[nd.tok].aux)]
+        sp := c.lx.floats.items[cast(int, c.toks[nd.tok].aux)]
         src := c.prog.files.items[c.file].src.bytes
         f := parse_float(src[cast(int, sp.start)..cast(int, sp.start + sp.len)])
         return false, 0, f, true
@@ -609,8 +608,8 @@ needs_ct :: fn(c: *Checker, n: u32) -> bool {
     nd := node(c, n)
     switch nd.kind {
     case .call:
-        if c.ann.items[c.file].ty[n] == T_UNKNOWN { return true }
-        cal := c.ann.items[c.file].sym[nd.a]
+        if c.a_ty[n] == T_UNKNOWN { return true }
+        cal := c.a_sym[nd.a]
         if cal == 0 || c.syms.items[cal].kind != .builtin { return true }
         for x in ast.list_items(c.t, nd.b) {
             if needs_ct(c, x) { return true }
@@ -627,7 +626,7 @@ needs_ct :: fn(c: *Checker, n: u32) -> bool {
         return false
     case .field_init: return needs_ct(c, nd.a)
     case .ident:
-        return c.ann.items[c.file].val[n] == V_DEFER
+        return c.a_val[n] == V_DEFER
     else:
         return false
     }
@@ -1043,7 +1042,7 @@ select :: fn(c: *Checker, n: u32, nd: ast.Node) -> Opnd {
             err(c, 313, nd.tok, msg_name(c, "", name, " is not pub in its module"))
             return err_opnd()
         }
-        c.ann.items[c.file].sym[n] = s
+        c.a_sym[n] = s
         return sym_opnd(c, s, nd.tok, true)
     case .type_:
         t := b.x

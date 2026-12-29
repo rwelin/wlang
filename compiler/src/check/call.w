@@ -91,8 +91,8 @@ is_variant_name :: fn(c: *Checker, n: u32) -> bool {
     nd := node(c, n)
     if nd.kind == .implicit_sel { return true }
     if nd.kind != .select { return false }
-    return c.ann.items[c.file].ty[nd.a] == T_TYPE || node(c, nd.a).kind == .ident && c.ann.items[c.file].val[nd.a] != 0 &&
-        c.vals.items[c.ann.items[c.file].val[nd.a]].kind == .type_
+    return c.a_ty[nd.a] == T_TYPE || node(c, nd.a).kind == .ident && c.a_val[nd.a] != 0 &&
+        c.vals.items[c.a_val[nd.a]].kind == .type_
 }
 
 // The current function is locally impure.
@@ -1173,7 +1173,7 @@ const_call_record :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int) {
                 nvar = na - (np - 1)
             }
         } else if i < na {
-            v = c.ann.items[c.file].val[ast.list_at(c.t, nd.b, i)]
+            v = c.a_val[ast.list_at(c.t, nd.b, i)]
             if !known(v) { v = 0 }
         }
         vec.push(&c.cargs, c.a, v)

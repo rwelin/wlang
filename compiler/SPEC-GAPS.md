@@ -174,14 +174,83 @@ All five are correct behaviour; none is a stage0 bug. Rule IDs and tests:
 
 ## Pending w1 changes
 
-The three suite files w1 currently gets wrong because of these decisions
-(G2 twice, G7) are listed in `compiler/known-failures-parse.txt`, which
-`tests/parse_all.sh` now honours (a listed file that starts passing is an
-error, so remove the entry when w1 is fixed). The new lexical/syntax tests
-(`02-lexical/num_order_*`, `lit_order_*`, `03-syntax/contracts_without_body_unsafe`,
-`exprlist_trailing_comma`, `error_at_auto_semicolon`, `enum_member_keyword`,
-`type_ctx_enum_value`, `21-v0/later_features`, `later_after_syntax`,
-`20-driver/usage_*`, `00-conformance/nest_syntax_depth`) are not yet in
-`conformance-scope.txt`; add them (`tests/gen_scope.sh`) when aligning w1.
-Note that `21-v0/later_features` changed: it now expects no E0002 although it
-has no `main` and no `--lib`.
+Done in milestone 6b step 0 (commit 5935586): w1 follows G2, G7, G9 and
+G11, `known-failures-parse.txt` is empty, and the new lexical/syntax tests
+are in `conformance-scope.txt`.
+
+## Milestone 6b (checker core)
+
+Statuses as above; **open** unless a test is named.
+
+### G15 — default type of mixed untyped constant expressions (open)
+§6 (untyped constants) gives each literal class a default type, but not the
+class of a binary expression mixing classes, e.g. `x := 'a' + 1` or
+`x := 1 + 2.0`. **Assumption:** the larger class wins, char < int < float,
+and the result defaults like a literal of that class. The left operand of a
+shift has the class of its own literal; it gets the expected type by the
+general rule, not the shift count's type.
+
+### G16 — exactness of untyped float constants (open)
+§6 says untyped float constants are "exact" but does not say how exact
+(rational? at least f64?). **Assumption:** w1 folds float constants in f64
+and parses literals with an approximate decimal-to-binary conversion (may be
+off by one ulp from the correctly rounded value). E0440 for a float that
+does not fit f32 compares against the f32 range only. To settle: say float
+constants are evaluated in f64, correctly rounded, and add a test.
+
+### G17 — expected type through unary `-` and `~` (open)
+§6.3 passes the expected type into binary operators with untyped operands but
+does not mention unary operators. **Assumption:** `-x` and `~x` pass their
+expected type to `x`, so `a : u8 = ~0` is 255 and `a : i8 = -128` fits.
+
+### G18 — location of E0485 for a type used as a value (conflict)
+`type.type.no_runtime` places E0485 for a variable "at its name", but
+`05-types/expr_type_at_runtime` expects `t := int` at the value (5:10, not
+5:5). Relatedly `07-expressions/decl_type_as_value` expects `return int` to
+be E0450 (a type where a value of type `int` is expected), not E0485. w1
+follows the tests: E0485 at the value of an inferred declaration.
+
+### G19 — `requires audit` clauses and constant-argument checking (test)
+E0608 (§10, a requires clause that is false for constant arguments is a
+compile error) does not say whether audit clauses take part.
+`09-functions/contract_audit_on` expects no E0608 from an audit clause even
+with audits on. **Assumption:** audit clauses are never evaluated at compile
+time.
+
+### G20 — constant-argument requires clauses that call functions (open)
+E0608 needs the clause evaluated at compile time; when it calls a (pure)
+function that needs compile-time execution, the spec does not say whether
+the compiler must run it. **Assumption (6b):** such clauses are left to the
+runtime check without a diagnostic; 6c may evaluate them with the
+interpreter. To settle: say which clauses must be decided at compile time.
+
+### G21 — exhaustiveness of a `switch` whose operand has an error type (open)
+After an error in the operand, §0.4 suppresses cascades but E0513 (missing
+return) could still follow from a non-exhaustive switch. **Assumption:** a
+switch over an erroneous or unknown operand counts as exhaustive.
+
+### G22 — a project module named `main` (open)
+§11 calls the root module of a program "main" in diagnostics and
+`type_name`, but a project may also have a directory `main/`.
+**Assumption:** the root module's path is `main`; an imported project module
+`main` gets the same display path. To settle: forbid the module name `main`,
+or name the root differently.
+
+### G23 — E0309 position for a type whose layout is needed while it is defined (open)
+For `S :: struct { a: [size_of(S)]u8 }` the cycle goes through a builtin
+call, not a declaration reference. **Assumption:** E0309 at the first
+declaration of the cycle in (display path, position) order, like a
+declaration cycle; here at `S`.
+
+### G24 — order of E0904 against argument errors (test)
+`13-comptime/fn_foreign_at_compile_time` expects E0904 at a call of a
+foreign function in a constant initialiser. When an argument has its own
+error, the spec does not say which comes first. **Assumption:** E0904 is
+checked before the arguments (it is the call's own error).
+
+### G25 — temporary diagnostics for unimplemented features (w1 only)
+Not a spec gap. w1 6b reports X0800 (needs generic instantiation) and X0900
+(needs compile-time execution) at the first such construct of a unit that
+has no real error. They are never reported in std, and `--partial` turns
+them off. They cover the parts the checker cannot yet decide; they go away
+in 6c.
