@@ -18,7 +18,7 @@ m=$dir/measure
 out=$dir/bench_c
 mkdir -p "$out"
 printf '%-10s %18s %18s %18s %9s\n' program "interp s / KiB" "C -O2 s / KiB" "C emul64 s / KiB" speedup
-for p in fib sieve strings maps; do
+for p in fib sieve strings maps tables; do
     "$w" build --target=c -o "$out/$p.c" "$here/c/$p.w"
     $CC -std=c89 -O2 -o "$out/$p" "$out/$p.c" -lm
     $CC -std=c89 -O2 -DW_EMULATE_I64 -o "$out/$p-emul" "$out/$p.c" -lm

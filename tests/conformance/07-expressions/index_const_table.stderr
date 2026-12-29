@@ -1,0 +1,2 @@
+trap: bounds: index 8 out of range for length 8
+  at index_const_table.w:19:22 in main.main

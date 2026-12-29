@@ -239,6 +239,8 @@ static struct {
     U32 *work, nwork, capwork;
     char **fname;       /* C names */
     U8 *fneedcs;        /* uses w_cs (requires / frame) */
+    U8 *mayfree;        /* per IR function: a call may change a generation */
+    U32 nmayfree;       /* entries of mayfree */
     U32 capf;
     NameSet names;
     /* types */
@@ -815,6 +817,17 @@ typedef struct FnCtx {
     IrFunc *fn;
     Buf *o;
     U8 *rd, *wr;        /* per register: read / written */
+    U32 *nrd, *nwr;     /* per register: number of reads / writes */
+    U32 *nxs;           /* per register: reads as the source of EXTRACT(I) */
+    U32 *blob;          /* per register: 1 + the blob of its IR_BLOB write */
+    U8 *direct;         /* per register: constant blob read in place (its
+                         * only write is an IR_BLOB; every read is an
+                         * EXTRACT/EXTRACTI, which reads w_bN directly) */
+    /* redundant generation checks (spec opt.check.dominated) */
+    U32 *gkey;          /* per register: 1 + key of its header, or 0 */
+    U32 ngkeys, gw;     /* number of keys, bitset words per set */
+    U32 *gin;           /* per block: keys checked on every path to it */
+    U32 *gcur;          /* the current set while emitting */
     U8 *label;          /* per block: needs a label */
     U32 cur, next;      /* current block, the block emitted next */
     int user;           /* test build and user (non-std) code */
@@ -1948,6 +1961,11 @@ static void emit_extract(IrIns *in)
     Buf p;
     if (is_zero_size(dt))
         return;
+    if (F->direct[a]) {
+        line("memcpy(&%s, w_b%lu + %lu, %lu);", R(d), (unsigned long)(F->blob[a] - 1), (unsigned long)in->b,
+             (unsigned long)ir_size(dt));
+        return;
+    }
     p.p = 0;
     p.n = p.cap = 0;
     buf_puts(&p, R(a));
@@ -2025,7 +2043,10 @@ static void emit_elem(IrIns *in)
     if (!es)
         return;
     cnt = size_expr(in->b);
-    if (in->op == IR_EXTRACTI) {
+    if (in->op == IR_EXTRACTI && F->direct[a]) {
+        line("memcpy(&%s, w_b%lu + %s * %lu, %lu);", R(d), (unsigned long)(F->blob[a] - 1), cnt,
+             (unsigned long)es, (unsigned long)es);
+    } else if (in->op == IR_EXTRACTI) {
         at = RT(a);
         if (!is_blob(at) && TKIND(type_base(at)) == TY_ARRAY && strcmp(ct(RT(d)), ct(et)) == 0)
             line("%s = %s.a[%s];", R(d), R(a), cnt);
@@ -2620,7 +2641,17 @@ static void emit_ret(IrIns *in)
     }
 }
 
+static void emit_ins_1(IrIns *in);
+static int gen_kill(const IrIns *in);
+
 static void emit_ins(IrIns *in)
+{
+    emit_ins_1(in);
+    if (F->gw && gen_kill(in))
+        memset(F->gcur, 0, F->gw * sizeof(U32));
+}
+
+static void emit_ins_1(IrIns *in)
 {
     switch (in->op) {
     case IR_NOP:
@@ -2629,7 +2660,8 @@ static void emit_ins(IrIns *in)
         emit_const(in);
         break;
     case IR_BLOB:
-        emit_konst_blob(in->dst, in->a);
+        if (!F->direct[in->dst])
+            emit_konst_blob(in->dst, in->a);
         break;
     case IR_STR:
         line("W_STR(%s, %lu, %lu);", R(in->dst), (unsigned long)in->a, (unsigned long)in->b);
@@ -2668,9 +2700,17 @@ static void emit_ins(IrIns *in)
     case IR_EXTRACTI: case IR_INSERTI:
         emit_elem(in);
         break;
-    case IR_CHKGEN:
+    case IR_CHKGEN: {
+        U32 k = F->gw && in->a ? F->gkey[in->a] : 0;
+        if (k) {
+            U32 bit = (U32)1 << ((k - 1) % 32);
+            if (F->gcur[(k - 1) / 32] & bit)
+                break;      /* passed on every path, nothing in between (opt.check.dominated) */
+            F->gcur[(k - 1) / 32] |= bit;
+        }
         line("W_CHKGEN(%s, %lu);", R(in->a), (unsigned long)site(in->site));
         break;
+    }
     case IR_LOAD: {
         U32 dt = RT(in->dst);
         if (!is_zero_size(dt))
@@ -2875,16 +2915,20 @@ static void emit_ins(IrIns *in)
 static void uses(IrIns *in)
 {
     U32 l, i, n;
-#define RD(x) do { if (x) F->rd[x] = 1; } while (0)
-#define WR(x) do { if (x) F->wr[x] = 1; } while (0)
+#define RD(x) do { if (x) { F->rd[x] = 1; F->nrd[x]++; } } while (0)
+#define WR(x) do { if (x) { F->wr[x] = 1; F->nwr[x]++; } } while (0)
     switch (in->op) {
     case IR_CONST: case IR_BLOB: case IR_STR: case IR_ZERO: case IR_FUNC: case IR_FRAMEREF:
         WR(in->dst);
+        if (in->op == IR_BLOB && in->dst)
+            F->blob[in->dst] = in->a + 1;
         break;
     case IR_MOV: case IR_NEG: case IR_NOT: case IR_LNOT: case IR_ABS: case IR_CAST: case IR_TRUNC:
     case IR_BITCAST: case IR_EXTRACT: case IR_LOAD: case IR_REFOFF: case IR_MKANY:
         WR(in->dst);
         RD(in->a);
+        if (in->op == IR_EXTRACT && in->a)
+            F->nxs[in->a]++;
         break;
     case IR_ADD: case IR_SUB: case IR_MUL: case IR_DIV: case IR_REM: case IR_ADDW: case IR_SUBW:
     case IR_MULW: case IR_AND: case IR_OR: case IR_XOR: case IR_SHL: case IR_SHR: case IR_MIN: case IR_MAX:
@@ -2892,6 +2936,8 @@ static void uses(IrIns *in)
         WR(in->dst);
         RD(in->a);
         RD(in->b);
+        if (in->op == IR_EXTRACTI && in->a)
+            F->nxs[in->a]++;
         break;
     case IR_ADDC: case IR_SUBC: case IR_MULC:
         WR(in->dst);
@@ -2965,6 +3011,232 @@ static int is_user_fn(U32 f)
     return opt->test && fu && !prog.mods[prog.funcs[fu].module].is_std && !(irm.funcs[f].flags & IRF_THUNK);
 }
 
+/* ---- redundant generation checks (spec 7.13 opt.check.dominated) ----
+ *
+ * A generation check of a reference is left out when, on every path to it,
+ * a check of a reference with the same header and generation has passed
+ * and nothing that can change a generation came between: a call that may
+ * free (G.mayfree), a call through a function value, a foreign call, a raw
+ * memory intrinsic, or a frame exit.  References with the same header and
+ * generation are found syntactically: a *key* is a register whose value is
+ * fixed for the whole call (a parameter that is never written, or a
+ * register written once, in the entry block, which no jump re-enters), and
+ * a register all of whose writes derive it from a key (MOV, REFOFF, REFIDX,
+ * SUBSLICE, MKANY keep the header and the generation) has that key. */
+
+static int intrin_may_free(U32 k)
+{
+    return k == IN_RAW_STORE || k == IN_RAW_COPY || k == IN_RAW_FILL || k == IN_RAW_INIT_HEADER ||
+           k == IN_RAW_BUMP_GEN;
+}
+
+/* G.mayfree for every reached function (a fixed point over the calls) */
+static void compute_mayfree(void)
+{
+    U32 w, b, i;
+    int changed = 1;
+    ensure_funcs();
+    G.mayfree = (U8 *)xrealloc(G.mayfree, G.capf);
+    G.nmayfree = G.capf;
+    memset(G.mayfree, 0, G.capf);
+    while (changed) {
+        changed = 0;
+        for (w = 0; w < G.nwork; w++) {
+            U32 f = G.work[w];
+            IrFunc *fn = &irm.funcs[f];
+            if (G.mayfree[f])
+                continue;
+            for (b = 0; b < fn->nblocks && !G.mayfree[f]; b++) {
+                IrBlock *bl = &irm.blocks[fn->block0 + b];
+                for (i = 0; i < bl->n; i++) {
+                    IrIns *in = &irm.ins[bl->first + i];
+                    if (in->op == IR_CALLI || in->op == IR_CALLF ||
+                        (in->op == IR_INTRIN && intrin_may_free(in->a)) ||
+                        (in->op == IR_CALL && (in->a >= G.nmayfree || G.mayfree[in->a] || !G.fstate[in->a]))) {
+                        G.mayfree[f] = 1;
+                        changed = 1;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* does in end the validity of every passed generation check? */
+static int gen_kill(const IrIns *in)
+{
+    switch (in->op) {
+    case IR_CALL: return in->a >= G.nmayfree || G.mayfree[in->a];
+    case IR_CALLI: case IR_CALLF: case IR_FRAME_EXIT: return 1;
+    case IR_INTRIN: return intrin_may_free(in->a);
+    default: return 0;
+    }
+}
+
+static int is_derive(const IrIns *in)
+{
+    return in->op == IR_MOV || in->op == IR_REFOFF || in->op == IR_REFIDX || in->op == IR_SUBSLICE ||
+           in->op == IR_MKANY;
+}
+
+static void gen_analyse(FnCtx *c)
+{
+    IrFunc *fn = c->fn;
+    U32 nregs = fn->nregs, nb = fn->nblocks, b, i, r, k, *src, *ndw, *ew, *work;
+    int entry_target = 0, changed;
+    src = (U32 *)xmalloc((nregs + 1) * sizeof(U32));
+    ndw = (U32 *)xmalloc((nregs + 1) * sizeof(U32));
+    ew = (U32 *)xmalloc((nregs + 1) * sizeof(U32));
+    memset(src, 0, (nregs + 1) * sizeof(U32));
+    memset(ndw, 0, (nregs + 1) * sizeof(U32));
+    memset(ew, 0, (nregs + 1) * sizeof(U32));
+    c->gkey = (U32 *)xmalloc((nregs + 1) * sizeof(U32));
+    memset(c->gkey, 0, (nregs + 1) * sizeof(U32));
+    /* derivations; writes in the entry block; jumps to the entry block */
+    for (b = 0; b < nb; b++) {
+        IrBlock *bl = &irm.blocks[fn->block0 + b];
+        for (i = 0; i < bl->n; i++) {
+            IrIns *in = &irm.ins[bl->first + i];
+            if (is_derive(in) && in->dst && in->a) {
+                if (ndw[in->dst]++ == 0)
+                    src[in->dst] = in->a;
+                else if (src[in->dst] != in->a)
+                    src[in->dst] = U32_MAX;
+            }
+            if (b == 0 && in->dst && in->op != IR_CALL && in->op != IR_CALLI && in->op != IR_CALLF &&
+                in->op != IR_INTRIN)
+                ew[in->dst]++;
+            if ((in->op == IR_JMP && in->a == 0) || (in->op == IR_BR && (in->b == 0 || in->c == 0)) ||
+                (in->op == IR_SWITCH && in->c == 0))
+                entry_target = 1;
+            if (in->op == IR_SWITCH) {
+                U32 l = in->b, np = l ? IR_LIST_LEN(l) / 2 : 0;
+                for (k = 0; k < np; k++)
+                    if (IR_LIST_AT(l, 2 * k + 1) == 0)
+                        entry_target = 1;
+            }
+        }
+    }
+    /* keys of the registers that are checked */
+    c->ngkeys = 0;
+    for (b = 0; b < nb && !entry_target; b++) {
+        IrBlock *bl = &irm.blocks[fn->block0 + b];
+        for (i = 0; i < bl->n; i++) {
+            IrIns *in = &irm.ins[bl->first + i];
+            U32 x, depth = 0, root = 0;
+            if (in->op != IR_CHKGEN || !in->a || c->gkey[in->a])
+                continue;
+            for (x = in->a; x && depth < 64; depth++) {
+                if (x <= fn->nparams && c->nwr[x] == 0) {
+                    root = x;
+                    break;
+                }
+                if (c->nwr[x] && ndw[x] == c->nwr[x] && src[x] != U32_MAX) {
+                    x = src[x];
+                    continue;
+                }
+                if (c->nwr[x] == 1 && ew[x] == 1)
+                    root = x;
+                break;
+            }
+            if (root)
+                c->gkey[in->a] = root + 1;   /* the root for now; numbered below */
+        }
+    }
+    /* number the distinct roots */
+    {
+        U32 *num = (U32 *)xmalloc((nregs + 2) * sizeof(U32));
+        memset(num, 0, (nregs + 2) * sizeof(U32));
+        for (r = 1; r <= nregs; r++)
+            if (c->gkey[r]) {
+                U32 root = c->gkey[r] - 1;
+                if (!num[root])
+                    num[root] = ++c->ngkeys;
+                c->gkey[r] = num[root];
+            }
+        free(num);
+    }
+    c->gw = (c->ngkeys + 31) / 32;
+    if (c->gw == 0) {
+        free(src);
+        free(ndw);
+        free(ew);
+        return;
+    }
+    c->gin = (U32 *)xmalloc((size_t)nb * c->gw * sizeof(U32));
+    c->gcur = (U32 *)xmalloc(c->gw * sizeof(U32));
+    work = (U32 *)xmalloc((size_t)nb * c->gw * sizeof(U32));   /* out sets */
+    for (i = 0; i < nb * c->gw; i++) {
+        c->gin[i] = 0xFFFFFFFFUL;
+        work[i] = 0xFFFFFFFFUL;
+    }
+    for (i = 0; i < c->gw; i++)
+        c->gin[i] = 0;
+    /* forward "must" dataflow: in[b] = intersection of out[p]; iterate */
+    changed = 1;
+    while (changed) {
+        changed = 0;
+        for (b = 0; b < nb; b++) {
+            IrBlock *bl = &irm.blocks[fn->block0 + b];
+            U32 *in_b = c->gin + (size_t)b * c->gw, *out = work + (size_t)b * c->gw, w;
+            for (w = 0; w < c->gw; w++)
+                c->gcur[w] = in_b[w];
+            for (i = 0; i < bl->n; i++) {
+                IrIns *in = &irm.ins[bl->first + i];
+                if (gen_kill(in))
+                    for (w = 0; w < c->gw; w++)
+                        c->gcur[w] = 0;
+                else if (in->op == IR_CHKGEN && in->a && c->gkey[in->a])
+                    c->gcur[(c->gkey[in->a] - 1) / 32] |= (U32)1 << ((c->gkey[in->a] - 1) % 32);
+            }
+            for (w = 0; w < c->gw; w++)
+                if (out[w] != c->gcur[w]) {
+                    out[w] = c->gcur[w];
+                    changed = 1;
+                }
+            /* propagate to the successors */
+            if (bl->n) {
+                IrIns *t = &irm.ins[bl->first + bl->n - 1];
+                U32 ts[3], nt = 0, j;
+                if (t->op == IR_JMP)
+                    ts[nt++] = t->a;
+                else if (t->op == IR_BR) {
+                    ts[nt++] = t->b;
+                    ts[nt++] = t->c;
+                }
+                for (j = 0; j < nt; j++)
+                    if (ts[j] != 0 && ts[j] < nb)
+                        for (w = 0; w < c->gw; w++) {
+                            U32 v = c->gin[(size_t)ts[j] * c->gw + w] & out[w];
+                            if (v != c->gin[(size_t)ts[j] * c->gw + w]) {
+                                c->gin[(size_t)ts[j] * c->gw + w] = v;
+                                changed = 1;
+                            }
+                        }
+                if (t->op == IR_SWITCH) {
+                    U32 l = t->b, np = l ? IR_LIST_LEN(l) / 2 : 0;
+                    for (j = 0; j <= np; j++) {
+                        U32 tb = j < np ? IR_LIST_AT(l, 2 * j + 1) : t->c;
+                        if (tb != 0 && tb < nb)
+                            for (w = 0; w < c->gw; w++) {
+                                U32 v = c->gin[(size_t)tb * c->gw + w] & out[w];
+                                if (v != c->gin[(size_t)tb * c->gw + w]) {
+                                    c->gin[(size_t)tb * c->gw + w] = v;
+                                    changed = 1;
+                                }
+                            }
+                    }
+                }
+            }
+        }
+    }
+    free(work);
+    free(src);
+    free(ndw);
+    free(ew);
+}
+
 static void emit_function(U32 f)
 {
     FnCtx ctx;
@@ -2976,6 +3248,16 @@ static void emit_function(U32 f)
     ctx.fn = fn;
     ctx.rd = (U8 *)xmalloc(nregs + 1);
     ctx.wr = (U8 *)xmalloc(nregs + 1);
+    ctx.nrd = (U32 *)xmalloc((nregs + 1) * sizeof(U32));
+    ctx.nwr = (U32 *)xmalloc((nregs + 1) * sizeof(U32));
+    ctx.nxs = (U32 *)xmalloc((nregs + 1) * sizeof(U32));
+    ctx.blob = (U32 *)xmalloc((nregs + 1) * sizeof(U32));
+    ctx.direct = (U8 *)xmalloc(nregs + 1);
+    memset(ctx.nrd, 0, (nregs + 1) * sizeof(U32));
+    memset(ctx.nwr, 0, (nregs + 1) * sizeof(U32));
+    memset(ctx.nxs, 0, (nregs + 1) * sizeof(U32));
+    memset(ctx.blob, 0, (nregs + 1) * sizeof(U32));
+    memset(ctx.direct, 0, nregs + 1);
     ctx.label = (U8 *)xmalloc(fn->nblocks + 1);
     memset(ctx.rd, 0, nregs + 1);
     memset(ctx.wr, 0, nregs + 1);
@@ -3005,6 +3287,17 @@ static void emit_function(U32 f)
         }
     }
     ctx.user = ctx.user && ctx.calls;
+    /* constant tables (a constant array or struct indexed in a loop): read
+     * the elements from the static blob instead of copying the whole value
+     * into a register first */
+    for (r = fn->nparams + 1; r <= nregs; r++)
+        if (ctx.blob[r] && ctx.nwr[r] == 1 && ctx.nrd[r] && ctx.nrd[r] == ctx.nxs[r] &&
+            ir_class(IR_REGTYPE(f, r)) == RC_AGG) {
+            ctx.direct[r] = 1;
+            ctx.rd[r] = ctx.wr[r] = 0;
+            blob_c(ctx.blob[r] - 1);
+        }
+    gen_analyse(&ctx);
     /* pass 2: the body */
     ctx.o = &body;
     for (b = 0; b < fn->nblocks; b++) {
@@ -3013,6 +3306,8 @@ static void emit_function(U32 f)
         ctx.next = b + 1;
         if (ctx.label[b])
             pf(&body, "\001%lu\n", (unsigned long)b);
+        if (ctx.gw)
+            memcpy(ctx.gcur, ctx.gin + (size_t)b * ctx.gw, ctx.gw * sizeof(U32));
         for (i = 0; i < bl->n; i++)
             emit_ins(&irm.ins[bl->first + i]);
     }
@@ -3087,6 +3382,14 @@ static void emit_function(U32 f)
     buf_free(&ctx.temps);
     free(ctx.rd);
     free(ctx.wr);
+    free(ctx.nrd);
+    free(ctx.nwr);
+    free(ctx.nxs);
+    free(ctx.blob);
+    free(ctx.direct);
+    free(ctx.gkey);
+    free(ctx.gin);
+    free(ctx.gcur);
     free(ctx.label);
     F = 0;
 }
@@ -3352,6 +3655,7 @@ int cgen_program(const CgenOptions *o, Buf *out)
     if (!lower_reachable())
         return 0;
     name_funcs();
+    compute_mayfree();
     for (i = 0; i < G.nwork && !G.error; i++)
         emit_function(G.work[i]);
     if (G.error)
