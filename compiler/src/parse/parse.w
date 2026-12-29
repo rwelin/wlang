@@ -30,8 +30,9 @@ pub MAX_NESTING :: 1000
 // A [later] construct found by the parser: the token at which E0001 is
 // reported and what it is.
 pub Later :: struct {
-    pub tok:  u32
-    pub what: string
+    pub tok:     u32
+    pub what:    string
+    pub checked: bool   // v0.later.checked (C variadic #foreign): an ordinary unit error
 }
 
 // The result of parsing one file.

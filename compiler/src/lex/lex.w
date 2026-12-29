@@ -775,26 +775,42 @@ put_int :: fn(l: *Lexer, start: int, v: u64) {
     put(l, .int_lit, 0, start, cast(u32, l.ints.n - 1))
 }
 
-// A string literal; b[i] is the opening quote.
-string_lit :: fn(l: *Lexer, b: []u8, i: int) -> int {
+// The index of the closing quote q of the literal whose opening quote is
+// b[i], or -1 if it is unterminated (lex.literal.order step 1: a `\`
+// escapes the byte after it unless that byte ends the line or the file).
+extent :: fn(b: []u8, i: int, q: u8) -> int {
     n := len(b)
+    j := i + 1
+    while j < n {
+        c := b[j]
+        if c == q { return j }
+        if c == '\n' { return -1 }
+        if c == '\\' {
+            if at_line_end(b, j + 1) { return -1 }
+            j += 2
+            continue
+        }
+        j += 1
+    }
+    return -1
+}
+
+// A string literal; b[i] is the opening quote.  Its extent is found first
+// (unterminated: E0120 whatever it contains), then its contents are
+// scanned left to right (lex.literal.order).
+string_lit :: fn(l: *Lexer, b: []u8, i: int) -> int {
+    e := extent(b, i, '"')
+    if e < 0 {
+        error_at(l, 120, i, "unterminated string literal")
+        j := i + 1
+        while j < len(b) && b[j] != '\n' { j += 1 }
+        return j
+    }
     s0 := l.strbuf.n
     j := i + 1
-    while true {
-        if j >= n || b[j] == '\n' {
-            error_at(l, 120, i, "unterminated string literal")
-            return j
-        }
+    while j < e {
         c := b[j]
-        if c == '"' {
-            j += 1
-            break
-        }
         if c == '\\' {
-            if at_line_end(b, j + 1) {
-                error_at(l, 120, i, "unterminated string literal")
-                return j + 1
-            }
             next, cp := escape(l, b, j)
             if cp >= 0 { put_utf8(l, cp) }
             j = next
@@ -812,7 +828,7 @@ string_lit :: fn(l: *Lexer, b: []u8, i: int) -> int {
         j += k
     }
     if l.ecode == 0 { put_string(l, i, s0, 0) }
-    return j
+    return e + 1
 }
 
 put_string :: fn(l: *Lexer, pos: int, s0: int, flags: u8) {
@@ -851,60 +867,48 @@ raw_string :: fn(l: *Lexer, b: []u8, i: int) -> int {
     return j
 }
 
-// A character literal; b[i] is the opening quote.
+// A character literal; b[i] is the opening quote.  Extent first (E0123),
+// then the contents left to right (E0124-E0126, invalid bytes), then the
+// count (E0122) (lex.literal.order).
 char_lit :: fn(l: *Lexer, b: []u8, i: int) -> int {
-    n := len(b)
-    j := i + 1
-    if j >= n || b[j] == '\n' {
+    e := extent(b, i, '\'')
+    if e < 0 {
         error_at(l, 123, i, "unterminated character literal")
+        j := i + 1
+        while j < len(b) && b[j] != '\n' { j += 1 }
         return j
-    }
-    if b[j] == '\'' {
-        error_at(l, 122, i, "empty character literal")
-        return j + 1
     }
     cp := -1
-    c := b[j]
-    if c == '\\' && at_line_end(b, j + 1) {
-        error_at(l, 123, i, "unterminated character literal")
-        return j + 1
-    }
-    if c == '\\' {
-        next, v := escape(l, b, j)
-        cp = v
-        j = next
-    } else if c >= 0x20 && c < 0x80 || c == '\t' {
-        cp = cast(int, c)
-        j += 1
-    } else if c == '\r' && j + 1 < n && b[j + 1] == '\n' {
-        error_at(l, 123, i, "unterminated character literal")
-        return j
-    } else {
-        k := text_byte(l, b, j)
-        if k > 1 || c < 0x80 {
-            r, size := decode(b, j)
-            cp = r
-        }
-        j += k
-    }
-    if j < n && b[j] == '\'' {
-        if l.ecode == 0 { put(l, .char_lit, 0, i, cast(u32, cp)) }
-        return j + 1
-    }
-    // more than one character, or not closed on this line
-    while j < n && b[j] != '\'' && b[j] != '\n' {
-        if b[j] >= 0x80 || b[j] < 0x20 && b[j] != '\t' {
-            j += text_byte(l, b, j)
-        } else {
+    chars := 0
+    j := i + 1
+    while j < e {
+        c := b[j]
+        if c == '\\' {
+            next, v := escape(l, b, j)
+            if chars == 0 { cp = v }
+            j = next
+        } else if c >= 0x20 && c < 0x80 || c == '\t' {
+            if chars == 0 { cp = cast(int, c) }
             j += 1
+        } else {
+            k := text_byte(l, b, j)
+            if chars == 0 && (k > 1 || c < 0x80) {
+                r, size := decode(b, j)
+                cp = r
+            }
+            j += k
+        }
+        chars += 1
+    }
+    if chars != 1 {
+        if chars == 0 {
+            error_at(l, 122, i, "empty character literal")
+        } else {
+            error_at(l, 122, i, "character literal with more than one character")
         }
     }
-    if j < n && b[j] == '\'' {
-        error_at(l, 122, i, "character literal with more than one character")
-        return j + 1
-    }
-    error_at(l, 123, i, "unterminated character literal")
-    return j
+    if l.ecode == 0 { put(l, .char_lit, 0, i, cast(u32, cp)) }
+    return e + 1
 }
 
 // The code point of the valid UTF-8 sequence at b[i].

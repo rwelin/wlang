@@ -273,7 +273,9 @@ operand :: fn(p: *Parser, tc: bool) -> u32 {
         if !enter(p) { return 0 }
         ty := unary(p, true)
         leave(p)
-        if is_variadic_fn(p, ty) { later(p, t, "C variadic functions") }
+        if is_variadic_fn(p, ty) && !p.failed {
+            vec.push(&p.out.later, p.a, Later.{ tok = t, what = "C variadic functions", checked = true })
+        }
         return node(p, .foreign, t, s, ty, 0)
     case .d_export:
         later(p, t, "#export")
@@ -499,7 +501,7 @@ enum_type :: fn(p: *Parser, tc: bool) -> u32 {
         v: u32 = 0
         if p.k == .assign {
             advance(p)
-            v = expr(p, tc)
+            v = expr(p, false)      // syn.type_ctx.reset: member values reset the flag
         }
         push(p, node(p, .member, name, v, 0, 0))
         need_sep = true

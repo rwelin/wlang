@@ -37,6 +37,14 @@ starts_with :: fn(s: string, p: string) -> bool {
     return len(s) >= len(p) && s[..len(p)] == p
 }
 
+is_number :: fn(s: string) -> bool {
+    if len(s) == 0 { return false }
+    for i in 0..len(s) {
+        if s[i] < '0' || s[i] > '9' { return false }
+    }
+    return true
+}
+
 // Flags with a value (build.driver.flags), which may also be written
 // `--name value`.
 takes_value :: fn(name: string) -> bool {
@@ -74,6 +82,10 @@ main :: fn(sys: *System) -> int {
             i += 1
             value = args[i]
         }
+        if !takes_value(name) && has_value {
+            _ = fmt.print(sys.stderr, "w1: flag % takes no value\n", name)
+            return 2
+        }
         if name == "--diag-format" {
             if value == "codes" {
                 o.format = .codes
@@ -87,8 +99,14 @@ main :: fn(sys: *System) -> int {
             o.lib = true
         } else if name == "--stats" {
             o.stats = true
+        } else if name == "--audit" && value != "on" && value != "off" ||
+                  name == "--ct-steps" && !is_number(value) ||
+                  name == "--target" && value != "c" && value != "linux-aarch64" && value != "linux-x86_64" ||
+                  name == "--instrument" && value != "off" && value != "zones" && value != "functions" {
+            _ = fmt.print(sys.stderr, "w1: invalid value '%' for %\n", value, name)
+            return 2
         } else if takes_value(name) || name == "--release" || name == "--all" || name == "--test" {
-            // accepted; not used by the commands of milestone 6a
+            // accepted; not used by the commands of this milestone
         } else {
             _ = fmt.print(sys.stderr, "w1: unknown flag %\n", a)
             return 2
@@ -203,10 +221,19 @@ later_checks :: fn(o: *Options, root: *load.Root, names: *intern.Interner, units
                    ds: *diag.Diags, a: *Allocator, ma: *Allocator) {
     main_id := intern.intern_string(names, "main")
     has_main := false
+    syntactic := 0
+    for fi in 0..units.n {
+        u := &units.items[fi]
+        for j in 0..u.parsed.later.n {
+            if !u.parsed.later.items[j].checked { syntactic += 1 }
+        }
+    }
     for fi in 0..units.n {
         u := &units.items[fi]
         for j in 0..u.parsed.later.n {
             l := u.parsed.later.items[j]
+            // v0.later.syntactic: with a syntactic [later] construct, only those
+            if syntactic > 0 && l.checked { continue }
             b := str.builder(ma)
             _ = str.append(&b, l.what)
             _ = str.append(&b, " are not supported by this v0 implementation")
@@ -219,7 +246,7 @@ later_checks :: fn(o: *Options, root: *load.Root, names: *intern.Interner, units
             if node.kind == .const_decl && u.lexed.toks.items[node.tok].aux == main_id { has_main = true }
         }
     }
-    if !has_main && !o.lib {
+    if !has_main && !o.lib && syntactic == 0 {
         diag.add(ds, a, 0, 0, 2, "the program has no 'main :: fn(sys: *System) -> int'")
     }
 }
