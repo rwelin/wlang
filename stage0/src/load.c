@@ -222,6 +222,26 @@ static U32 add_file(const char *path, U32 module)
     return id;
 }
 
+/* spec v0.later.syntactic: E0001 at every [later] construct that the syntax
+ * alone identifies (nested ones included). */
+static void report_later(File *f)
+{
+    U32 n;
+    for (n = 1; n < f->ast.nnodes; n++) {
+        const char *what;
+        switch (f->ast.nodes[n].kind) {
+        case N_PARALLEL: what = "'parallel for' is not supported in v0"; break;
+        case N_TASKS: what = "'parallel' task blocks are not supported in v0"; break;
+        case N_UNCHECKED: what = "'#unchecked' is not supported in v0"; break;
+        case N_INSERT: what = "'#insert' is not supported in v0"; break;
+        case N_HASH_SYSTEM: what = "'#system' is not supported in v0"; break;
+        case N_EXPORT: what = "'#export' is not supported in v0"; break;
+        default: continue;
+        }
+        diag_later(f, f->toks[ast_first_tok(&f->ast, n)].off, what);
+    }
+}
+
 /* Reads, lexes and parses one file. */
 static void load_file(U32 id)
 {
@@ -241,6 +261,8 @@ static void load_file(U32 id)
     f->id = id;
     if (!lex_file(&prog.ctx, f) || !parse_file(&prog.ctx, f))
         f->broken = 1;
+    else
+        report_later(f);
     for (i = 0; i < len; i++)
         if (data[i] == '\n')
             load_lines++;
@@ -363,10 +385,8 @@ static void collect_module(U32 m)
         for (i = 0; i < AST_LIST_LEN(&f->ast, decls); i++) {
             U32 d = AST_LIST_AT(&f->ast, decls, i), s, name, prev;
             Node *nd = &f->ast.nodes[d];
-            if (nd->kind == N_INSERT) {
-                diag_error(f, f->toks[nd->tok].off, 1, "'#insert' is not supported in v0");
-                continue;
-            }
+            if (nd->kind == N_INSERT)
+                continue;   /* reported by report_later */
             if (nd->kind == N_TEST) {
                 s = sym_alloc();
                 prog.syms[s].kind = SK_TEST;

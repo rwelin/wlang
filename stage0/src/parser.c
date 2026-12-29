@@ -400,7 +400,7 @@ static U32 parse_fn(Parser *p, int tctx, int is_unsafe)
         if (CUR(p) == T_LBRACE)
             body = parse_block(p);
         else if (p->nscratch != mark)
-            perr(p, t, 220, "function with contracts must have a body");
+            perr(p, is_unsafe ? t - 1 : t, 220, "function with contracts must have a body");
         else
             flags |= FN_TYPE;
     }
@@ -453,6 +453,7 @@ static U32 parse_struct(Parser *p, int tctx)
 static U32 parse_enum(Parser *p, int tctx)
 {
     U32 t = advance(p), backing = 0, mark, list;
+    (void)tctx;    /* member values reset the type-context flag (syn.type_ctx.reset) */
     if (CUR(p) != T_LBRACE)
         backing = parse_expr(p, 1);
     expect(p, T_LBRACE, "'{' after enum backing type");
@@ -468,7 +469,7 @@ static U32 parse_enum(Parser *p, int tctx)
         name = expect_ident(p, "enum member name");
         if (CUR(p) == T_ASSIGN) {
             advance(p);
-            value = parse_expr(p, tctx);
+            value = parse_expr(p, 0);
         }
         push(p, mk(p, N_MEMBER, name, name, value, 0));
         if (CUR(p) == T_SEMI)

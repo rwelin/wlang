@@ -1045,6 +1045,8 @@ int check_program(const CheckOptions *opt)
     for (i = 1; i < prog.nfiles; i++)
         if (prog.files[i]->broken)
             return 0;
+    if (diag_later_errors)
+        return 0;   /* v0.later.syntactic: those errors only */
     resolve_aliases();
     {
         U32 n = prog.ctx.names.n + 1, old = prog.univ_cap;

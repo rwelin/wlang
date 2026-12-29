@@ -1,0 +1,3 @@
+02-lexical/lit_order_char_escape_before_count.w SPEC-GAPS G2: lex.literal.order (contents before count: E0124, not E0122)
+02-lexical/lit_order_string_escape_unterminated.w SPEC-GAPS G2: lex.literal.order (unterminated first: E0120, not E0124)
+03-syntax/type_ctx_enum_value.w SPEC-GAPS G7: syn.type_ctx.reset (enum member values reset the type-context flag)

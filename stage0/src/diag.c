@@ -5,7 +5,8 @@
 #include "diag.h"
 
 FILE *diag_out;
-unsigned long diag_errors, diag_syntax_errors;
+unsigned long diag_errors, diag_syntax_errors, diag_later_errors;
+static int later_next;   /* the next diag_verror is a syntactic [later] E0001 */
 int diag_show_source = 1;
 int diag_codes;
 void (*diag_trailer)(FILE *out);
@@ -15,6 +16,7 @@ typedef struct DiagRec {
     int code;
     const char *dpath;
     long start, end;        /* human text in buf_file */
+    int later;              /* E0001 for a syntactic [later] construct */
 } DiagRec;
 
 static int buffering;
@@ -33,6 +35,7 @@ void diag_buffer_begin(void)
     buf_file = diag_codes ? 0 : tmpfile();
     nrecs = 0;
     diag_syntax_errors = 0;
+    diag_later_errors = 0;
 }
 
 static int is_syntax(int code)
@@ -89,6 +92,13 @@ void diag_buffer_flush(void)
                 last_fid = recs[i].fid;
                 recs[n++] = recs[i];
             }
+        nrecs = n;
+    } else if (diag_later_errors) {
+        /* v0.later.syntactic: E0001 at every syntactic [later] construct
+         * and nothing else */
+        for (i = 0; i < nrecs; i++)
+            if (recs[i].later)
+                recs[n++] = recs[i];
         nrecs = n;
     }
     if (diag_codes) {
@@ -169,6 +179,8 @@ void diag_verror(File *f, U32 off, int code, const char *fmt, va_list ap)
     diag_errors++;
     if (is_syntax(code))
         diag_syntax_errors++;
+    if (later_next)
+        diag_later_errors++;
     if (diag_codes) {
         if (!buffering) {
             if (code)
@@ -205,6 +217,14 @@ void diag_verror(File *f, U32 off, int code, const char *fmt, va_list ap)
         recs[nrecs].dpath = dpath;
         recs[nrecs].start = start;
         recs[nrecs].end = buf_file ? ftell(buf_file) : start;
+        recs[nrecs].later = later_next;
         nrecs++;
     }
+}
+
+void diag_later(File *f, U32 off, const char *msg)
+{
+    later_next = 1;
+    diag_error(f, off, 1, "%s", msg);
+    later_next = 0;
 }

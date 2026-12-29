@@ -39,12 +39,12 @@ Contents: 0 Conventions and conformance · 1 Overview · 2 Lexical structure · 
 
 - [diag.code.one] Each error reported is exactly one code from Appendix C. Where several codes could describe the same construct, the more specific code (the one whose condition names the construct) applies.
 - [diag.loc.primary] Each code specifies its **primary location**: one source position. Unless Appendix C says otherwise, the primary location is the first token of the construct named in the condition. A position is `file:line:column` (§2.1).
-- [diag.loc.path] The *display path* of a source file is its path relative to the project directory (§11.1), with `/` separators and no leading `./`; for a file of the standard library it is `std/` followed by the module path and the file name (`std/str/str.w`). Diagnostics and trap reports use display paths.
-- [diag.loc.syntax] For E0201 (unexpected token), the primary location is the first token at which the token sequence stops being a prefix of any syntactically valid file (for an automatic `;`, its position is the end of the line on which it was inserted, i.e. the column just after the last token's last byte; at end of file, the position just after the last byte).
+- [diag.loc.path] The *display path* of a source file is its path relative to the project directory (§11.1), with `/` separators and no leading `./`; for a file of the standard library it is `std/` followed by the module path and the file name (`std/str/str.w`). For a single-file program (`mod.root.file`) the project directory is the file's directory, so the file's display path is its file name (`w check dir/f.w` reports `f.w:…`). Diagnostics and trap reports use display paths.
+- [diag.loc.syntax] For E0201 (unexpected token), the primary location is the first token at which the token sequence stops being a prefix of any syntactically valid file (for an automatic `;`, its position is the end of the line on which it was inserted, i.e. the column just after the last token's last byte (`lex.semi.position`); at end of file, the position just after the last byte of the file — after a final line feed that is line N+1, column 1, where N is the number of line feeds in the file).
 
 **Reporting.** Checking is divided into **units**: each source file (lexing and parsing, including the shape checks of §3.2); each module-scope declaration (including imports and test declarations' headers); each function body (the body of a function literal belongs to the unit that contains the literal); each test body; and each instantiation of a generic function (its body, §12.4; the instantiating call belongs to the caller's unit).
 
-- [diag.report.syntax_first] If any file of the program has a lexical or syntax error (codes E01xx, E02xx), the implementation reports, for each such file, exactly one error — its first lexical error in source order if it has one, otherwise its first syntax error — and reports nothing else. (Files are those of the root module and of every module reachable through imports whose paths resolve, §11.2.)
+- [diag.report.syntax_first] If any file of the program has a lexical or syntax error (codes E01xx, E02xx), the implementation reports, for each such file, exactly one error — its first lexical error in source order if it has one, otherwise its first syntax error — and reports nothing else. [diag.report.lex_token] A token has at most one lexical error, determined by the token's own rules (`lex.num.order`, `lex.literal.order`); the file's first lexical error is that of the first token (or byte outside tokens, e.g. in a comment) that has one, in source order, even when another problem of that token would be located earlier. (Files are those of the root module and of every module reachable through imports whose paths resolve, §11.2.)
 - [diag.report.per_unit] Otherwise, for each unit that contains at least one error, the implementation reports at least one error and the first error it reports for the unit is the first error in that unit in checking order (a left-to-right, depth-first walk of the unit; for a function: parameters, results, contracts, then the body). It reports no error for a unit that contains none.
 - [diag.report.cascade] A unit that is correct in itself but depends on a declaration whose unit has an error (it uses that declaration's type or value) may be left unchecked; no error is reported for it.
 - [diag.report.status] When any error is reported the compiler exits with status 1 and produces no program output (no executable, no run).
@@ -58,11 +58,11 @@ Contents: 0 Conventions and conformance · 1 Overview · 2 Lexical structure · 
 
 ### 0.5 Implementation limits
 
-An implementation may impose limits only where this section allows it, and each limit must be at least the stated minimum. Exceeding a limit is reported with the given code (compile time) or trap (run time). Conformance tests stay well inside the minimums.
+An implementation may impose limits only where this section allows it, and each limit must be at least the stated minimum. Exceeding a limit is reported with the given code (compile time) or trap (run time). Conformance tests stay within the minimums (at most at them, e.g. `00-conformance/nest_syntax_depth`).
 
 | ID | Limit | Minimum | When exceeded |
 |---|---|---|---|
-| [limit.nest.syntax] | nesting depth of blocks, parentheses, and type and expression constructs in one file | 256 | E0290 at the token that exceeds it |
+| [limit.nest.syntax] | syntactic nesting depth of a token (`limit.nest.depth`) in one file | 256 | E0290 at the first token, in source order, whose depth exceeds it |
 | [limit.nest.type] | depth of nested type definitions being completed at once (a struct whose field type is a struct being defined, …) | 256 | E0490 at the innermost type expression |
 | [limit.inst.depth] | nesting of generic instantiations (an instantiation whose body instantiates, …) | 100 | E0890 at the call that exceeds it |
 | [limit.ct.steps] | IR instructions (`ir.md`) executed by one compile-time evaluation; configurable with `--ct-steps=N` | default ≥ 10⁹ | E0902 |
@@ -72,6 +72,7 @@ An implementation may impose limits only where this section allows it, and each 
 | [limit.rt.frames] | box bytes / nested invocations with boxed locals on one thread (§14.6) | 64 MiB / 65 536 | trap `frame region` |
 | [limit.lit.int] | value of an integer literal | 2⁶⁴ − 1 (exactly: larger literals are errors, E0113) | E0113 |
 
+- [limit.nest.depth] The **nesting depth** of a token is the number of the following constructs that contain it: a block `{ … }` (of any statement, function body or test); a parenthesised expression `( … )`; a call's argument list `( … )`; an index or slice `[ … ]`; a composite literal `.{ … }`; a `struct`, `enum` or `union` body; a function literal or function type (its parameters, results, contracts and body, the body block counting once more as a block); and the operand of a prefix operator (`-` `!` `~` `&`, the type prefixes `*` `?` `[]` `[N]` — for `[N]T` both `N` and `T` —, `distinct`, `#run`). A binary operator does not add a level (`1 + 1 + … + 1` has the depth of its operands). A file in which no token has a depth above 256 is within the limit; an implementation may accept deeper nesting. *Note:* an implementation that counts differently (e.g. one level per recursive call of its parser) must still accept every file whose depth by this definition is at most 256.
 - [limit.ct.deterministic] Whether a compile-time evaluation exceeds `limit.ct.steps` must be a deterministic function of the program and the flags. *Note:* step counts depend on the implementation's IR, so programs near the limit may be accepted by one implementation and rejected by another; the same holds for `limit.ct.clause`.
 
 ## 1. Overview
@@ -156,6 +157,13 @@ The primary location of every number-literal error (E0110–E0114) is the first 
 - [lex.int.digits] A prefix `0x`, `0o`, `0b` must be followed by at least one digit of its base; a digit not valid for the base (`0b2`, `0o8`) is an error (E0112).
 - [lex.int.suffix] A literal immediately followed by a letter, digit or `_` that is not part of it (`123abc`, `0x1g`) is an error (E0112).
 - [lex.int.max] The value is a non-negative integer that must not exceed 2⁶⁴ − 1 (E0113). [lex.int.fit] It must fit the type the literal takes (§7.1), checked at compile time.
+- [lex.num.order] A number literal with several problems reports one, found by a single left-to-right scan that stops at the first failure (all at the literal's first byte, so this decides which code):
+  1. after a prefix `0x`/`0o`/`0b`: a `_` is E0110; anything else that is not a digit of the base is E0112;
+  2. in a run of digits: a `_` not followed by a digit of the base (trailing or doubled) is E0110;
+  3. (decimal) a `.` followed by a decimal digit starts the fraction digits; an `e`/`E` starts an exponent, which after an optional sign must have a decimal digit (E0114; so `1e_5` is E0114, not E0110);
+  4. the byte after the literal must not be a letter, digit or `_` (E0112; this covers a digit not valid for the base, `0b12`, and suffixes, `0123abc`, `00x`);
+  5. only then, for a decimal integer literal (no fraction or exponent): a leading `0` followed by more digits is E0111 (so `0_1` is E0111, and `012.5`, `012e3` are valid floats);
+  6. finally the value must not exceed 2⁶⁴ − 1 (E0113).
 
 ### 2.9 Float literals
 
@@ -190,6 +198,10 @@ ESCAPE    = "\n" | "\r" | "\t" | "\0" | "\\" | "\'" | '\"'
 - [lex.escape.x] `\x` must be followed by exactly two hex digits with value ≤ 0x7F (E0125 at the backslash).
 - [lex.escape.u] `\u` must be followed by `{`, 1 to 6 hex digits and `}`, denoting a Unicode scalar value (E0126 at the backslash).
 - [lex.literal.charset] `lex.src.utf8`, `lex.src.nul` and `lex.src.cr` apply inside literals and comments too.
+- [lex.literal.order] A character or string literal has at most one error, found in this order:
+  1. **Extent.** The literal ends at the first `'` (character) or `"` (string) on the same line that is not escaped, where a `\` escapes the byte after it unless that byte is a line feed (or the CR of a CR-LF) or the end of the file: a line break cannot be escaped. If there is no such quote the literal is unterminated (E0123 / E0120 at the opening quote), whatever it contains: `"\q` + LF, `"abc\` + LF, `'a\` + LF and `'ab` + LF are all unterminated.
+  2. **Contents**, left to right: the first malformed escape (E0124–E0126) or invalid byte (`lex.literal.charset`) between the quotes.
+  3. **Count** (character literals): the contents must denote exactly one character (E0122: `''`, `'ab'`). So `'a\q'` is E0124 (step 2), not E0122.
 
 ### 2.11 Automatic semicolons
 
@@ -288,6 +300,8 @@ CountStmt    = "#count" Expr [ "," Expr ] .          (§23.3)
 
 E0212 is located at the second left element; E0213 (left element not an IDENT) at the left element.
 
+- [syn.exprlist.trailing] A trailing comma does not add an element: the `ExprList` `f(),` has one expression, so the statement `f(),` (before an explicit `;` or a `}`; at the end of a line the `,` continues the statement, `lex.semi.only`) is the single call `f()`, and `a, = f()` assigns to one place.
+
 - [syn.cond.ident] **`Cond`.** `if e {` tests a `bool`. `if x := e {` unwraps an optional (§8.4); the left side must be an IDENT (E0214 at it). Same for `while`.
 - [syn.reduce.op] **`ReduceOp`.** The IDENT alternative must be `min` or `max` (E0216 at it).
 - [syn.parallel.select] **`ParallelStmt`.** After the pool expression's `)`, the token `for` selects a parallel loop; `worker` or `{` selects a task block (§15.4). [syn.parallel.label] A label (`name: parallel …`) is valid only on a parallel loop (E0215 at the label).
@@ -374,10 +388,10 @@ Variant     = IDENT [ ":" TypeExpr ] .
 ```
 
 - [syn.type_ctx.flag] **Type context.** `TypeExpr` is an `Expr` parsed with a *type-context flag*. The flag has exactly one effect: an `FnExpr` parsed while it is set is a function **type** — it never takes contracts or a body.
-- [syn.type_ctx.where] The flag is set for parameter types, result types, field and variant types, enum backing types, and the declared type in `x : T …` / `X : T : …`. [syn.type_ctx.reset] It is inherited by nested sub-expressions except inside parentheses `( … )`, call arguments, index expressions, array lengths `[ … ]T` and literal elements, which reset it. Thus in `make :: fn() -> fn(x: int) -> int { … }` the `{` belongs to `make`.
+- [syn.type_ctx.where] The flag is set for parameter types, result types, field and variant types, enum backing types, and the declared type in `x : T …` / `X : T : …`. [syn.type_ctx.reset] It is inherited by nested sub-expressions except inside parentheses `( … )`, call arguments, index expressions, array lengths `[ … ]T`, enum member values (`a = e` in an `EnumType`) and literal elements, which reset it: every value position nested in a type expression is parsed as an ordinary expression. Thus in `make :: fn() -> fn(x: int) -> int { … }` the `{` belongs to `make`.
 - [syn.fn.skip_semi] **Function literal vs. function type (expression context).** After the signature, the parser applies this rule before each `Contract` and before the `Block`: *if the current token is an automatic `;` and the token after it is `requires`, `ensures` or `{`, skip the `;`*. Then: if the current token is `requires`/`ensures`, parse a contract and repeat; if it is `{`, parse the body.
 - [syn.fn.literal_or_type] A signature followed by a body is a function literal; one followed by neither contracts nor body is a function type. Consequently a function type in expression context that is followed by a `{` (on the same or the next line) is taken to be a literal; parenthesize it, `(fn() -> int)`, if a block statement really follows.
-- [syn.fn.contract_body] Contracts without a body are an error (E0220 at the first contract keyword).
+- [syn.fn.contract_body] Contracts without a body are an error (E0220 at the first token of the signature: `fn`, or `unsafe` for `unsafe fn`).
 - [syn.results.paren] **Results.** If `->` is followed by `(`, what follows is always a `ResultList` (so `-> (int)` is a one-element list, which means the same as `-> int`).
 - [syn.results.named] A `Result` is named if it has the form `TypeExpr ":" TypeExpr`; its first `TypeExpr` must then be a single IDENT (E0219 at it). [syn.results.all_or_none] Either all results are named or none are (E0218 at the first result whose namedness differs from the first result's).
 - [syn.enum.backing] **Enum backing type.** If `enum` is followed by `{` there is no backing type.
@@ -613,6 +627,7 @@ Variant     = IDENT [ ":" TypeExpr ] .
 - [decl.var.mutable] Variables are mutable. [decl.binding.immutable] Parameters, and `for`/`if`/`while`/`case` bindings, are immutable (§7.11).
 - [decl.const.no_refs] A constant whose type contains a pointer, slice, `any` or `rawptr` (other than `string`, which is permitted) is an error (E0327 at the constant's name): constants are values in read-only static data and nothing may write through them.
 - [decl.const.typed] In `X : T : e`, `e` must be assignable to `T` (E0450).
+- [decl.const.inferred] In `X :: e` the constant has the type of `e` checked without an expected type; for an untyped literal expression that is its default type (`expr.untyped.default`). There are no untyped named constants: `X :: 5` is an `int`, so `y : u32 = X` is an error (E0450); write `X : u32 : 5`.
 - [decl.const.value] A constant initialiser must produce exactly one value (E0463 for a call without results, E0462 for one with several).
 
 ### 6.3 Order and cycles
@@ -1826,6 +1841,7 @@ pub remove_at :: fn(l: *List($T), i: int) -> T         requires 0 <= i && i < co
 pub clear     :: fn(l: *List($T))                                 // count becomes 0; keeps the storage
 ```
 
+- [std.list.any_type] The element type `T` may be any type, zeroable or not: the list only stores values it is given (`push`, `insert`, `set`).
 - [std.list.contracts] The `requires` clauses above are the functions' actual preconditions (a violation traps `requires`, blaming the caller). (They are written over the internal `count` field in the source; the meaning is as shown.)
 
 ### 18.8 Hash maps (`std/map`) [v0]
@@ -1922,6 +1938,7 @@ test "divmod" {
 | `--profile-compiler=PATH` | [later] trace of the compiler itself (§23.8) |
 
 - [build.driver.flag_order] Flags precede `<prog>`; everything after `<prog>` for `w run` is passed to the program. Flags may be given as `--name=value` or `--name value`.
+- [build.driver.usage] A command line the driver does not accept — an unknown command or flag, a flag that takes a value given none or an invalid one (`--audit=maybe`, `--ct-steps=x`), a value given to a flag that takes none (`--release=1`), a missing `<prog>` — is a **usage error**: the driver writes a message to standard error (no diagnostic code, not even in `--diag-format=codes`), does nothing else, and exits with status 2.
 - [build.driver.stdout] For `w run`, the program's standard output and error are the driver's; compile diagnostics go to standard error before the program runs.
 - [later] A build program `build.w` in the project root, run at compile time with a compiler API, configures packages, targets and generated code (`design.md` §15).
 
@@ -1930,6 +1947,9 @@ test "divmod" {
 v0 is what every conforming v0 implementation — first the C89 prototype compiler, then the self-hosted compiler's first version — must implement, so that the self-hosted compiler can be written in W.
 
 - [v0.parse.full] A v0 implementation parses the **whole** grammar of §3 and reports E0001 (`conf.impl.later`) for each [later] construct it does not implement, at the construct's first token: `parallel` statements, `#unchecked`, `#insert`, `#system`, `#export`, `switch` on strings, C variadic `#foreign` declarations, `type_info`, `offset_of`, and `--instrument=functions` / `--profile=sample` / `--profile-compiler` (as driver errors).
+- [v0.later.syntactic] The [later] constructs `parallel` statements (loops and task blocks), `#unchecked`, `#insert` (statement or declaration), `#system` and `#export` are recognised from the syntax alone. If no file of the program has a lexical or syntax error but some file contains one of them, the implementation reports E0001 at **every** occurrence of these constructs in the program's files (`diag.report.syntax_first` defines the files), including occurrences nested inside another [later] construct and several in one unit, and reports nothing else (no E0002, no other error of any unit).
+- [v0.later.checked] The other [later] constructs — `switch` on strings, C variadic `#foreign` declarations, `type_info`, `offset_of` — can only be recognised by the checker (they depend on types and on what names denote). For them E0001 is an ordinary error of the unit containing the construct (`diag.report.per_unit`): at least the unit's first is reported.
+- [v0.later.order] E0001 is not a syntax error for `diag.report.syntax_first`: when any file has a lexical or syntax error, only those are reported. E0001 for an unsupported driver flag is reported before the program is read.
 
 **In v0:**
 
@@ -2610,7 +2630,7 @@ The code and primary location are normative (§0.4); the condition column summar
 
 | Code | Condition | Primary location | Rule |
 |---|---|---|---|
-| E0001 | use of a [later] feature not implemented by this (v0) implementation | first token of the construct | `conf.impl.later`, `v0.parse.full` |
+| E0001 | use of a [later] feature not implemented by this (v0) implementation | first token of the construct | `conf.impl.later`, `v0.parse.full`, `v0.later.syntactic`, `v0.later.checked` |
 | E0002 | the root module declares no `main` | line 1, column 1 of the root module's first file (sorted) | `entry.main.sig` |
 | E0003 | `main` does not have type `fn(sys: *System) -> int` | the name `main` | `entry.main.sig` |
 | E0004 | duplicate test name in a module | the later test's STRING | `test.decl.unique` |
@@ -2656,7 +2676,7 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0217 | `name = value` element whose name is not an identifier | the name expression | `syn.expr.elem_named` |
 | E0218 | results partly named | the first result whose namedness differs | `syn.results.all_or_none` |
 | E0219 | result name not an identifier | the name expression | `syn.results.named` |
-| E0220 | contracts without a body | the first contract keyword | `syn.fn.contract_body` |
+| E0220 | contracts without a body | the first token of the signature (`fn`, or `unsafe`) | `syn.fn.contract_body` |
 | E0221 | module-level variable | the name | `syn.top.no_vars` |
 | E0290 | syntax nesting limit exceeded | the token that exceeds it | `limit.nest.syntax` |
 

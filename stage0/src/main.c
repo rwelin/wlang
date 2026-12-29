@@ -196,6 +196,19 @@ static int build_c(const char *path, const char *out_path, int target_c, const c
     return rc;
 }
 
+/* The value of a flag that takes a count N: decimal digits only, else a
+ * usage error (spec build.driver.usage). */
+static unsigned long count_value(const char *v)
+{
+    const char *q = v;
+    if (!*q)
+        usage();
+    for (; *q; q++)
+        if (*q < '0' || *q > '9')
+            usage();
+    return strtoul(v, 0, 10);
+}
+
 static int run_check(int argc, char **argv, int mode)
 {
     CheckOptions opt;
@@ -255,9 +268,9 @@ static int run_check(int argc, char **argv, int mode)
         else if (strcmp(argv[i], "--stats") == 0)
             stats = 1;
         else if ((v = flag_value(argc, argv, &i, "--ct-steps")) != 0)
-            opt.ct_steps = strtoul(v, 0, 10);
+            opt.ct_steps = count_value(v);
         else if ((v = flag_value(argc, argv, &i, "--run-steps")) != 0)
-            interp_run_steps = strtoul(v, 0, 10);
+            interp_run_steps = count_value(v);
         else if (strcmp(argv[i], "--release") == 0)
             audits = 0;
         else if ((v = flag_value(argc, argv, &i, "--audit")) != 0) {

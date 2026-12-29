@@ -327,36 +327,51 @@ static const U8 *lex_raw_string(Lexer *L, const U8 *p)
     return q + 1;
 }
 
-/* 'c' character literal; p at the opening quote. */
+/* 'c' character literal; p at the opening quote.  Errors in the order of
+ * spec lex.literal.order: unterminated (E0123, at the quote), then the first
+ * bad escape or byte of the contents, then the count (E0122). */
 static const U8 *lex_char(Lexer *L, const U8 *p)
 {
-    const U8 *q = p + 1;
-    U32 cp;
-    U8 c = *q;
-    if (c == '\'')
-        lex_fail(L, p, 122, "empty character literal");
-    if (c == '\n' || c == '\r' || (c == 0 && q >= L->end))
-        lex_fail(L, p, 123, "unterminated character literal");
-    if (c == 0)
-        lex_fail(L, q, 103, "NUL byte in source");
-    if (c == '\\') {
-        if (q[1] == '\n' || (q[1] == '\r' && q[2] == '\n') || q + 1 >= L->end)
+    const U8 *q = p + 1, *body = q, *r;
+    U32 cp = 0, n = 0;
+    /* pass 1: find the closing quote */
+    for (;;) {
+        U8 c = *q;
+        if (c == '\'')
+            break;
+        if (c == '\\') {
+            if (q[1] == '\n' || (q[1] == '\r' && q[2] == '\n') || q + 1 >= L->end)
+                lex_fail(L, p, 123, "unterminated character literal");
+            q += 2;
+            continue;
+        }
+        if (c == '\n' || (c == '\r' && q[1] == '\n') || (c == 0 && q >= L->end))
             lex_fail(L, p, 123, "unterminated character literal");
-        q = lex_escape(L, q, &cp);
-    } else if (c >= 0x80) {
-        int n = utf8_decode(q, L->end, &cp);
-        if (!n)
-            lex_fail(L, q, 101, "invalid UTF-8 sequence");
-        q += n;
-    } else {
-        cp = c;
         q++;
     }
-    if (*q != '\'') {
-        if (*q == '\n' || (*q == 0 && q >= L->end))
-            lex_fail(L, p, 123, "unterminated character literal");
-        lex_fail(L, p, 122, "character literal must contain exactly one character");
+    /* pass 2: validate the contents, counting the characters */
+    for (r = body; r < q; n++) {
+        U8 c = *r;
+        if (c == '\\') {
+            r = lex_escape(L, r, &cp);
+        } else if (c == 0) {
+            lex_fail(L, r, 103, "NUL byte in source");
+        } else if (c == '\r') {
+            lex_fail(L, r, 104, "carriage return not followed by line feed");
+        } else if (c >= 0x80) {
+            int k = utf8_decode(r, L->end, &cp);
+            if (!k)
+                lex_fail(L, r, 101, "invalid UTF-8 sequence");
+            r += k;
+        } else {
+            cp = c;
+            r++;
+        }
     }
+    if (n == 0)
+        lex_fail(L, p, 122, "empty character literal");
+    if (n > 1)
+        lex_fail(L, p, 122, "character literal must contain exactly one character");
     emit(L, T_CHAR, p, (U32)(q + 1 - p), cp, 0);
     return q + 1;
 }

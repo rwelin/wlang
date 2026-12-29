@@ -6,13 +6,13 @@ did not determine what w1 has to do: the question, and the assumption w1
 makes. Where a conformance test settles the question, the test is named.
 Each entry should become either a spec sentence or a conformance test.
 
-Status: **open** = not settled by spec or tests; **test** = settled by a
+Status: **RESOLVED** = settled in `docs/spec.md` (rule IDs given) and pinned by conformance tests, by the maintenance pass after milestone 6a; the entries keep the original question for reference. Former statuses: **open** = not settled by spec or tests; **test** = settled by a
 conformance test but not by the spec text; **conflict** = the spec text and a
 test disagree (w1 follows the test).
 
 ## Milestone 6a (lexer, parser, diagnostics, driver)
 
-### G1 — E0220 location: `fn` token, not the first contract keyword (conflict)
+### G1 — E0220 location: `fn` token, not the first contract keyword (RESOLVED)
 
 - **Rule:** `syn.fn.contract_body` / Appendix C row E0220 ("contracts
   without a body … at the first contract keyword").
@@ -22,8 +22,9 @@ test disagree (w1 follows the test).
   `requires`/`ensures`.
 - **Assumption:** w1 follows the tests: E0220 at the first token of the
   function signature.
+- **Resolution:** **RESOLVED** (`syn.fn.contract_body`, Appendix C E0220): the tests were right; the spec now says E0220 is at the first token of the signature — `fn`, or `unsafe` for `unsafe fn` (new test `03-syntax/contracts_without_body_unsafe`; stage0 had reported `unsafe fn` at `fn` and was fixed). w1 needs no change.
 
-### G2 — which lexical error is "first" when one token has several (open)
+### G2 — which lexical error is "first" when one token has several (RESOLVED)
 
 - **Rule:** `diag.report.syntax_first` ("the first lexical error of the
   file"), Appendix C locations.
@@ -35,8 +36,9 @@ test disagree (w1 follows the test).
   escape is seen before the end of the line). This matches every test in
   02-lexical (e.g. `unknown_escape_char`, `u_escape_no_brace`, the
   invalid-UTF-8-in-string tests); the min-location alternative fails them.
+- **Resolution:** **RESOLVED** (`lex.literal.order`, `diag.report.lex_token`): a literal's extent is found first, so an unterminated literal is E0120/E0123 at its opening quote whatever it contains; only a terminated literal's contents are scanned left to right; for a character literal the count (E0122) comes last. **w1 must change:** `"\q` + LF is E0120, not E0124 (test `02-lexical/lit_order_string_escape_unterminated`); `'a\q'` is E0124 at the `\`, not E0122 (`lit_order_char_escape_before_count`).
 
-### G3 — backslash at the end of a line inside a literal (open)
+### G3 — backslash at the end of a line inside a literal (RESOLVED)
 
 - **Rule:** `lex.string.unterminated`, `lex.escape.unknown`,
   `lex.char.unterminated`.
@@ -44,8 +46,9 @@ test disagree (w1 follows the test).
   an unterminated string (E0120)?
 - **Assumption:** unterminated (E0120 for strings, E0123 for character
   literals): a line break cannot be escaped.
+- **Resolution:** **RESOLVED** (`lex.literal.order` step 1): as assumed — a `\` cannot escape a line break, so the literal is unterminated (E0120 / E0123). Tests `02-lexical/lit_order_string_backslash_eol`, `lit_order_char_backslash_eol`. w1 needs no change.
 
-### G4 — priority among number-literal errors (open)
+### G4 — priority among number-literal errors (RESOLVED)
 
 - **Rule:** `lex.int.underscore` (E0110), `lex.int.leading_zero` (E0111),
   `lex.int.digits`/`lex.int.suffix` (E0112), `lex.int.max` (E0113),
@@ -56,14 +59,16 @@ test disagree (w1 follows the test).
 - **Assumption:** E0110, E0112 and E0114 in scan order; then E0111; then
   E0113 (value range is checked last, on a well-formed literal). `0_1` is
   E0111 (the underscore separates digits, so it is not misplaced).
+- **Resolution:** **RESOLVED** (`lex.num.order`): one left-to-right scan, first failure wins (E0110/E0112/E0114 by position in the scan), then E0111, then E0113 — as assumed, with these corner cases now pinned: `0b_` is E0110 (an `_` right after the prefix), `1e_5` is E0114 (the exponent needs a digit), `012.5`/`012e3` are valid floats, `012e` is E0114. Tests `02-lexical/num_order_*`. w1 needs no change if it passes those tests.
 
-### G5 — `'ab` without a closing quote: E0122 or E0123 (open)
+### G5 — `'ab` without a closing quote: E0122 or E0123 (RESOLVED)
 
 - **Rule:** `lex.char.one` (E0122), `lex.char.unterminated` (E0123).
 - **Assumption:** if a closing `'` follows on the same line the literal is
   terminated and has too many characters (E0122); otherwise E0123.
+- **Resolution:** **RESOLVED** (`lex.literal.order`): as assumed — no closing `'` on the line → E0123; closed with more than one character → E0122 (after any content error). Test `02-lexical/lit_order_char_two_unterminated` (stage0 reported E0122 and was fixed). w1 needs no change.
 
-### G6 — what counts as a nesting level for `limit.nest.syntax` (open)
+### G6 — what counts as a nesting level for `limit.nest.syntax` (RESOLVED)
 
 - **Rule:** `limit.nest.syntax` (E0290, "nesting deeper than 1000").
 - **Question:** nesting of what: blocks only, expressions, parentheses, type
@@ -72,16 +77,18 @@ test disagree (w1 follows the test).
   type prefix, parenthesis, composite literal, block, function literal or
   struct/enum/union body counts one level; the limit is 1000. (No test
   exercises the limit.)
+- **Resolution:** **RESOLVED** (`limit.nest.depth`, `limit.nest.syntax`): the minimum is **256** (not 1000), counted per construct: blocks, parentheses, call argument lists, index/slice brackets, composite literals, struct/enum/union bodies, function literals/types (plus their body block), and operands of prefix operators (incl. type prefixes, `distinct`, `#run`); binary operators add nothing. Implementations may count differently (e.g. per parser recursion) and allow more, but must accept every file of depth ≤ 256 by this definition. Test `00-conformance/nest_syntax_depth` (exactly 256). w1 keeps its limit of 1000 parser levels only if that test passes (each construct must cost w1 at most ~3 levels).
 
-### G7 — type context in enum member values (open)
+### G7 — type context in enum member values (RESOLVED)
 
 - **Rule:** `syn.type_ctx.where`, `syn.type_ctx.reset`.
 - **Question:** the member values of `enum u8 { a = … }` are neither in the
   reset list nor in the set list.
 - **Assumption:** they inherit the flag (they are sub-expressions of a type
   expression that are not listed as resetting it).
+- **Resolution:** **RESOLVED** (`syn.type_ctx.reset`): enum member values **reset** the flag (like array lengths: every value position inside a type expression is an ordinary expression). **w1 must change:** parse member values with the flag cleared. Test `03-syntax/type_ctx_enum_value` (stage0 inherited and was fixed).
 
-### G8 — `f(),` as an expression statement (open)
+### G8 — `f(),` as an expression statement (RESOLVED)
 
 - **Rule:** `syn.simple.shape`, `stmt.expr.call` (E0210, "an expression
   statement that is not a single call"); `ExprList` allows a trailing comma.
@@ -89,8 +96,9 @@ test disagree (w1 follows the test).
   comma) a single call?
 - **Assumption:** yes: the trailing comma is part of the list syntax and the
   list has one expression, so `f(),` is accepted. (No test.)
+- **Resolution:** **RESOLVED** (`syn.exprlist.trailing`): as assumed — `f(),` is the single call `f()` (note that at the end of a line the `,` continues the statement, so this only arises before `;` or `}`). Test `03-syntax/exprlist_trailing_comma`. w1 needs no change.
 
-### G9 — E0001: every [later] construct, or the first per declaration (open)
+### G9 — E0001: every [later] construct, or the first per declaration (RESOLVED)
 
 - **Rule:** `v0.parse.full` ("reports E0001 for each [later] construct").
 - **Question:** stage0 reports only the first [later] construct of a
@@ -98,8 +106,9 @@ test disagree (w1 follows the test).
   gives one E0001); no test has two in one declaration.
 - **Assumption:** w1 follows the text: one E0001 per construct, including
   constructs nested in another [later] construct.
+- **Resolution:** **RESOLVED** (`v0.later.syntactic`): the syntactic [later] constructs (`parallel`, `#unchecked`, `#insert`, `#system`, `#export`) form a tier of their own: if there is no lexical/syntax error but any file contains one, E0001 is reported at **every** occurrence (several per function, nested ones included) and **nothing else**. Tests `21-v0/later_features` (rewritten: two in one function, nested, and no E0002 without `--lib`). stage0 now does this after parsing. **w1 must change** only in that it must report nothing else when such an E0001 exists (no E0002, no checker errors).
 
-### G10 — E0001 for `switch` on strings, `type_info`, `offset_of` needs the checker
+### G10 — E0001 for `switch` on strings, `type_info`, `offset_of` needs the checker (RESOLVED)
 
 - **Rule:** `v0.parse.full`.
 - **Note:** not a gap in the spec, but the rule says the parser reports
@@ -108,8 +117,9 @@ test disagree (w1 follows the test).
   shadow). w1 reports the syntactic ones (`parallel`,
   `#unchecked`, `#insert`, `#system`, `#export`, variadic `#foreign`) after
   parsing and leaves the others to the checker (milestone 6b).
+- **Resolution:** **RESOLVED** (`v0.later.checked`): the spec now says so — `switch` on strings, C variadic `#foreign`, `type_info`, `offset_of` are reported by the checker as ordinary errors of their unit (`diag.report.per_unit`). Test `21-v0/later_checked`. w1's plan matches.
 
-### G11 — relative order of E0001 and syntax errors (open)
+### G11 — relative order of E0001 and syntax errors (RESOLVED)
 
 - **Rule:** `diag.report.syntax_first`, `conf.impl.later`.
 - **Question:** is E0001 a "syntax error" for the purpose of reporting only
@@ -117,8 +127,9 @@ test disagree (w1 follows the test).
 - **Assumption:** no: E0001 is reported only for a program without lexical
   and syntax errors (as if found by the checker).  E0002 (no `main`) is
   reported together with E0001.
+- **Resolution:** **RESOLVED** (`v0.later.order`, `v0.later.syntactic`): E0001 is not a syntax error; with a lexical/syntax error only that is reported (test `21-v0/later_after_syntax`). **w1 must change:** E0002 is *not* reported together with a syntactic E0001 (see G9); it is reported together with checker-found E0001s as usual.
 
-### G12 — position of the automatic semicolon and of end of file (open)
+### G12 — position of the automatic semicolon and of end of file (RESOLVED)
 
 - **Rule:** `lex.semi.insert`, Appendix C ("expected X, found Y" at the
   found token).
@@ -129,17 +140,48 @@ test disagree (w1 follows the test).
   `len(file)`, i.e. after a final LF it is line N+1, column 1. The 03-syntax
   tests that end in an incomplete construct (e.g. `unclosed_block`) pass
   with this.
+- **Resolution:** **RESOLVED** (`diag.loc.syntax`, `lex.semi.position`): as assumed; the spec now spells out end of file after a final LF = line N+1, column 1. Tests `03-syntax/eof_after_operator`, `fn_eof`, `unclosed_block`, new `error_at_auto_semicolon`. w1 needs no change.
 
-### G13 — `--diag-format=codes` for a single-file program (test)
+### G13 — `--diag-format=codes` for a single-file program (RESOLVED)
 
 - **Rule:** `diag.loc.path`.
 - **Question:** what is the project directory of `w check dir/f.w`?
 - **Assumption:** the file's directory; the display path is the file name.
   (The runner invokes single-file tests that way and expects `NAME.w:…`.)
+- **Resolution:** **RESOLVED** (`mod.root.file`, `diag.loc.path`): as assumed; `diag.loc.path` now states that a single-file program's display path is its file name. w1 needs no change.
 
-### G14 — flags with values: `--name=value` and `--name value` (open)
+### G14 — flags with values: `--name=value` and `--name value` (RESOLVED)
 
 - **Rule:** `build.driver.flags`.
 - **Assumption:** both spellings are accepted for flags that take a value;
   an unknown flag is a usage error (exit status 2, message on stderr, no
   diagnostic code).
+- **Resolution:** **RESOLVED** (`build.driver.flag_order`, new `build.driver.usage`): both spellings, as assumed; a usage error (unknown command/flag, missing or invalid value — including a non-numeric `--ct-steps` —, a value for a flag that takes none such as `--release=1`, missing `<prog>`) writes a message to stderr, no diagnostic code, exit status 2. Tests `20-driver/usage_*`, `flags_value_spaced` (stage0 accepted `--ct-steps x` and was fixed). w1 needs no change if it rejects those.
+
+## Notes (stage0 behaviour reported by w1's author, checked against the spec)
+
+All five are correct behaviour; none is a stage0 bug. Rule IDs and tests:
+
+- **`panic` needs a string-literal format** — correct: Appendix A (`panic(fmt, args…)`, "`fmt` is a string literal") and `builtin.panic.format` → `assert.format.literal` (E0610). Test `16-asserts/panic_message_not_literal`.
+- **Named constants are `int` unless given a type** — correct: there are no untyped named constants; `X :: 5` takes the literal's default type. Now stated explicitly as `decl.const.inferred` (tests `06-declarations/const_inferred_int`, `const_typed_u32`). Write `X : u32 : 5`.
+- **Keywords cannot be enum member names** — correct: `Member = IDENT`, and an identifier that spells a keyword is that keyword (`lex.ident.keyword`), so it is E0201 at the keyword. Test `03-syntax/enum_member_keyword`.
+- **The same import cannot appear in two files of one module** — correct: an import is a module-scope constant visible in every file of the module (`mod.import.decl`), so a second one is a duplicate declaration (`decl.unique.module`, E0302 at the later one in display-path order). Declare each import once per module. Test `11-modules/import_twice_in_module`.
+- **std's vec/list only works with zeroable element types** — not so for `std/list`: it works with any element type (it only stores values it is given); now stated as `std.list.any_type`, test `18-library/list_non_zeroable`. What does require zeroable is `mem.make` (`decl.init.alloc`, `requires is_zeroable(T)`) and the compiler's own `vec`, whose zero-filled growth is a design choice of `compiler/src/vec`. Use `mem.make_fill`/`mem.grow` with a fill value for non-zeroable types.
+
+## stage0 bug 001 (fixed)
+
+`compiler/stage0-bugs/001-generic-call-oob` is fixed in stage0 (see its README). The padding constant `PAD_STAGE0_BUG_001` in `compiler/src/vec/vec.w` can be removed, and large files may call std generics directly again; `make check-asan` keeps guarding.
+
+## Pending w1 changes
+
+The three suite files w1 currently gets wrong because of these decisions
+(G2 twice, G7) are listed in `compiler/known-failures-parse.txt`, which
+`tests/parse_all.sh` now honours (a listed file that starts passing is an
+error, so remove the entry when w1 is fixed). The new lexical/syntax tests
+(`02-lexical/num_order_*`, `lit_order_*`, `03-syntax/contracts_without_body_unsafe`,
+`exprlist_trailing_comma`, `error_at_auto_semicolon`, `enum_member_keyword`,
+`type_ctx_enum_value`, `21-v0/later_features`, `later_after_syntax`,
+`20-driver/usage_*`, `00-conformance/nest_syntax_depth`) are not yet in
+`conformance-scope.txt`; add them (`tests/gen_scope.sh`) when aligning w1.
+Note that `21-v0/later_features` changed: it now expects no E0002 although it
+has no `main` and no `--lib`.

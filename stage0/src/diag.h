@@ -43,5 +43,10 @@ void diag_buffer_begin(void);
 void diag_buffer_flush(void);
 /* Number of lexical/syntax errors reported since diag_buffer_begin. */
 extern unsigned long diag_syntax_errors;
+/* E0001 for a [later] construct recognised from the syntax alone (spec
+ * v0.later.syntactic): if any is reported and there is no syntax error, the
+ * flush keeps only these. */
+void diag_later(File *f, U32 off, const char *msg);
+extern unsigned long diag_later_errors;
 
 #endif
