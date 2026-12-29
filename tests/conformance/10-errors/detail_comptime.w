@@ -1,4 +1,4 @@
-// rules: err.detail.bind err.detail.value ct.run.where
+// rules: err.detail.bind err.detail.value ct.where.any_fn
 // kind: run
 // a function with a detail evaluated at compile time gives the same detail
 fmt :: import "std/fmt"

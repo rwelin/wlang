@@ -1,4 +1,4 @@
-// rules: err.detail.form err.detail.type err.detail.forward generic.call.explicit
+// rules: err.detail.form err.detail.type err.detail.forward generic.param.explicit
 // kind: run
 // a generic wrapper over the detail type, instantiated with a struct and
 // with NoDetail (a plain function)
