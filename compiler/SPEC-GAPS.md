@@ -397,3 +397,33 @@ function's own unit reports nothing more (`13-comptime/ct_cycle`).
 and literal fit) are checked before the operator's own conditions, so the
 operand's error comes first; stage0 and w1 already did this. Test
 `07-expressions/op_order_operand_first`.
+
+## Milestone 6d (the C target)
+
+### G35 — `w build` without `--target=c` when the compiler cannot run a C compiler
+
+stage0's `w build` without `--target=c` writes the C file and runs `$CC`
+on it (`--cc=CC`). w1 runs on the W `System` (§18.1), which has no way to
+start a process, so it cannot compile the C itself. **Assumption:** `w1
+build` requires `--target=c` and otherwise fails with a usage-style error
+(exit status 2, nothing written); `--cc` is accepted and ignored. The
+default output is `NAME.c` next to the working directory, `NAME` the
+program directory's or file's name without `.w`. A native target (later)
+removes the gap.
+
+### G36 — `min`/`max` of floats with NaN or signed zeros
+
+§21 lists `min(a, b)`, `max(a, b)` for floats but does not say what they
+return for a NaN operand or for `-0.0` vs `0.0`, and stage0's interpreter
+and its C target disagree on the zeros. **Assumption:** `min(a, b)` is `a
+< b ? a : b` and `max(a, b)` is `a > b ? a : b` in IEEE comparison (so a
+NaN in `a` yields `b`, a NaN in `b` yields `b`, and equal zeros yield
+`b`), in w1's interpreter (it uses W's own `min`) and C target alike.
+
+### G37 — correct rounding of `f32` values in the float format on a C89-only host
+
+`trap.format.float` needs "the candidate correctly rounded to the float's
+width" for `f32`. C89 has only `strtod`; rounding its double result to
+`float` can double-round. **Assumption:** the runtime uses `strtof`
+(POSIX/C99) unless compiled with `-DW_NO_POSIX`, and then accepts the
+double-rounded read-back; no conformance test distinguishes them.

@@ -15,11 +15,16 @@ that (`-std=c89 -O2`).
 ```
 make -C compiler              build/w1
 make -C compiler test         unit tests + conformance + parse-all + check-valid + check-self
+                              + test-c + test-c-emul + self
+make -C compiler test-c       the C target: whole conformance suite, std and unit tests as C
+make -C compiler test-c-emul  the same with -DW_EMULATE_I64
+make -C compiler test-c-asan  the same with ASan + UBSan (run by the top-level check-all)
+make -C compiler self         stage2 (w1 built by w1) builds itself; stage3.c == stage2.c
 make -C compiler check-asan   stage0's ASan build over the sources (bug 001)
-make -C compiler bench        lex+parse and check throughput, w1 vs stage0
+make -C compiler bench        lex+parse and check throughput, w1 vs stage0; the C target
 ```
 
-## Commands (milestone 6c-2)
+## Commands (milestone 6d)
 
 ```
 w1 check [--lib] [--std DIR] [--release] [--audit=on|off] [--ct-steps=N] [--stats]
@@ -30,8 +35,18 @@ w1 dump-ir [--all] [--release] <dir|file.w>            the IR of the root module
 w1 parse [--stats] [--diag-format=…] <dir|file.w>      lex + parse the root module only
 w1 lex <file.w>                                        token dump
 w1 dump-ast <file.w>                                   syntax tree as s-expressions
-w1 build …                                             "not implemented yet" (exit 2)
+w1 build --target=c [-o OUT.c] [--test [--all] | --lib] [flags] <dir|file.w>
+                                                       the program as one strict-C89 file
 ```
+
+`build` (spec §20, stage0's CLI) needs `--target=c`: w1 cannot run a C
+compiler (the `System` cannot start processes, G35), so it only writes the
+C (default `NAME.c`); compile it with `cc -std=c89 [-pedantic-errors] -o
+prog OUT.c -lm`. `--test` builds the test runner (tests of the root module,
+`--all`: of every project module) instead of `main`; `--lib` emits the root
+module's functions with external linkage and no `main`. It takes the flags
+of `check` and the instrumentation flags (`--instrument=zones`,
+`--trace-out`, `--profile-summary`: baked into the program).
 
 `run` and `test` take the flags of `check` plus `--instrument=zones`,
 `--trace-out=PATH` and `--profile-summary=PATH|-` (spec §23); `run --stats`
@@ -139,7 +154,8 @@ as `name :: import "name"`.
   instrumentation.
 - **6c-2** (done): generics and compile-time execution (the checker calls the
   interpreter through module `ct`).
-- **6d**: lowering complete, C backend (`w1 build`), instrumentation.
+- **6d** (done): C backend (`w1 build --target=c`), the runtime in `rt/`,
+  instrumentation on the C target; stage2 builds itself identically.
 - **6e**: bootstrap: w1 built by stage0 (stage1) builds itself (stage2),
   which builds itself again (stage3); stage2 == stage3; commit the
   bootstrap C so stage0 is no longer needed.
@@ -332,7 +348,82 @@ requires clauses with calls (`fn.requires.const_calls`) use a budget of
 cached. The compile-time module lives only while checking; the program is
 lowered afresh afterwards and sees only the checker's values.
 
-### Notes for 6d
+### The C target (milestone 6d)
+
+`cgen` translates the IR module (every function reachable from `main`, the
+tests, or the `--lib` root module's functions, lowered on demand) into one
+C file: a header comment and configuration macros (`W_TEST`, `W_INSTR`,
+`W_LIB`, trace paths), the runtime's part 1 (`rt/head.h`), the types, the
+static data, the site table, prototypes, blobs and globals,
+`w_init_consts`, the functions, the glue tables (error names, type names,
+tests), and the runtime's part 2 (`rt/body.c`). The runtime is written in
+`rt/` as ordinary C and embedded as raw strings into `src/cgen/rt.w` by
+`rt/embed.sh` (a Makefile rule; both are committed, so a checkout builds
+without running the script). The generated C and the runtime compile
+warning-free under `gcc -std=c89 -pedantic-errors -Wall -Wextra -Werror` at
+-O0…-O3, natively and with `-DW_EMULATE_I64`, and are clean under ASan +
+UBSan.
+
+- **Files.** `cgen.w`: driver of the translation, names and mangling (`wf_`
+  + display name sanitised and made unique), static data (the poison header
+  at 0, the static header at 80, string bytes from 96), strings/blobs/zero
+  templates as globals, the call graph (address-taken functions, SCCs for
+  the stack probe, which functions need `w_cs`), `#foreign` declarations.
+  `ctype.w`: C types (scalars, `w_ref`/`w_slice`/`w_any`, `w_Block`, structs
+  with W field names, arrays as `struct { T a[N]; }`, flag optionals `{ v;
+  s; }`, byte-array fallbacks), `typedef char w_check_…[cond ? 1 : -1]`
+  layout checks, member paths for `extract`/`insert`. `cfunc.w`: one C
+  function per IR function.
+- **Functions.** Registers are locals `rN`; block-0 constants defined once
+  are substituted (literals, `w_sK`, `w_gK`, function names) and their
+  globals are emitted only when used; pure instructions with unread results
+  are dropped (fixpoint over the function); a `chkgen` is dropped when the
+  same header (the register's version, or the root it was derived from by
+  `refoff`/`refidx`/`subslice`/`mov`) was checked earlier in the block with
+  no call or raw store in between; labels only for jump targets that are
+  not the next block; `switch` on ≤32-bit values is a C `switch`. Every
+  check is a compare and a cold `W_NORET` call (`w_trap*`) before the
+  operation it guards; narrow wrapping arithmetic goes through `w_u32`, 64-bit
+  through the `W_*` macros. The stack probe (`W_DEEP()`: one compare of
+  `__builtin_frame_address(0)` with `w_stack_lim`) is emitted only before
+  calls that may recurse (the callee in the caller's SCC, or indirect calls
+  in a recursive function). `w_cs` (the caller's site, for `requires`
+  reports and frame-region exhaustion) is set only before calls to
+  functions that need it and before indirect calls; `w_us` (leak sites)
+  only in test builds, in non-std functions.
+- **Runtime** (`rt/`). Traps with the §17 report (sites and texts are
+  offsets into one static table), the heap (size classes on `malloc`,
+  in-line 16-byte headers, generations bumped on free, retired headers
+  never reused, double/foreign/static/frame free detection), the frame
+  region (64 MiB of boxes, 65536 headers), the `System` on stdio/POSIX
+  (`opendir` for `list_dir`, `getenv`, `clock_gettime`), the test runner
+  (captured output, leak report), instrumentation (§23: Chrome trace JSON,
+  profile summary). The stack budget is 64 MiB (the soft `RLIMIT_STACK` is
+  raised when allowed).
+- **#foreign** symbols (`"lib:sym"` → `sym`) are called directly with
+  `extern` declarations unless a header the runtime includes declares them;
+  then, unless the W type matches, through a `volatile` function pointer to
+  the W view (`div`, `strlen` returning `u64`, …). 64-bit integers cross as
+  `long`/`unsigned long` (`W_TOC_*`/`W_OFC_*`).
+
+### Notes for 6e
+
+- **Determinism.** w1's output depends only on its input: functions,
+  types, globals, sites and texts are numbered in lowering/worklist order
+  (which is source order from the roots), interned names give stable
+  suffixes, and no hash order, pointer value or time stamp reaches the C
+  file (the header comment holds no date). Already now `build/w1` (stage1)
+  → stage2.c, and stage2 → stage3.c gives a byte-identical file (`make
+  self`).
+- **Bootstrap.** stage2.c is 6.3 MB (173k lines); gcc -O2 compiles it in
+  about 46 s on the Pi 5 (-O1: 26 s; stage0's w1.c at -O2: 58 s). A committed bootstrap C would
+  be that file; `make self` checks the fixpoint. The std path is found via
+  `--std`, `$W_STD` or `argv[0]/../../std`, so a stage2 outside
+  `compiler/build/` needs `W_STD`.
+- **Open points.** `#export` ([later]) has no lowering or C entry; `--lib`
+  exports `w_lib_init`, `w_lib_system`, `w_lib_flush` for a C host.
+
+### Notes for 6d (from 6c-2)
 
 - **Lowering completeness.** No function of a valid conformance program
   lowers to an `unsupported` trap any more; remaining gaps are outside the
@@ -363,14 +454,28 @@ lowered afresh afterwards and sees only the checker's values.
 - **Unit tests**: `test` blocks in the modules (`lex/tests.w`,
   `parse/tests.w`, and tests in `vec`, `intern`, `source`, `diag`, `load`,
   `check`),
-  run interpreted by stage0: `make unit` (`cd src && w test --all .`).
+  run interpreted by stage0: `make unit` (`cd src && w test --all .`), and
+  as a C program built by w1 in `make test-c*`.
+- **C target**: `make test-c`, `test-c-emul`, `test-c-asan`
+  (`tests/c_tests.sh`) run the whole conformance suite with
+  `W_BACKEND=c` (every test; run/trap/test/instr/c-run tests are built with
+  `w1 build --target=c` and compiled with `gcc -std=c89 -pedantic-errors
+  -Wall -Wextra -Werror` plus `-O2`, `-O2 -DW_EMULATE_I64`, or `-O1 -g
+  -fsanitize=address,undefined`), the tests of std `list`, `map`, `mem`,
+  `pool`, and the compiler's unit tests as C programs. Known failures:
+  [conformance-known-failures-c.txt](conformance-known-failures-c.txt)
+  (none) and [conformance-known-failures-c-asan.txt](conformance-known-failures-c-asan.txt)
+  (`17-traps/stack_overflow`, as for stage0: ASan warns about the deep C
+  stack the probe allows; `ctarget.stack`).
+- **Self-build**: `make self` (stage2 builds itself identically, and checks
+  the sources).
 - **Conformance subset**: `make conformance` runs `tests/conformance/run.sh`
   with build/w1 on the tests of [conformance-scope.txt](conformance-scope.txt)
   (known failures: [conformance-known-failures.txt](conformance-known-failures.txt),
   empty): 967 tests — every `check` test, every compile-error test of `w
   check`/`w run`/`w test`, and every run, trap, test and instr test.
   [conformance-out-of-scope.txt](conformance-out-of-scope.txt) lists the
-  other 6 with the reason: they need `w1 build` (kind c-run, milestone 6d).
+  other 6 with the reason: kind c-run, which only the C target runs (`make test-c`).
   Regenerate both with `tests/gen_scope.sh build/w1` and review the diff.
 - **check-valid**: `tests/check_valid.sh` runs `w1 check` on every valid
   program of the suite that is run rather than checked (kinds run, trap,
@@ -385,6 +490,25 @@ lowered afresh afterwards and sees only the checker's values.
   formatting); conformance covers the checker, lowering and interpreter.
 
 ## Performance
+
+### The C target (milestone 6d)
+
+`make bench` (`tests/c_bench.sh`), Raspberry Pi 5, gcc 14 -O2, wall times:
+
+| workload | stage0-built w1 (build/w1) | w1-built w1 (build/stage2) |
+|---|---|---|
+| `check` of the 1M-line check benchmark | 2900 ms | 2071 ms |
+| `check src` (the compiler) | 127 ms | 88 ms |
+| `build --target=c src` (mean of 10) | 453 ms | 343 ms |
+| `run tests/bench/fib.w` (the interpreter) | 722 ms | 690 ms |
+
+The programs of `tests/bench/` as C (w1's C vs stage0's C): fib.w 14 vs
+15 ms, loop.w 26 vs 26 ms — gcc optimises both small kernels to the same
+code. On the compiler's own code w1's C is about 30 % faster: checks are
+inline compares with cold calls (no per-read check helpers), locals are not
+zeroed, stack probes are emitted only before possibly recursive calls, and
+block-0 constants are substituted (globals for strings and blobs) rather
+than rematerialised on every call.
 
 ### Milestone 6c-2
 
