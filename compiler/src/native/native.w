@@ -227,6 +227,8 @@ Gen :: struct {
     saves:  vec.Vec(u32)        // callee-saved registers used (x19..x28; 64 + n for d8..d15)
     s_save: i64                 // their save area
     cur_blk: int
+    bchk:   vec.Vec(u64)        // bounds checks done in block bchk_blk: (a << 32 | version) pairs
+    bchk_blk: int
     // generation-check elimination
     ver:    vec.Vec(u32)
     rootr:  vec.Vec(u32)
@@ -454,6 +456,7 @@ release :: fn(g: *Gen) {
     vec.free(&g.rootv, a)
     vec.free(&g.chkv, a)
     vec.free(&g.chke, a)
+    vec.free(&g.bchk, a)
     ra_release(g)
 }
 
@@ -1040,8 +1043,15 @@ link :: fn(g: *Gen, t: Tables) -> Result {
     }
     // the file
     total := cast(int, st_addr - BASE) + stn
-    out := vec.make(u8, a, total)
+    syms: Buf
+    defer vec.free(&syms, a)
+    shoff := symbols(g, &syms, total, code_addr)
+    out := vec.make(u8, a, total + syms.n)
     write_elf(out, code_addr + cast(u64, g.w_start) * 4, cast(u64, total))
+    put_u64(out, 40, cast(u64, shoff))
+    put_u16(out, 60, 5)
+    put_u16(out, 62, 4)
+    for i in 0..syms.n { out[total + i] = syms.items[i] }
     co := cast(int, CODE_OFF)
     for i in 0..g.code.n { put_u32(out, co + 4 * i, g.code.items[i]) }
     ro := cast(int, ro_addr - BASE)

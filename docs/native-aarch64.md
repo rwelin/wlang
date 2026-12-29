@@ -54,8 +54,8 @@ v0 `Fs` capability cannot set permissions.
 
 One `PT_LOAD` segment, read + execute, file offset 0 mapped at
 `0x400000` (alignment 64 KiB, so it loads with 4K, 16K and 64K pages), and
-a `PT_GNU_STACK` header (non-executable stack). No section headers. The
-segment holds, in order:
+a `PT_GNU_STACK` header (non-executable stack). The segment holds, in
+order:
 
 1. the ELF header and the two program headers (`0x100` bytes);
 2. the code (entry stub at `0x400100` = `e_entry`, memmove and memset
@@ -72,6 +72,14 @@ segment holds, in order:
    program's string bytes from +96. A string literal at data offset `off`
    is `{addr = base + 96 + off, gen 0, hoff 16 + off, len}`; the poison
    reference is `{base + 16, gen 0xFFFFFFFF, hoff 16}`.
+
+After the segment (not loaded) come a symbol table for debuggers and
+profilers (`perf`, `gdb`, `objdump`): `.symtab` with a local `STT_FUNC`
+symbol for `_start`, `w_memmove`, `w_memset` and every function (its
+display name, e.g. `main.main`, `std/rt.frame_enter`; value and size of
+its code including its trap stubs), its `.strtab`, a `.shstrtab`, and five
+section headers (null, `.text` covering the whole segment, `.symtab`,
+`.strtab`, `.shstrtab`). The loader ignores all of it.
 
 Nothing in the segment is written at run time (the static data is never
 written: `decl.const.no_refs`). All mutable memory is obtained with
@@ -320,9 +328,41 @@ by the same algorithm as the interpreter (`std/rt/flt.w`).
 Each IR register has a home: a machine register chosen by the register
 allocator, or a stack slot (always for aggregates). Integer constants
 defined once in block 0 are not materialised in a home: each use loads the
-immediate (`movz`/`movn`/`movk`). Instructions are translated one at a time
-through the scratch registers; the IR's semantics are those of
-`docs/ir.md` and the C target (`cgen/cfunc.w`), in particular:
+immediate (`movz`/`movn`/`movk`), or encodes it in the instruction
+(`add`/`sub`/`cmp` with a 12-bit immediate, `chkbounds` against a
+constant length).
+
+**Register allocation** (`native/ra.w`) is linear scan over one live
+interval per IR register: instructions are numbered in block order (reads
+at 2i, writes at 2i + 1), block liveness is iterated to a fixed point, and
+each register's interval is [first, last] position where it is live or
+defined (parameters from -1). An interval that contains a call (a call,
+indirect call, a runtime call — `frame_enter`/`frame_exit`, zones,
+counters, string `==`, the intrinsics implemented in the runtime — or a
+`trap`, whose operands are read between the runtime's formatting calls)
+gets a callee-saved register, others prefer caller-saved ones. Intervals
+are processed by start; when none is free the active interval of the same
+class ending last is spilled (keeps its slot). In a function that calls
+`ctx_save`, registers live across a call stay in their slots (a
+`ctx_restore` resumes with the callee-saved registers of the save). A
+register keeps its machine register for its whole interval, so blocks
+need no moves at their edges. The callee-saved registers used are saved in
+the prologue.
+
+Instructions are translated one at a time through the scratch registers,
+with these combinations:
+
+- a comparison whose only use is the `br` right after it sets the flags
+  and branches (`b.cond`, inverted to fall through to the next block);
+- a `refidx`/`refoff` whose only uses are the `chkgen` and one `load` or
+  `store` right after it is not materialised: the generation check is done
+  on the base reference (same header, same generation) and the access
+  uses the address `base + index·size` (or `+ offset`) in `x16`;
+- a `chkbounds` with the same (unchanged) index and length registers as
+  an earlier one in the block is omitted.
+
+The IR's semantics are those of `docs/ir.md` and the C target
+(`cgen/cfunc.w`), in particular:
 
 - checked arithmetic: `adds`/`subs` + `b.vs`/`b.hs`/`b.lo` for 64-bit
   types, `smulh`/`umulh` for 64-bit multiplication; narrower types compute

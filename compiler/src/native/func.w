@@ -435,7 +435,7 @@ emit_stubs :: fn(g: *Gen) {
         case ST_BOUNDS:
             emit(g, mov(1, 1, s.r1))
             mov_imm(g, 2, s.a)
-            emit(g, mov(1, 3, s.r2))
+            if s.r2 == 0xFF { mov_imm(g, 3, s.b) } else { emit(g, mov(1, 3, s.r2)) }
             call_rt(g, RT_TRAP_BOUNDS)
         case ST_SLICE:
             emit(g, mov(1, 1, s.r1))
@@ -594,6 +594,7 @@ translate :: fn(g: *Gen, f: u32) {
     vec.clear(&g.fix)
     vec.clear(&g.stubs)
     vec.clear(&g.saves)
+    g.bchk_blk = -1
     // calls: outgoing argument area and memory results
     g.out_sz = 0
     res_sz: i64 = 0
@@ -675,8 +676,24 @@ translate :: fn(g: *Gen, f: u32) {
         g.cur_blk = k
         g.epoch += 1
         bl_ := m.blocks.items[fu.block0 + k]
-        for j in bl_.first..bl_.first + bl_.n {
-            ins(g, m.ins.items[j], k, j)
+        j := bl_.first
+        while j < bl_.first + bl_.n {
+            x := m.ins.items[j]
+            if x.op == .refidx || x.op == .refoff {
+                n := fold_ref(g, x, j + 1, bl_.first + bl_.n)
+                if n > 0 {
+                    j += n + 1
+                    continue
+                }
+            }
+            if j + 1 < bl_.first + bl_.n && fusable(g, x, m.ins.items[j + 1]) {
+                cmp_branch(g, x, m.ins.items[j + 1], k)
+                bump_defs(g, x)
+                j += 2
+                continue
+            }
+            ins(g, x, k, j)
+            j += 1
         }
     }
     for i in 0..g.fix.n {
@@ -812,6 +829,24 @@ checked :: fn(g: *Gen, r: u32) -> bool {
     return false
 }
 
+// Was the same bounds check (same index and length registers, unchanged)
+// done earlier in this block?  Records it.
+bounds_checked :: fn(g: *Gen, x: ir.Ins) -> bool {
+    if g.bchk_blk != g.cur_blk {
+        g.bchk_blk = g.cur_blk
+        vec.clear(&g.bchk)
+    }
+    va := cast(u64, g.ver.items[cast(int, x.a)])
+    vb := cast(u64, g.ver.items[cast(int, x.b)])
+    for i in 0..g.bchk.n / 2 {
+        if g.bchk.items[2 * i] == (cast(u64, x.a) << 32 | va) && g.bchk.items[2 * i + 1] == (cast(u64, x.b) << 32 | vb) { return true }
+    }
+    if g.bchk.n >= 32 { vec.clear(&g.bchk) }
+    vec.push(&g.bchk, g.a, cast(u64, x.a) << 32 | va)
+    vec.push(&g.bchk, g.a, cast(u64, x.b) << 32 | vb)
+    return false
+}
+
 // ---- instructions --------------------------------------------------------------------------
 
 ins :: fn(g: *Gen, x: ir.Ins, k: int, j: int) {
@@ -914,12 +949,19 @@ ins :: fn(g: *Gen, x: ir.Ins, k: int, j: int) {
         ls(g, STRW, 9, SP, slot(g, x.dst) + 16)
         ls(g, STRW, XZR, SP, slot(g, x.dst) + 20)
     case .chkbounds:
+        if bounds_checked(g, x) { return }
         pa := gpr(g, x.a, 9)
-        pb := gpr(g, x.b, 10)
-        emit(g, cmp(1, pa, pb))
         sg: u64 = 0
         if isgn(g, rtype(g, x.a)) { sg = 1 }
-        stub(g, bcond(HS, 0), Stub.{ kind = ST_BOUNDS, site = site(g, x.site), r1 = pa, r2 = pb, a = sg })
+        kb, vb := konst(g, x.b)
+        if kb && vb < 4096 {
+            emit(g, cmpi(1, pa, cast(u32, vb)))
+            stub(g, bcond(HS, 0), Stub.{ kind = ST_BOUNDS, site = site(g, x.site), r1 = pa, r2 = 0xFF, a = sg, b = vb })
+        } else {
+            pb := gpr(g, x.b, 10)
+            emit(g, cmp(1, pa, pb))
+            stub(g, bcond(HS, 0), Stub.{ kind = ST_BOUNDS, site = site(g, x.site), r1 = pa, r2 = pb, a = sg })
+        }
     case .chkslice:
         pa := gpr(g, x.a, 9)
         pb := gpr(g, x.b, 10)
@@ -1053,6 +1095,12 @@ move :: fn(g: *Gen, d: u32, a: u32) {
     dc := g.rcls.items[di]
     ac := g.rcls.items[ai]
     if dc == CL_INT && ac == CL_INT {
+        if g.rcon.items[ai] != 0 {
+            pd := gdst(g, d, 9)
+            mov_imm(g, pd, norm_bits(g, rtype(g, d), g.rbits.items[ai]))
+            gset(g, d, pd)
+            return
+        }
         p := gpr(g, a, 9)
         pd := gdst(g, d, 9)
         ext(g, pd, p, rtype(g, d))
@@ -1135,10 +1183,43 @@ arith :: fn(g: *Gen, x: ir.Ins) {
         return
     }
     pa := gpr(g, x.a, 9)
-    pb := gpr(g, x.b, 10)
     n := ibits(g, t)
     sg := isgn(g, t)
     s := overflow_stub(g, x.site, t)
+    kb, vb := konst(g, x.b)
+    if kb && vb < 4096 && (x.op == .add || x.op == .sub) {
+        pd := gdst(g, x.dst, 11)
+        if n == 64 {
+            if x.op == .add {
+                emit(g, addsi(1, pd, pa, cast(u32, vb), 0))
+                if sg { stub(g, bcond(VS, 0), s) } else { stub(g, bcond(HS, 0), s) }
+            } else {
+                emit(g, subsi(1, pd, pa, cast(u32, vb), 0))
+                if sg { stub(g, bcond(VS, 0), s) } else { stub(g, bcond(LO, 0), s) }
+            }
+            gset(g, x.dst, pd)
+            return
+        }
+        if x.op == .add { emit(g, addi(1, 11, pa, cast(u32, vb), 0)) } else { emit(g, subi(1, 11, pa, cast(u32, vb), 0)) }
+        ext(g, pd, 11, t)
+        emit(g, cmp(1, pd, 11))
+        stub(g, bcond(NE, 0), s)
+        gset(g, x.dst, pd)
+        return
+    }
+    pb := gpr(g, x.b, 10)
+    if n == 64 && (x.op == .add || x.op == .sub) {
+        pd := gdst(g, x.dst, 11)
+        if x.op == .add {
+            emit(g, addsr(1, pd, pa, pb, LSL, 0))
+            if sg { stub(g, bcond(VS, 0), s) } else { stub(g, bcond(HS, 0), s) }
+        } else {
+            emit(g, subsr(1, pd, pa, pb, LSL, 0))
+            if sg { stub(g, bcond(VS, 0), s) } else { stub(g, bcond(LO, 0), s) }
+        }
+        gset(g, x.dst, pd)
+        return
+    }
     if n == 64 {
         switch x.op {
         case .add:
@@ -1246,6 +1327,14 @@ unary :: fn(g: *Gen, x: ir.Ins) {
 wrapping :: fn(g: *Gen, x: ir.Ins) {
     t := x.ty
     pa := gpr(g, x.a, 9)
+    kb, vb := konst(g, x.b)
+    if kb && vb < 4096 && (x.op == .addw || x.op == .subw) {
+        pd := gdst(g, x.dst, 11)
+        if x.op == .addw { emit(g, addi(1, pd, pa, cast(u32, vb), 0)) } else { emit(g, subi(1, pd, pa, cast(u32, vb), 0)) }
+        ext(g, pd, pd, t)
+        gset(g, x.dst, pd)
+        return
+    }
     pb := gpr(g, x.b, 10)
     pd := gdst(g, x.dst, 11)
     switch x.op {
@@ -1370,31 +1459,65 @@ checked_op :: fn(g: *Gen, x: ir.Ins) {
 }
 
 compare :: fn(g: *Gen, x: ir.Ins) {
-    t := x.ty
-    k := tkind(g, t)
-    if k == .string {
+    if tkind(g, x.ty) == .string {
         str_compare(g, x)
         return
     }
-    c := EQ
+    c := cmp_flags(g, x)
+    pd := gdst(g, x.dst, 11)
+    emit(g, cset(pd, c))
+    gset(g, x.dst, pd)
+}
+
+// Can compare x be fused with the branch that follows it?
+fusable :: fn(g: *Gen, x: ir.Ins, nx: ir.Ins) -> bool {
+    if nx.op != .br || nx.a != x.dst || g.ra.nuse.items[cast(int, x.dst)] != 1 { return false }
+    if x.op != .eq && x.op != .ne && x.op != .lt && x.op != .le && x.op != .gt && x.op != .ge { return false }
+    return tkind(g, x.ty) != .string
+}
+
+// Compare x and branch nx (to nx.b if true, else nx.c) in block k.
+cmp_branch :: fn(g: *Gen, x: ir.Ins, nx: ir.Ins, k: int) {
+    c := cmp_flags(g, x)
+    isf := ir.class(g.tt, x.ty) == .float_
+    if cast(int, nx.b) == k + 1 && !isf {
+        br_block(g, bcond(invert(c), 0), nx.c)
+        return
+    }
+    if cast(int, nx.b) == k + 1 {
+        // floats: the inverse condition is not the negation (NaN)
+        emit(g, bcond(c, 2))
+        br_block(g, b(0), nx.c)
+        return
+    }
+    br_block(g, bcond(c, 0), nx.b)
+    if cast(int, nx.c) != k + 1 { br_block(g, b(0), nx.c) }
+}
+
+// The integer register r as an immediate (when it is a constant).
+konst :: fn(g: *Gen, r: u32) -> (bool, u64) {
+    if g.rcon.items[cast(int, r)] != 0 { return true, g.rbits.items[cast(int, r)] }
+    return false, 0
+}
+
+// Sets the flags for comparison x; returns the condition that is true when
+// x is true.
+cmp_flags :: fn(g: *Gen, x: ir.Ins) -> u32 {
+    t := x.ty
+    k := tkind(g, t)
     if ir.class(g.tt, t) == .float_ {
         ty := fty(g, t)
         fa := fpr(g, x.a, 16)
         fb := fpr(g, x.b, 17)
-        emit(g, fcmp(ty, fa, fa))
         emit(g, fcmp(ty, fa, fb))
         switch x.op {
-        case .eq: c = EQ
-        case .ne: c = NE
-        case .lt: c = MI
-        case .le: c = LS
-        case .gt: c = GT
-        else: c = GE
+        case .eq: return EQ
+        case .ne: return NE
+        case .lt: return MI
+        case .le: return LS
+        case .gt: return GT
+        else: return GE
         }
-        pd := gdst(g, x.dst, 11)
-        emit(g, cset(pd, c))
-        gset(g, x.dst, pd)
-        return
     }
     if k == .ptr || k == .any {
         ls(g, LDRX, 9, SP, slot(g, x.a))
@@ -1406,30 +1529,34 @@ compare :: fn(g: *Gen, x: ir.Ins) {
             emit(g, bcond(NE, 2))
             emit(g, cmp(0, 9, 10))
         }
-        pd := gdst(g, x.dst, 11)
-        if x.op == .eq { emit(g, cset(pd, EQ)) } else { emit(g, cset(pd, NE)) }
-        gset(g, x.dst, pd)
-        return
+        if x.op == .eq { return EQ }
+        return NE
     }
     pa := gpr(g, x.a, 9)
-    pb := gpr(g, x.b, 10)
-    emit(g, cmp(1, pa, pb))
+    kb, vb := konst(g, x.b)
+    if kb && (vb < 4096 || vb > 0xFFFF_FFFF_FFFF_F000) {
+        cmp_imm(g, pa, vb)
+    } else {
+        pb := gpr(g, x.b, 10)
+        emit(g, cmp(1, pa, pb))
+    }
     sg := ir.class(g.tt, t) == .int_ && isgn(g, t)
     switch x.op {
-    case .eq: c = EQ
-    case .ne: c = NE
+    case .eq: return EQ
+    case .ne: return NE
     case .lt:
-        if sg { c = LT } else { c = LO }
+        if sg { return LT }
+        return LO
     case .le:
-        if sg { c = LE } else { c = LS }
+        if sg { return LE }
+        return LS
     case .gt:
-        if sg { c = GT } else { c = HI }
+        if sg { return GT }
+        return HI
     else:
-        if sg { c = GE } else { c = HS }
+        if sg { return GE }
+        return HS
     }
-    pd := gdst(g, x.dst, 11)
-    emit(g, cset(pd, c))
-    gset(g, x.dst, pd)
 }
 
 // String ==/!=: equal lengths and (empty or, after generation-checking
@@ -1586,7 +1713,7 @@ conv :: fn(g: *Gen, x: ir.Ins) {
             if ssg { stub(g, bcond(GT, 0), s2) } else { stub(g, bcond(HI, 0), s2) }
             mov_imm(g, IP1, 0xD800)
             emit(g, cmp(1, p, IP1))
-            if ssg { emit(g, bcond(LT, 5)) } else { emit(g, bcond(LO, 5)) }
+            if ssg { emit(g, bcond(LT, 4)) } else { emit(g, bcond(LO, 4)) }
             mov_imm(g, IP1, 0xDFFF)
             emit(g, cmp(1, p, IP1))
             if ssg { stub(g, bcond(LE, 0), s2) } else { stub(g, bcond(LS, 0), s2) }
@@ -1747,6 +1874,67 @@ rest_of :: fn(g: *Gen, d: u32, a: u32) {
     if d == a || rtype(g, d) != rtype(g, a) { return }
     n := g.rsz.items[cast(int, d)]
     if n > 16 { copy(g, SP, slot(g, d) + 16, SP, slot(g, a) + 16, n - 16) }
+}
+
+// A reference computed only for the accesses right after it: `refidx` or
+// `refoff` R followed by [chkgen R] and one load or store through R, with no
+// other read of R.  R is not materialised: the generation check uses the
+// base reference (same header and generation) and the access the address
+// base + offset.  Returns the number of instructions consumed after x (0:
+// not folded).
+fold_ref :: fn(g: *Gen, x: ir.Ins, j0: int, jend: int) -> int {
+    m := g.m
+    r := x.dst
+    n := 0
+    seen: u32 = 0
+    acc := -1
+    j := j0
+    while j < jend && n < 2 {
+        y := m.ins.items[j]
+        if y.op == .chkgen && y.a == r && acc < 0 {
+            seen += 1
+        } else if (y.op == .load || y.op == .store && y.c != r) && y.a == r {
+            seen += 1
+            acc = j
+            n += 1
+            break
+        } else {
+            return 0
+        }
+        n += 1
+        j += 1
+    }
+    if acc < 0 || seen != g.ra.nuse.items[cast(int, r)] { return 0 }
+    // the reference's root is the base's
+    rr, rv := root(g, x.a)
+    bump_defs(g, x)
+    g.rootr.items[cast(int, r)] = rr
+    g.rootv.items[cast(int, r)] = rv
+    for k in j0..acc {
+        if !checked(g, r) { chkgen(g, x.a, m.ins.items[k].site) }
+    }
+    // x16 = the address
+    ls(g, LDRX, IP0, SP, slot(g, x.a))
+    if x.op == .refoff {
+        add_imm(g, IP0, IP0, cast(u64, x.b))
+    } else {
+        et := types.get(g.tt, types.base(g.tt, rtype(g, r))).elem
+        es := ir.size(g.tt, et)
+        if es != 0 {
+            idx := gpr(g, x.b, 11)
+            scaled(g, IP0, IP0, idx, es)
+        }
+    }
+    y := m.ins.items[acc]
+    if y.op == .load {
+        load_vreg(g, y.dst, IP0, cast(i64, y.b))
+    } else if y.c == 0 {
+        zero_mem(g, IP0, cast(i64, y.b), ir.size(g.tt, y.ty))
+    } else {
+        store_vreg(g, y.c, IP0, cast(i64, y.b))
+    }
+    bump_defs(g, y)
+    return n
 }
 
 refidx :: fn(g: *Gen, x: ir.Ins) {

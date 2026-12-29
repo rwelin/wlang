@@ -27,6 +27,8 @@
 #   make self-native  build/w1n: w1 built natively by build/w1; w1n builds itself
 #                     (identical executable), writes the same C as build/w1, and
 #                     passes the conformance subset
+#   make bench-native native executables vs the C target (gcc -O2); w1n vs w1
+#                     built by gcc -O2; native build time of w1 vs gcc -O2
 #   make self         stage2: build/w1 builds itself (build/stage2.c, gcc -O2);
 #                     stage2 builds itself again and the C must be identical
 #   make bootstrap-fresh  ../bootstrap/w1.c is what build/w1 generates from src
@@ -122,7 +124,10 @@ bench: build/w1 build/stage2
 	sh tests/interp_bench.sh build/w1 $(W0)
 	CC=$(CC) sh tests/c_bench.sh build/w1 build/stage2 $(W0)
 
+bench-native: self-native
+	CC=$(CC) sh tests/native_bench.sh build/w1 build/w1n
+
 clean:
 	rm -rf build
 
-.PHONY: all test unit conformance parse-all check-valid check-self test-c test-c-emul test-c-asan test-native self-native self bootstrap-fresh check-asan bench clean
+.PHONY: all test unit conformance parse-all check-valid check-self test-c test-c-emul test-c-asan test-native self-native self bootstrap-fresh check-asan bench bench-native clean
