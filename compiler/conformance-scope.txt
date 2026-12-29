@@ -814,6 +814,7 @@
 13-comptime/fold_shift.w
 13-comptime/fold_unwrap.w
 13-comptime/fold_variant_payload.w
+13-comptime/known_zero_aggregate.w
 13-comptime/materialise_ok.w
 13-comptime/materialise_slice.w
 13-comptime/ok_fn_run_const.w

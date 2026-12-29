@@ -1186,7 +1186,7 @@ expr_mode_err :: fn(c: *Checker, o: Opnd, n: u32) -> Opnd {
 // Element i of comptime aggregate value v (whose element type is t).
 agg_elem :: fn(c: *Checker, v: u32, i: int, t: u32) -> u32 {
     x := c.vals.items[v]
-    if x.kind == .agg { return c.velems.items[cast(int, x.a) + i] }
+    if x.kind == .agg && x.b != 0 { return c.velems.items[cast(int, x.a) + i] }   // b == 0: the aggregate zero
     return zero_val(c, t)
 }
 
