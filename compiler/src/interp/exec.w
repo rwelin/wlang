@@ -783,7 +783,10 @@ cast_op :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
     if is_signed_k(dk) {
         lim := 1.0
         for i in 0..cast(int, w) - 1 { lim *= 2.0 }
-        if !(v > -lim - 1.0 && v < lim) || (w == 64 && v < -lim) { return float_cast_trap(it, x, v, sk, false) }
+        // (for 64 bits -lim - 1.0 rounds to -lim, itself in range)
+        lo_ok := v > -lim - 1.0
+        if w == 64 { lo_ok = v >= -lim }
+        if !(lo_ok && v < lim) { return float_cast_trap(it, x, v, sk, false) }
         w64(fp, x.a, bitcast(u64, cast(i64, v)))
     } else {
         lim := 1.0

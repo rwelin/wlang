@@ -437,6 +437,7 @@
 07-expressions/builtin_value.w
 07-expressions/call_not_callable.w
 07-expressions/call_type.w
+07-expressions/cast_float_int_bounds.w
 07-expressions/cast_not_expected.w
 07-expressions/count_value_type.w
 07-expressions/decl_div_zero.w
