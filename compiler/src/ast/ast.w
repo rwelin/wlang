@@ -1,0 +1,214 @@
+// ast: the syntax tree of one file, in flat arrays.
+//
+// Nodes are 20-byte records in one array, referenced by u32 index; node 0
+// is the null node ("absent").  Token references are indices into the
+// file's token array (lex.Lexed.toks); token 0 is a placeholder, so 0 also
+// means "no token".  Variable-length children live in `extra`: a list is
+// the index L of its length, `extra[L]`, followed by the items; list 0 is
+// the empty list (`extra[0]` = 0).
+//
+// Layout per kind (fields not mentioned are 0).  "tok" is the token the
+// node is located at for diagnostics unless `first_token` says otherwise.
+//
+//   file         a = list of top-level declarations
+//   const_decl   tok = name; a = declared type (0); b = value     flags PUB
+//                (module or block constant: X :: e, X : T : e)
+//   var_decl     tok = name; a = type (0 for `:=` forms is never used); b = init (0)
+//   test_decl    tok = name STRING; a = param (0); b = block       flags PARENS
+//   insert       tok = #insert; a = expr                [later] (decl or stmt)
+//   block        tok = '{'; a = list of statements; b = token of the '}'
+//   if_stmt      tok = if; a = condition (expr or cond_bind); b = then block;
+//                c = else (if_stmt, block or 0)
+//   cond_bind    tok = the name; a = expr                (if x := e / while x := e)
+//   while_stmt   tok = while; a = condition; b = body
+//   for_stmt     tok = for; a = for_head; b = body
+//   for_head     tok = first binding name; a = second binding name token (0);
+//                b = sequence (or range start); c = range end (0)   flags REF
+//   parallel_stmt tok = parallel; a = pool; b = for_head (0 for a task block);
+//                c = extra record [body, worker (0), reductions list] [later]
+//   worker_clause tok = worker; a = name token; b = scratch expr
+//   reduction    tok = reduce; a = operator token; b = variable name token
+//   labeled      tok = label name; a = the loop statement
+//   switch_stmt  tok = switch; a = operand; b = list of case_clause
+//   case_clause  tok = case/else; a = list of values (0 for else); b = list of
+//                statements                                   flags ELSE
+//   return_stmt  tok = return; a = list of values (0)
+//   break_stmt / continue_stmt   tok = keyword; a = label token (0)
+//   defer_stmt   tok = defer; a = statement
+//   unsafe_block tok = unsafe; a = block
+//   unchecked    tok = #unchecked; a = block               [later]
+//   assert_stmt  tok = assert/audit; a = condition; b = message STRING token (0);
+//                c = list of message arguments              flags AUDIT
+//   zone_stmt    tok = #zone; a = name; b = block
+//   count_stmt   tok = #count; a = name; b = amount (0)
+//   expr_stmt    tok = first token; a = the expression
+//   define       tok = ':='; a = list of left expressions; b = list of values
+//   assign       tok = '='; a = list of places; b = list of values
+//   op_assign    tok = operator; op = its token kind; a = place; b = value
+//
+//   ident        tok (name = token aux)
+//   int_lit, float_lit, char_lit, string_lit, true_lit, false_lit, none_lit   tok
+//   paren        tok = '('; a = expr
+//   implicit_sel tok = '.'; a = name token                 (.m)
+//   composite    tok = '.{'; a = type (0 for an untyped .{}); b = list of elements
+//   field_init   tok = field name; a = value                (name = value element)
+//   dollar       tok = '$'; a = name token
+//   fn_expr      tok = fn; a = list of param; b = list of results (types, or
+//                result nodes if named); c = extra record [contracts list, body (0)]
+//                flags UNSAFE, FN_TYPE (no body: a function type), RESULTS_PAREN,
+//                RESULTS_NAMED
+//   param        tok = name; a = type     flags DOLLAR (`$name`), VARIADIC (`..T`)
+//   result       tok = name; a = type     (a named result)
+//   contract     tok = requires/ensures; a = expr          flags AUDIT, ENSURES
+//   struct_type  tok = struct; a = list of field
+//   field        tok = name; a = type      flags PUB
+//   enum_type    tok = enum; a = backing type (0); b = list of member
+//   member       tok = name; a = value (0)
+//   union_type   tok = union; a = list of variant
+//   variant      tok = name; a = payload type (0)
+//   distinct_type tok; a = operand
+//   import_expr  tok = import; a = path STRING token
+//   error_expr   tok = error; a = message STRING token
+//   run          tok = #run; a = operand
+//   system       tok = #system                             [later]
+//   foreign      tok = #foreign; a = name STRING token; b = type
+//   export_expr  tok = #export; a = name STRING token; b = fn_expr   [later]
+//   unary        tok = operator; op = its token kind (- ! ~ &); a = operand
+//   ptr_type     tok = '*'; a = element
+//   opt_type     tok = '?'; a = element
+//   slice_type   tok = '['; a = element                    ([]T)
+//   array_type   tok = '['; a = length; b = element        ([N]T, [_]T)
+//   binary       tok = operator; op = its token kind; a = left; b = right
+//   call         tok = '('; a = callee; b = list of arguments
+//   spread       tok = '..'; a = expr                      (..xs argument)
+//   index        tok = '['; a = base; b = index
+//   slice_expr   tok = '['; a = base; b = low (0); c = high (0)
+//   select       tok = the selected name; a = base         (x.f; '.' is tok - 1)
+//   deref        tok = '.*'; a = base
+vec :: import "vec"
+lex :: import "lex"
+
+pub Kind :: enum u8 {
+    null
+    file; const_decl; var_decl; test_decl; insert
+    block; if_stmt; cond_bind; while_stmt; for_stmt; for_head; parallel_stmt; worker_clause; reduction
+    labeled; switch_stmt; case_clause; return_stmt; break_stmt; continue_stmt
+    defer_stmt; unsafe_block; unchecked; assert_stmt; zone_stmt; count_stmt
+    expr_stmt; define; assign; op_assign
+    ident; int_lit; float_lit; char_lit; string_lit; true_lit; false_lit; none_lit
+    paren; implicit_sel; composite; field_init; dollar
+    fn_expr; param; result; contract
+    struct_type; field; enum_type; member; union_type; variant
+    distinct_type; import_expr; error_expr; run; system; foreign; export_expr
+    unary; ptr_type; opt_type; slice_type; array_type
+    binary; call; spread; index; slice_expr; select; deref
+}
+
+// Node flags.
+pub PUB           : u16 : 1
+pub PARENS        : u16 : 2     // test_decl: "(...)" present
+pub REF           : u16 : 4     // for_head: `for &x`
+pub ELSE          : u16 : 8     // case_clause: the else clause
+pub AUDIT         : u16 : 16    // assert_stmt, contract
+pub ENSURES       : u16 : 32    // contract: ensures (else requires)
+pub UNSAFE        : u16 : 64    // fn_expr: unsafe fn
+pub FN_TYPE       : u16 : 128   // fn_expr: a function type (no body)
+pub RESULTS_PAREN : u16 : 256   // fn_expr: results in parentheses
+pub RESULTS_NAMED : u16 : 512   // fn_expr: named results
+pub DOLLAR        : u16 : 1024  // param: $name
+pub VARIADIC      : u16 : 2048  // param: name: ..T
+
+pub Node :: struct {
+    pub kind:  Kind
+    pub op:    lex.Tok
+    pub flags: u16
+    pub tok:   u32
+    pub a:     u32
+    pub b:     u32
+    pub c:     u32
+}
+
+pub Ast :: struct {
+    pub nodes: vec.Vec(Node)
+    pub extra: vec.Vec(u32)
+    pub root:  u32              // the file node
+}
+
+pub init :: fn(a: *Allocator, size_hint: int) -> Ast {
+    t := Ast.{}
+    vec.reserve(&t.nodes, a, size_hint + 16)
+    vec.reserve(&t.extra, a, size_hint / 2 + 16)
+    vec.push(&t.nodes, a, Node.{})      // the null node
+    vec.push(&t.extra, a, 0)            // the empty list
+    return t
+}
+
+pub release :: fn(t: *Ast, a: *Allocator) {
+    vec.free(&t.nodes, a)
+    vec.free(&t.extra, a)
+}
+
+pub add :: fn(t: *Ast, a: *Allocator, n: Node) -> u32 {
+    vec.push(&t.nodes, a, n)
+    return cast(u32, t.nodes.n - 1)
+}
+
+// The length of list L.
+pub list_len :: fn(t: *Ast, l: u32) -> int { return cast(int, t.extra.items[l]) }
+
+// Item i of list L.
+pub list_at :: fn(t: *Ast, l: u32, i: int) -> u32 { return t.extra.items[cast(int, l) + 1 + i] }
+
+// The items of list L (a view: stale once `extra` grows).
+pub list_items :: fn(t: *Ast, l: u32) -> []u32 {
+    s := cast(int, l) + 1
+    return t.extra.items[s..s + cast(int, t.extra.items[l])]
+}
+
+// Moves the items stack[from..] into a new list and pops them.
+pub make_list :: fn(t: *Ast, a: *Allocator, stack: *vec.Vec(u32), from: int) -> u32 {
+    k := stack.n - from
+    if k == 0 { return 0 }
+    l := cast(u32, t.extra.n)
+    vec.push(&t.extra, a, cast(u32, k))
+    for i in from..stack.n { vec.push(&t.extra, a, stack.items[i]) }
+    stack.n = from
+    return l
+}
+
+// A record of k u32 values in extra; returns its index.
+pub make_record :: fn(t: *Ast, a: *Allocator, x0: u32, x1: u32, x2: u32) -> u32 {
+    r := cast(u32, t.extra.n)
+    vec.push(&t.extra, a, x0)
+    vec.push(&t.extra, a, x1)
+    vec.push(&t.extra, a, x2)
+    return r
+}
+
+// The first token of node n (diag.loc.primary: "the first token of the
+// construct").
+pub first_token :: fn(t: *Ast, n: u32) -> u32 {
+    m := n
+    while true {
+        node := t.nodes.items[m]
+        switch node.kind {
+        case .binary, .call, .index, .slice_expr, .select, .deref:
+            m = node.a
+        case .composite:
+            if node.a == 0 { return node.tok }
+            m = node.a
+        case .expr_stmt, .op_assign:
+            m = node.a
+        case .define, .assign:
+            m = list_at(t, node.a, 0)
+        case .fn_expr:
+            if (node.flags & UNSAFE) != 0 { return node.tok - 1 }
+            return node.tok
+        case .param:
+            if (node.flags & DOLLAR) != 0 { return node.tok - 1 }
+            return node.tok
+        else:
+            return node.tok
+        }
+    }
+}

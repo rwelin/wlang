@@ -1,0 +1,58 @@
+# The self-hosted W compiler (w1), built with the stage0 prototype compiler.
+#
+#   make              build/w1 (stage0 C target, then gcc -O2)
+#   make test         the W test blocks of the compiler modules (stage0 `w test`,
+#                     interpreted) and the conformance subset of milestone 6a
+#   make unit         only the W test blocks
+#   make conformance  only the conformance subset (tests/conformance/run.sh with
+#                     build/w1 on the in-scope tests, see conformance-scope.txt)
+#   make parse-all    every .w file of the conformance suite lexes and parses
+#                     with exactly the expected lexical/syntax diagnostics
+#   make check-asan   stage0's sanitizer build checks the compiler sources
+#                     (guards the workaround for stage0-bugs/001)
+#   make bench        lex+parse throughput of w1 and stage0 on the 1M-line file
+#
+# Variables: CC (default gcc), CFLAGS (default -O2), W0 (the stage0 driver).
+
+ROOT    := ..
+W0      ?= $(ROOT)/stage0/build/w
+W0ASAN  ?= $(ROOT)/stage0/build/w-asan
+CC      ?= gcc
+CFLAGS  ?= -O2
+W1CFLAGS = -std=c89 -fno-omit-frame-pointer $(CFLAGS)
+SRC     := $(shell find src -name '*.w' | sort)
+
+all: build/w1
+
+$(W0):
+	$(MAKE) -C $(ROOT)/stage0
+
+build/w1.c: $(SRC) $(W0)
+	@mkdir -p build
+	$(W0) build --target=c -o build/w1.c src
+
+build/w1: build/w1.c
+	$(CC) $(W1CFLAGS) -o build/w1 build/w1.c -lm
+
+test: unit conformance parse-all
+
+unit: $(W0)
+	cd src && ../$(W0) test --all .
+
+conformance: build/w1
+	sh tests/conformance.sh build/w1
+
+parse-all: build/w1
+	sh tests/parse_all.sh build/w1
+
+check-asan:
+	$(MAKE) -C $(ROOT)/stage0 asan
+	cd src && ../$(W0ASAN) check . && ../$(W0ASAN) test --all . > /dev/null
+
+bench: build/w1
+	sh tests/bench.sh build/w1 $(W0)
+
+clean:
+	rm -rf build
+
+.PHONY: all test unit conformance parse-all check-asan bench clean
