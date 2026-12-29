@@ -106,3 +106,9 @@ clean:
 	rm -rf build
 
 .PHONY: check-all bootstrap bootstrap-check bootstrap-check-stage0 bootstrap-fresh bootstrap-update clean
+
+# The Tour of W (docs/tour): runs every example with build/bin/w1 and writes
+# build/tour/index.html.
+tour: build/bin/w1
+	python3 docs/tour/gen.py
+.PHONY: tour

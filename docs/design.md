@@ -272,9 +272,11 @@ parallel(pool) {                         // task block
 
 ## 10. Immediate-mode UI
 
-- Version 1 is zero-dependency: software rasteriser into a shared-memory buffer, Wayland (then X11) wire protocol spoken directly over a Unix socket, built-in TrueType parser/rasteriser.
-- Frame model: `ui.begin(sys.ui, alloc)` … widgets … `ui.end()`, with a per-frame arena (reset = generation bump, §3).
-- GPU rendering later, as an optional backend (requires dynamic linking against libc and drivers).
+- **The UI library outputs a command buffer; rendering is separate** (user decision, 2026-12-29). `ui.end()` produces a flat, renderer-independent command list for the frame (plain data in the frame arena: shapes, text runs, clip/scissor and layer commands, image references). A renderer consumes it. The UI library never draws pixels and has no window-system or GPU dependency, so it is testable headless (golden tests compare command buffers) and portable to any renderer: the built-in software rasteriser, a GPU backend, a remote/recording renderer.
+- **Rendering is based on signed distance fields** (user decision, 2026-12-29). Primitives (rounded rectangles, circles, lines, strokes, shadows, borders) are described analytically in the command buffer and rendered by evaluating their SDFs per pixel; text uses SDF (or multi-channel SDF) glyph atlases generated from the built-in TrueType rasteriser, so text and shapes scale, rotate and anti-alias uniformly from one coverage function. The same SDF evaluation runs in the software renderer and maps directly to fragment shaders in a later GPU backend.
+- Version 1 is zero-dependency: the software SDF renderer draws into a shared-memory buffer, the Wayland (then X11) wire protocol is spoken directly over a Unix socket, and TrueType is parsed and rasterised by a built-in library. The software renderer is a natural `parallel for` workload (tiles of the frame buffer, each tile walking the commands that touch it).
+- Frame model: `ui.begin(sys.ui, alloc)` … widgets … `ui.end()` → command buffer → `render(r, cmds)`, with a per-frame arena (reset = generation bump, §3).
+- GPU rendering later, as an optional renderer (requires dynamic linking against libc and drivers); it consumes the same command buffer.
 - Text: ASCII/Latin first; full shaping later.
 
 ## 11. Modules (decided)
