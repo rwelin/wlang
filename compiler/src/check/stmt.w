@@ -296,6 +296,7 @@ define :: fn(c: *Checker, s: u32, nd: ast.Node) {
                 return
             }
             existing[i] = e
+            c.a_sym[ast.list_at(c.t, nd.a, i)] = e
             exp[i] = sy.ty
             if absorbing(c, sy.ty) { exp[i] = T_UNKNOWN }
             continue
@@ -558,6 +559,7 @@ for_head :: fn(c: *Checker, h: u32) {
             err_at(c, 522, hd.b, "'for &x' is not permitted on a range")
             t = T_ERR
         }
+        c.a_sym[h] = cast(u32, c.syms.n)
         for_binding(c, h, hd.tok, t)
         return
     }
@@ -603,6 +605,7 @@ for_head :: fn(c: *Checker, h: u32) {
         }
     }
     if is_ref && et != T_ERR && !absorbing(c, et) { et = types.ptr(&c.tt, et) }
+    c.a_sym[h] = cast(u32, c.syms.n)   // the first binding (a second one is the next symbol)
     for_binding(c, h, hd.tok, et)
     if hd.a != 0 { for_binding(c, h, hd.a, it) }
 }
@@ -912,6 +915,7 @@ union_case :: fn(c: *Checker, cn: ast.Node, ut: u32, seen: *vec.Vec(u64)) -> boo
         if bind != 0 {
             s := new_sym(c, Sym.{ kind = .binding, state = 2, name = tok_name(c, bind), file = c.file, node = v,
                 tok = bind, ty = pt, module = c.module, flags = S_LOCAL })
+            c.a_sym[v] = s
             _ = declare_local(c, s)
         }
     }
@@ -947,6 +951,7 @@ any_case :: fn(c: *Checker, cn: ast.Node, seen: *vec.Vec(u64)) -> bool {
         if bind != 0 {
             s := new_sym(c, Sym.{ kind = .binding, state = 2, name = tok_name(c, bind), file = c.file, node = v,
                 tok = bind, ty = o.x, module = c.module, flags = S_LOCAL })
+            c.a_sym[v] = s
             _ = declare_local(c, s)
         }
     }

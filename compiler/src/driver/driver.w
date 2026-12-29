@@ -1,0 +1,150 @@
+// driver: the back half of the driver commands (spec §20.2) on a checked
+// program: `w dump-ir`, `w run` and `w test` (ir.md §6, §7).
+str    :: import "std/str"
+io     :: import "std/io"
+mem    :: import "std/mem"
+vec    :: import "vec"
+source :: import "source"
+load   :: import "load"
+check  :: import "check"
+types  :: import "types"
+ir     :: import "ir"
+lower  :: import "lower"
+interp :: import "interp"
+fs     :: import "std/fs"
+
+
+pub Options :: struct {
+    pub audits:      bool
+    pub instrument:  bool
+    pub trace_out:   string
+    pub summary_out: string
+    pub args:        []string
+    pub all:         bool
+}
+
+sources :: fn(prog: *load.Program, a: *Allocator) -> []source.Source {
+    srcs := vec.make(source.Source, a, prog.files.n)
+    for i in 0..prog.files.n { srcs[i] = prog.files.items[i].src }
+    return srcs
+}
+
+// w dump-ir: the root module's functions and tests (--all: every module's).
+pub dump_ir :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options) -> int {
+    a := sys.alloc
+    m := ir.init(a, &c.tt)
+    defer ir.release(&m)
+    lw := lower.init(c, &m, o.audits, o.instrument, a)
+    defer lower.release(&lw)
+    srcs := sources(prog, a)
+    defer vec.free_slice(a, srcs)
+    ar := mem.arena(a, 65536)
+    ma := mem.arena_allocator(&ar)
+    defer mem.arena_release(&ar)
+    for fi in 0..c.fns.n {
+        f := c.fns.items[fi]
+        if !o.all && f.module != 0 { continue }
+        if f.flags & (check.F_GENERIC | check.F_FOREIGN) != 0 || f.flags & check.F_DONE == 0 { continue }
+        g := lower.func_of(&lw, fi)
+        _ = lower.lower(&lw, g)
+        b := str.builder(&ma)
+        ir.dump_func(&m, g, srcs, &b)
+        _ = io.write_str(sys.stdout, str.finish(&b))
+    }
+    for i in 0..c.tests.n {
+        if !o.all && prog.files.items[c.test_files.items[i]].module != 0 { continue }
+        g := lower.test_func(&lw, i)
+        _ = lower.lower(&lw, g)
+        b := str.builder(&ma)
+        ir.dump_func(&m, g, srcs, &b)
+        _ = io.write_str(sys.stdout, str.finish(&b))
+    }
+    return 0
+}
+
+pub run :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options) -> int {
+    a := sys.alloc
+    m := ir.init(a, &c.tt)
+    defer ir.release(&m)
+    lw := lower.init(c, &m, o.audits, o.instrument, a)
+    defer lower.release(&lw)
+    mf := lower.main_func(&lw)
+    it := interp.init(a, &m, prog, c.names, sys, to_any(&lw), lower.lower_cb)
+    defer interp.release(&it)
+    lower.core_errors(&lw, &it.errs)
+    it.instrument = o.instrument
+    if o.instrument { interp.rec_start(&it) }
+    status, ok := interp.run_main(&it, mf, o.args, lw.main_site)
+    if !ok { _ = io.write(sys.stderr, interp.trap_report(&it)) }
+    outputs(sys, &it, o)
+    return status
+}
+
+// Instrumentation output (instr.out.when): after main returns, after a
+// trap (after the report) or after all tests.  Failures are ignored.
+outputs :: fn(sys: *System, it: *interp.Interp, o: *Options) {
+    if !o.instrument { return }
+    a := sys.alloc
+    trace := o.trace_out
+    if trace == "" && o.summary_out == "" { trace = "w-trace.json" }
+    if trace != "" {
+        b: vec.Vec(u8)
+        defer vec.free(&b, a)
+        interp.trace(it, &b)
+        _ = fs.write_all(sys.fs, trace, vec.view(&b))
+    }
+    if o.summary_out != "" {
+        b: vec.Vec(u8)
+        defer vec.free(&b, a)
+        interp.summary(it, &b)
+        if o.summary_out == "-" {
+            _ = io.write(sys.stderr, vec.view(&b))
+        } else {
+            _ = fs.write_all(sys.fs, o.summary_out, vec.view(&b))
+        }
+    }
+}
+
+// w test: every test of the root module (spec §19, ir.md §7.4).
+pub run_tests :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options) -> int {
+    a := sys.alloc
+    m := ir.init(a, &c.tt)
+    defer ir.release(&m)
+    lw := lower.init(c, &m, o.audits, o.instrument, a)
+    defer lower.release(&lw)
+    it := interp.init(a, &m, prog, c.names, sys, to_any(&lw), lower.lower_cb)
+    defer interp.release(&it)
+    lower.core_errors(&lw, &it.errs)
+    it.instrument = o.instrument
+    if o.instrument { interp.rec_start(&it) }
+    passed := 0
+    failed := 0
+    out: vec.Vec(u8)
+    defer vec.free(&out, a)
+    for i in 0..c.tests.n {
+        if prog.files.items[c.test_files.items[i]].module != 0 { continue }
+        g := lower.test_func(&lw, i)
+        out.n = 0
+        interp.ap(&out, a, m.funcs.items[cast(int, g)].name)
+        interp.ap(&out, a, " ... ")
+        _ = io.write(sys.stdout, vec.view(&out))
+        out.n = 0
+        if interp.run_test(&it, g, &out) {
+            passed += 1
+            _ = io.write_str(sys.stdout, "ok\n")
+        } else {
+            failed += 1
+            _ = io.write_str(sys.stdout, "FAIL\n")
+        }
+        _ = io.write(sys.stdout, vec.view(&out))
+    }
+    out.n = 0
+    interp.api(&out, a, cast(i64, passed))
+    interp.ap(&out, a, " passed, ")
+    interp.api(&out, a, cast(i64, failed))
+    interp.ap(&out, a, " failed\n")
+    _ = io.write(sys.stdout, vec.view(&out))
+    outputs(sys, &it, o)
+    if failed > 0 { return 1 }
+    return 0
+}

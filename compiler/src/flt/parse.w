@@ -1,4 +1,4 @@
-// check/floatlit.w: the value of a float literal, correctly rounded to its
+// flt/parse.w: the value of a float literal, correctly rounded to its
 // type (spec lex.float.round, expr.untyped.float_value).
 //
 // The literal is M * 10^E exactly.  Digits beyond the 800th significant one
@@ -13,6 +13,7 @@
 // the rounding (ties to even).  All arithmetic is exact, on 32-bit limbs.
 
 mem :: import "std/mem"
+str :: import "std/str"
 
 // An unsigned integer of up to 160 32-bit limbs (5120 bits; at most about
 // 3900 are needed).

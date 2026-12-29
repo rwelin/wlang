@@ -42,6 +42,7 @@ ast    :: import "ast"
 load   :: import "load"
 diag   :: import "diag"
 types  :: import "types"
+flt    :: import "flt"
 source :: import "source"
 
 Tok  :: lex.Tok
@@ -80,13 +81,13 @@ pub Times :: struct {
 pub SymKind :: enum u8 { none_; const_; var_; param; binding; module_; builtin; type_; ok_; result_ }
 
 // Symbol flags.
-S_PUB     : u16 : 1
-S_ERR     : u16 : 2      // erroneous declaration: uses are silent
-S_READ    : u16 : 4      // a variable that has been read (stmt.error.unread_var)
-S_GENERIC : u16 : 8      // a generic function or type function
-S_LOCAL   : u16 : 16     // block scope
-S_BOXED   : u16 : 32     // a local whose address is taken (mem.box.def)
-S_FOREIGN : u16 : 64     // a #foreign function
+pub S_PUB     : u16 : 1
+pub S_ERR     : u16 : 2      // erroneous declaration: uses are silent
+pub S_READ    : u16 : 4      // a variable that has been read (stmt.error.unread_var)
+pub S_GENERIC : u16 : 8      // a generic function or type function
+pub S_LOCAL   : u16 : 16     // block scope
+pub S_BOXED   : u16 : 32     // a local whose address is taken (mem.box.def)
+pub S_FOREIGN : u16 : 64     // a #foreign function
 
 pub Sym :: struct {
     pub kind:   SymKind
@@ -120,15 +121,15 @@ BUILTIN_NAMES :: [31]string.{
 
 // ---- functions ------------------------------------------------------------
 
-F_GENERIC   : u16 : 1      // has $ parameters or is a type function
-F_TYPEFN    : u16 : 2
-F_HAS_BODY  : u16 : 4
-F_IMPURE_L  : u16 : 8      // locally impure (fn.pure.local)
-F_IMPURE    : u16 : 16     // impure (fn.pure.transitive)
-F_QUEUED    : u16 : 32
-F_DONE      : u16 : 64     // body checked
-F_FOREIGN   : u16 : 128
-F_UNSAFE    : u16 : 256
+pub F_GENERIC   : u16 : 1      // has $ parameters or is a type function
+pub F_TYPEFN    : u16 : 2
+pub F_HAS_BODY  : u16 : 4
+pub F_IMPURE_L  : u16 : 8      // locally impure (fn.pure.local)
+pub F_IMPURE    : u16 : 16     // impure (fn.pure.transitive)
+pub F_QUEUED    : u16 : 32
+pub F_DONE      : u16 : 64     // body checked
+pub F_FOREIGN   : u16 : 128
+pub F_UNSAFE    : u16 : 256
 
 pub Func :: struct {
     pub sym:    u32         // the constant naming it (0: an anonymous literal)
@@ -222,29 +223,29 @@ FnCtx :: struct {
 pub Checker :: struct {
     a:      *Allocator
     ma:     *Allocator          // messages
-    prog:   *load.Program
-    names:  *intern.Interner
+    pub prog:   *load.Program
+    pub names:  *intern.Interner
     ds:     *diag.Diags
-    opt:    Options
+    pub opt:    Options
     pub tt: types.Table
-    syms:   vec.Vec(Sym)
+    pub syms:   vec.Vec(Sym)
     scope:  []u32               // module-scope table: symbol ids (0: empty), keyed by (module, name)
     scope_used: int
     pub ann: vec.Vec(Ann)
-    units:  vec.Vec(Unit)
-    fns:    vec.Vec(Func)
+    pub units:  vec.Vec(Unit)
+    pub fns:    vec.Vec(Func)
     jobs:   vec.Vec(int)        // functions whose bodies are to be checked
-    tests:  vec.Vec(u32)        // (file << 32 | node) of test declarations, as pairs below
-    test_files: vec.Vec(int)
+    pub tests:  vec.Vec(u32)        // (file << 32 | node) of test declarations, as pairs below
+    pub test_files: vec.Vec(int)
     test_units: vec.Vec(int)
     edges:  vec.Vec(Edge)
     preqs:  vec.Vec(PureReq)
     ccalls: vec.Vec(ConstCall)
     cargs:  vec.Vec(u32)
     imports: []int              // per file: first index into prog.imports (-1: none) — see import_of
-    vals:   vec.Vec(Val)
-    velems: vec.Vec(u32)
-    vbytes: vec.Vec(u8)
+    pub vals:   vec.Vec(Val)
+    pub velems: vec.Vec(u32)
+    pub vbytes: vec.Vec(u8)
     v_true:  u32
     v_false: u32
     resolving: vec.Vec(u32)     // module/block constants being resolved (cycle detection)

@@ -81,11 +81,11 @@ pub val_str :: fn(c: *Checker, v: u32) -> []u8 {
     return c.vbytes.items[cast(int, x.a)..cast(int, x.a + x.b)]
 }
 
-known :: fn(v: u32) -> bool { return v > V_DEFER }
+pub known :: fn(v: u32) -> bool { return v > V_DEFER }
 
 // Normalises the 64-bit pattern x to integer kind k: keeps the low bits
 // and sign-extends (signed) or zero-extends (unsigned).
-norm :: fn(k: types.Kind, x: u64) -> u64 {
+pub norm :: fn(k: types.Kind, x: u64) -> u64 {
     w := types.bits(k)
     if w == 64 { return x }
     m := (cast(u64, 1) << cast(u64, w)) - 1

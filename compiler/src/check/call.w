@@ -283,8 +283,55 @@ generic_sig :: fn(c: *Checker, n: u32) -> u32 {
 
 generic_call :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int) -> Opnd {
     o := generic_call1(c, n, nd, fi)
-    if o.mode != .err { unimplemented(c, X_GENERIC, first_tok(c, n)) }
+    if o.mode == .err { return o }
+    if raw_generic(c, n, nd, fi, &o) { return o }
+    unimplemented(c, X_GENERIC, first_tok(c, n))
     return o
+}
+
+// The generic intrinsics of std/raw (load, store, make_ptr, make_slice,
+// block_of, slice_block, spec §18.5) are typed here, without
+// instantiation: their result types follow from the arguments, so std code
+// using them is fully typed for lowering (milestone 6c-1).  Returns false
+// for other generic functions.
+raw_generic :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int, o: *Opnd) -> bool {
+    f := c.fns.items[fi]
+    if f.sym == 0 || c.prog.modules.items[f.module].path != "std/raw" { return false }
+    nm := name_str(c, c.syms.items[f.sym].name)
+    na := ast.list_len(c.t, nd.b)
+    targ: u32 = 0
+    if na > 0 {
+        a0 := ast.list_at(c.t, nd.b, 0)
+        v := c.a_val[a0]
+        if c.a_ty[a0] == T_TYPE && v > V_DEFER && c.vals.items[v].kind == .type_ { targ = cast(u32, c.vals.items[v].bits) }
+    }
+    if nm == "load" {
+        if targ == 0 { return false }
+        o.ty = targ
+        return true
+    }
+    if nm == "make_ptr" {
+        if targ == 0 { return false }
+        o.ty = types.ptr(&c.tt, targ)
+        return true
+    }
+    if nm == "make_slice" {
+        if targ == 0 { return false }
+        o.ty = types.slice(&c.tt, targ)
+        return true
+    }
+    if nm == "store" {
+        if na != 2 || absorbing(c, c.a_ty[ast.list_at(c.t, nd.b, 1)]) { return false }
+        return true
+    }
+    if nm == "block_of" || nm == "slice_block" {
+        if na != 1 { return false }
+        at := c.a_ty[ast.list_at(c.t, nd.b, 0)]
+        if absorbing(c, at) { return false }
+        k := tkind(c, at)
+        return nm == "block_of" && k == .ptr || nm == "slice_block" && k == .slice
+    }
+    return false
 }
 
 // Is parameter i of generic function fi a `$` value or type parameter?
@@ -910,7 +957,7 @@ bitcast_class :: fn(k: types.Kind) -> int {
 }
 
 // error_name / error_message of the error declared by symbol s (0: ok).
-error_text :: fn(c: *Checker, s: u32, want_name: bool) -> string {
+pub error_text :: fn(c: *Checker, s: u32, want_name: bool) -> string {
     if s == 0 {
         if want_name { return "ok" }
         return "no error"

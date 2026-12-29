@@ -1,0 +1,718 @@
+// lower/lstmt.w: statements, control flow, defers, asserts and
+// instrumentation (ir.md §5).
+
+// ---- blocks and defers ---------------------------------------------------------------------------
+
+lower_block :: fn(l: *Lowerer, b: u32) {
+    if b == 0 { return }
+    push_scope(l)
+    stmts(l, node(l, b).a)
+    pop_scope(l)
+}
+
+push_scope :: fn(l: *Lowerer) { vec.push(&l.scopes, l.a, Scope.{ first = l.defers.n }) }
+
+// Closes the innermost scope; falling off its end runs its defers.
+pop_scope :: fn(l: *Lowerer) {
+    sc := l.scopes.items[l.scopes.n - 1]
+    if l.reach && !l.bad {
+        i := l.defers.n - 1
+        while i >= sc.first {
+            run_deferred(l, l.defers.items[i])
+            i -= 1
+        }
+    }
+    l.defers.n = sc.first
+    l.scopes.n -= 1
+}
+
+// Emits the defers of the scopes from the innermost down to scope `depth`
+// (for break, continue and return).
+defers_to :: fn(l: *Lowerer, depth: int) {
+    si := l.scopes.n - 1
+    while si >= depth {
+        first := l.scopes.items[si].first
+        end := l.defers.n
+        if si + 1 < l.scopes.n { end = l.scopes.items[si + 1].first }
+        i := end - 1
+        while i >= first {
+            run_deferred(l, l.defers.items[i])
+            i -= 1
+        }
+        si -= 1
+    }
+}
+
+run_deferred :: fn(l: *Lowerer, d: Deferred) {
+    if d.node == 0 {
+        emit(l, Ins.{ op = .zone_end })
+        return
+    }
+    saved := l.stmt_tok
+    stmt(l, d.node)
+    l.stmt_tok = saved
+}
+
+stmts :: fn(l: *Lowerer, li: u32) {
+    for s in list_items(l, li) {
+        if !l.reach || l.bad { return }
+        l.stmt_tok = first_tok(l, s)
+        stmt(l, s)
+    }
+}
+
+// ---- statements ------------------------------------------------------------------------------------
+
+stmt :: fn(l: *Lowerer, s: u32) {
+    nd := node(l, s)
+    switch nd.kind {
+    case .const_decl:
+        // local constants are folded; local functions are lowered on demand
+    case .var_decl:
+        var_decl(l, s, nd)
+    case .define:
+        define(l, nd)
+    case .assign:
+        assign(l, nd)
+    case .op_assign:
+        op_assign(l, s, nd)
+    case .expr_stmt:
+        en := node(l, nd.a)
+        if en.kind == .call {
+            _ = call(l, nd.a)
+        } else {
+            _ = expr(l, nd.a)
+        }
+    case .block:
+        lower_block(l, s)
+    case .if_stmt:
+        if_stmt(l, nd)
+    case .while_stmt, .for_stmt:
+        loop(l, s, nd, 0)
+    case .labeled:
+        loop(l, nd.a, node(l, nd.a), l.toks[nd.tok].aux)
+    case .switch_stmt:
+        switch_stmt(l, nd)
+    case .return_stmt:
+        return_stmt(l, nd)
+    case .break_stmt, .continue_stmt:
+        jump(l, nd)
+    case .defer_stmt:
+        vec.push(&l.defers, l.a, Deferred.{ node = nd.a })
+    case .unsafe_block:
+        lower_block(l, nd.a)
+    case .assert_stmt:
+        assert_stmt(l, nd)
+    case .zone_stmt:
+        zone_stmt(l, nd)
+    case .count_stmt:
+        count_stmt(l, nd)
+    else:
+        unsupported(l, nd.tok)
+    }
+}
+
+// Does a local of type t live in memory (it contains an array by value)?
+has_array :: fn(l: *Lowerer, t: u32) -> bool {
+    bt := types.base(l.tt, t)
+    switch types.kind(l.tt, bt) {
+    case .array: return true
+    case .opt: return has_array(l, types.get(l.tt, bt).elem)
+    case .struct_t:
+        for i in 0..types.count(l.tt, bt) {
+            if has_array(l, types.field(l.tt, bt, i).ty) { return true }
+        }
+        return false
+    case .union_t:
+        for i in 0..types.count(l.tt, bt) {
+            vt := types.variant(l.tt, bt, i).ty
+            if vt != 0 && has_array(l, vt) { return true }
+        }
+        return false
+    else: return false
+    }
+}
+
+is_memory :: fn(l: *Lowerer, s: u32) -> bool {
+    sy := l.c.syms.items[s]
+    return sy.flags & check.S_BOXED != 0 || has_array(l, sy.ty)
+}
+
+// Declares local variable s with initial value v (0: the zero value).
+declare_var :: fn(l: *Lowerer, s: u32, v: u32) {
+    sy := l.c.syms.items[s]
+    t := sy.ty
+    if t == 0 || types.is_absorbing(l.tt, t) {
+        unsupported(l, sy.tok)
+        return
+    }
+    if is_memory(l, s) {
+        bo := l.symbox.items[cast(int, s)]
+        if bo == 0 {
+            bo = alloc_box(l, tsize(l, t), ir.align(l.tt, t)) + 1
+            l.symbox.items[cast(int, s)] = bo
+        }
+        fr := kframe(l, ptr_to(l, t), bo - 1)
+        val := v
+        if val == 0 && needs_zero_fill(l, t) { val = kzero(l, t) }
+        emit(l, Ins.{ op = .store, ty = t, a = fr, b = 0, c = val })
+        return
+    }
+    if v != 0 && is_temp(l, v) && reg_ty(l, v) == t {
+        mark_var(l, v)
+        l.symreg.items[cast(int, s)] = v
+        return
+    }
+    r := new_reg(l, t)
+    mark_var(l, r)
+    l.symreg.items[cast(int, s)] = r
+    if v == 0 {
+        emit(l, Ins.{ op = .zero, ty = t, dst = r })
+    } else {
+        mov(l, r, v)
+    }
+}
+
+var_decl :: fn(l: *Lowerer, s: u32, nd: ast.Node) {
+    sym := l.a_sym[s]
+    if sym == 0 {
+        unsupported(l, nd.tok)
+        return
+    }
+    v: u32 = 0
+    if nd.b != 0 { v = expr_to(l, nd.b, l.c.syms.items[sym].ty) }
+    declare_var(l, sym, v)
+}
+
+// The values of a right-hand side for nl targets: one per value, or the
+// results of one multi-result call.  want[i] is the type of target i (0:
+// keep the value's own type).
+rhs :: fn(l: *Lowerer, rl: u32, want: []u32, out: []u32) {
+    nv := list_len(l, rl)
+    nl := len(want)
+    if nv == 1 && nl > 1 {
+        res := call(l, list_at(l, rl, 0))
+        if res == 0 {
+            unsupported(l, 0)
+            for i in 0..nl { out[i] = dummy(l) }
+            return
+        }
+        for i in 0..nl { out[i] = ir.list_at(l.m, res, i) }
+        return
+    }
+    for i in 0..nv {
+        v := list_at(l, rl, i)
+        if want[i] != 0 { out[i] = expr_to(l, v, want[i]) } else { out[i] = expr(l, v) }
+    }
+}
+
+is_blank :: fn(l: *Lowerer, n: u32) -> bool {
+    nd := node(l, n)
+    return nd.kind == .ident && intern_name(l, l.toks[nd.tok].aux) == "_"
+}
+
+define :: fn(l: *Lowerer, nd: ast.Node) {
+    nl := list_len(l, nd.a)
+    want := vec.make(u32, l.a, nl)
+    defer vec.free_slice(l.a, want)
+    vals := vec.make(u32, l.a, nl)
+    defer vec.free_slice(l.a, vals)
+    for i in 0..nl {
+        left := list_at(l, nd.a, i)
+        s := l.a_sym[left]
+        if s != 0 { want[i] = l.c.syms.items[s].ty }
+    }
+    rhs(l, nd.b, want, vals)
+    if nl > 1 { copy_vars(l, vals) }
+    for i in 0..nl {
+        left := list_at(l, nd.a, i)
+        s := l.a_sym[left]
+        if s == 0 { continue }   // `_`
+        sy := l.c.syms.items[s]
+        if sy.node == left {
+            declare_var(l, s, vals[i])
+        } else {
+            store_place(l, place(l, left), vals[i])
+        }
+    }
+}
+
+// Copies values that are variable registers (multiple assignment: values
+// are taken before any store, stmt.assign.order).
+copy_vars :: fn(l: *Lowerer, vals: []u32) {
+    for i in 0..len(vals) {
+        if l.rflag.items[cast(int, vals[i]) - 1] == 1 {
+            d := new_reg(l, reg_ty(l, vals[i]))
+            mov(l, d, vals[i])
+            vals[i] = d
+        }
+    }
+}
+
+assign :: fn(l: *Lowerer, nd: ast.Node) {
+    nl := list_len(l, nd.a)
+    places := vec.make(Place, l.a, nl)
+    defer vec.free_slice(l.a, places)
+    want := vec.make(u32, l.a, nl)
+    defer vec.free_slice(l.a, want)
+    vals := vec.make(u32, l.a, nl)
+    defer vec.free_slice(l.a, vals)
+    for i in 0..nl {
+        left := list_at(l, nd.a, i)
+        if is_blank(l, left) {
+            places[i] = Place.{ kind = P_BLANK }
+            continue
+        }
+        places[i] = place(l, left)
+        want[i] = places[i].ty
+        if nl > 1 && places[i].kind == P_MEM { freeze_place(l, &places[i]) }
+    }
+    rhs(l, nd.b, want, vals)
+    if nl > 1 { copy_vars(l, vals) }
+    for i in 0..nl { store_place(l, places[i], vals[i]) }
+}
+
+// Copies the variable registers a memory place depends on (multiple
+// assignment: every place is evaluated before any store, stmt.assign.order).
+freeze_place :: fn(l: *Lowerer, p: *Place) {
+    old := p.reg
+    if l.rflag.items[cast(int, old) - 1] == 1 {
+        d := new_reg(l, reg_ty(l, old))
+        mov(l, d, old)
+        p.reg = d
+    }
+    for k in 0..p.n {
+        if p.st[k].lenreg == old { p.st[k].lenreg = p.reg }
+        x := p.st[k].idx
+        if l.rflag.items[cast(int, x) - 1] == 1 {
+            d := new_reg(l, reg_ty(l, x))
+            mov(l, d, x)
+            p.st[k].idx = d
+        }
+    }
+}
+
+op_assign :: fn(l: *Lowerer, s: u32, nd: ast.Node) {
+    tok := first_tok(l, s)
+    p := place(l, nd.a)
+    p.tok = tok
+    for i in 0..p.n { p.st[i].tok = tok }
+    if p.kind == P_MEM && p.n > 0 { _ = resolve(l, &p) }
+    old := load_place(l, p)
+    shift := nd.op == .shl_assign || nd.op == .shr_assign
+    v: u32 = 0
+    if shift { v = expr(l, nd.b) } else { v = expr_to(l, nd.b, p.ty) }
+    r := arith(l, nd.op, p.ty, old, v, tok)
+    store_place(l, p, r)
+}
+
+// ---- control flow -------------------------------------------------------------------------------------
+
+// Branches on an if/while condition (a bool, or `x := e` binding x to the
+// payload of optional e in the true branch).
+condition :: fn(l: *Lowerer, n: u32, tb: u32, fb: u32) {
+    nd := node(l, n)
+    if nd.kind == .cond_bind {
+        ot := l.a_ty[nd.a]
+        x := expr(l, nd.a)
+        if l.bad { return }
+        pr := opt_present(l, x, ot)
+        br(l, pr, tb, fb)
+        set_block(l, tb)
+        pv := opt_payload(l, x, ot)
+        if !is_temp(l, pv) {
+            d := new_reg(l, reg_ty(l, pv))
+            mov(l, d, pv)
+            pv = d
+        }
+        mark_var(l, pv)
+        l.symreg.items[cast(int, l.a_sym[n])] = pv
+        return
+    }
+    cond(l, n, tb, fb)
+    set_block(l, tb)
+}
+
+if_stmt :: fn(l: *Lowerer, nd: ast.Node) {
+    tb := new_block(l)
+    fb := new_block(l)
+    join := new_block(l)
+    if nd.c == 0 { fb = join }
+    condition(l, nd.a, tb, fb)
+    lower_block(l, nd.b)
+    if l.reach { jmp(l, join) }
+    if nd.c != 0 {
+        set_block(l, fb)
+        en := node(l, nd.c)
+        if en.kind == .if_stmt { if_stmt(l, en) } else { lower_block(l, nd.c) }
+        if l.reach { jmp(l, join) }
+    }
+    set_block(l, join)
+}
+
+loop :: fn(l: *Lowerer, s: u32, nd: ast.Node, label: u32) {
+    if nd.kind == .while_stmt {
+        head := new_block(l)
+        body := new_block(l)
+        exit := new_block(l)
+        jmp(l, head)
+        set_block(l, head)
+        vec.push(&l.loops, l.a, LoopCtx.{ label = label, brk = exit, cont = head, scopes = l.scopes.n })
+        push_scope(l)   // the binding of `while x := e`
+        condition(l, nd.a, body, exit)
+        lower_block(l, nd.b)
+        if l.reach { jmp(l, head) }
+        l.scopes.n -= 1
+        l.loops.n -= 1
+        set_block(l, exit)
+        return
+    }
+    if nd.kind != .for_stmt {
+        stmt(l, s)
+        return
+    }
+    for_stmt(l, nd, label)
+}
+
+for_stmt :: fn(l: *Lowerer, nd: ast.Node, label: u32) {
+    h := nd.a
+    hd := node(l, h)
+    bsym := l.a_sym[h]
+    head := new_block(l)
+    body := new_block(l)
+    cont := new_block(l)
+    exit := new_block(l)
+    tok := first_tok(l, hd.b)
+    if hd.c != 0 {
+        // a range
+        t := l.a_ty[hd.b]
+        lo := expr(l, hd.b)
+        hi := expr_to(l, hd.c, t)
+        if !is_temp(l, hi) && l.rflag.items[cast(int, hi) - 1] != 2 {
+            d := new_reg(l, t)
+            mov(l, d, hi)
+            hi = d
+        }
+        i := new_reg(l, t)
+        mark_var(l, i)
+        mov(l, i, lo)
+        if bsym != 0 { l.symreg.items[cast(int, bsym)] = i }
+        jmp(l, head)
+        set_block(l, head)
+        c := op2(l, .lt, T_BOOL, t, i, hi, 0)
+        br(l, c, body, exit)
+        set_block(l, body)
+        loop_body(l, nd, label, exit, cont)
+        set_block(l, cont)
+        emit(l, Ins.{ op = .addw, ty = t, dst = i, a = i, b = kint(l, t, 1) })
+        jmp(l, head)
+        set_block(l, exit)
+        return
+    }
+    st := l.a_ty[hd.b]
+    k := bkind(l, st)
+    is_ref := hd.flags & ast.REF != 0
+    idx := new_reg(l, T_INT)
+    mark_var(l, idx)
+    seq: u32 = 0         // the sequence (slice, string, array value) or a reference to the array
+    frame := false
+    et: u32 = 0
+    ln: u32 = 0
+    arr_val := false
+    if k == .slice || k == .string {
+        seq = expr(l, hd.b)
+        if !is_temp(l, seq) {
+            d := new_reg(l, st)
+            mov(l, d, seq)
+            seq = d
+        }
+        ln = extract(l, seq, 16, T_INT)
+        et = elem(l, st)
+        if k == .string { et = T_RUNE }
+    } else if k == .ptr {
+        seq = expr(l, hd.b)
+        at := types.base(l.tt, elem(l, st))
+        et = types.get(l.tt, at).elem
+        ln = kint(l, T_INT, cast(u64, types.get(l.tt, at).len))
+    } else {
+        // an array place or value
+        bt := types.base(l.tt, st)
+        et = types.get(l.tt, bt).elem
+        ln = kint(l, T_INT, cast(u64, types.get(l.tt, bt).len))
+        p := place(l, hd.b)
+        if p.kind == P_MEM {
+            seq = addr_place(l, p)
+            frame = p.frame
+        } else {
+            seq = load_place(l, p)
+            if !is_temp(l, seq) {
+                d := new_reg(l, st)
+                mov(l, d, seq)
+                seq = d
+            }
+            arr_val = true
+        }
+    }
+    step: u32 = 0
+    if k == .string {
+        step = new_reg(l, T_INT)
+        mark_var(l, step)
+    }
+    mov(l, idx, kint(l, T_INT, 0))
+    jmp(l, head)
+    set_block(l, head)
+    c := op2(l, .lt, T_BOOL, T_INT, idx, ln, 0)
+    br(l, c, body, exit)
+    set_block(l, body)
+    // the element
+    ev: u32 = 0
+    if k == .string {
+        ev = new_reg(l, T_RUNE)
+        two := [2]u32.{ ev, step }
+        args := [2]u32.{ seq, idx }
+        emit(l, Ins.{ op = .intrin, dst = ir.list(l.m, two[..]), a = cast(u32, ir.Intrin.utf8_decode),
+            b = ir.list(l.m, args[..]), site = site(l, .stale, tok, 0) })
+    } else if arr_val {
+        ev = new_reg(l, et)
+        emit(l, Ins.{ op = .extracti, ty = et, dst = ev, a = seq, b = idx })
+    } else {
+        ref := new_reg(l, ptr_to(l, et))
+        emit(l, Ins.{ op = .refidx, ty = reg_ty(l, ref), dst = ref, a = seq, b = idx })
+        if is_ref {
+            ev = ref
+        } else {
+            if !frame { emit(l, Ins.{ op = .chkgen, ty = reg_ty(l, ref), a = ref, site = site(l, .stale, tok, 0) }) }
+            ev = new_reg(l, et)
+            emit(l, Ins.{ op = .load, ty = et, dst = ev, a = ref, b = 0 })
+        }
+    }
+    mark_var(l, ev)
+    if bsym != 0 { l.symreg.items[cast(int, bsym)] = ev }
+    if hd.a != 0 && bsym != 0 { l.symreg.items[cast(int, bsym) + 1] = idx }
+    loop_body(l, nd, label, exit, cont)
+    set_block(l, cont)
+    if k == .string {
+        emit(l, Ins.{ op = .addw, ty = T_INT, dst = idx, a = idx, b = step })
+    } else {
+        emit(l, Ins.{ op = .addw, ty = T_INT, dst = idx, a = idx, b = kint(l, T_INT, 1) })
+    }
+    jmp(l, head)
+    set_block(l, exit)
+}
+
+loop_body :: fn(l: *Lowerer, nd: ast.Node, label: u32, exit: u32, cont: u32) {
+    vec.push(&l.loops, l.a, LoopCtx.{ label = label, brk = exit, cont = cont, scopes = l.scopes.n })
+    lower_block(l, nd.b)
+    if l.reach { jmp(l, cont) }
+    l.loops.n -= 1
+}
+
+jump :: fn(l: *Lowerer, nd: ast.Node) {
+    li := l.loops.n - 1
+    if nd.a != 0 {
+        name := l.toks[nd.a].aux
+        while li >= 0 && l.loops.items[li].label != name { li -= 1 }
+    }
+    if li < 0 {
+        unsupported(l, nd.tok)
+        return
+    }
+    lp := l.loops.items[li]
+    defers_to(l, lp.scopes)
+    if nd.kind == .break_stmt { jmp(l, lp.brk) } else { jmp(l, lp.cont) }
+}
+
+return_stmt :: fn(l: *Lowerer, nd: ast.Node) {
+    nv := list_len(l, nd.a)
+    vals := vec.make(u32, l.a, l.nres + 1)
+    defer vec.free_slice(l.a, vals)
+    has_blank := false
+    if nv == 1 && l.nres > 1 {
+        rl := call(l, list_at(l, nd.a, 0))
+        if rl == 0 {
+            unsupported(l, nd.tok)
+            return
+        }
+        for i in 0..l.nres { vals[i] = ir.list_at(l.m, rl, i) }
+    } else {
+        for i in 0..nv {
+            v := list_at(l, nd.a, i)
+            rt := types.result(l.tt, l.ftype, i)
+            if is_blank(l, v) {
+                vals[i] = poison_reg(l, rt)
+                has_blank = true
+            } else {
+                vals[i] = expr_to(l, v, rt)
+            }
+        }
+    }
+    if has_blank {
+        e := vals[l.nres - 1]
+        isnt := op2(l, .ne, T_BOOL, T_ERROR, e, kint(l, T_ERROR, 0), 0)
+        emit(l, Ins.{ op = .chk, ty = T_BOOL, a = isnt, site = site(l, .placeholder, nd.tok, 0) })
+    }
+    for i in 0..l.nres { assign_reg(l, l.res.items[i], vals[i]) }
+    defers_to(l, 0)
+    to_epilogue(l)
+}
+
+// ---- switch (§8.7) -------------------------------------------------------------------------------------
+
+switch_stmt :: fn(l: *Lowerer, nd: ast.Node) {
+    ot := l.a_ty[nd.a]
+    x := expr(l, nd.a)
+    if l.bad { return }
+    ut := ot
+    if bkind(l, ot) == .ptr {
+        ut = elem(l, ot)
+        x = load_place(l, Place.{ kind = P_MEM, reg = x, ty = ut, tok = first_tok(l, nd.a) })
+    }
+    k := bkind(l, ut)
+    key := x
+    keyt := ut
+    ub := types.base(l.tt, ut)
+    if k == .union_t {
+        keyt = T_U8
+        if ir.union_tag_size(l.tt, ub) == 2 { keyt = types.T_U16 }
+        key = extract(l, x, 0, keyt)
+    } else if k == .any {
+        keyt = T_U32
+        key = extract(l, x, 16, T_U32)
+    }
+    join := new_block(l)
+    deflt: u32 = 0
+    pairs: vec.Vec(u32)
+    defer vec.free(&pairs, l.a)
+    nc := list_len(l, nd.b)
+    blocks := vec.make(u32, l.a, nc)
+    defer vec.free_slice(l.a, blocks)
+    for ci in 0..nc {
+        cl := list_at(l, nd.b, ci)
+        cn := node(l, cl)
+        bk := new_block(l)
+        blocks[ci] = bk
+        if cn.flags & ast.ELSE != 0 {
+            deflt = bk
+            continue
+        }
+        for v in list_items(l, cn.a) {
+            bits: u64 = 0
+            if k == .union_t {
+                item := v
+                if node(l, v).kind == .call { item = node(l, v).a }
+                inn := node(l, item)
+                nt := inn.tok
+                if inn.kind == .implicit_sel { nt = inn.a }
+                bits = cast(u64, types.find_variant(l.tt, ub, l.toks[nt].aux))
+            } else if k == .any {
+                tn := v
+                if node(l, v).kind == .call { tn = node(l, v).a }
+                tv := l.a_val[tn]
+                if known(tv) && l.c.vals.items[tv].kind == .type_ { bits = cast(u64, tid_of(l, cast(u32, l.c.vals.items[tv].bits))) }
+            } else {
+                vv := l.a_val[v]
+                if !known(vv) {
+                    unsupported(l, first_tok(l, v))
+                    return
+                }
+                xv := l.c.vals.items[vv]
+                bits = xv.bits
+                if xv.kind == .err_ { bits = err_of(l, xv.bits) }
+            }
+            vec.push(&pairs, l.a, ir.add_const(l.m, bits))
+            vec.push(&pairs, l.a, bk)
+        }
+    }
+    if deflt == 0 {
+        deflt = new_block(l)
+        emit_in(l, deflt, Ins.{ op = .unreachable })
+    }
+    emit(l, Ins.{ op = .switch_, ty = keyt, a = key, b = ir.list(l.m, vec.view(&pairs)), c = deflt })
+    for ci in 0..nc {
+        cl := list_at(l, nd.b, ci)
+        cn := node(l, cl)
+        set_block(l, blocks[ci])
+        push_scope(l)
+        if cn.flags & ast.ELSE == 0 && list_len(l, cn.a) == 1 {
+            v := list_at(l, cn.a, 0)
+            bs := l.a_sym[v]
+            if node(l, v).kind == .call && bs != 0 {
+                bt := l.c.syms.items[bs].ty
+                pv: u32 = 0
+                if k == .union_t {
+                    pv = extract(l, x, ir.union_payload_off(l.tt, ub), bt)
+                } else {
+                    ref := extract(l, x, 0, ptr_to(l, bt))
+                    pv = load_place(l, Place.{ kind = P_MEM, reg = ref, ty = bt, tok = first_tok(l, nd.a) })
+                }
+                if !is_temp(l, pv) {
+                    d := new_reg(l, bt)
+                    mov(l, d, pv)
+                    pv = d
+                }
+                mark_var(l, pv)
+                l.symreg.items[cast(int, bs)] = pv
+            }
+        }
+        stmts(l, cn.b)
+        pop_scope(l)
+        if l.reach { jmp(l, join) }
+    }
+    set_block(l, join)
+}
+
+// ---- assert, zones, counts ----------------------------------------------------------------------------
+
+assert_stmt :: fn(l: *Lowerer, nd: ast.Node) {
+    is_audit := nd.flags & ast.AUDIT != 0
+    if is_audit && !l.audits { return }
+    kind := ir.SiteKind.assert_
+    if is_audit { kind = .audit_ }
+    if nd.b == 0 {
+        cv := expr_to(l, nd.a, T_BOOL)
+        emit(l, Ins.{ op = .chk, ty = T_BOOL, a = cv, site = cond_site(l, kind, nd.tok, nd.a) })
+        return
+    }
+    okb := new_block(l)
+    fail := new_block(l)
+    cond(l, nd.a, okb, fail)
+    set_block(l, fail)
+    regs: vec.Vec(u32)
+    defer vec.free(&regs, l.a)
+    for x in list_items(l, nd.c) { vec.push(&regs, l.a, expr(l, x)) }
+    s := cond_site(l, kind, nd.tok, nd.a)
+    set_fmt(l, s, lex.string_value(l.lx, nd.b))
+    emit(l, Ins.{ op = .trap, a = ir.list(l.m, vec.view(&regs)), site = s })
+    set_block(l, okb)
+}
+
+instr_name :: fn(l: *Lowerer, n: u32) -> (u32, u32) {
+    v := l.a_val[n]
+    if !known(v) || l.c.vals.items[v].kind != .str_ {
+        unsupported(l, first_tok(l, n))
+        return 0, 0
+    }
+    b := check.val_str(l.c, v)
+    return ir.data_str(l.m, b), cast(u32, len(b))
+}
+
+zone_stmt :: fn(l: *Lowerer, nd: ast.Node) {
+    if !l.instrument {
+        lower_block(l, nd.b)
+        return
+    }
+    off, n := instr_name(l, nd.a)
+    emit(l, Ins.{ op = .zone_begin, a = off, b = n })
+    push_scope(l)
+    vec.push(&l.defers, l.a, Deferred.{ node = 0 })
+    lower_block(l, nd.b)
+    pop_scope(l)
+}
+
+count_stmt :: fn(l: *Lowerer, nd: ast.Node) {
+    if !l.instrument { return }
+    off, n := instr_name(l, nd.a)
+    v: u32 = 0
+    if nd.b != 0 { v = expr_to(l, nd.b, T_INT) }
+    emit(l, Ins.{ op = .count, a = off, b = n, c = v })
+}

@@ -1,7 +1,9 @@
 // w1 — the self-hosted W compiler: the driver (spec §20.2).
 //
 //   w1 check [flags] <prog>      load, parse and check the program
-//   w1 run|test|build …          (not yet implemented in milestone 6a)
+//   w1 run [flags] <prog> [args]  check, then run main in the interpreter (ir.md §7)
+//   w1 test [flags] <prog>       check, then run the root module's tests
+//   w1 dump-ir [--all] <prog>    the IR of the root module's functions (ir.md §6)
 //   w1 lex <file.w>              token dump (debugging)
 //   w1 parse [--stats] <prog>    lex and parse only (benchmarks, tests)
 //   w1 dump-ast <file.w>         the syntax tree as an s-expression
@@ -24,8 +26,11 @@ parse  :: import "parse"
 load   :: import "load"
 check  :: import "check"
 proc   :: import "std/proc"
+ir     :: import "ir"
+lower  :: import "lower"
+driver :: import "driver"
 
-USAGE :: "usage: w1 <command> [flags] <dir|file.w> [args...]\ncommands: check, run, test, build (spec §20.2); lex, parse, dump-ast (debugging)\n"
+USAGE :: "usage: w1 <command> [flags] <dir|file.w> [args...]\ncommands: check, run, test, build (spec §20.2); lex, parse, dump-ast, dump-ir (debugging)\n"
 
 Options :: struct {
     cmd:    string
@@ -37,6 +42,12 @@ Options :: struct {
     release: bool
     audit_mode: int     // 0: the mode's default, 1: on, 2: off
     std:    string      // --std DIR
+    all:    bool        // dump-ir --all
+    instrument: bool    // --instrument=zones
+    trace_out: string
+    summary_out: string
+    ct_steps: i64
+    args:   []string    // program arguments (w run)
 }
 
 starts_with :: fn(s: string, p: string) -> bool {
@@ -120,7 +131,15 @@ main :: fn(sys: *System) -> int {
         } else if name == "--audit" {
             o.audit_mode = 2
             if value == "on" { o.audit_mode = 1 }
-        } else if takes_value(name) || name == "--all" || name == "--test" {
+        } else if name == "--instrument" {
+            o.instrument = value == "zones"
+        } else if name == "--trace-out" {
+            o.trace_out = value
+        } else if name == "--profile-summary" {
+            o.summary_out = value
+        } else if name == "--all" {
+            o.all = true
+        } else if takes_value(name) || name == "--test" {
             // accepted; not used by the commands of this milestone
         } else {
             _ = fmt.print(sys.stderr, "w1: unknown flag %\n", a)
@@ -133,12 +152,16 @@ main :: fn(sys: *System) -> int {
         return 2
     }
     o.prog = args[i]
-    if o.cmd == "check" { return front(sys, &o, true) }
+    o.args = args[i..]
+    if o.cmd == "check" || o.cmd == "run" || o.cmd == "test" || o.cmd == "dump-ir" {
+        if o.cmd == "test" { o.lib = true }
+        return front(sys, &o, true)
+    }
     if o.cmd == "parse" { return front(sys, &o, false) }
     if o.cmd == "lex" { return dump_tokens(sys, o.prog) }
     if o.cmd == "dump-ast" { return dump_tree(sys, o.prog) }
-    if o.cmd == "run" || o.cmd == "test" || o.cmd == "build" {
-        _ = fmt.print(sys.stderr, "w1: '%' is not implemented yet (milestone 6a: only 'check')\n", o.cmd)
+    if o.cmd == "build" {
+        _ = fmt.print(sys.stderr, "w1: '%' is not implemented yet (milestone 6c-1: check, run, test, dump-ir)\n", o.cmd)
         return 2
     }
     _ = fmt.print(sys.stderr, "w1: unknown command '%'\n%", o.cmd, USAGE)
@@ -193,6 +216,11 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
             _ = fmt.print(sys.stdout, "check: declarations % ms, bodies % ms, purity/contracts/main % ms\n",
                 c.times.decls / 1000000, c.times.bodies / 1000000, c.times.rest / 1000000)
         }
+        if (diag.count(&ds) == 0 || past_x(sys, &ds)) && o.cmd != "check" {
+            status := backend(sys, o, &prog, &c)
+            check.release(&c)
+            return status
+        }
         check.release(&c)
     }
     if o.stats { write_stats(sys, &prog, &names, t1 - t0, t_check, n_units, n_bodies) }
@@ -204,6 +232,27 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
         return 1
     }
     return 0
+}
+
+// Testing aid (undocumented): with W1_RUN_PAST_X set, run/test/dump-ir go
+// on when the only diagnostics are the temporary X0800/X0900 of
+// unimplemented generics and compile-time execution.
+past_x :: fn(sys: *System, ds: *diag.Diags) -> bool {
+    if proc.env(sys.process, "W1_RUN_PAST_X") == none { return false }
+    for d in vec.view(&ds.list) {
+        if d.code != check.X_GENERIC && d.code != check.X_COMPTIME { return false }
+    }
+    return true
+}
+
+// run, test and dump-ir on a checked program without errors.
+backend :: fn(sys: *System, o: *Options, prog: *load.Program, c: *check.Checker) -> int {
+    audits := o.audit_mode == 1 || o.audit_mode == 0 && !o.release
+    dopt := driver.Options.{ audits = audits, instrument = o.instrument, trace_out = o.trace_out,
+        summary_out = o.summary_out, args = o.args, all = o.all }
+    if o.cmd == "dump-ir" { return driver.dump_ir(sys, prog, c, &dopt) }
+    if o.cmd == "run" { return driver.run(sys, prog, c, &dopt) }
+    return driver.run_tests(sys, prog, c, &dopt)
 }
 
 // The std root (§20.2): --std DIR, else $W_STD, else <dir of argv0>/../../std

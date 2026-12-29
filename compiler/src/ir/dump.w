@@ -1,0 +1,338 @@
+// ir/dump.w: the text form of `w dump-ir` (ir.md §6).
+source :: import "source"
+
+pub SITE_NAMES :: [19]string.{
+    "", "call", "overflow", "division", "shift", "cast", "bounds", "string boundary", "stale", "unwrap",
+    "any type", "placeholder", "assert", "audit", "requires", "ensures", "panic", "exit code", "unsupported",
+}
+
+pub site_name :: fn(k: SiteKind) -> string { return SITE_NAMES[cast(int, k)] }
+
+// Appends the dump of function f to b.  srcs are the program's sources
+// (for site positions).
+pub dump_func :: fn(m: *Module, f: u32, srcs: []source.Source, b: *str.Builder) {
+    fu := m.funcs.items[cast(int, f)]
+    _ = str.append(b, "func ")
+    _ = str.append(b, fu.name)
+    if fu.ty != 0 {
+        _ = str.append(b, " : ")
+        types.write_name(m.tt, fu.ty, b)
+    }
+    _ = str.append(b, "\n  params ")
+    _ = str.append_int(b, cast(i64, fu.nparams))
+    _ = str.append(b, ", regs ")
+    _ = str.append_int(b, cast(i64, fu.nregs))
+    if fu.box_size > 0 {
+        _ = str.append(b, ", box ")
+        _ = str.append_int(b, fu.box_size)
+    }
+    _ = str.append(b, "\n")
+    for k in 0..fu.nblocks {
+        bl := m.blocks.items[fu.block0 + k]
+        _ = str.append(b, "  b")
+        _ = str.append_int(b, cast(i64, k))
+        _ = str.append(b, ":\n")
+        for i in bl.first..bl.first + bl.n {
+            dump_ins(m, f, m.ins.items[i], srcs, b)
+        }
+    }
+}
+
+reg :: fn(b: *str.Builder, r: u32) {
+    _ = str.append(b, "%")
+    _ = str.append_int(b, cast(i64, r))
+}
+
+num :: fn(b: *str.Builder, x: u32) { _ = str.append_int(b, cast(i64, x)) }
+
+regs_list :: fn(m: *Module, l: u32, b: *str.Builder) {
+    n := list_len(m, l)
+    for i in 0..n {
+        if i > 0 { _ = str.append(b, ", ") }
+        reg(b, list_at(m, l, i))
+    }
+}
+
+quoted :: fn(b: *str.Builder, s: []u8) {
+    _ = str.append(b, "\"")
+    for x in s {
+        if x == '"' || x == '\\' {
+            _ = str.append_rune(b, '\\')
+            _ = str.append_rune(b, cast(rune, x))
+        } else if x == '\n' {
+            _ = str.append(b, "\\n")
+        } else if x == '\t' {
+            _ = str.append(b, "\\t")
+        } else if x < 32 || x >= 127 {
+            _ = str.append(b, "\\x")
+            hex2(b, x)
+        } else {
+            _ = str.append_rune(b, cast(rune, x))
+        }
+    }
+    _ = str.append(b, "\"")
+}
+
+HEX :: "0123456789abcdef"
+
+hex2 :: fn(b: *str.Builder, x: u8) {
+    _ = str.append(b, HEX[cast(int, x >> 4)..cast(int, x >> 4) + 1])
+    _ = str.append(b, HEX[cast(int, x & 15)..cast(int, x & 15) + 1])
+}
+
+hex64 :: fn(b: *str.Builder, x: u64) {
+    _ = str.append(b, "0x")
+    started := false
+    for k in 0..16 {
+        d := cast(int, (x >> cast(u64, 60 - 4 * k)) & 15)
+        if d != 0 || started || k == 15 {
+            started = true
+            _ = str.append(b, HEX[d..d + 1])
+        }
+    }
+}
+
+block_ref :: fn(b: *str.Builder, k: u32) {
+    _ = str.append(b, "b")
+    num(b, k)
+}
+
+const_value :: fn(m: *Module, t: u32, bits: u64, b: *str.Builder) {
+    switch class(m.tt, t) {
+    case .float_:
+        hex64(b, bits)
+    else:
+        if int_signed(m.tt, t) {
+            _ = str.append_int(b, bitcast(i64, bits))
+        } else if bits <= 0x7FFF_FFFF_FFFF_FFFF {
+            _ = str.append_int(b, bitcast(i64, bits))
+        } else {
+            hex64(b, bits)
+        }
+    }
+}
+
+dump_ins :: fn(m: *Module, f: u32, x: Ins, srcs: []source.Source, b: *str.Builder) {
+    _ = str.append(b, "    ")
+    op := x.op
+    has_dst := x.dst != 0 && op != .call && op != .calli && op != .callf && op != .intrin &&
+        op != .addc && op != .subc && op != .mulc && op != .store
+    if has_dst {
+        reg(b, x.dst)
+        _ = str.append(b, " ")
+        types.write_name(m.tt, reg_type(m, f, x.dst), b)
+        _ = str.append(b, " = ")
+    }
+    switch op {
+    case .call, .calli, .callf, .intrin:
+        if x.dst != 0 {
+            _ = str.append(b, "(")
+            regs_list(m, x.dst, b)
+            _ = str.append(b, ") = ")
+        }
+    case .addc, .subc, .mulc:
+        _ = str.append(b, "(")
+        reg(b, x.dst)
+        _ = str.append(b, ", ")
+        reg(b, x.c)
+        _ = str.append(b, ") = ")
+    else:
+    }
+    _ = str.append(b, op_name(op))
+    switch op {
+    case .const_:
+        _ = str.append(b, " ")
+        const_value(m, reg_type(m, f, x.dst), m.consts.items[cast(int, x.a)], b)
+    case .blob:
+        bl := m.blobs.items[cast(int, x.a)]
+        _ = str.append(b, " ")
+        for i in 0..bl.size { hex2(b, m.bbytes.items[bl.off + i]) }
+        for k in 0..bl.nrelocs {
+            r := m.relocs.items[bl.reloc0 + k]
+            _ = str.append(b, " @")
+            _ = str.append_int(b, cast(i64, r.at))
+            _ = str.append(b, "=")
+            if r.kind == RELOC_STR {
+                quoted(b, data_bytes(m, r.target, cast(u32, r.len)))
+            } else if r.kind == RELOC_FN {
+                _ = str.append(b, m.funcs.items[cast(int, r.target)].name)
+            } else if r.kind == RELOC_POISON_PTR {
+                _ = str.append(b, "poison")
+            } else {
+                _ = str.append(b, "poison_fn")
+            }
+        }
+    case .str_:
+        _ = str.append(b, " ")
+        quoted(b, data_bytes(m, x.a, x.b))
+    case .func:
+        _ = str.append(b, " ")
+        _ = str.append(b, m.funcs.items[cast(int, x.a)].name)
+    case .zero, .zone_end, .frame_exit, .unreachable, .nop:
+    case .mov, .neg, .abs, .not, .lnot, .cast_, .trunc, .bitcast_, .chkgen, .chk:
+        _ = str.append(b, " ")
+        reg(b, x.a)
+    case .add, .sub, .mul, .div, .rem, .addw, .subw, .mulw, .and_, .or_, .xor, .shl, .shr, .min, .max,
+         .addc, .subc, .mulc, .eq, .ne, .lt, .le, .gt, .ge, .extracti, .refidx, .chkbounds, .chkstrb:
+        _ = str.append(b, " ")
+        reg(b, x.a)
+        _ = str.append(b, ", ")
+        reg(b, x.b)
+    case .extract, .load, .refoff:
+        _ = str.append(b, " ")
+        reg(b, x.a)
+        _ = str.append(b, ", ")
+        num(b, x.b)
+    case .insert:
+        _ = str.append(b, " ")
+        num(b, x.b)
+        _ = str.append(b, ", ")
+        reg(b, x.a)
+    case .inserti:
+        _ = str.append(b, " ")
+        reg(b, x.b)
+        _ = str.append(b, ", ")
+        reg(b, x.a)
+    case .store:
+        _ = str.append(b, " ")
+        types.write_name(m.tt, x.ty, b)
+        _ = str.append(b, " ")
+        reg(b, x.a)
+        _ = str.append(b, ", ")
+        num(b, x.b)
+        _ = str.append(b, ", ")
+        if x.c == 0 { _ = str.append(b, "zero") } else { reg(b, x.c) }
+    case .subslice, .chkslice:
+        _ = str.append(b, " ")
+        reg(b, x.a)
+        _ = str.append(b, ", ")
+        reg(b, x.b)
+        _ = str.append(b, ", ")
+        reg(b, x.c)
+    case .frameref, .frame_enter:
+        _ = str.append(b, " ")
+        num(b, x.a)
+    case .mkany, .chktid:
+        _ = str.append(b, " ")
+        reg(b, x.a)
+        _ = str.append(b, ", ")
+        num(b, x.b)
+    case .trap:
+        if x.a != 0 {
+            _ = str.append(b, " (")
+            regs_list(m, x.a, b)
+            _ = str.append(b, ")")
+        }
+    case .call:
+        _ = str.append(b, " ")
+        _ = str.append(b, m.funcs.items[cast(int, x.a)].name)
+        _ = str.append(b, "(")
+        regs_list(m, x.b, b)
+        _ = str.append(b, ")")
+    case .calli:
+        _ = str.append(b, " ")
+        reg(b, x.a)
+        _ = str.append(b, "(")
+        regs_list(m, x.b, b)
+        _ = str.append(b, ")")
+    case .callf:
+        _ = str.append(b, " ")
+        quoted(b, data_bytes(m, x.a, x.c))
+        _ = str.append(b, "(")
+        regs_list(m, x.b, b)
+        _ = str.append(b, ")")
+    case .intrin:
+        _ = str.append(b, " ")
+        _ = str.append(b, INTRIN_NAMES[cast(int, x.a)])
+        if x.ty != 0 {
+            _ = str.append(b, "[")
+            types.write_name(m.tt, x.ty, b)
+            _ = str.append(b, "]")
+        }
+        _ = str.append(b, "(")
+        regs_list(m, x.b, b)
+        _ = str.append(b, ")")
+    case .zone_begin:
+        _ = str.append(b, " ")
+        quoted(b, data_bytes(m, x.a, x.b))
+    case .count:
+        _ = str.append(b, " ")
+        quoted(b, data_bytes(m, x.a, x.b))
+        if x.c != 0 {
+            _ = str.append(b, ", ")
+            reg(b, x.c)
+        }
+    case .jmp:
+        _ = str.append(b, " ")
+        block_ref(b, x.a)
+    case .br:
+        _ = str.append(b, " ")
+        reg(b, x.a)
+        _ = str.append(b, ", ")
+        block_ref(b, x.b)
+        _ = str.append(b, ", ")
+        block_ref(b, x.c)
+    case .switch_:
+        _ = str.append(b, " ")
+        reg(b, x.a)
+        _ = str.append(b, ", [")
+        n := list_len(m, x.b) / 2
+        t := reg_type(m, f, x.a)
+        for i in 0..n {
+            if i > 0 { _ = str.append(b, ", ") }
+            const_value(m, t, m.consts.items[cast(int, list_at(m, x.b, 2 * i))], b)
+            _ = str.append(b, ": ")
+            block_ref(b, list_at(m, x.b, 2 * i + 1))
+        }
+        _ = str.append(b, "], ")
+        block_ref(b, x.c)
+    case .ret:
+        if x.a != 0 {
+            _ = str.append(b, " ")
+            regs_list(m, x.a, b)
+        }
+    }
+    if x.site != 0 {
+        s := m.sites.items[cast(int, x.site)]
+        _ = str.append(b, "  !")
+        _ = str.append(b, site_name(s.kind))
+        if s.file >= 0 && s.file < len(srcs) {
+            line, col := source.line_col(&srcs[s.file], m.a, s.off)
+            _ = str.append(b, " ")
+            _ = str.append_int(b, cast(i64, line))
+            _ = str.append(b, ":")
+            _ = str.append_int(b, cast(i64, col))
+            if s.cond_end > s.cond {
+                _ = str.append(b, " ")
+                quoted(b, cond_text(m.a, srcs[s.file].bytes[s.cond..s.cond_end]))
+            }
+        }
+    }
+    _ = str.append(b, "\n")
+}
+
+// The condition text of a report (trap.report.condition): each line break
+// and the indentation after it become one space.  Allocated from a.
+pub cond_text :: fn(a: *Allocator, src: []u8) -> []u8 {
+    out := vec.make(u8, a, len(src))
+    n := 0
+    i := 0
+    while i < len(src) {
+        ch := src[i]
+        if ch == '\r' && i + 1 < len(src) && src[i + 1] == '\n' {
+            i += 1
+            continue
+        }
+        if ch == '\n' {
+            out[n] = ' '
+            n += 1
+            i += 1
+            while i < len(src) && (src[i] == ' ' || src[i] == '\t') { i += 1 }
+            continue
+        }
+        out[n] = ch
+        n += 1
+        i += 1
+    }
+    return out[..n]
+}

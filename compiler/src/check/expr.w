@@ -102,6 +102,7 @@ expr1 :: fn(c: *Checker, n: u32, expected: u32) -> Opnd {
     o := expr2(c, n, expected)
     c.a_ty[n] = o.ty
     c.a_val[n] = o.val
+    if o.mode == .type_ && o.val == 0 && !absorbing(c, o.x) { c.a_val[n] = type_val(c, o.x) }   // for lowering
     if o.sym != 0 { c.a_sym[n] = o.sym }
     return o
 }
@@ -427,7 +428,7 @@ ueval :: fn(c: *Checker, n: u32, t: u32) -> u32 {
             if k == .f32 { bits = 32 }
             sp := c.lx.floats.items[cast(int, c.toks[node(c, leaf_lit(c, n)).tok].aux)]
             src := c.prog.files.items[c.file].src.bytes
-            x, fits := float_literal(src[cast(int, sp.start)..cast(int, sp.start + sp.len)], bits)
+            x, fits := flt.float_literal(src[cast(int, sp.start)..cast(int, sp.start + sp.len)], bits)
             if !fits {
                 fit_error(c, n, t)
                 return 0

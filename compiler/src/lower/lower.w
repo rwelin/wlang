@@ -1,0 +1,1114 @@
+// lower: checked syntax trees → IR (docs/ir.md §5).
+//
+// One pass over a checked function body, reading the checker's per-file
+// annotations (`Ann`: the type, symbol and comptime value of each node;
+// types are those before implicit conversions, which lowering applies from
+// the destination type).  Functions are lowered on demand (`lower`), in any
+// order: `func_of` only creates the IR function of a checker function, so
+// that calls can refer to it; the interpreter lowers a function on its
+// first call, `w dump-ir` lowers the root module's functions in order.
+//
+// Files:
+// - lower.w (this file): the lowering context, error and type ids,
+//   functions and their display names, registers, blocks, constants,
+//   sites, and the cleanups that finish a function.
+// - lexpr.w: expressions, places, calls and builtins.
+// - lstmt.w: statements, control flow, defers, contracts, instrumentation.
+//
+// Unsupported constructs (calls of generic functions other than the std/raw
+// intrinsics, values that need compile-time execution: milestone 6c-2)
+// make the whole function a single `trap` with an `unsupported` site at the
+// construct, so a program runs until it reaches one.
+str    :: import "std/str"
+vec    :: import "vec"
+ast    :: import "ast"
+lex    :: import "lex"
+intern :: import "intern"
+types  :: import "types"
+check  :: import "check"
+ir     :: import "ir"
+source :: import "source"
+
+Op   :: ir.Op
+Ins  :: ir.Ins
+Kind :: ast.Kind
+
+T_BOOL   :: types.T_BOOL
+T_INT    :: types.T_INT
+T_U8     :: types.T_U8
+T_U32    :: types.T_U32
+T_U64    :: types.T_U64
+T_STRING :: types.T_STRING
+T_ERROR  :: types.T_ERROR
+T_ANY    :: types.T_ANY
+T_RAWPTR :: types.T_RAWPTR
+T_RUNE   :: types.T_RUNE
+T_F64    :: types.T_F64
+
+// ---- the lowering context ----------------------------------------------------------
+
+// A cached prologue value (constants, frame references).
+Cached :: struct {
+    k:   u8
+    ty:  u32
+    x:   u64
+    y:   u64
+    reg: u32
+}
+
+InsVec :: vec.Vec(Ins)
+
+// A defer scope: the deferred statements of an open block.
+Scope :: struct {
+    first: int      // first entry in `defers`
+}
+
+// A deferred action: a statement (node), or a zone end (node 0).
+Deferred :: struct {
+    node: u32
+}
+
+LoopCtx :: struct {
+    label:  u32     // label name (0: none)
+    brk:    u32     // block of `break`
+    cont:   u32     // block of `continue`
+    scopes: int     // open scopes when the loop body was entered
+}
+
+pub Lowerer :: struct {
+    pub m:  *ir.Module
+    pub c:  *check.Checker
+    a:      *Allocator
+    tt:     *types.Table
+    pub audits: bool
+    pub instrument: bool
+    fn_ir:   vec.Vec(u32)       // checker function -> IR function (0: not yet)
+    test_ir: vec.Vec(u32)       // test index -> IR function
+    err_id:  vec.Vec(u32)       // error symbol -> error id
+    tids:    vec.Vec(u32)       // type -> type id (0: none)
+    pub main_fn: u32            // IR function of the root module's main (0: none)
+    pub main_site: u32          // the exit-code site (at main's name)
+    // the function being lowered
+    f:      u32
+    file:   int
+    t:      *ast.Ast
+    lx:     *lex.Lexed
+    nodes:  []ast.Node
+    toks:   []lex.Token
+    a_ty:   []u32
+    a_sym:  []u32
+    a_val:  []u32
+    bins:   vec.Vec(InsVec)         // per block
+    cur:    u32
+    reach:  bool                    // the current block can be reached (not just after a terminator)
+    regs:   vec.Vec(u32)
+    rflag:  vec.Vec(u8)             // 0 temporary, 1 variable, 2 cached
+    symreg: vec.Vec(u32)            // symbol -> register (current function)
+    symbox: vec.Vec(i64)            // symbol -> box offset + 1 of a memory local (0: register)
+    box_size: i64
+    cache:  vec.Vec(Cached)
+    scopes: vec.Vec(Scope)
+    defers: vec.Vec(Deferred)
+    loops:  vec.Vec(LoopCtx)
+    olds:   vec.Vec(u32)            // pairs (node, register) of old(e) values
+    res:    vec.Vec(u32)            // result registers
+    epi:    u32                     // epilogue block (0: none yet)
+    ftype:  u32
+    nres:   int
+    err_last: bool
+    cfn:    int
+    bad:    bool                    // an unsupported construct was met
+    bad_tok: u32
+    stmt_tok: u32                   // first token of the statement being lowered
+    scratch: vec.Vec(u32)
+}
+
+pub init :: fn(c: *check.Checker, m: *ir.Module, audits: bool, instrument: bool, a: *Allocator) -> Lowerer {
+    l := Lowerer.{ m = m, c = c, a = a, tt = &c.tt, audits = audits, instrument = instrument,
+        t = &c.prog.files.items[0].parsed.tree, lx = &c.prog.files.items[0].lexed }
+    m.audits = audits
+    m.instrument = instrument
+    for i in 0..c.fns.n { vec.push(&l.fn_ir, a, 0) }
+    for i in 0..c.tests.n { vec.push(&l.test_ir, a, 0) }
+    number_errors(&l)
+    number_types(&l)
+    return l
+}
+
+pub release :: fn(l: *Lowerer) {
+    a := l.a
+    vec.free(&l.fn_ir, a)
+    vec.free(&l.test_ir, a)
+    vec.free(&l.err_id, a)
+    vec.free(&l.tids, a)
+    for i in 0..len(l.bins.items) { vec.free(&l.bins.items[i], a) }
+    vec.free(&l.bins, a)
+    vec.free(&l.regs, a)
+    vec.free(&l.rflag, a)
+    vec.free(&l.symreg, a)
+    vec.free(&l.symbox, a)
+    vec.free(&l.cache, a)
+    vec.free(&l.scopes, a)
+    vec.free(&l.defers, a)
+    vec.free(&l.loops, a)
+    vec.free(&l.olds, a)
+    vec.free(&l.res, a)
+    vec.free(&l.scratch, a)
+}
+
+// ---- error ids (err.id) and type ids (generic.any.ids) ---------------------------------
+
+modpath :: fn(l: *Lowerer, m: int) -> string { return l.c.prog.modules.items[m].path }
+
+sym_name :: fn(l: *Lowerer, s: u32) -> string { return intern_name(l, l.c.syms.items[s].name) }
+
+intern_name :: fn(l: *Lowerer, id: u32) -> string { return intern.name(l.c.names, id) }
+
+// The canonical name `module.Name` of the error declared by symbol s.
+err_canonical :: fn(l: *Lowerer, s: u32) -> string {
+    sy := l.c.syms.items[s]
+    b := str.builder(l.a)
+    _ = str.append(&b, modpath(l, sy.module))
+    _ = str.append(&b, ".")
+    _ = str.append(&b, sym_name(l, s))
+    return str.finish(&b)
+}
+
+// Error ids: all error declarations sorted by canonical name, from 1.
+number_errors :: fn(l: *Lowerer) {
+    c := l.c
+    for i in 0..c.syms.n { vec.push(&l.err_id, l.a, 0) }
+    ids: vec.Vec(u32)
+    defer vec.free(&ids, l.a)
+    names: vec.Vec(string)
+    defer {
+        for i in 0..names.n { str.free(l.a, names.items[i]) }
+        vec.free(&names, l.a)
+    }
+    for s in 1..c.syms.n {
+        sy := c.syms.items[s]
+        if sy.kind != .const_ || sy.val <= check.V_DEFER || sy.file < 0 { continue }
+        v := c.vals.items[sy.val]
+        if v.kind != .err_ || v.bits != cast(u64, s) { continue }
+        nm := err_canonical(l, cast(u32, s))
+        // insertion into sorted order
+        vec.push(&ids, l.a, cast(u32, s))
+        vec.push(&names, l.a, nm)
+        j := ids.n - 1
+        while j > 0 && str.compare(names.items[j - 1], names.items[j]) > 0 {
+            t := ids.items[j]
+            ids.items[j] = ids.items[j - 1]
+            ids.items[j - 1] = t
+            tn := names.items[j]
+            names.items[j] = names.items[j - 1]
+            names.items[j - 1] = tn
+            j -= 1
+        }
+    }
+    for k in 0..ids.n {
+        s := ids.items[k]
+        l.err_id.items[cast(int, s)] = cast(u32, k + 1)
+        nm := names.items[k]
+        vec.push(&l.m.err_name, l.a, ir.Span.{ off = ir.data_string(l.m, nm), len = cast(u32, len(nm)) })
+        msg := check.error_text(c, s, false)
+        vec.push(&l.m.err_msg, l.a, ir.Span.{ off = ir.data_string(l.m, msg), len = cast(u32, len(msg)) })
+    }
+}
+
+// The error id of an Error value whose checker bits are the declaring
+// symbol (0: ok).
+err_of :: fn(l: *Lowerer, bits: u64) -> u64 {
+    if bits == 0 { return 0 }
+    return cast(u64, l.err_id.items[cast(int, bits)])
+}
+
+// The error id of the error named `module.Name` (0 if none).
+pub error_named :: fn(l: *Lowerer, name: string) -> u32 {
+    for i in 1..l.m.err_name.n {
+        sp := l.m.err_name.items[i]
+        if same_str(ir.data_bytes(l.m, sp.off, sp.len), name) { return cast(u32, i) }
+    }
+    return 0
+}
+
+same_str :: fn(b: []u8, s: string) -> bool {
+    if len(b) != len(s) { return false }
+    for i in 0..len(b) {
+        if b[i] != s[i] { return false }
+    }
+    return true
+}
+
+// Type ids: the types reaching type_id, to_any, ..any arguments, type
+// switches, from_any and any_is (SPEC-GAPS G26), sorted by canonical name,
+// numbered from 1.
+number_types :: fn(l: *Lowerer) {
+    c := l.c
+    found: vec.Vec(u32)
+    defer vec.free(&found, l.a)
+    for fi in 0..c.prog.files.n {
+        fl := &c.prog.files.items[fi]
+        t := &fl.parsed.tree
+        an := c.ann.items[fi]
+        for n in 1..t.nodes.n {
+            nd := t.nodes.items[n]
+            if nd.kind == .call {
+                scan_call(l, t, an, nd, &found)
+            } else if nd.kind == .switch_stmt {
+                ot := an.ty[cast(int, nd.a)]
+                if ot == 0 || types.is_absorbing(l.tt, ot) || types.kind(l.tt, types.base(l.tt, ot)) != .any { continue }
+                for cl in ast.list_items(t, nd.b) {
+                    for v in ast.list_items(t, t.nodes.items[cl].a) {
+                        tn := v
+                        if t.nodes.items[v].kind == .call { tn = t.nodes.items[v].a }
+                        add_type(l, &found, type_of_val(l, an.val[cast(int, tn)]))
+                    }
+                }
+            }
+        }
+    }
+    // sort by canonical name
+    names: vec.Vec(string)
+    defer {
+        for i in 0..names.n { str.free(l.a, names.items[i]) }
+        vec.free(&names, l.a)
+    }
+    for i in 0..found.n {
+        vec.push(&names, l.a, types.name(l.tt, found.items[i], l.a))
+        j := i
+        while j > 0 && str.compare(names.items[j - 1], names.items[j]) > 0 {
+            t := found.items[j]
+            found.items[j] = found.items[j - 1]
+            found.items[j - 1] = t
+            tn := names.items[j]
+            names.items[j] = names.items[j - 1]
+            names.items[j - 1] = tn
+            j -= 1
+        }
+    }
+    for i in 0..l.tt.types.n { vec.push(&l.tids, l.a, 0) }
+    for i in 0..found.n {
+        l.tids.items[cast(int, found.items[i])] = cast(u32, i + 1)
+        nm := names.items[i]
+        vec.push(&l.m.tname, l.a, ir.Span.{ off = ir.data_string(l.m, nm), len = cast(u32, len(nm)) })
+        vec.push(&l.m.tid_type, l.a, found.items[i])
+    }
+}
+
+type_of_val :: fn(l: *Lowerer, v: u32) -> u32 {
+    if v <= check.V_DEFER { return 0 }
+    x := l.c.vals.items[v]
+    if x.kind != .type_ { return 0 }
+    return cast(u32, x.bits)
+}
+
+add_type :: fn(l: *Lowerer, found: *vec.Vec(u32), t: u32) {
+    if t == 0 || types.is_absorbing(l.tt, t) { return }
+    for i in 0..found.n {
+        if found.items[i] == t { return }
+    }
+    vec.push(found, l.a, t)
+}
+
+scan_call :: fn(l: *Lowerer, t: *ast.Ast, an: check.Ann, nd: ast.Node, found: *vec.Vec(u32)) {
+    c := l.c
+    cs := an.sym[cast(int, nd.a)]
+    na := ast.list_len(t, nd.b)
+    if cs != 0 && c.syms.items[cs].kind == .builtin {
+        b := cast(check.B, c.syms.items[cs].aux)
+        if b == .to_any && na == 1 {
+            pt := an.ty[cast(int, ast.list_at(t, nd.b, 0))]
+            if pt != 0 && types.kind(l.tt, pt) == .ptr { add_type(l, found, types.get(l.tt, pt).elem) }
+        } else if (b == .type_id || b == .from_any) && na >= 1 {
+            add_type(l, found, type_of_val(l, an.val[cast(int, ast.list_at(t, nd.b, 0))]))
+        } else if b == .any_is && na == 2 {
+            add_type(l, found, type_of_val(l, an.val[cast(int, ast.list_at(t, nd.b, 1))]))
+        }
+        return
+    }
+    ft := an.ty[cast(int, nd.a)]
+    if ft == 0 || types.is_absorbing(l.tt, ft) || types.kind(l.tt, ft) != .func || !types.is_variadic(l.tt, ft) { return }
+    np := types.nparams(l.tt, ft)
+    if types.param(l.tt, ft, np - 1) != types.slice(l.tt, T_ANY) { return }
+    for i in np - 1..na {
+        arg := ast.list_at(t, nd.b, i)
+        if t.nodes.items[arg].kind == .spread { continue }
+        at := an.ty[cast(int, arg)]
+        if at != T_ANY { add_type(l, found, at) }
+    }
+}
+
+// The type id of t (0 if t reaches none of the id-producing operations).
+pub tid_of :: fn(l: *Lowerer, t: u32) -> u32 {
+    if cast(int, t) >= l.tids.n { return 0 }
+    return l.tids.items[cast(int, t)]
+}
+
+// ---- IR functions and display names (fn.name.display) -----------------------------------
+
+// The IR function of checker function fi (created, not lowered).
+pub func_of :: fn(l: *Lowerer, fi: int) -> u32 {
+    while l.fn_ir.n < l.c.fns.n { vec.push(&l.fn_ir, l.a, 0) }
+    if l.fn_ir.items[fi] != 0 { return l.fn_ir.items[fi] }
+    cf := l.c.fns.items[fi]
+    fl: u32 = 0
+    if l.c.prog.modules.items[cf.module].std { fl |= ir.IRF_STD }
+    if cf.flags & check.F_FOREIGN != 0 { fl |= ir.IRF_FOREIGN }
+    nr := 0
+    np := 0
+    if cf.ty != 0 && !types.is_absorbing(l.tt, cf.ty) && types.kind(l.tt, cf.ty) == .func {
+        nr = types.nresults(l.tt, cf.ty)
+        np = types.nparams(l.tt, cf.ty)
+    }
+    f := ir.new_func(l.m, ir.Func.{ cfn = fi, tst = -1, ty = cf.ty, flags = fl, name = display(l, fi),
+        file = cf.file, nparams = np, nres = nr })
+    l.fn_ir.items[fi] = f
+    return f
+}
+
+// The IR function of test i (in c.tests order).
+pub test_func :: fn(l: *Lowerer, i: int) -> u32 {
+    if l.test_ir.items[i] != 0 { return l.test_ir.items[i] }
+    fi := l.c.test_files.items[i]
+    fl := &l.c.prog.files.items[fi]
+    d := fl.parsed.tree.nodes.items[l.c.tests.items[i]]
+    b := str.builder(l.a)
+    _ = str.append(&b, "test \"")
+    _ = str.append(&b, lex.string_value(&fl.lexed, d.tok))
+    _ = str.append(&b, "\"")
+    flags := ir.IRF_TEST
+    if l.c.prog.modules.items[fl.module].std { flags |= ir.IRF_STD }
+    np := 0
+    if d.a != 0 { np = 1 }
+    f := ir.new_func(l.m, ir.Func.{ cfn = -1, tst = i, flags = flags, name = str.finish(&b), file = fi, nparams = np })
+    l.test_ir.items[i] = f
+    return f
+}
+
+// The display name of checker function fi (§9.9): `main.f`,
+// `std/str.free`, `main.main.helper`, `main.main.fn@L:C`, and for a
+// literal in a module-scope constant's initialiser `main.K.fn@L:C`.
+display :: fn(l: *Lowerer, fi: int) -> string {
+    b := str.builder(l.a)
+    write_display(l, fi, &b)
+    return str.finish(&b)
+}
+
+write_display :: fn(l: *Lowerer, fi: int, b: *str.Builder) {
+    c := l.c
+    f := c.fns.items[fi]
+    if f.sym != 0 {
+        sy := c.syms.items[f.sym]
+        if sy.flags & check.S_LOCAL != 0 && f.outer >= 0 {
+            write_display(l, f.outer, b)
+        } else {
+            _ = str.append(b, modpath(l, f.module))
+        }
+        _ = str.append(b, ".")
+        _ = str.append(b, sym_name(l, f.sym))
+        return
+    }
+    if f.outer >= 0 {
+        write_display(l, f.outer, b)
+    } else {
+        _ = str.append(b, modpath(l, f.module))
+        d := enclosing_decl(l, f.file, f.node)
+        if d != 0 {
+            _ = str.append(b, ".")
+            fl := &c.prog.files.items[f.file]
+            _ = str.append(b, intern_name(l, fl.lexed.toks.items[fl.parsed.tree.nodes.items[d].tok].aux))
+        }
+    }
+    _ = str.append(b, ".fn@")
+    fl := &c.prog.files.items[f.file]
+    pos := cast(int, fl.lexed.toks.items[ast.first_token(&fl.parsed.tree, f.node)].pos)
+    line, col := source_pos(l, f.file, pos)
+    _ = str.append_int(b, cast(i64, line))
+    _ = str.append(b, ":")
+    _ = str.append_int(b, cast(i64, col))
+}
+
+// The module-scope constant declaration whose initialiser contains node n
+// of file fi (0: none).
+enclosing_decl :: fn(l: *Lowerer, fi: int, n: u32) -> u32 {
+    fl := &l.c.prog.files.items[fi]
+    t := &fl.parsed.tree
+    pos := fl.lexed.toks.items[t.nodes.items[n].tok].pos
+    best: u32 = 0
+    for d in ast.list_items(t, t.nodes.items[t.root].a) {
+        dn := t.nodes.items[d]
+        if dn.kind != .const_decl { continue }
+        if fl.lexed.toks.items[dn.tok].pos <= pos { best = d }
+    }
+    return best
+}
+
+source_pos :: fn(l: *Lowerer, fi: int, off: int) -> (int, int) {
+    return source.line_col(&l.c.prog.files.items[fi].src, l.a, off)
+}
+
+// ---- the current function: registers, blocks, instructions ----------------------------------
+
+set_file :: fn(l: *Lowerer, fi: int) {
+    l.file = fi
+    fl := &l.c.prog.files.items[fi]
+    l.t = &fl.parsed.tree
+    l.lx = &fl.lexed
+    l.nodes = vec.view(&fl.parsed.tree.nodes)
+    l.toks = vec.view(&fl.lexed.toks)
+    an := l.c.ann.items[fi]
+    l.a_ty = an.ty
+    l.a_sym = an.sym
+    l.a_val = an.val
+}
+
+node :: fn(l: *Lowerer, n: u32) -> ast.Node { return l.nodes[n] }
+
+tok_pos :: fn(l: *Lowerer, t: u32) -> int { return cast(int, l.toks[t].pos) }
+
+first_tok :: fn(l: *Lowerer, n: u32) -> u32 { return ast.first_token(l.t, n) }
+
+list_items :: fn(l: *Lowerer, li: u32) -> []u32 { return ast.list_items(l.t, li) }
+
+list_len :: fn(l: *Lowerer, li: u32) -> int { return ast.list_len(l.t, li) }
+
+list_at :: fn(l: *Lowerer, li: u32, i: int) -> u32 { return ast.list_at(l.t, li, i) }
+
+// A new register of type t.
+new_reg :: fn(l: *Lowerer, t: u32) -> u32 {
+    ty := t
+    if ty == 0 || types.is_absorbing(l.tt, ty) {
+        unsupported(l, 0)
+        ty = T_INT
+    }
+    vec.push(&l.regs, l.a, ty)
+    vec.push(&l.rflag, l.a, 0)
+    return cast(u32, l.regs.n)
+}
+
+reg_ty :: fn(l: *Lowerer, r: u32) -> u32 { return l.regs.items[cast(int, r) - 1] }
+
+is_temp :: fn(l: *Lowerer, r: u32) -> bool { return l.rflag.items[cast(int, r) - 1] == 0 }
+
+mark_var :: fn(l: *Lowerer, r: u32) { l.rflag.items[cast(int, r) - 1] = 1 }
+
+new_block :: fn(l: *Lowerer) -> u32 {
+    k := l.bins.n
+    if k < len(l.bins.items) {
+        l.bins.items[k].n = 0
+        l.bins.n += 1
+    } else {
+        vec.push(&l.bins, l.a, InsVec.{})
+    }
+    return cast(u32, k)
+}
+
+set_block :: fn(l: *Lowerer, k: u32) {
+    l.cur = k
+    l.reach = true
+}
+
+// Appends x to the current block; after a terminator, code goes to a
+// fresh (unreachable) block.
+emit :: fn(l: *Lowerer, x: Ins) {
+    vec.push(&l.bins.items[cast(int, l.cur)], l.a, x)
+    if ir.is_terminator(x.op) {
+        l.cur = new_block(l)
+        l.reach = false
+    }
+}
+
+// Is the current block still empty (just started after a terminator or a
+// label)?
+block_empty :: fn(l: *Lowerer) -> bool { return l.bins.items[cast(int, l.cur)].n == 0 }
+
+emit_in :: fn(l: *Lowerer, k: u32, x: Ins) { vec.push(&l.bins.items[cast(int, k)], l.a, x) }
+
+// dst = op a, b (type t of the operands; result type rt).
+op2 :: fn(l: *Lowerer, op: Op, rt: u32, t: u32, a: u32, b: u32, site: u32) -> u32 {
+    d := new_reg(l, rt)
+    emit(l, Ins.{ op = op, ty = t, dst = d, a = a, b = b, site = site })
+    return d
+}
+
+op1 :: fn(l: *Lowerer, op: Op, rt: u32, a: u32, site: u32) -> u32 {
+    d := new_reg(l, rt)
+    t := reg_ty(l, a)
+    if op == .cast_ || op == .trunc || op == .bitcast_ { t = rt }    // conversions: the result type (ir.md §4.3)
+    emit(l, Ins.{ op = op, ty = t, dst = d, a = a, site = site })
+    return d
+}
+
+jmp :: fn(l: *Lowerer, k: u32) { emit(l, Ins.{ op = .jmp, a = k }) }
+
+br :: fn(l: *Lowerer, c: u32, t: u32, f: u32) { emit(l, Ins.{ op = .br, a = c, b = t, c = f }) }
+
+mov :: fn(l: *Lowerer, d: u32, a: u32) {
+    if d == a { return }
+    emit(l, Ins.{ op = .mov, ty = reg_ty(l, d), dst = d, a = a })
+}
+
+// Moves the value of temporary r into register d; when r was produced by
+// the last instruction of the current block, that instruction writes d
+// directly.
+assign_reg :: fn(l: *Lowerer, d: u32, r: u32) {
+    if d == r { return }
+    bl := &l.bins.items[cast(int, l.cur)]
+    if is_temp(l, r) && bl.n > 0 && reg_ty(l, d) == reg_ty(l, r) {
+        last := &bl.items[bl.n - 1]
+        if last.dst == r && retargetable(last.op) {
+            last.dst = d
+            return
+        }
+    }
+    mov(l, d, r)
+}
+
+retargetable :: fn(op: Op) -> bool {
+    switch op {
+    case .add, .sub, .mul, .div, .rem, .neg, .abs, .addw, .subw, .mulw, .and_, .or_, .xor, .not, .shl, .shr,
+         .lnot, .min, .max, .eq, .ne, .lt, .le, .gt, .ge, .cast_, .trunc, .bitcast_, .extract, .extracti,
+         .load, .refoff, .refidx, .subslice, .mkany, .mov:
+        return true
+    else:
+        return false
+    }
+}
+
+// ---- prologue values (cached, never written) --------------------------------------------
+
+K_CONST : u8 : 1
+K_STR : u8 : 2
+K_FUNC : u8 : 3
+K_ZERO : u8 : 4
+K_FRAME : u8 : 5
+K_BLOB : u8 : 6
+
+cached :: fn(l: *Lowerer, k: u8, t: u32, x: u64, y: u64) -> u32 {
+    for i in 0..l.cache.n {
+        e := l.cache.items[i]
+        if e.k == k && e.ty == t && e.x == x && e.y == y { return e.reg }
+    }
+    d := new_reg(l, t)
+    l.rflag.items[cast(int, d) - 1] = 2
+    vec.push(&l.cache, l.a, Cached.{ k = k, ty = t, x = x, y = y, reg = d })
+    switch k {
+    case K_CONST: emit_in(l, 0, Ins.{ op = .const_, ty = t, dst = d, a = ir.add_const(l.m, x) })
+    case K_STR: emit_in(l, 0, Ins.{ op = .str_, ty = t, dst = d, a = cast(u32, x), b = cast(u32, y) })
+    case K_FUNC: emit_in(l, 0, Ins.{ op = .func, ty = t, dst = d, a = cast(u32, x) })
+    case K_ZERO: emit_in(l, 0, Ins.{ op = .zero, ty = t, dst = d })
+    case K_FRAME: emit_in(l, 0, Ins.{ op = .frameref, ty = t, dst = d, a = cast(u32, x) })
+    else: emit_in(l, 0, Ins.{ op = .blob, ty = t, dst = d, a = cast(u32, x) })
+    }
+    return d
+}
+
+// A constant of scalar type t with bit pattern bits (floats: f64 bits).
+kint :: fn(l: *Lowerer, t: u32, bits: u64) -> u32 { return cached(l, K_CONST, t, bits, 0) }
+
+kstr :: fn(l: *Lowerer, b: []u8) -> u32 {
+    off := ir.data_str(l.m, b)
+    return cached(l, K_STR, T_STRING, cast(u64, off), cast(u64, len(b)))
+}
+
+kzero :: fn(l: *Lowerer, t: u32) -> u32 { return cached(l, K_ZERO, t, 0, 0) }
+
+kfunc :: fn(l: *Lowerer, t: u32, f: u32) -> u32 { return cached(l, K_FUNC, t, cast(u64, f), 0) }
+
+// A reference (of pointer type t) to the boxes at offset off.
+kframe :: fn(l: *Lowerer, t: u32, off: i64) -> u32 { return cached(l, K_FRAME, t, cast(u64, off), 0) }
+
+kblob :: fn(l: *Lowerer, t: u32, b: u32) -> u32 { return cached(l, K_BLOB, t, cast(u64, b), 0) }
+
+// Box space for a memory local or a call-site temporary.
+alloc_box :: fn(l: *Lowerer, size: i64, al: i64) -> i64 {
+    a := al
+    if a < 8 { a = 8 }
+    l.box_size = (l.box_size + a - 1) / a * a
+    off := l.box_size
+    s := size
+    if s == 0 { s = 1 }
+    l.box_size += s
+    return off
+}
+
+// ---- sites -----------------------------------------------------------------------------------
+
+site :: fn(l: *Lowerer, kind: ir.SiteKind, t: u32, op: u8) -> u32 {
+    return ir.add_site(l.m, ir.Site.{ kind = kind, op = op, file = l.file, off = tok_pos(l, t), func = l.f })
+}
+
+// A site with a condition: the source of expression n (trap.report.condition).
+cond_site :: fn(l: *Lowerer, kind: ir.SiteKind, at: u32, n: u32) -> u32 {
+    ft := first_tok(l, n)
+    return ir.add_site(l.m, ir.Site.{ kind = kind, file = l.file, off = tok_pos(l, at), func = l.f,
+        cond = tok_pos(l, ft), cond_end = expr_end(l, ft) })
+}
+
+// The byte offset just after the expression starting at token ft: the end
+// of the last token before the first token at nesting depth 0 that cannot
+// continue an expression (`,` `)` `;` `{` `]` `}` or a contract keyword).
+expr_end :: fn(l: *Lowerer, ft: u32) -> int {
+    depth := 0
+    k := cast(int, ft)
+    while k < len(l.toks) {
+        tk := l.toks[k].kind
+        if depth == 0 && k > cast(int, ft) {
+            if tk == .comma || tk == .rparen || tk == .semi || tk == .lbrace || tk == .rbrack || tk == .rbrace ||
+               tk == .kw_requires || tk == .kw_ensures || tk == .eof {
+                break
+            }
+        }
+        switch tk {
+        case .lparen, .lbrack, .lbrace, .dotbrace: depth += 1
+        case .rparen, .rbrack, .rbrace:
+            if depth == 0 { break }
+            depth -= 1
+        else:
+        }
+        k += 1
+    }
+    last := k - 1
+    if last < cast(int, ft) { last = cast(int, ft) }
+    return tok_end(l, cast(u32, last))
+}
+
+// The byte offset just after token t.
+tok_end :: fn(l: *Lowerer, t: u32) -> int {
+    src := l.c.prog.files.items[l.file].src.bytes
+    tk := l.toks[t]
+    p := cast(int, tk.pos)
+    n := len(src)
+    switch tk.kind {
+    case .ident, .int_lit, .float_lit:
+        p += 1
+        while p < n {
+            ch := src[p]
+            if ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '_' {
+                p += 1
+            } else if tk.kind != .ident && ch == '.' && p + 1 < n && src[p + 1] >= '0' && src[p + 1] <= '9' {
+                p += 1
+            } else if tk.kind != .ident && (ch == '+' || ch == '-') && (src[p - 1] == 'e' || src[p - 1] == 'E') &&
+                      !(src[cast(int, tk.pos)] == '0' && p > cast(int, tk.pos) + 1 && (src[cast(int, tk.pos) + 1] == 'x' || src[cast(int, tk.pos) + 1] == 'X')) {
+                p += 1
+            } else {
+                break
+            }
+        }
+        return p
+    case .string_lit, .char_lit:
+        q := src[p]
+        p += 1
+        while p < n && src[p] != q {
+            if src[p] == '\\' && q != '`' { p += 1 }
+            p += 1
+        }
+        return p + 1
+    else:
+        if cast(int, tk.kind) >= cast(int, lex.Tok.kw_assert) {
+            nm := lex.kind_name(tk.kind)
+            return p + len(nm) - 2
+        }
+        return p + 1
+    }
+}
+
+// ---- unsupported constructs ----------------------------------------------------------------
+
+// Marks the current function as unsupported (at token t, or the first
+// such token).
+unsupported :: fn(l: *Lowerer, t: u32) {
+    if l.bad { return }
+    l.bad = true
+    l.bad_tok = t
+    if t == 0 { l.bad_tok = l.stmt_tok }
+}
+
+// ---- lowering a function ----------------------------------------------------------------------
+
+// Lowers IR function f if it is not lowered yet; false if it cannot be
+// (a #foreign function, or a function whose body is not checked).
+pub lower :: fn(l: *Lowerer, f: u32) -> bool {
+    fu := l.m.funcs.items[cast(int, f)]
+    if fu.flags & ir.IRF_LOWERED != 0 { return true }
+    if fu.flags & (ir.IRF_FOREIGN | ir.IRF_BUSY) != 0 || f == 0 { return false }
+    if fu.cfn >= 0 && l.c.fns.items[fu.cfn].flags & check.F_DONE == 0 { return false }
+    l.m.funcs.items[cast(int, f)].flags |= ir.IRF_BUSY
+    lower_func(l, f)
+    l.m.funcs.items[cast(int, f)].flags &= ~ir.IRF_BUSY
+    l.m.funcs.items[cast(int, f)].flags |= ir.IRF_LOWERED
+    return true
+}
+
+reset :: fn(l: *Lowerer) {
+    l.bins.n = 0
+    l.regs.n = 0
+    l.rflag.n = 0
+    l.cache.n = 0
+    l.scopes.n = 0
+    l.defers.n = 0
+    l.loops.n = 0
+    l.olds.n = 0
+    l.res.n = 0
+    l.box_size = 0
+    l.bad = false
+    l.bad_tok = 0
+    l.stmt_tok = 0
+    l.epi = 0
+    while l.symreg.n < l.c.syms.n {
+        vec.push(&l.symreg, l.a, 0)
+        vec.push(&l.symbox, l.a, 0)
+    }
+}
+
+lower_func :: fn(l: *Lowerer, f: u32) {
+    reset(l)
+    l.f = f
+    fu := l.m.funcs.items[cast(int, f)]
+    l.cfn = fu.cfn
+    set_file(l, fu.file)
+    _ = new_block(l)     // b0: the prologue
+    _ = new_block(l)     // b1: the code
+    set_block(l, 1)
+    body: u32 = 0
+    contracts: u32 = 0
+    l.ftype = fu.ty
+    l.nres = fu.nres
+    l.err_last = false
+    if fu.cfn >= 0 {
+        cf := l.c.fns.items[fu.cfn]
+        fe := node(l, cf.node)
+        contracts = l.t.extra.items[fe.c]
+        body = l.t.extra.items[fe.c + 1]
+        l.stmt_tok = fe.tok
+        // parameters %1 … %np
+        for i in 0..fu.nparams {
+            r := new_reg(l, types.param(l.tt, fu.ty, i))
+            mark_var(l, r)
+            l.symreg.items[cast(int, cf.params) + i] = r
+        }
+        for i in 0..fu.nres {
+            r := new_reg(l, types.result(l.tt, fu.ty, i))
+            mark_var(l, r)
+            vec.push(&l.res, l.a, r)
+        }
+        if fu.nres > 0 { l.err_last = types.result(l.tt, fu.ty, fu.nres - 1) == T_ERROR }
+        if fe.flags & ast.RESULTS_NAMED != 0 {
+            for i in 0..fu.nres { l.symreg.items[cast(int, cf.params) + fu.nparams + i] = l.res.items[i] }
+        }
+    } else {
+        d := node(l, l.c.tests.items[fu.tst])
+        body = d.b
+        l.stmt_tok = d.tok
+        if d.a != 0 {
+            s := l.a_sym[d.a]
+            r := new_reg(l, l.c.syms.items[s].ty)
+            mark_var(l, r)
+            l.symreg.items[cast(int, s)] = r
+        }
+    }
+    // requires clauses, then the old() values (fn.requires.eval, fn.ensures.old)
+    for k in list_items(l, contracts) {
+        kn := node(l, k)
+        if kn.flags & ast.ENSURES != 0 { continue }
+        if kn.flags & ast.AUDIT != 0 && !l.audits { continue }
+        l.stmt_tok = first_tok(l, kn.a)
+        cv := expr_to(l, kn.a, T_BOOL)
+        emit(l, Ins.{ op = .chk, ty = T_BOOL, a = cv, site = cond_site(l, .requires_, first_tok(l, kn.a), kn.a) })
+    }
+    for k in list_items(l, contracts) {
+        kn := node(l, k)
+        if kn.flags & ast.ENSURES == 0 { continue }
+        if kn.flags & ast.AUDIT != 0 && !l.audits { continue }
+        collect_olds(l, kn.a)
+    }
+    lower_block(l, body)
+    // falling off the end
+    if !l.bad {
+        if l.nres == 0 {
+            to_epilogue(l)
+        } else {
+            emit(l, Ins.{ op = .unreachable })
+        }
+        epilogue(l, contracts)
+    }
+    finish(l, f)
+}
+
+// The epilogue: ensures clauses (when the last result is an Error, only
+// if it is ok), frame_exit, ret.
+epilogue :: fn(l: *Lowerer, contracts: u32) {
+    if l.epi == 0 { return }
+    set_block(l, l.epi)
+    has := false
+    for k in list_items(l, contracts) {
+        kn := node(l, k)
+        if kn.flags & ast.ENSURES != 0 && (kn.flags & ast.AUDIT == 0 || l.audits) { has = true }
+    }
+    if has {
+        done := new_block(l)
+        if l.err_last {
+            yes := new_block(l)
+            okr := kint(l, T_ERROR, 0)
+            isok := op2(l, .eq, T_BOOL, T_ERROR, l.res.items[l.nres - 1], okr, 0)
+            br(l, isok, yes, done)
+            set_block(l, yes)
+        }
+        for k in list_items(l, contracts) {
+            kn := node(l, k)
+            if kn.flags & ast.ENSURES == 0 || kn.flags & ast.AUDIT != 0 && !l.audits { continue }
+            l.stmt_tok = first_tok(l, kn.a)
+            cv := expr_to(l, kn.a, T_BOOL)
+            emit(l, Ins.{ op = .chk, ty = T_BOOL, a = cv, site = cond_site(l, .ensures_, first_tok(l, kn.a), kn.a) })
+        }
+        jmp(l, done)
+        set_block(l, done)
+    }
+    emit(l, Ins.{ op = .frame_exit })
+    rl := ir.list(l.m, vec.view(&l.res))
+    emit(l, Ins.{ op = .ret, a = rl })
+}
+
+// Jumps to the epilogue (created on first use).
+to_epilogue :: fn(l: *Lowerer) {
+    if l.epi == 0 { l.epi = new_block(l) }
+    jmp(l, l.epi)
+}
+
+// ---- finishing: cleanups and appending to the module ------------------------------------------
+
+finish :: fn(l: *Lowerer, f: u32) {
+    m := l.m
+    if l.bad {
+        // the whole function traps at the unsupported construct
+        l.bins.n = 0
+        _ = new_block(l)
+        l.cache.n = 0
+        l.box_size = 0
+        emit_in(l, 0, Ins.{ op = .trap, site = site(l, .unsupported, l.bad_tok, 0) })
+    } else {
+        emit_in(l, 0, Ins.{ op = .jmp, a = 1 })
+        for k in 0..l.bins.n {
+            bl := &l.bins.items[k]
+            if bl.n == 0 || !ir.is_terminator(bl.items[bl.n - 1].op) { vec.push(bl, l.a, Ins.{ op = .unreachable }) }
+        }
+        cleanup(l)
+    }
+    // frame_enter / frame_exit only with boxes
+    fu := &m.funcs.items[cast(int, f)]
+    fu.reg0 = m.regs.n
+    fu.nregs = l.regs.n
+    for i in 0..l.regs.n { vec.push(&m.regs, m.a, l.regs.items[i]) }
+    fu.box_size = l.box_size
+    if l.box_size > 0 { fu.flags |= ir.IRF_FRAME }
+    fu.block0 = m.blocks.n
+    nb := 0
+    for k in 0..l.bins.n {
+        bl := &l.bins.items[k]
+        if bl.n < 0 { continue }   // dropped (see cleanup)
+        first := m.ins.n
+        if nb == 0 && l.box_size > 0 {
+            vec.push(&m.ins, m.a, Ins.{ op = .frame_enter, a = cast(u32, l.box_size) })
+        }
+        for i in 0..bl.n {
+            x := bl.items[i]
+            if x.op == .nop { continue }
+            if x.op == .frame_exit && l.box_size == 0 { continue }
+            vec.push(&m.ins, m.a, x)
+        }
+        vec.push(&m.blocks, m.a, ir.Block.{ first = first, n = m.ins.n - first })
+        nb += 1
+    }
+    fu.nblocks = nb
+}
+
+// Jump threading, `jmp` to a bare `ret`, merging a block into its only
+// predecessor, dropping unreachable blocks; blocks are renumbered in
+// creation order (a dropped block gets n = -1).
+cleanup :: fn(l: *Lowerer) {
+    nb := l.bins.n
+    a := l.a
+    fwd := vec.make(u32, a, nb)
+    defer vec.free_slice(a, fwd)
+    for k in 0..nb {
+        fwd[k] = cast(u32, k)
+        bl := l.bins.items[k]
+        if k != 0 && bl.n == 1 && bl.items[0].op == .jmp { fwd[k] = bl.items[0].a }
+    }
+    // resolve chains (bounded: a cycle of empty jumps stays as it is)
+    for k in 0..nb {
+        t := fwd[k]
+        steps := 0
+        while fwd[cast(int, t)] != t && steps < nb {
+            t = fwd[cast(int, t)]
+            steps += 1
+        }
+        fwd[k] = t
+    }
+    for k in 0..nb {
+        bl := &l.bins.items[k]
+        x := &bl.items[bl.n - 1]
+        switch x.op {
+        case .jmp:
+            x.a = fwd[cast(int, x.a)]
+            tb := l.bins.items[cast(int, x.a)]
+            if bare_ret(tb) {
+                // copy the return sequence
+                bl.n -= 1
+                for i in 0..tb.n { vec.push(bl, a, tb.items[i]) }
+            }
+        case .br:
+            x.b = fwd[cast(int, x.b)]
+            x.c = fwd[cast(int, x.c)]
+            if x.b == x.c {
+                x.op = .jmp
+                x.a = x.b
+                x.b = 0
+                x.c = 0
+            }
+        case .switch_:
+            x.c = fwd[cast(int, x.c)]
+            n := ir.list_len(l.m, x.b) / 2
+            for i in 0..n {
+                at := cast(int, x.b) + 2 + 2 * i
+                l.m.lists.items[at] = fwd[cast(int, l.m.lists.items[at])]
+            }
+        else:
+        }
+    }
+    // reachability and predecessor counts
+    preds := vec.make(int, a, nb)
+    defer vec.free_slice(a, preds)
+    seen := vec.make(bool, a, nb)
+    defer vec.free_slice(a, seen)
+    work: vec.Vec(u32)
+    defer vec.free(&work, a)
+    vec.push(&work, a, 0)
+    seen[0] = true
+    while work.n > 0 {
+        k := vec.pop(&work)
+        x := l.bins.items[cast(int, k)].items[l.bins.items[cast(int, k)].n - 1]
+        n := succ_count(l, x)
+        for i in 0..n {
+            t := succ(l, x, i)
+            preds[cast(int, t)] += 1
+            if !seen[cast(int, t)] {
+                seen[cast(int, t)] = true
+                vec.push(&work, a, t)
+            }
+        }
+    }
+    // merge a block into its only predecessor when it ends with jmp
+    for k in 0..nb {
+        if !seen[k] { continue }
+        while true {
+            bl := &l.bins.items[k]
+            if bl.n < 1 { break }
+            x := bl.items[bl.n - 1]
+            if x.op != .jmp { break }
+            t := cast(int, x.a)
+            if t == 0 || t == k || preds[t] != 1 || !seen[t] { break }
+            bl.n -= 1
+            tb := l.bins.items[t]
+            for i in 0..tb.n { vec.push(&l.bins.items[k], a, tb.items[i]) }
+            seen[t] = false     // merged
+        }
+    }
+    // renumber
+    newk := vec.make(u32, a, nb)
+    defer vec.free_slice(a, newk)
+    j: u32 = 0
+    for k in 0..nb {
+        if seen[k] {
+            newk[k] = j
+            j += 1
+        } else {
+            l.bins.items[k].n = -1
+        }
+    }
+    for k in 0..nb {
+        if !seen[k] { continue }
+        bl := &l.bins.items[k]
+        x := &bl.items[bl.n - 1]
+        switch x.op {
+        case .jmp: x.a = newk[cast(int, x.a)]
+        case .br:
+            x.b = newk[cast(int, x.b)]
+            x.c = newk[cast(int, x.c)]
+        case .switch_:
+            x.c = newk[cast(int, x.c)]
+            n := ir.list_len(l.m, x.b) / 2
+            for i in 0..n {
+                at := cast(int, x.b) + 2 + 2 * i
+                l.m.lists.items[at] = newk[cast(int, l.m.lists.items[at])]
+            }
+        else:
+        }
+    }
+}
+
+bare_ret :: fn(b: InsVec) -> bool {
+    if b.n < 1 || b.n > 2 || b.items[b.n - 1].op != .ret { return false }
+    return b.n == 1 || b.items[0].op == .frame_exit
+}
+
+succ_count :: fn(l: *Lowerer, x: Ins) -> int {
+    switch x.op {
+    case .jmp: return 1
+    case .br: return 2
+    case .switch_: return ir.list_len(l.m, x.b) / 2 + 1
+    else: return 0
+    }
+}
+
+succ :: fn(l: *Lowerer, x: Ins, i: int) -> u32 {
+    switch x.op {
+    case .jmp: return x.a
+    case .br:
+        if i == 0 { return x.b }
+        return x.c
+    else:
+        n := ir.list_len(l.m, x.b) / 2
+        if i == n { return x.c }
+        return ir.list_at(l.m, x.b, 2 * i + 1)
+    }
+}
+
+// ---- entry points for the driver and the interpreter --------------------------------------------
+
+// The root module's main as an IR function (0: none); sets main_fn and
+// main_site (the exit-code site at main's name, entry.main.run).
+pub main_func :: fn(l: *Lowerer) -> u32 {
+    c := l.c
+    for fi in 0..c.fns.n {
+        f := c.fns.items[fi]
+        if f.sym == 0 || f.module != 0 || f.outer >= 0 { continue }
+        sy := c.syms.items[f.sym]
+        if sy.flags & check.S_LOCAL != 0 || sy.module != 0 { continue }
+        if intern_name(l, sy.name) != "main" { continue }
+        g := func_of(l, fi)
+        fl := &c.prog.files.items[sy.file]
+        off := cast(int, fl.lexed.toks.items[sy.tok].pos)
+        l.main_site = ir.add_site(l.m, ir.Site.{ kind = .exit_code, file = sy.file, off = off, func = g })
+        l.main_fn = g
+        return g
+    }
+    return 0
+}
+
+// The interpreter's on-demand lowering callback (ctx: the *Lowerer).
+pub lower_cb :: fn(ctx: any, f: u32) -> bool {
+    l := from_any(Lowerer, ctx)
+    return lower(l, f)
+}
+
+CORE_ERRORS :: [10]string.{
+    "std/core.OutOfMemory", "std/core.NotFound", "std/core.AlreadyExists", "std/core.PermissionDenied",
+    "std/core.IsDirectory", "std/core.NotDirectory", "std/core.InvalidArgument", "std/core.InvalidUtf8",
+    "std/core.IoFailure", "std/core.Unsupported",
+}
+
+// The error ids of the std/core errors in declaration order.
+pub core_errors :: fn(l: *Lowerer, out: *[10]u32) {
+    for i in 0..10 { out[i] = error_named(l, CORE_ERRORS[i]) }
+}
