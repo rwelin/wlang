@@ -239,7 +239,7 @@ Built in: `test "name" { ... }` or `test "name" (sys: *System) { ... }` blocks, 
 - The build itself is a program in the language, talking to a compiler API (later): it will configure packages, targets, build options and project-wide lints (enabling a lint there is the same as a `#lint` in each module it selects). Generated code needs no build-program support: macros and `#insert` cover it, and `#system` reads input files.
 - Compile-time FFI (calling native host code) is supported by the native compiler only (§13). `#foreign` functions cannot be called at compile time otherwise.
 
-## 8a. Code as data (later; spec §24, decision 63)
+## 8a. Code as data (spec §24, decisions 63 and 74; expression and statement macros since M2, the rest later)
 
 The full design, with worked examples and comparisons with Rust, Zig, Jai, Nim and Racket, is `docs/macros-decision.md`; the normative text is spec §24, §6.6, §13.7–§13.11 and §18.10–§18.13.
 
