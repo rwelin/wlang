@@ -1,5 +1,6 @@
 // interp/trap.w: trap reports (spec §17.2) with the locations and messages
-// of §17.3, and the formatting of message arguments (trap.format.values).
+// of §17.3, and the formatting of message arguments (trap.format.values);
+// the text is written by std/rt/report.
 
 // ---- byte buffers -------------------------------------------------------------------------
 

@@ -172,7 +172,7 @@ They are ranked by payoff divided by risk, within each group. Effort is S (hours
 - *Effort:* S.
 - *Dependencies:* the Makefile agent.
 
-**A3. Make the float formatter and parser a single W module.**
+**A3. Make the float formatter and parser a single W module.** *Done (CL1): `std/rt/flt`.*
 
 - *What:* `std/rt/flt.w` (594 lines) is a verbatim copy of `compiler/src/flt/format.w` and `parse.w` (671 lines with tests). Its own header says "copied from compiler/src/flt", and a diff of the first 300 lines differs only in comments. Keep one copy as a std-internal module (e.g. `std/rt/flt/`, or a non-API `std/flt`). The compiler already imports `std/*` modules (16 × `std/str`, 9 × `std/mem`). `compiler/src/flt` would then import or alias it, and `std/rt` would import it.
 - *Payoff:* about 600 lines removed, and one source of truth for `trap.format.float` and `lex.float.round` in w1.
@@ -180,7 +180,7 @@ They are ranked by payoff divided by risk, within each group. Effort is S (hours
 - *Effort:* S.
 - *Dependencies:* none. This is the first step of B1.
 
-**A4. Delete the leftovers of the "unsupported construct" mechanism in lowering.**
+**A4. Delete the leftovers of the "unsupported construct" mechanism in lowering.** *Done (CL1).*
 
 - *What:*
   - `lower/lower.w:784 unsupported`, its 32 call sites in `lexpr.w`/`lstmt.w`, and 27 uses of `l.bad`/`bad_tok`;
@@ -223,7 +223,7 @@ So the same program behaves differently on the two compilers, and no conformance
 - *Risk:* none.
 - *Effort:* M.
 
-**A8. Write the std test module list once.**
+**A8. Write the std test module list once.** *Done (CL1): `tools/std_test_modules.sh` and `compiler/tests/backend_tests.sh`.*
 
 - *What:* `for m in list map mem pool` is repeated in `compiler/tests/c_tests.sh:30` and `native_tests.sh:22`, and probably in stage0's Makefile too. Only 4 of 18 std modules are tested this way. Either keep one list in one place, or test every std module that has `test` blocks. `c_tests.sh` and `native_tests.sh` are otherwise the same script with a different build command: merge them into `backend_tests.sh c|native`.
 - *Payoff:* about 50 lines, and adding a std module tests it everywhere.
@@ -258,17 +258,17 @@ All of these must produce byte-identical output: `trap.report.*`, `trap.format.*
 Steps, within w1 (stage0 left alone, see D5):
 
 1. **(S)** A3: one `flt` module.
-2. **(S–M) Drop the `fmt_f64` intrinsic.** `std/fmt.write_float` would call the W formatter directly. This removes:
+2. *Done (CL1).* **(S–M) Drop the `fmt_f64` intrinsic.** `std/fmt.write_float` would call the W formatter directly. This removes:
    - the intrinsic from `ir.Intrin` (`ir/ir.w:175`);
    - the name-match hack in lowering (`lower/lexpr.w:1005`: `if mp == "std/fmt" && … == "fmt_f64"`);
    - the three backend implementations;
    - the `panic("fmt_f64 is a compiler intrinsic")` stub at `std/fmt/fmt.w:150`.
 
    The C runtime still needs a formatter for float values in trap messages, so keep `w_fmt_float` until step 4. `utf8_decode` is a candidate for the same treatment: lowering of `for c in s` could call a std function instead. That needs a check that the interpreter's speed stays acceptable.
-3. **(M) A pure-W "report" module.** It would hold trap-message composition, value formatting, the summary and trace writers, and the test-report and leak-report text. It would operate on byte buffers and plain data (site records, names), with no memory-model assumptions, and be imported by both `interp` and `std/rt`. The interpreter's `trap.w`/`instr.w` and `std/rt`'s `trap.w`/`instr.w`/`test.w` then keep only the glue: where sites, names and clocks come from.
+3. *Done (CL4), see "Outcomes of CL1 and CL4" below.* **(M) A pure-W "report" module.** It would hold trap-message composition, value formatting, the summary and trace writers, and the test-report and leak-report text. It would operate on byte buffers and plain data (site records, names), with no memory-model assumptions, and be imported by both `interp` and `std/rt`. The interpreter's `trap.w`/`instr.w` and `std/rt`'s `trap.w`/`instr.w`/`test.w` then keep only the glue: where sites, names and clocks come from.
 
    Expected payoff: about 600–800 W lines removed, with interp and native agreeing by construction.
-4. **(L) Compile the portable part of `std/rt` into C programs too.** cgen already compiles reachable W functions. The runtime functions (heap carving inside one `malloc`ed arena, the frame region, the trap path, tests, instrumentation) can be ordinary W functions in the C output. `compiler/rt/body.c` would shrink to a platform shim, of roughly 300–500 lines:
+4. *Prepared; what remains is listed under "What remains for CL5" below.* **(L) Compile the portable part of `std/rt` into C programs too.** cgen already compiles reachable W functions. The runtime functions (heap carving inside one `malloc`ed arena, the frame region, the trap path, tests, instrumentation) can be ordinary W functions in the C output. `compiler/rt/body.c` would shrink to a platform shim, of roughly 300–500 lines:
    - stdio and file I/O;
    - `opendir`;
    - clocks;
@@ -487,15 +487,153 @@ Each milestone ends with check-all green, with `bootstrap/w1.c` regenerated by `
    - leak reports and bad-free traps byte-identical.
 8. **With M1:** D3. **With M7:** B4. Then remove `#zone`/`#count`, E0530/E0531 and the instrumentation IR ops `zone_begin`, `zone_end` and `count` (ir.md §4.8), replaced by the `prof.record` intrinsic.
 
+## Outcomes of CL1 and CL4
+
+CL1 (A3, A4, A8 and B1 step 2) was done with CL0 and the std-plan gaps:
+one float module (`std/rt/flt`), no `fmt_f64` intrinsic, no
+"unsupported construct" path in lowering, one std test module list. CL4
+then did B1 step 3 and the single sources that remained in w1's W code:
+
+- **`std/rt/report`** (four files: `out.w` values, `trap.w` trap reports,
+  `test.w` the test runner's lines and leak reports, `instr.w` the trace
+  JSON and the profile summary) holds the text of every report. It writes
+  to a `core.Writer` and takes plain data (numbers, names, locations as
+  strings, `report.Event`/`report.Total` records), so it has no
+  memory-model assumptions; its functions on the trap path have no boxed
+  locals, so they work when the frame region is exhausted. It has its own
+  `test` blocks, which run on every implementation and target
+  (`tools/std_test_modules.sh`).
+- The interpreter (`interp/trap.w`, `instr.w`, `host.w`, and the driver's
+  `w test` loop) and the native runtime (`std/rt/trap.w`, `instr.w`,
+  `test.w`) keep only the glue. `std/rt`'s byte buffers got a static
+  header, so they can be viewed as slices and written through a `Writer`;
+  its instrumentation records are `report.Event`/`report.Total` records.
+- Lines (before → after): `interp/trap.w` 494 → 440, `interp/instr.w` 196
+  → 128, `interp/host.w` 514 → 493; `std/rt/trap.w` 427 → 299,
+  `std/rt/instr.w` 207 → 94, `std/rt/test.w` 95 → 68, `std/rt/buf.w` 81 →
+  99; `std/rt/report` is new, 611 lines of which about 120 are tests and
+  their fixed-buffer writer. The callers lost about 410 lines and the
+  shared module has about 490 lines of code, so the total did not
+  shrink: the gain is that each text and format exists once in W (the
+  audit's estimate of 600–800 lines removed assumed the C runtime shares
+  it too, which is CL5).
+- **The core-error table.** The interpreter no longer has one: it maps a
+  host error to the program's error of the same canonical name
+  (`err.name.builtin`), so `interp/host.w`'s index table and `it.errs` are
+  gone (compile-time execution, which never set `it.errs`, now gets the
+  right errors too). `lower.core_errors` remains for the C runtime
+  (`cgen.w` `w_errs`, `compiler/rt/body.c` `W_E_*`) until CL5. The native
+  backend still emits the table (`INFO_CORE_ERRS`), but `std/rt` names the
+  errors directly (`core.NotFound`) and never reads it: native can drop it.
+- **The errno mapping** has one W source, `std/rt/sys.w errno_err` (the
+  interpreter forwards to the compiler's own `Fs`, which is that code or
+  the C runtime's `w_errno_err`).
+- **Check messages** ("assertion failed", "unwrap of none", …) are
+  `ir.check_message`, used by the interpreter. `cgen/cfunc.w check_op`/
+  `trap_op` and `native/func.w check_op`/`trap_op` still spell them out:
+  they should call `ir.check_message` too (a two-line change each, left to
+  the backend work, CL3).
+- **The driver** (appendix nit): `main.w` (157 lines) only parses the
+  arguments into `driver.Options`; the `driver` module runs every command
+  (`driver.w` options, front end and dispatch; `run.w`; `build.w`, one
+  function for both targets; `debug.w`). There is one options type instead
+  of two and a copy.
+- **Intrinsic recognition** (appendix nit) is now one table per kind of
+  intrinsic, by design:
+  - the language's intrinsics (the `std/raw` functions, `type_name`,
+    `error_name`, `error_message`, `utf8_decode`) are `ir.Intrin`, found
+    by `ir.raw_intrin` (`INTRIN_NAMES`), the only by-name check in
+    lowering since `fmt_f64` went; every backend implements them;
+  - native's platform primitives (`tp`, `set_tp`, `fp`, `ctx_save`,
+    `ctx_restore`, `info`, and `raw.syscall`, a call elsewhere,
+    `std.raw.syscall`) are `native.INTR_NAMES`, compiled inline; the
+    `std/rt` functions have placeholder bodies only so that they check.
+    They are not IR intrinsics because no other backend has them: the
+    interpreter and the C target do not compile `std/rt`. With CL5 the C
+    target needs `tp` (a global) and `ctx_*` (`setjmp`, inline) too; then
+    they belong in `ir.Intrin` as a platform group, and with tags (§6.6,
+    D3) one `#tag core.intrinsic` on bodiless declarations can replace
+    the placeholder bodies and the name tables.
+  - `RT_NAMES` is not a list of intrinsics but of the runtime's entry
+    points that generated code calls (as cgen calls `w_*`).
+
+## What remains for CL5 (B1 step 4)
+
+After CL4 the C runtime (`compiler/rt/body.c`, 1,797 lines, plus
+`head.h`, 361) is the last copy of the runtime's behaviour in w1. Its
+sections and where each would come from:
+
+| `body.c` section | lines | replaced by |
+|---|---|---|
+| 64-bit emulation | 22–231 | stays (platform shim; `-DW_EMULATE_I64`) |
+| byte buffers | 232–272 | `std/rt/buf.w` |
+| floats | 273–483 | `std/rt/flt` (already W) |
+| static strings | 484–526 | the program info table (as native) |
+| instrumentation | 527–682 | `std/rt/instr.w` + `std/rt/report` |
+| traps | 683–888 | `std/rt/trap.w` + `std/rt/report` |
+| intrinsics | 889–912 | `std/rt/trap.w` helpers (`streq`, names, `utf8_decode`) |
+| heap | 913–1049 | `std/rt/heap.w`, carving `malloc`ed chunks instead of `mmap` |
+| frame region | 1050–1095 | `std/rt/frame.w` |
+| host objects, `System` | 1096–1539 | `std/rt/sys.w`'s capability plumbing; stdio/`opendir`/`getenv` in the shim |
+| Fs error details | 1540–1655 | `std/rt/sys.w` |
+| startup | 1656–1796 | `std/rt/rt.w start`; `main`, the stack-limit hook and `setjmp` in the shim |
+
+The steps, in order:
+
+1. **Split `std/rt` into a portable part and a platform layer.** The
+   portable part (heap, frame region, traps, tests, instrumentation,
+   capability plumbing, buffers) calls a small platform interface instead
+   of system calls: `map`/`remap`/`unmap`, `write_fd`, the file
+   operations (`open`, `read`, `write`, `size`, `remove`, `list_dir` with
+   their errno), `clock_ns`, `env`, `exit`, `abort`, the arguments. The
+   linux layer keeps today's syscalls; a C layer calls `#foreign`
+   functions of the shim. Select the layer with
+   `build_option("target")` (`ct.build.target`), as std's OS layers do.
+2. **Call-site recovery without frame pointers.** `std/rt/trap.w`
+   `caller_site`/`user_site` walk the frame-pointer chain through the call
+   table. The C target has `w_cs` (the current call site, set before
+   calls that need it) and `w_us` (leak sites) instead: make "the call
+   site of the trapping call" and "the innermost user call" platform
+   functions (native: the walk; C: the globals).
+3. **The program info table for C.** cgen emits the same `INFO_*` table
+   as native (sites as 8 × u32, type and error names, tests, flags, trace
+   and summary paths) instead of its own `w_*` arrays. This is best done
+   with B2 (the shared program closure): one table builder for both
+   backends.
+4. **cgen compiles `std/rt`.** Load `std/rt` for the C target too
+   (`load.Root.runtime`), and make generated code call the runtime's entry
+   points by name (`RT_NAMES`, moved to a shared place) instead of
+   `w_trap_*`, `w_mb_*`, `w_frame_*`, `w_zone_*`. The intrinsics: `tp`
+   becomes a C global, `ctx_save`/`ctx_restore` become an inline
+   `setjmp`/`longjmp` (a wrapped `setjmp` is undefined behaviour), `fp`
+   goes with step 2, `info` is the table's address. This is where they
+   move into `ir.Intrin` (see above).
+5. **Shrink `compiler/rt`** to the shim: `head.h`'s 64-bit macro layer,
+   stdio and file I/O, `opendir`, clocks, `getenv`, `malloc`, the
+   stack-limit hook, `main`. Regenerate `cgen/rt.w` (`rt/embed.sh`); it
+   shrinks by about 1,500 lines. `lower.core_errors`, cgen's `w_errs` and
+   `W_E_*` go away (the runtime names the errors).
+6. **Verify:** `test-c`, `test-c-emul` (`-DW_EMULATE_I64 -DW_NO_POSIX`),
+   `test-c-asan` (ASan loses per-block granularity on the W heap; W's own
+   checks cover it), `bootstrap-check` (`bootstrap/w1.c` then contains the
+   W runtime), byte-identical leak reports and bad-free traps, and
+   `bench` for the heap on C.
+
+Risks: the generated runtime must be strict C89 (as `bootstrap/w1.c`
+already is); the trap path must not use boxed locals where the frame
+region may be exhausted (`std/rt/report` already obeys this); compile
+time of every C program grows by the runtime's W functions that are
+reachable (the closure keeps it to what is used).
+
 ## Appendix: nits and smaller observations
 
-- `ir.Intrin` std functions are recognised in two ways: by module path and symbol name in lowering (`lexpr.w:1005`), and through a table in `ir/ir.w:184`. `std/rt` intrinsics are recognised by name in native (`RT_NAMES`, `native.w:117`), with placeholder bodies such as `syscall … { return 0 }`. Once tags exist (§6.6), a single `#tag core.intrinsic`, or one table, would cover all three.
+- *Resolved (CL4), see "Outcomes of CL1 and CL4".* `ir.Intrin` std functions are recognised in two ways: by module path and symbol name in lowering (`lexpr.w:1005`), and through a table in `ir/ir.w:184`. `std/rt` intrinsics are recognised by name in native (`RT_NAMES`, `native.w:117`), with placeholder bodies such as `syscall … { return 0 }`. Once tags exist (§6.6), a single `#tag core.intrinsic`, or one table, would cover all three.
 - `compiler/src/cgen/rt.w` is 2,156 lines of generated, committed C-in-strings. It is necessary until `#system.fs` (compile-time file reads) exists. After that, `#run` could embed `rt/` directly. B1 step 4 shrinks it anyway.
 - `vec.Vec` versus `std/list`: justified in `vec.w`'s header (zeroable structs, allocator per call, public fields for hot loops). Keep it, but consider offering the same "unmanaged" variant in std, so that user programs get it too.
-- The module boundary between `driver/driver.w` (dump-ir, run, test) and `main.w` (flags, commands) is fuzzy. Consider making `driver` the whole of §20.2 and `main.w` just argument parsing.
+- *Done (CL4).* The module boundary between `driver/driver.w` (dump-ir, run, test) and `main.w` (flags, commands) is fuzzy. Consider making `driver` the whole of §20.2 and `main.w` just argument parsing.
 - `compiler/stage0-bugs/001` and `002` are both fixed. Turn them into regression tests (002 already has `14-memory/c_names/`) and delete the directory, or move it to `stage0/`.
 - `limit.nest.depth` precisely defines nesting for 256 levels. It is over-specified for a limit whose minimum no real program approaches, but it is pinned by tests and harmless.
 - The interpreter's fixed `#foreign` table (`strlen`, `memcpy`, `memset`, `puts`, `putchar`, `abs`; ir.md §7.4) exists only so that a few tests run under `w run`. Consider making `w run` of a `#foreign` program build through the C target instead, if a C compiler is available.
 - ir.md §4.7 says "the 17 `std/raw` functions". Check this number against `std/raw` (`ir/ir.w:181` lists them) whenever `std/raw` changes, or drop the count.
-- `std/proc` (6 lines), `std/time` (7) and `std/thread` (6) are stubs. That is fine, but `std/README` should mark them as placeholders.
+- *Done (CL4).* `std/proc` (6 lines), `std/time` (7) and `std/thread` (6) are stubs. That is fine, but `std/README` should mark them as placeholders.
 - No TODO/FIXME/XXX/HACK markers exist in `compiler/src`, `std`, `stage0/src` or the runtimes. The tree is clean in that sense; the debt is structural, not local.
