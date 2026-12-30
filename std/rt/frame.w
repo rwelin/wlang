@@ -33,7 +33,7 @@ frame_enter :: fn(n: uint) -> (uint, u32, u32) {
     st := state()
     base := (st.fr_bsp + 15) / 16 * 16
     if n > st.fr_end - base || st.fr_d >= FR_DEPTH {
-        trap_frame(st, caller_site(st, cast(uint, ld64(fp()))))
+        trap_frame(st, entry_site(st, fp()))
     }
     st.fr_d += 1
     d := cast(uint, st.fr_d)

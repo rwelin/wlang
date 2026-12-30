@@ -84,7 +84,7 @@ pure :: fn(m: *Module, f: u32, x: Ins) -> bool {
     case .intrin:
         switch cast(Intrin, truncate(u8, x.a)) {
         case .offset, .diff, .load, .header_gen, .header_flags, .header_size, .make_ptr, .make_slice,
-             .make_string, .type_name, .error_name, .error_message:
+             .make_string, .type_name, .error_name, .error_message, .tp, .fp, .info:
             return true
         else:
             return false
@@ -269,7 +269,8 @@ pub clean :: fn(c: *Cleaner, m: *Module, f: u32) {
                 case .utf8_decode:
                     if checked(c, rs, list_at(m, x.b, 0)) { x.flags |= IRI_CHECKED }
                     c.epoch += 1
-                case .store, .copy, .fill, .init_header, .bump_gen, .type_name, .error_name, .error_message:
+                case .store, .copy, .fill, .init_header, .bump_gen, .type_name, .error_name, .error_message,
+                     .syscall, .set_tp, .ctx_save, .ctx_restore:
                     c.epoch += 1
                 else:
                 }

@@ -5,7 +5,9 @@
 // classes of 16 bytes up to 2 KiB, then powers of two from 4 KiB; a freed
 // block keeps its header (with the bumped generation) and goes to its
 // class's free list; retired and over-aligned blocks are never reused.
-// Memory is never returned to the kernel, so every header stays readable.
+// Memory is never returned to the platform, so every header stays
+// readable; the set of every header made (hs) lets `free` recognise the
+// heap's blocks before it reads their meta.
 //
 // Meta: prev @0, next @8 (live list of the test allocator, or the free
 // list), payload @16, cap @24, seq @32, req @40, site u32 @48, owner u32
@@ -35,6 +37,45 @@ size_class :: fn(n: int) -> (u32, int) {
     }
     return c, s
 }
+
+// ---- the header set (open addressing over the headers' addresses) --------------------------
+
+hs_slot :: fn(st: *State, h: uint) -> uint {
+    m := cast(uint, st.hs_cap - 1)
+    i := (h >> 4) *% 2654435761 & m
+    while true {
+        x := cast(uint, ld64(st.hs + 8 * i))
+        if x == 0 || x == h { break }
+        i = (i + 1) & m
+    }
+    return st.hs + 8 * i
+}
+
+hs_add :: fn(st: *State, h: uint) {
+    if 2 * (st.hs_n + 1) > st.hs_cap {
+        old := st.hs
+        oc := st.hs_cap
+        nc := 1024
+        if oc > 0 { nc = 2 * oc }
+        t := map(8 * nc)
+        if t == 0 { oom() }
+        st.hs = t
+        st.hs_cap = nc
+        for j in 0..oc {
+            x := ld64(old + cast(uint, 8 * j))
+            if x != 0 { st64(hs_slot(st, cast(uint, x)), x) }
+        }
+        if oc > 0 { unmap(old, 8 * oc) }
+    }
+    st64(hs_slot(st, h), cast(u64, h))
+    st.hs_n += 1
+}
+
+hs_has :: fn(st: *State, h: uint) -> bool {
+    return st.hs_cap > 0 && ld64(hs_slot(st, h)) != 0
+}
+
+// ---- blocks ------------------------------------------------------------------------------------
 
 // n bytes (16-aligned) of fresh memory from the current chunk.
 carve :: fn(st: *State, n: int) -> uint {
@@ -84,7 +125,10 @@ heap_alloc :: fn(st: *State, size: int, al: int, owner: u32) -> uint {
         st64(b + 16, cast(u64, pl))
         st64(b + 24, 0)
     }
-    if !reused { hset(h, 1, 0, 0) }
+    if !reused {
+        hset(h, 1, 0, 0)
+        hs_add(st, h)
+    }
     st32(b + 56, c)
     st32(b + 52, owner)
     st32(b + 60, 1)
@@ -147,14 +191,14 @@ rt_free :: unsafe fn(data: any, blk: raw.Block) {
     h := cast(uint, blk.header)
     flags := ld32(h + 4)
     b := h - META
-    // the checks are cheap; the caller's site (a walk of the frame chain)
-    // is only looked up for a report
-    if flags & (raw.FLAG_STATIC | raw.FLAG_FRAME) != 0 || h & 15 != 0 || ld32(b + 60) != 1 ||
+    // the checks are cheap; the caller's site (os.w call_site) is only
+    // looked up for a report
+    if flags & (raw.FLAG_STATIC | raw.FLAG_FRAME) != 0 || !hs_has(st, h) || ld32(b + 60) != 1 ||
        ld32(b + 52) != host_arg(data) || cast(uint, blk.addr) != cast(uint, ld64(b + 16)) {
-        k := caller_site(st, fp())
+        k := call_site(st, fp())
         if flags & raw.FLAG_STATIC != 0 { trap_badfree(st, k, .static_data, 0) }
         if flags & raw.FLAG_FRAME != 0 { trap_badfree(st, k, .local, 0) }
-        if h & 15 != 0 || ld32(b + 60) > 1 { trap_badfree(st, k, .foreign, 0) }
+        if !hs_has(st, h) { trap_badfree(st, k, .foreign, 0) }
         if ld32(b + 60) == 0 { trap_badfree(st, k, .double, ld32(h)) }
         if ld32(b + 52) != host_arg(data) { trap_badfree(st, k, .foreign, 0) }
         trap_badfree(st, k, .interior, 0)

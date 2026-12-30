@@ -1,7 +1,7 @@
-// std/rt/sys.w: the System (spec §18.2) and its capabilities, on Linux
-// system calls.  Host objects (the System, the capability structs, their
-// data, argument and environment strings) live in chunks with a static
-// header (generation 0), as in the C runtime.
+// std/rt/sys.w: the System (spec §18.2) and its capabilities, on the
+// platform layer (os.w).  Host objects (the System, the capability
+// structs, their data, argument and environment strings) live in chunks
+// with a static header (generation 0).
 
 HOST_ALLOC   : u32 : 1
 HOST_STDIN   : u32 : 2
@@ -112,7 +112,7 @@ cstr_len :: fn(p: uint) -> int {
     return n
 }
 
-// errno -> Error (as the C runtime).
+// errno -> Error (spec core.fs.errors; os.w gives Linux errno values).
 errno_err :: fn(e: int) -> Error {
     switch e {
     case 2: return core.NotFound
@@ -126,8 +126,8 @@ errno_err :: fn(e: int) -> Error {
     }
 }
 
-// A NUL-terminated copy of s in the state's scratch buffer (st.msg is not
-// used: traps may be building a message); 0 when s contains a NUL.
+// A NUL-terminated copy of s in b (st.msg is not used: traps may be
+// building a message); 0 when s contains a NUL.
 cpath :: fn(st: *State, b: *Buf, s: string) -> uint {
     b.n = 0
     for i in 0..len(s) {
@@ -142,19 +142,9 @@ cpath :: fn(st: *State, b: *Buf, s: string) -> uint {
 
 rt_read :: fn(data: any, buf: []u8) -> (n: int, err: Error) {
     if len(buf) == 0 { return 0, ok }
-    p := slice_addr(buf)
     _ = buf[0]
-    got := 0
-    while got < len(buf) {
-        r := sys3(SYS_READ, 0, cast(int, p) + got, len(buf) - got)
-        if r == -4 { continue }
-        if r < 0 {
-            if got == 0 { return 0, core.IoFailure }
-            break
-        }
-        if r == 0 { break }
-        got += r
-    }
+    got, e := read_fd(0, slice_addr(buf), len(buf))
+    if e != 0 && got == 0 { return 0, core.IoFailure }
     return got, ok
 }
 
@@ -207,24 +197,8 @@ rt_open :: fn(data: any, path: string, mode: core.OpenMode) -> (core.File, Error
     p := cpath(st, &tmp, path)
     defer buf_free(&tmp)
     if p == 0 { return core.File.{}, core.InvalidArgument, fsd(.open, path, 0) }
-    flags := 0x80000
-    switch mode {
-    case .read: flags |= 0
-    case .write_create, .write_executable: flags |= 1 | 0x40 | 0x200
-    case .append: flags |= 1 | 0x40 | 0x400
-    }
-    fd := sys4(SYS_OPENAT, AT_FDCWD, cast(int, p), flags, 438)
+    fd := open_fd(st, p, mode)
     if fd < 0 { return core.File.{}, errno_err(-fd), fsd(.open, path, -fd) }
-    sb := scratch(st)
-    if sys2(SYS_FSTAT, fd, cast(int, sb)) == 0 {
-        m := ld32(sb + 16)
-        if m & 61440 == 16384 {
-            _ = sys1(SYS_CLOSE, fd)
-            return core.File.{}, core.IsDirectory, fsd(.open, path, 21)
-        }
-        // core.fs.executable: executable by everyone who may read it
-        if mode == .write_executable { _ = sys2(SYS_FCHMOD, fd, cast(int, m & 4095 | (m & 292) >> 2)) }
-    }
     n := st.files.n / 8
     i := 0
     while i < n && bitcast(i64, buf_u64_at(&st.files, i)) >= 0 { i += 1 }
@@ -233,17 +207,12 @@ rt_open :: fn(data: any, path: string, mode: core.OpenMode) -> (core.File, Error
     return core.File.{ handle = cast(u64, i + 1) }, ok
 }
 
-// 256 bytes of scratch memory in the state.
-scratch :: fn(st: *State) -> uint {
-    unsafe { return cast(uint, raw.block_of(&st.scratch).addr) }
-}
-
 rt_close :: fn(data: any, f: core.File) -> Error(core.FsDetail) {
     st := state()
     fd := file_fd(st, f)
     if fd < 0 { return core.InvalidArgument, fsd(.close, "", 0) }
     buf_set_u64(&st.files, cast(int, f.handle - 1), 0xFFFF_FFFF_FFFF_FFFF)
-    r := sys1(SYS_CLOSE, fd)
+    r := close_fd(fd)
     if r < 0 { return core.IoFailure, fsd(.close, "", -r) }
     return ok
 }
@@ -253,16 +222,9 @@ rt_fread :: fn(data: any, f: core.File, buf: []u8) -> (n: int, err: Error(core.F
     fd := file_fd(st, f)
     if fd < 0 { return 0, core.InvalidArgument, fsd(.read, "", 0) }
     if len(buf) == 0 { return 0, ok }
-    p := slice_addr(buf)
     _ = buf[0]
-    got := 0
-    while got < len(buf) {
-        r := sys3(SYS_READ, fd, cast(int, p) + got, len(buf) - got)
-        if r == -4 { continue }
-        if r < 0 { return got, core.IoFailure, fsd(.read, "", -r) }
-        if r == 0 { break }
-        got += r
-    }
+    got, e := read_fd(fd, slice_addr(buf), len(buf))
+    if e != 0 { return got, core.IoFailure, fsd(.read, "", e) }
     return got, ok
 }
 
@@ -280,10 +242,9 @@ rt_fsize :: fn(data: any, f: core.File) -> (n: int, err: Error(core.FsDetail)) {
     st := state()
     fd := file_fd(st, f)
     if fd < 0 { return 0, core.InvalidArgument, fsd(.size, "", 0) }
-    sb := scratch(st)
-    r := sys2(SYS_FSTAT, fd, cast(int, sb))
-    if r != 0 { return 0, core.IoFailure, fsd(.size, "", -r) }
-    return bitcast(i64, ld64(sb + 48)), ok
+    r := size_fd(st, fd)
+    if r < 0 { return 0, core.IoFailure, fsd(.size, "", -r) }
+    return r, ok
 }
 
 rt_remove :: fn(data: any, path: string) -> Error(core.FsDetail) {
@@ -292,8 +253,7 @@ rt_remove :: fn(data: any, path: string) -> Error(core.FsDetail) {
     p := cpath(st, &tmp, path)
     defer buf_free(&tmp)
     if p == 0 { return core.InvalidArgument, fsd(.remove, path, 0) }
-    r := sys3(SYS_UNLINKAT, AT_FDCWD, cast(int, p), 0)
-    if r == -21 { r = sys3(SYS_UNLINKAT, AT_FDCWD, cast(int, p), 0x200) }
+    r := remove_path(p)
     if r < 0 { return errno_err(-r), fsd(.remove, path, -r) }
     return ok
 }
@@ -304,38 +264,13 @@ rt_list :: fn(data: any, a: *Allocator, path: string) -> ([]string, Error(core.F
     p := cpath(st, &tmp, path)
     defer buf_free(&tmp)
     if p == 0 { return _, core.InvalidArgument, fsd(.list_dir, path, 0) }
-    fd := sys4(SYS_OPENAT, AT_FDCWD, cast(int, p), 0x80000 | 0x4000, 0)
-    if fd < 0 { return _, errno_err(-fd), fsd(.list_dir, path, -fd) }
-    // names: NUL-separated in `names`, their offsets in `offs`
+    // names: their bytes in `names`, (offset << 16 | length) in `offs`
     names: Buf
     defer buf_free(&names)
     offs: Buf
     defer buf_free(&offs)
-    d: Buf
-    defer buf_free(&d)
-    buf_reserve(&d, 65536)
-    while true {
-        r := sys3(SYS_GETDENTS64, fd, cast(int, d.p), 65536)
-        if r < 0 {
-            _ = sys1(SYS_CLOSE, fd)
-            return _, errno_err(-r), fsd(.list_dir, path, -r)
-        }
-        if r == 0 { break }
-        at := 0
-        while at < r {
-            e := d.p + cast(uint, at)
-            reclen := cast(int, ld16(e + 16))
-            nm := e + 19
-            nl := cstr_len(nm)
-            dot := nl == 1 && ld8(nm) == '.' || nl == 2 && ld8(nm) == '.' && ld8(nm + 1) == '.'
-            if !dot {
-                buf_push_u64(&offs, cast(u64, names.n) << 16 | cast(u64, nl))
-                buf_put(&names, nm, nl)
-            }
-            at += reclen
-        }
-    }
-    _ = sys1(SYS_CLOSE, fd)
+    r := dir_names(p, &names, &offs)
+    if r < 0 { return _, errno_err(-r), fsd(.list_dir, path, -r) }
     n := offs.n / 8
     // insertion sort by bytes
     for i in 1..n {
@@ -381,13 +316,6 @@ name_less :: fn(base: uint, x: u64, y: u64) -> bool {
 
 // ---- Clock, Process -----------------------------------------------------------------------
 
-clock_ns :: fn(id: int) -> i64 {
-    st := state()
-    sb := scratch(st)
-    _ = sys2(SYS_CLOCK_GETTIME, id, cast(int, sb))
-    return bitcast(i64, ld64(sb)) *% 1_000_000_000 +% bitcast(i64, ld64(sb + 8))
-}
-
 rt_mono :: fn(data: any) -> i64 { return clock_ns(1) }
 
 rt_wall :: fn(data: any) -> i64 { return clock_ns(0) }
@@ -397,23 +325,7 @@ rt_env :: fn(data: any, name: string) -> ?string {
     for i in 0..len(name) {
         if name[i] == 0 { return none }
     }
-    np := str_addr(name)
-    nl := len(name)
-    e := st.envp
-    while true {
-        s := cast(uint, ld64(e))
-        if s == 0 { break }
-        e += 8
-        m := true
-        for i in 0..nl {
-            if ld8(s + cast(uint, i)) != ld8(np + cast(uint, i)) {
-                m = false
-                break
-            }
-        }
-        if !m || ld8(s + cast(uint, nl)) != '=' { continue }
-        v := s + cast(uint, nl + 1)
-        return host_string(st, v, cstr_len(v))
-    }
-    return none
+    v := env_value(st, name)
+    if v == 0 { return none }
+    return host_string(st, v, cstr_len(v))
 }

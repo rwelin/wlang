@@ -75,94 +75,9 @@ DRel :: struct {
     add:    i64
 }
 
-// Runtime functions called by generated code (std/rt; see docs/native-aarch64.md).
-RT_START        : int : 0
-RT_TRAP         : int : 1
-RT_TRAP_REQ     : int : 2
-RT_TRAP_BOUNDS  : int : 3
-RT_TRAP_SLICE   : int : 4
-RT_TRAP_STRB    : int : 5
-RT_TRAP_STALE   : int : 6
-RT_TRAP_SHIFT   : int : 7
-RT_TRAP_CAST    : int : 8
-RT_TRAP_FCAST   : int : 9
-RT_TRAP_ANY     : int : 10
-RT_TRAP_MSG     : int : 11
-RT_TRAP_STACK   : int : 12
-RT_UNREACHABLE  : int : 13
-RT_POISON_FN    : int : 14
-RT_MB_TEXT      : int : 15
-RT_MB_STR       : int : 16
-RT_MB_INT       : int : 17
-RT_MB_UINT      : int : 18
-RT_MB_FLOAT     : int : 19
-RT_MB_BOOL      : int : 20
-RT_MB_RUNE      : int : 21
-RT_MB_ERROR     : int : 22
-RT_FRAME_ENTER  : int : 23
-RT_FRAME_EXIT   : int : 24
-RT_STREQ        : int : 25
-RT_TYPE_NAME    : int : 26
-RT_ERROR_NAME   : int : 27
-RT_ERROR_MSG    : int : 28
-RT_UTF8_DECODE  : int : 29
-RT_ZONE_BEGIN   : int : 30
-RT_ZONE_END     : int : 31
-RT_COUNT        : int : 32
-N_RT            : int : 33
-
-RT_NAMES :: [33]string.{
-    "start", "trap", "trap_requires", "trap_bounds", "trap_slice", "trap_strb", "trap_stale", "trap_shift",
-    "trap_cast", "trap_fcast", "trap_any", "trap_msg", "trap_stack", "trap_unreachable", "poison_fn",
-    "mb_text", "mb_str", "mb_int", "mb_uint", "mb_float", "mb_bool", "mb_rune", "mb_error",
-    "frame_enter", "frame_exit", "streq", "rt_type_name", "rt_error_name", "rt_error_message", "utf8_decode",
-    "zone_begin", "zone_end", "count",
-}
-
-// Runtime intrinsics: std/rt functions whose calls are compiled inline.
-IN_SYSCALL     : u8 : 1
-IN_TP          : u8 : 2
-IN_SET_TP      : u8 : 3
-IN_FP          : u8 : 4
-IN_CTX_SAVE    : u8 : 5
-IN_CTX_RESTORE : u8 : 6
-IN_INFO        : u8 : 7
-N_INTR         : int : 8
-
-INTR_NAMES :: [8]string.{ "", "syscall", "tp", "set_tp", "fp", "ctx_save", "ctx_restore", "info" }
-
 // Call table flags (with the site index in the low 30 bits).
 CALL_USER : u32 : 0x8000_0000     // the call is in a non-std function
 CALL_RT   : u32 : 0x4000_0000     // the call is in the runtime (std/rt)
-
-// The program info table (`Info` in std/rt): 8-byte fields in this order.
-INFO_TEXT      : int : 0
-INFO_SITES     : int : 1
-INFO_NSITES    : int : 2
-INFO_CALLS     : int : 3
-INFO_NCALLS    : int : 4
-INFO_CODE      : int : 5
-INFO_FUNCS     : int : 6
-INFO_NFUNCS    : int : 7
-INFO_TNAMES    : int : 8
-INFO_NTNAMES   : int : 9
-INFO_ERRN      : int : 10
-INFO_ERRM      : int : 11
-INFO_NERRS     : int : 12
-INFO_MAIN      : int : 13
-INFO_MAIN_SITE : int : 14
-INFO_TESTS     : int : 15
-INFO_NTESTS    : int : 16
-INFO_FLAGS     : int : 17
-INFO_TRACE     : int : 18
-INFO_TRACE_N   : int : 19
-INFO_SUMMARY   : int : 20
-INFO_SUMMARY_N : int : 21
-INFO_OK        : int : 22
-INFO_NOERR     : int : 23
-INFO_STATIC    : int : 24
-INFO_CODE_END  : int : 25
-N_INFO         : int : 26
 
 Buf :: vec.Vec(u8)
 
@@ -181,9 +96,6 @@ Gen :: struct {
     calls: vec.Vec(u64)         // (return word index << 32) | site | CALL_* flags
     // functions
     fentry: vec.Vec(i64)        // per IR function: word index of its entry (-1: none)
-    fintr:  vec.Vec(u8)         // per IR function: IN_* of a runtime intrinsic
-    rtf:    [34]u32             // IR functions of the RT_* runtime functions
-    rtm:    int                 // the module std/rt
     w_memmove: i64              // code word index of the memmove stub
     w_memset:  i64
     w_start:   i64
@@ -250,7 +162,7 @@ call_func :: fn(g: *Gen, f: u32) {
 }
 
 // bl to a runtime function.
-call_rt :: fn(g: *Gen, k: int) { call_func(g, g.rtf[k]) }
+call_rt :: fn(g: *Gen, k: int) { call_func(g, g.p.rt[k]) }
 
 // bl to the code word w (a stub).
 call_word :: fn(g: *Gen, w: i64) {
@@ -312,44 +224,12 @@ site :: fn(g: *Gen, k: u32) -> u32 { return backend.site(g.p, k) }
 pub generate :: fn(prog: *load.Program, c: *check.Checker, o: *Options, a: *Allocator) -> Result {
     p := backend.init(prog, c, o.audits, o.instrument, a)
     defer backend.release(&p)
-    g := Gen.{ a = a, m = p.m, tt = &c.tt, c = c, p = &p, o = o.*, rtm = -1 }
+    g := Gen.{ a = a, m = p.m, tt = &c.tt, c = c, p = &p, o = o.*}
     defer release(&g)
-    // the runtime; raw.syscall is the intrinsic syscall
-    rawm := -1
-    for i in 0..prog.modules.n {
-        if prog.modules.items[i].path == "std/rt" { g.rtm = i }
-        if prog.modules.items[i].path == "std/raw" { rawm = i }
-    }
-    if g.rtm < 0 { return Result.{ msg = "the runtime module std/rt is missing" } }
-    for fi in 0..c.fns.n {
-        f := c.fns.items[fi]
-        if f.module != g.rtm && f.module != rawm || f.sym == 0 || f.outer >= 0 { continue }
-        if f.flags & (check.F_GENERIC | check.F_FOREIGN) != 0 || f.flags & check.F_DONE == 0 { continue }
-        nm := intern.name(c.names, c.syms.items[f.sym].name)
-        for k in 0..N_RT {
-            if f.module != g.rtm { break }
-            if RT_NAMES[k] == nm { g.rtf[k] = lower.func_of(p.lw, fi) }
-        }
-        for k in 1..N_INTR {
-            if INTR_NAMES[k] == nm {
-                ifn := lower.func_of(p.lw, fi)
-                backend.exclude(&p, ifn)
-                grow_funcs(&g)
-                g.fintr.items[cast(int, ifn)] = cast(u8, k)
-            }
-        }
-    }
-    for k in 0..N_RT {
-        if g.rtf[k] == 0 {
-            b := str.builder(a)
-            _ = str.append(&b, "the runtime std/rt has no function ")
-            _ = str.append(&b, RT_NAMES[k])
-            return Result.{ msg = str.finish(&b) }
-        }
-    }
     msg := backend.roots(&p, o.tests, false)
     if msg != "" { return Result.{ msg = msg } }
-    for k in 0..N_RT { backend.root(&p, g.rtf[k]) }
+    msg = backend.runtime(&p, false)
+    if msg != "" { return Result.{ msg = msg } }
     msg = backend.close(&p, FOREIGN_MSG)
     if msg != "" { return Result.{ msg = msg } }
     grow_funcs(&g)
@@ -377,7 +257,6 @@ release :: fn(g: *Gen) {
     vec.free(&g.drels, a)
     vec.free(&g.calls, a)
     vec.free(&g.fentry, a)
-    vec.free(&g.fintr, a)
     vec.free(&g.bloff, a)
     vec.free(&g.zoff, a)
     vec.free(&g.rty, a)
@@ -399,10 +278,7 @@ release :: fn(g: *Gen) {
 
 // Grows the per-function tables to the IR functions.
 grow_funcs :: fn(g: *Gen) {
-    while g.fintr.n < g.m.funcs.n {
-        vec.push(&g.fintr, g.a, 0)
-        vec.push(&g.fentry, g.a, -1)
-    }
+    while g.fentry.n < g.m.funcs.n { vec.push(&g.fentry, g.a, -1) }
 }
 
 FOREIGN_MSG :: "#foreign functions are not supported on the linux-aarch64 target (mem.target.native_foreign)"
@@ -434,7 +310,7 @@ entry_stub :: fn(g: *Gen) {
     emit(g, mov(1, 0, 19))                          // x0 = initial sp
     emit(g, movz(1, FP, 0, 0))
     emit(g, movz(1, LR, 0, 0))
-    call_rt(g, RT_START)
+    call_rt(g, backend.RT_START)
     emit(g, brk(0))
     emit(g, brk(0))
     // fail:
@@ -528,13 +404,13 @@ blob_off :: fn(g: *Gen, b: u32) -> i64 {
             }
         case ir.RELOC_FN:
             fnt := rl.target
-            if fnt == 0 { fnt = g.rtf[RT_POISON_FN] }
+            if fnt == 0 { fnt = g.p.rt[backend.RT_POISON_FN] }
             vec.push(&g.drels, g.a, DRel.{ at = p, tk = TK_FUNC, target = fnt })
         case ir.RELOC_POISON_PTR:
             vec.push(&g.drels, g.a, DRel.{ at = p, tk = TK_ST, add = 16 })
             put_u64(g.ro.items[..g.ro.n], p + 8, cast(u64, 16) << 32 | 0xFFFF_FFFF)
         else:
-            vec.push(&g.drels, g.a, DRel.{ at = p, tk = TK_FUNC, target = g.rtf[RT_POISON_FN] })
+            vec.push(&g.drels, g.a, DRel.{ at = p, tk = TK_FUNC, target = g.p.rt[backend.RT_POISON_FN] })
         }
     }
     g.bloff.items[cast(int, b)] = cast(i64, at) + 1
@@ -639,36 +515,36 @@ build_tables :: fn(g: *Gen, main_f: u32, tests: []u32) -> Tables {
     // the info table
     ro_align(g, 16)
     info := g.ro.n
-    for i in 0..N_INFO { ro_u64(g, 0) }
-    info_addr(g, info, INFO_TEXT, TK_ST, 0, 96)
-    info_addr(g, info, INFO_SITES, TK_RO, 0, cast(i64, sites_at))
-    info_field(g, info, INFO_NSITES, cast(u64, g.p.slist.n))
-    info_addr(g, info, INFO_CALLS, TK_RO, 0, cast(i64, calls_at))
-    info_field(g, info, INFO_NCALLS, cast(u64, g.calls.n))
-    info_addr(g, info, INFO_CODE, TK_CODE, 0, 0)
-    info_addr(g, info, INFO_FUNCS, TK_RO, 0, cast(i64, funcs_at))
-    info_field(g, info, INFO_NFUNCS, cast(u64, g.p.funcs.n))
-    info_addr(g, info, INFO_TNAMES, TK_RO, 0, cast(i64, tn_at))
-    info_field(g, info, INFO_NTNAMES, cast(u64, m.tname.n))
-    info_addr(g, info, INFO_ERRN, TK_RO, 0, cast(i64, en_at))
-    info_addr(g, info, INFO_ERRM, TK_RO, 0, cast(i64, em_at))
-    info_field(g, info, INFO_NERRS, cast(u64, m.err_name.n))
-    if main_f != 0 { info_addr(g, info, INFO_MAIN, TK_FUNC, main_f, 0) }
-    info_field(g, info, INFO_MAIN_SITE, cast(u64, main_site))
-    info_addr(g, info, INFO_TESTS, TK_RO, 0, cast(i64, test_at))
-    info_field(g, info, INFO_NTESTS, cast(u64, len(tests)))
+    for i in 0..backend.N_INFO { ro_u64(g, 0) }
+    info_addr(g, info, backend.INFO_TEXT, TK_ST, 0, 96)
+    info_addr(g, info, backend.INFO_SITES, TK_RO, 0, cast(i64, sites_at))
+    info_field(g, info, backend.INFO_NSITES, cast(u64, g.p.slist.n))
+    info_addr(g, info, backend.INFO_CALLS, TK_RO, 0, cast(i64, calls_at))
+    info_field(g, info, backend.INFO_NCALLS, cast(u64, g.calls.n))
+    info_addr(g, info, backend.INFO_CODE, TK_CODE, 0, 0)
+    info_addr(g, info, backend.INFO_FUNCS, TK_RO, 0, cast(i64, funcs_at))
+    info_field(g, info, backend.INFO_NFUNCS, cast(u64, g.p.funcs.n))
+    info_addr(g, info, backend.INFO_TNAMES, TK_RO, 0, cast(i64, tn_at))
+    info_field(g, info, backend.INFO_NTNAMES, cast(u64, m.tname.n))
+    info_addr(g, info, backend.INFO_ERRN, TK_RO, 0, cast(i64, en_at))
+    info_addr(g, info, backend.INFO_ERRM, TK_RO, 0, cast(i64, em_at))
+    info_field(g, info, backend.INFO_NERRS, cast(u64, m.err_name.n))
+    if main_f != 0 { info_addr(g, info, backend.INFO_MAIN, TK_FUNC, main_f, 0) }
+    info_field(g, info, backend.INFO_MAIN_SITE, cast(u64, main_site))
+    info_addr(g, info, backend.INFO_TESTS, TK_RO, 0, cast(i64, test_at))
+    info_field(g, info, backend.INFO_NTESTS, cast(u64, len(tests)))
     fl: u64 = 0
     if g.o.tests { fl |= 1 }
     if g.o.instrument { fl |= 2 }
-    info_field(g, info, INFO_FLAGS, fl)
-    info_field(g, info, INFO_TRACE, cast(u64, t_trace))
-    info_field(g, info, INFO_TRACE_N, cast(u64, len(tr)))
-    info_field(g, info, INFO_SUMMARY, cast(u64, t_summary))
-    info_field(g, info, INFO_SUMMARY_N, cast(u64, len(sm)))
-    info_field(g, info, INFO_OK, cast(u64, t_ok))
-    info_field(g, info, INFO_NOERR, cast(u64, t_noerr))
-    info_addr(g, info, INFO_STATIC, TK_ST, 0, 80)
-    info_addr(g, info, INFO_CODE_END, TK_CODE, 0, cast(i64, g.code.n))
+    info_field(g, info, backend.INFO_FLAGS, fl)
+    info_field(g, info, backend.INFO_TRACE, cast(u64, t_trace))
+    info_field(g, info, backend.INFO_TRACE_N, cast(u64, len(tr)))
+    info_field(g, info, backend.INFO_SUMMARY, cast(u64, t_summary))
+    info_field(g, info, backend.INFO_SUMMARY_N, cast(u64, len(sm)))
+    info_field(g, info, backend.INFO_OK, cast(u64, t_ok))
+    info_field(g, info, backend.INFO_NOERR, cast(u64, t_noerr))
+    info_addr(g, info, backend.INFO_STATIC, TK_ST, 0, 80)
+    info_addr(g, info, backend.INFO_CODE_END, TK_CODE, 0, cast(i64, g.code.n))
     return Tables.{ info = info }
 }
 

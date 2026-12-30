@@ -3,12 +3,13 @@
 // names and formatting.
 //
 // A site is an index into the program's site table: 8 u32 per site (kind,
-// location, function and condition texts as offset/length pairs).  The
-// call table maps the return address of every call in generated code to
-// its site (bits 0-29) and whether the call is in non-std code (bit 31) or
-// in the runtime (bit 30); walking the frame-pointer chain through it
-// gives "called from" lines, the location of a stack overflow and the
-// innermost user call of an allocation.
+// location, function and condition texts as offset/length pairs).  On
+// linux-aarch64 the call table maps the return address of every call in
+// generated code to its site (bits 0-29) and whether the call is in
+// non-std code (bit 31) or in the runtime (bit 30); walking the
+// frame-pointer chain through it gives "called from" lines, the location
+// of a stack overflow and the innermost user call of an allocation (the c
+// target has no call table: os.w entry_site, call_site, user_site).
 
 CALL_USER : u32 : 0x8000_0000
 CALL_RT   : u32 : 0x4000_0000
@@ -43,7 +44,7 @@ caller_site :: fn(st: *State, f: uint) -> u32 {
 }
 
 // The site of the innermost call outside std on the chain starting at frame f.
-user_site :: fn(st: *State, f: uint) -> u32 {
+user_call :: fn(st: *State, f: uint) -> u32 {
     p := f
     while p != 0 {
         e := call_entry(st, cast(uint, ld64(p + 8)))
@@ -58,7 +59,7 @@ user_site :: fn(st: *State, f: uint) -> u32 {
 // The report's writer, emptied: the start of every trap.
 rep :: fn(st: *State) -> *core.Writer {
     // the rest of the trap path may use the stack reserve
-    st.stack_lim = st.stack_base + 0x20000
+    stack_reserve(st)
     st.rep.n = 0
     return &st.repw
 }
@@ -89,17 +90,13 @@ deliver :: fn(st: *State) {
     if st.instrument { close_zones(st, true) }
     if st.in_test {
         buf_put(&st.tout, st.rep.p, st.rep.n)
-        st.stack_lim = st.stack_lim0
-        ctx_restore(ctx_addr(st), 1)
+        stack_restore(st)
+        resume(st)
     }
     flush_out(st)
     if st.rep.n > 0 { _ = write_fd(2, st.rep.p, st.rep.n) }
     if st.instrument { instr_out(st) }
     abort()
-}
-
-ctx_addr :: fn(st: *State) -> uint {
-    unsafe { return cast(uint, raw.block_of(&st.ctx).addr) }
 }
 
 // ---- the traps of generated code ------------------------------------------------------------
@@ -112,7 +109,7 @@ trap :: fn(k: u32, moff: u32, mlen: u32) {
 
 trap_requires :: fn(k: u32) {
     st := state()
-    cs := caller_site(st, cast(uint, ld64(fp())))
+    cs := entry_site(st, fp())
     report.put(rep_kind(st, k), "precondition failed")
     rep_end(st, k, cs)
 }
@@ -177,12 +174,14 @@ trap_msg :: fn(k: u32) {
     rep_end(st, k, 0)
 }
 
-// Stack overflow: the call that could not complete is the one that created
-// the caller's frame (the function whose prologue failed).
+// Stack overflow: the call that could not complete, site k on c (the
+// probe is at the call); on linux-aarch64 the one that created the
+// caller's frame (the function whose prologue failed).
 trap_stack :: fn(k: u32) {
     st := state()
-    st.stack_lim = st.stack_base + 0x20000
-    cs := caller_site(st, cast(uint, ld64(fp())))
+    stack_reserve(st)
+    cs := k
+    if !C { cs = caller_site(st, cast(uint, ld64(fp()))) }
     w := rep(st)
     report.head(w, "stack overflow")
     report.put(w, "the call stack budget is exhausted")
@@ -205,7 +204,7 @@ trap_unreachable :: fn(k: u32) {
 // The function value of a poison function (any type): called through it.
 poison_fn :: fn() {
     st := state()
-    cs := caller_site(st, fp())
+    cs := call_site(st, fp())
     report.poison_call(rep(st))
     rep_end(st, cs, 0)
 }

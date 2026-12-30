@@ -968,7 +968,15 @@ call_m :: fn(l: *Lowerer, n: u32, mode: int) -> u32 {
         mp := modpath(l, cf.module)
         if mp == "std/raw" && cf.sym != 0 {
             k := ir.raw_intrin(sym_name(l, cf.sym))
-            if k != .none_ { return raw_call(l, n, nd, k) }   // raw.syscall is a call (std.raw.syscall)
+            if k != .none_ { return raw_call(l, n, nd, k) }
+            // raw.syscall: a call that traps except on the linux targets (std.raw.syscall)
+            if l.platform && l.c.opt.target == "linux-aarch64" && sym_name(l, cf.sym) == "syscall" {
+                return raw_call(l, n, nd, .syscall)
+            }
+        }
+        if l.platform && mp == "std/rt" && cf.sym != 0 {
+            k := ir.rt_intrin(sym_name(l, cf.sym))
+            if k != .none_ { return raw_call(l, n, nd, k) }
         }
         if cf.flags & check.F_FOREIGN != 0 { return foreign_call(l, n, nd, ct, cf) }
     } else {
@@ -1096,8 +1104,9 @@ any_arg :: fn(l: *Lowerer, arg: u32) -> u32 {
     return d
 }
 
-// A call of a std/raw function: an intrinsic; $T is the type argument or
-// the type of the generic value argument.
+// A call of a std/raw function or of a platform primitive of std/rt: an
+// intrinsic; $T is the type argument or the type of the generic value
+// argument.
 raw_call :: fn(l: *Lowerer, n: u32, nd: ast.Node, k: ir.Intrin) -> u32 {
     if k == .none_ { panic("lower: internal error (raw_call)") }
     targ: u32 = 0
@@ -1120,7 +1129,8 @@ raw_call :: fn(l: *Lowerer, n: u32, nd: ast.Node, k: ir.Intrin) -> u32 {
     args := ir.list(l.m, vec.view(&regs))
     rl: u32 = 0
     rt := l.a_ty[n]
-    if rt != 0 && !types.is_absorbing(l.tt, rt) && k != .store && k != .copy && k != .fill && k != .init_header {
+    if rt != 0 && !types.is_absorbing(l.tt, rt) && k != .store && k != .copy && k != .fill && k != .init_header &&
+       k != .set_tp && k != .ctx_restore {
         rl = one(l, new_reg(l, rt))
     }
     emit(l, Ins.{ op = .intrin, ty = targ, dst = rl, a = cast(u32, k), b = args, site = site(l, .call, first_tok(l, n), 0) })

@@ -81,6 +81,7 @@ pub Lowerer :: struct {
     pub audits: bool
     pub instrument: bool
     pub ct:     bool                // the compile-time module (ir.md §8): type ids are type indices
+    pub platform: bool              // for a code generator: the platform intrinsics (ir.md §4.7)
     fn_ir:   vec.Vec(u32)       // checker function -> IR function (0: not yet)
     test_ir: vec.Vec(u32)       // test index -> IR function
     err_id:  vec.Vec(u32)       // error symbol -> error id

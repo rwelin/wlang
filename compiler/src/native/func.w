@@ -420,52 +420,52 @@ emit_stubs :: fn(g: *Gen) {
         case ST_TRAP:
             mov_imm(g, 1, s.a)
             mov_imm(g, 2, s.b)
-            call_rt(g, RT_TRAP)
+            call_rt(g, backend.RT_TRAP)
         case ST_REQ:
-            call_rt(g, RT_TRAP_REQ)
+            call_rt(g, backend.RT_TRAP_REQ)
         case ST_BOUNDS:
             emit(g, mov(1, 1, s.r1))
             mov_imm(g, 2, s.a)
             if s.r2 == 0xFF { mov_imm(g, 3, s.b) } else { emit(g, mov(1, 3, s.r2)) }
-            call_rt(g, RT_TRAP_BOUNDS)
+            call_rt(g, backend.RT_TRAP_BOUNDS)
         case ST_SLICE:
             emit(g, mov(1, 1, s.r1))
             emit(g, mov(1, 2, s.r2))
             emit(g, mov(1, 3, s.r3))
-            call_rt(g, RT_TRAP_SLICE)
+            call_rt(g, backend.RT_TRAP_SLICE)
         case ST_STRB:
             emit(g, mov(1, 1, s.r1))
-            call_rt(g, RT_TRAP_STRB)
+            call_rt(g, backend.RT_TRAP_STRB)
         case ST_STALE:
             emit(g, subr(1, 1, s.r1, s.r2, LSR, 32))
             emit(g, mov(0, 2, s.r2))
-            call_rt(g, RT_TRAP_STALE)
+            call_rt(g, backend.RT_TRAP_STALE)
         case ST_SHIFT:
             emit(g, mov(1, 1, s.r1))
             mov_imm(g, 2, s.a)
             mov_imm(g, 3, s.b >> 32)
             mov_imm(g, 4, s.b & 0xFFFF_FFFF)
-            call_rt(g, RT_TRAP_SHIFT)
+            call_rt(g, backend.RT_TRAP_SHIFT)
         case ST_CAST:
             emit(g, mov(1, 1, s.r1))
             mov_imm(g, 2, s.a & 0xFF)
             mov_imm(g, 3, s.a >> 8)
             mov_imm(g, 4, s.b >> 32)
             mov_imm(g, 5, s.b & 0xFFFF_FFFF)
-            call_rt(g, RT_TRAP_CAST)
+            call_rt(g, backend.RT_TRAP_CAST)
         case ST_FCAST:
             emit(g, fmovr(1, 0, s.r1))
             mov_imm(g, 1, s.a & 0xFF)
             mov_imm(g, 2, s.a >> 8)
             mov_imm(g, 3, s.b >> 32)
             mov_imm(g, 4, s.b & 0xFFFF_FFFF)
-            call_rt(g, RT_TRAP_FCAST)
+            call_rt(g, backend.RT_TRAP_FCAST)
         case ST_ANY:
             emit(g, mov(1, 1, s.r1))
             mov_imm(g, 2, s.a)
-            call_rt(g, RT_TRAP_ANY)
+            call_rt(g, backend.RT_TRAP_ANY)
         else:
-            call_rt(g, RT_TRAP_STACK)
+            call_rt(g, backend.RT_TRAP_STACK)
         }
         emit(g, brk(1))
     }
@@ -575,7 +575,7 @@ translate :: fn(g: *Gen, f: u32) {
     vec.clear(&g.fix)
     vec.clear(&g.stubs)
     vec.clear(&g.saves)
-    g.in_rt = fu.cfn >= 0 && g.c.fns.items[fu.cfn].module == g.rtm
+    g.in_rt = backend.in_runtime(g.p, f)
     // calls: outgoing argument area and memory results
     g.out_sz = 0
     res_sz: i64 = 0
@@ -586,7 +586,6 @@ translate :: fn(g: *Gen, f: u32) {
             x := m.ins.items[j]
             ir.defs(m, x, &g.ra.ops)
             for r in vec.view(&g.ra.ops) { g.ndef.items[cast(int, r)] += 1 }
-            if x.op == .call && g.fintr.items[cast(int, x.a)] != 0 { continue }
             if x.op == .call || x.op == .calli {
                 st := Abi.{}
                 for i in 0..ir.list_len(m, x.b) { _ = classify(g, rtype(g, ir.list_at(m, x.b, i)), &st, false) }
@@ -842,7 +841,7 @@ ins :: fn(g: *Gen, x: ir.Ins, k: int, j: int) {
     case .zero: op_zero(g, x.dst)
     case .func:
         fnt := x.a
-        if fnt == 0 { fnt = g.rtf[RT_POISON_FN] }
+        if fnt == 0 { fnt = g.p.rt[backend.RT_POISON_FN] }
         p := gdst(g, x.dst, 9)
         adr_target(g, p, TK_FUNC, fnt, 0)
         gset(g, x.dst, p)
@@ -957,22 +956,22 @@ ins :: fn(g: *Gen, x: ir.Ins, k: int, j: int) {
     case .zone_begin:
         mov_imm(g, 0, cast(u64, x.a))
         mov_imm(g, 1, cast(u64, x.b))
-        call_rt(g, RT_ZONE_BEGIN)
+        call_rt(g, backend.RT_ZONE_BEGIN)
     case .zone_end:
-        call_rt(g, RT_ZONE_END)
+        call_rt(g, backend.RT_ZONE_END)
     case .count:
         if x.c == 0 { mov_imm(g, 2, 1) } else { int_to(g, x.c, 2) }
         mov_imm(g, 0, cast(u64, x.a))
         mov_imm(g, 1, cast(u64, x.b))
-        call_rt(g, RT_COUNT)
+        call_rt(g, backend.RT_COUNT)
     case .frame_enter:
         mov_imm(g, 0, cast(u64, x.a))
-        call_rt(g, RT_FRAME_ENTER)
+        call_rt(g, backend.RT_FRAME_ENTER)
         ls(g, STRX, 0, SP, g.s_fb)
         ls(g, STRW, 1, SP, g.s_fb + 8)
         ls(g, STRW, 2, SP, g.s_fb + 12)
     case .frame_exit:
-        call_rt(g, RT_FRAME_EXIT)
+        call_rt(g, backend.RT_FRAME_EXIT)
     case .jmp:
         if cast(int, x.a) != k + 1 { br_block(g, b(0), x.a) }
     case .br: branch(g, x, k)
@@ -980,7 +979,7 @@ ins :: fn(g: *Gen, x: ir.Ins, k: int, j: int) {
     case .ret: ret_op(g, x)
     case .unreachable:
         mov_imm(g, 0, cast(u64, site(g, x.site)))
-        call_rt(g, RT_UNREACHABLE)
+        call_rt(g, backend.RT_UNREACHABLE)
         emit(g, brk(1))
     else:
         emit(g, brk(3))
@@ -1541,7 +1540,7 @@ str_compare :: fn(g: *Gen, x: ir.Ins) {
     ls(g, LDRX, 0, SP, sa)
     ls(g, LDRX, 1, SP, sb)
     ls(g, LDRX, 2, SP, sa + 16)
-    call_rt(g, RT_STREQ)
+    call_rt(g, backend.RT_STREQ)
     j3 := pos(g)
     emit(g, b(0))                   // to done (x0 = result)
     g.code.items[j2] = patch_branch(g.code.items[j2], cast(i64, pos(g) - j2))
@@ -1946,7 +1945,7 @@ trap_op :: fn(g: *Gen, x: ir.Ins) {
             mov_imm(g, 1, cast(u64, text(g, msg)))
         }
         mov_imm(g, 2, cast(u64, len(msg)))
-        call_rt(g, RT_TRAP)
+        call_rt(g, backend.RT_TRAP)
         emit(g, brk(1))
         return
     }
@@ -1976,7 +1975,7 @@ trap_op :: fn(g: *Gen, x: ir.Ins) {
     }
     chunk(g, st.fmt, start, len(f))
     mov_imm(g, 0, cast(u64, k))
-    call_rt(g, RT_TRAP_MSG)
+    call_rt(g, backend.RT_TRAP_MSG)
     emit(g, brk(1))
 }
 
@@ -1984,7 +1983,7 @@ chunk :: fn(g: *Gen, fmt: u32, i: int, j: int) {
     if j <= i { return }
     mov_imm(g, 0, cast(u64, fmt) + cast(u64, i))
     mov_imm(g, 1, cast(u64, j - i))
-    call_rt(g, RT_MB_TEXT)
+    call_rt(g, backend.RT_MB_TEXT)
 }
 
 // Formats register r per trap.format.values.
@@ -1996,27 +1995,27 @@ format_arg :: fn(g: *Gen, r: u32) {
     case .f64:
         fload(g, r, 0)
         mov_imm(g, 0, 64)
-        call_rt(g, RT_MB_FLOAT)
+        call_rt(g, backend.RT_MB_FLOAT)
     case .f32:
         p := fpr(g, r, 16)
         emit(g, fcvt_sd(0, p))
         mov_imm(g, 0, 32)
-        call_rt(g, RT_MB_FLOAT)
+        call_rt(g, backend.RT_MB_FLOAT)
     case .boolean:
         gload(g, r, 0)
-        call_rt(g, RT_MB_BOOL)
+        call_rt(g, backend.RT_MB_BOOL)
     case .rune:
         gload(g, r, 0)
-        call_rt(g, RT_MB_RUNE)
+        call_rt(g, backend.RT_MB_RUNE)
     case .string:
         s := slot(g, r)
         ls(g, LDRX, 0, SP, s)
         ls(g, LDRX, 1, SP, s + 8)
         ls(g, LDRX, 2, SP, s + 16)
-        call_rt(g, RT_MB_STR)
+        call_rt(g, backend.RT_MB_STR)
     case .error_val:
         gload(g, r, 0)
-        call_rt(g, RT_MB_ERROR)
+        call_rt(g, backend.RT_MB_ERROR)
     case .enum_t:
         p := gpr(g, r, 9)
         dones: vec.Vec(int)
@@ -2030,18 +2029,18 @@ format_arg :: fn(g: *Gen, r: u32) {
             nm := intern.name(g.c.names, mb.name)
             mov_imm(g, 0, cast(u64, text(g, nm)))
             mov_imm(g, 1, cast(u64, len(nm)))
-            call_rt(g, RT_MB_TEXT)
+            call_rt(g, backend.RT_MB_TEXT)
             vec.push(&dones, g.a, pos(g))
             emit(g, b(0))
             g.code.items[j] = patch_branch(g.code.items[j], cast(i64, pos(g) - j))
         }
         emit(g, mov(1, 0, p))
-        if isgn(g, t) { call_rt(g, RT_MB_INT) } else { call_rt(g, RT_MB_UINT) }
+        if isgn(g, t) { call_rt(g, backend.RT_MB_INT) } else { call_rt(g, backend.RT_MB_UINT) }
         for w in vec.view(&dones) { g.code.items[w] = patch_branch(g.code.items[w], cast(i64, pos(g) - w)) }
     else:
         if ir.class(tt, t) == .int_ {
             gload(g, r, 0)
-            if isgn(g, t) { call_rt(g, RT_MB_INT) } else { call_rt(g, RT_MB_UINT) }
+            if isgn(g, t) { call_rt(g, backend.RT_MB_INT) } else { call_rt(g, backend.RT_MB_UINT) }
         } else {
             b_: Buf
             defer vec.free(&b_, g.a)
@@ -2052,7 +2051,7 @@ format_arg :: fn(g: *Gen, r: u32) {
             vec.push(&b_, g.a, '>')
             mov_imm(g, 0, cast(u64, textb(g, vec.view(&b_))))
             mov_imm(g, 1, cast(u64, b_.n))
-            call_rt(g, RT_MB_TEXT)
+            call_rt(g, backend.RT_MB_TEXT)
         }
     }
 }
@@ -2070,10 +2069,6 @@ record_call :: fn(g: *Gen, st: u32) {
 
 call_op :: fn(g: *Gen, x: ir.Ins) {
     m := g.m
-    if x.op == .call && g.fintr.items[cast(int, x.a)] != 0 {
-        rt_intrinsic(g, x)
-        return
-    }
     na := ir.list_len(m, x.b)
     sd := slot_type(g, call_type(g, x))
     dr: u32 = 0
@@ -2340,7 +2335,7 @@ intrinsic :: fn(g: *Gen, x: ir.Ins) {
         ls(g, STRX, 9, SP, ds + 16)
     case .type_name, .error_name, .error_message:
         gload(g, arg_(g, x, 0), 0)
-        if k == .type_name { call_rt(g, RT_TYPE_NAME) } else if k == .error_name { call_rt(g, RT_ERROR_NAME) } else { call_rt(g, RT_ERROR_MSG) }
+        if k == .type_name { call_rt(g, backend.RT_TYPE_NAME) } else if k == .error_name { call_rt(g, backend.RT_ERROR_NAME) } else { call_rt(g, backend.RT_ERROR_MSG) }
         if d != 0 {
             ds := slot(g, d)
             lsp(g, false, 0, 1, SP, ds)
@@ -2352,42 +2347,41 @@ intrinsic :: fn(g: *Gen, x: ir.Ins) {
         gload(g, arg_(g, x, 1), 2)
         ls(g, LDRX, 0, SP, slot(g, sv))
         ls(g, LDRX, 1, SP, slot(g, sv) + 16)
-        call_rt(g, RT_UTF8_DECODE)
+        call_rt(g, backend.RT_UTF8_DECODE)
         if d != 0 { gset(g, d, 0) }
         d2 := res_(g, x, 1)
         if d2 != 0 { gset(g, d2, 1) }
     else:
-        emit(g, brk(4))
+        platform(g, x, k)
     }
 }
 
-// Calls of the std/rt intrinsics (native.w IN_*), compiled inline.
-rt_intrinsic :: fn(g: *Gen, x: ir.Ins) {
+// The platform primitives (ir.Intrin syscall … info), compiled inline.
+platform :: fn(g: *Gen, x: ir.Ins, k: ir.Intrin) {
     m := g.m
-    k := g.fintr.items[cast(int, x.a)]
     d := res_(g, x, 0)
     switch k {
-    case IN_SYSCALL:
+    case .syscall:
         for i in 1..ir.list_len(m, x.b) { gload(g, arg_(g, x, i), cast(u32, i - 1)) }
         gload(g, arg_(g, x, 0), 8)
         emit(g, svc0())
         if d != 0 { gset(g, d, 0) }
-    case IN_TP:
+    case .tp:
         pd := gdst(g, d, 9)
         emit(g, mrs_tp(pd))
         gset(g, d, pd)
-    case IN_SET_TP:
+    case .set_tp:
         p := gpr(g, arg_(g, x, 0), 9)
         emit(g, msr_tp(p))
-    case IN_FP:
+    case .fp:
         gset(g, d, FP)
-    case IN_INFO:
+    case .info:
         pd := gdst(g, d, 9)
         rel(g, RK_ADR, TK_INFO, 0, 0)
         emit(g, adrp(pd, 0))
         emit(g, addi(1, pd, pd, 0, 0))
         gset(g, d, pd)
-    case IN_CTX_SAVE:
+    case .ctx_save:
         // buf: [0] sp, [8] fp, [16] resume, [24..104) x19-x28, [104..168) d8-d15
         gload(g, arg_(g, x, 0), IP0)
         emit(g, mov_sp(IP1, SP))
@@ -2407,7 +2401,7 @@ rt_intrinsic :: fn(g: *Gen, x: ir.Ins) {
         emit(g, movz(1, 0, 0, 0))
         g.code.items[at] = adr(IP1, cast(i64, pos(g) - at) * 4)
         if d != 0 { gset(g, d, 0) }
-    case IN_CTX_RESTORE:
+    case .ctx_restore:
         gload(g, arg_(g, x, 1), 0)
         gload(g, arg_(g, x, 0), IP0)
         for i in 0..5 {

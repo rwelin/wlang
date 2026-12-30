@@ -5,11 +5,13 @@
 // (stack probes), the trap-site table and its texts.  A target keeps only
 // what is specific to it.
 //
-// Use: init, then exclude (functions the target compiles inline), roots
-// (main, the tests or the library) and root (further roots), then close;
+// Use: init, then roots (main, the tests or the library), runtime (the
+// entry points of std/rt) and root (further roots), then close;
 // translate `funcs` in order; release.
 mem    :: import "std/mem"
+str    :: import "std/str"
 vec    :: import "vec"
+intern :: import "intern"
 source :: import "source"
 load   :: import "load"
 check  :: import "check"
@@ -21,9 +23,8 @@ Buf :: vec.Vec(u8)
 
 // Per IR function flags.
 PF_QUEUED : u8 : 1      // in funcs
-PF_SKIP   : u8 : 2      // never emitted (exclude)
-PF_TAKEN  : u8 : 4      // its address is taken (func, blob relocation)
-PF_REC    : u8 : 8      // in a recursive component of the call graph
+PF_TAKEN  : u8 : 2      // its address is taken (func, blob relocation)
+PF_REC    : u8 : 4      // in a recursive component of the call graph
 
 pub Prog :: struct {
     pub a:      *Allocator
@@ -36,6 +37,8 @@ pub Prog :: struct {
     pub main_f: u32             // the main function (0: tests or library)
     pub tests:  vec.Vec(u32)    // the test functions (tests)
     pub errs:   [10]u32         // the core error ids (lower.core_errors)
+    pub rt:     [36]u32         // the IR functions of the runtime's entry points (RT_*)
+    rtm:    int                 // the module std/rt (-1: not loaded)
     fl:     vec.Vec(u8)         // per IR function: PF_*
     scc:    vec.Vec(u32)        // per IR function: its strongly connected component (1..)
     smap:   vec.Vec(u32)        // IR site -> table index (0: not yet)
@@ -50,7 +53,11 @@ pub init :: fn(prog: *load.Program, c: *check.Checker, audits: bool, instrument:
     if e1 != ok { panic("out of memory") }
     lw, e2 := mem.new(a, lower.init(c, m, audits, instrument, a))
     if e2 != ok { panic("out of memory") }
-    p := Prog.{ a = a, prog = prog, c = c, tt = &c.tt, m = m, lw = lw }
+    lw.platform = true
+    p := Prog.{ a = a, prog = prog, c = c, tt = &c.tt, m = m, lw = lw, rtm = -1 }
+    for i in 0..prog.modules.n {
+        if prog.modules.items[i].path == "std/rt" { p.rtm = i }
+    }
     vec.push(&p.smap, a, 0)
     vec.push(&p.slist, a, 0)
     lower.core_errors(lw, &p.errs)
@@ -89,12 +96,9 @@ set :: fn(p: *Prog, f: u32, k: u8) {
     p.fl.items[cast(int, f)] |= k
 }
 
-// IR function f is never emitted (the target compiles its calls inline).
-pub exclude :: fn(p: *Prog, f: u32) { set(p, f, PF_SKIP) }
-
 // Adds IR function f (0: none) to the functions to emit.
 pub root :: fn(p: *Prog, f: u32) {
-    if f == 0 || flag(p, f, PF_QUEUED | PF_SKIP) { return }
+    if f == 0 || flag(p, f, PF_QUEUED) { return }
     if p.m.funcs.items[cast(int, f)].flags & ir.IRF_FOREIGN != 0 { return }
     set(p, f, PF_QUEUED)
     vec.push(&p.funcs, p.a, f)
@@ -124,6 +128,120 @@ pub roots :: fn(p: *Prog, tests: bool, lib: bool) -> string {
         root(p, p.main_f)
     }
     return ""
+}
+
+// ---- the runtime ---------------------------------------------------------------------------
+
+// The runtime's entry points (std/rt): the functions generated code calls
+// (docs/native-aarch64.md §5), `start`, and the library interface of the
+// c target (lib_*: w_lib_init, w_lib_system, w_lib_flush of the shim).
+pub RT_START        : int : 0
+pub RT_TRAP         : int : 1
+pub RT_TRAP_REQ     : int : 2
+pub RT_TRAP_BOUNDS  : int : 3
+pub RT_TRAP_SLICE   : int : 4
+pub RT_TRAP_STRB    : int : 5
+pub RT_TRAP_STALE   : int : 6
+pub RT_TRAP_SHIFT   : int : 7
+pub RT_TRAP_CAST    : int : 8
+pub RT_TRAP_FCAST   : int : 9
+pub RT_TRAP_ANY     : int : 10
+pub RT_TRAP_MSG     : int : 11
+pub RT_TRAP_STACK   : int : 12
+pub RT_UNREACHABLE  : int : 13
+pub RT_POISON_FN    : int : 14
+pub RT_MB_TEXT      : int : 15
+pub RT_MB_STR       : int : 16
+pub RT_MB_INT       : int : 17
+pub RT_MB_UINT      : int : 18
+pub RT_MB_FLOAT     : int : 19
+pub RT_MB_BOOL      : int : 20
+pub RT_MB_RUNE      : int : 21
+pub RT_MB_ERROR     : int : 22
+pub RT_FRAME_ENTER  : int : 23
+pub RT_FRAME_EXIT   : int : 24
+pub RT_STREQ        : int : 25
+pub RT_TYPE_NAME    : int : 26
+pub RT_ERROR_NAME   : int : 27
+pub RT_ERROR_MSG    : int : 28
+pub RT_UTF8_DECODE  : int : 29
+pub RT_ZONE_BEGIN   : int : 30
+pub RT_ZONE_END     : int : 31
+pub RT_COUNT        : int : 32
+pub RT_LIB_INIT     : int : 33
+pub RT_LIB_SYSTEM   : int : 34
+pub RT_LIB_FLUSH    : int : 35
+pub N_RT            : int : 36
+
+pub RT_NAMES :: [36]string.{
+    "start", "trap", "trap_requires", "trap_bounds", "trap_slice", "trap_strb", "trap_stale", "trap_shift",
+    "trap_cast", "trap_fcast", "trap_any", "trap_msg", "trap_stack", "trap_unreachable", "poison_fn",
+    "mb_text", "mb_str", "mb_int", "mb_uint", "mb_float", "mb_bool", "mb_rune", "mb_error",
+    "frame_enter", "frame_exit", "streq", "rt_type_name", "rt_error_name", "rt_error_message", "utf8_decode",
+    "zone_begin", "zone_end", "count", "lib_init", "lib_system", "lib_flush",
+}
+
+// The program info table the runtime reads (`info()` in std/rt): 8-byte
+// fields in this order.
+pub INFO_TEXT      : int : 0
+pub INFO_SITES     : int : 1
+pub INFO_NSITES    : int : 2
+pub INFO_CALLS     : int : 3
+pub INFO_NCALLS    : int : 4
+pub INFO_CODE      : int : 5
+pub INFO_FUNCS     : int : 6
+pub INFO_NFUNCS    : int : 7
+pub INFO_TNAMES    : int : 8
+pub INFO_NTNAMES   : int : 9
+pub INFO_ERRN      : int : 10
+pub INFO_ERRM      : int : 11
+pub INFO_NERRS     : int : 12
+pub INFO_MAIN      : int : 13
+pub INFO_MAIN_SITE : int : 14
+pub INFO_TESTS     : int : 15
+pub INFO_NTESTS    : int : 16
+pub INFO_FLAGS     : int : 17
+pub INFO_TRACE     : int : 18
+pub INFO_TRACE_N   : int : 19
+pub INFO_SUMMARY   : int : 20
+pub INFO_SUMMARY_N : int : 21
+pub INFO_OK        : int : 22
+pub INFO_NOERR     : int : 23
+pub INFO_STATIC    : int : 24
+pub INFO_CODE_END  : int : 25
+pub N_INFO         : int : 26
+
+// Finds the runtime's entry points and makes them roots: the library
+// interface with lib, else start; "" or why the program cannot be built.
+pub runtime :: fn(p: *Prog, lib: bool) -> string {
+    c := p.c
+    if p.rtm < 0 { return "the runtime module std/rt is missing" }
+    for fi in 0..c.fns.n {
+        f := c.fns.items[fi]
+        if f.module != p.rtm || f.sym == 0 || f.outer >= 0 { continue }
+        if f.flags & (check.F_GENERIC | check.F_FOREIGN) != 0 || f.flags & check.F_DONE == 0 { continue }
+        nm := intern.name(c.names, c.syms.items[f.sym].name)
+        for k in 0..N_RT {
+            if RT_NAMES[k] == nm { p.rt[k] = lower.func_of(p.lw, fi) }
+        }
+    }
+    for k in 0..N_RT {
+        if p.rt[k] == 0 {
+            b := str.builder(p.a)
+            _ = str.append(&b, "the runtime std/rt has no function ")
+            _ = str.append(&b, RT_NAMES[k])
+            return str.finish(&b)
+        }
+        if k == RT_START && lib || k >= RT_LIB_INIT && !lib { continue }
+        root(p, p.rt[k])
+    }
+    return ""
+}
+
+// Is IR function f part of the runtime (std/rt)?
+pub in_runtime :: fn(p: *Prog, f: u32) -> bool {
+    cf := p.m.funcs.items[cast(int, f)].cfn
+    return cf >= 0 && p.c.fns.items[cf].module == p.rtm
 }
 
 // Lowers and cleans everything reachable from the roots, then analyses

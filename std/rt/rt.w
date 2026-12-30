@@ -1,108 +1,47 @@
-// std/rt — the runtime of the linux-aarch64 target (docs/native-aarch64.md).
+// std/rt — the runtime of the compiled targets: linux-aarch64
+// (docs/native-aarch64.md) and c (design.md §13.1).
 //
-// Internal: not part of the std API (spec §18).  The native code generator
-// compiles this module with every program and calls the functions listed
-// in compiler/src/native/native.w (RT_NAMES) directly; the functions below
-// marked "intrinsic" have placeholder bodies and are compiled inline.
+// Internal: not part of the std API (spec §18).  The code generators
+// compile this module with every program and call its entry points
+// (compiler/src/backend backend.RT_NAMES) directly; the functions below
+// marked "intrinsic" have placeholder bodies, and their calls are the
+// platform intrinsics of the IR (ir.Intrin tp … info).
 //
 // There are no module variables in W: the runtime's state is one `State`
-// in memory obtained from the kernel, whose address is in TPIDR_EL0
-// (`tp()`); it carries a static header (generation 0), so ordinary checked
-// references reach it.  Its first field is the stack limit the generated
-// code compares the stack pointer with.
+// in memory obtained from the platform, whose address is the thread
+// pointer (`tp()`: TPIDR_EL0, or a global of the C shim); it carries a
+// static header (generation 0), so ordinary checked references reach it.
+// Its first field is the stack limit the native code compares the stack
+// pointer with.
 //
-// Files: rt.w (state, program info, system calls, start-up and exit),
-// trap.w (reports and the panic path), heap.w (the runtime allocator),
-// frame.w (the frame region), sys.w (the System), test.w (the test
-// runner), instr.w (instrumentation), buf.w (byte buffers).  The text
-// of every report is written by std/rt/report, which the interpreter
-// shares.
+// Everything that differs between the targets is in os.w, the platform
+// layer: Linux system calls on linux-aarch64, the functions of the C
+// shim (compiler/rt/body.c, #foreign) on c.  The rest is portable.
+//
+// Files: rt.w (state, program info, start-up and exit), os.w (the
+// platform layer), trap.w (reports and the panic path), heap.w (the
+// runtime allocator), frame.w (the frame region), sys.w (the System),
+// test.w (the test runner), instr.w (instrumentation), buf.w (byte
+// buffers).  The text of every report is written by std/rt/report, which
+// the interpreter shares.
 core   :: import "std/core"
 raw    :: import "std/raw"
 report :: import "std/rt/report"
 
 // ---- intrinsics ---------------------------------------------------------------------------
 
-// The other intrinsics (Linux system calls are raw.syscall, spec
-// std.raw.syscall: svc #0 with x8 = n and x0..x5 = the arguments, returning
-// x0, a negative errno on failure).
-// TPIDR_EL0.
+// The thread pointer: the State's address.
 tp :: fn() -> uint { return 0 }
 set_tp :: fn(p: uint) { }
-// The frame pointer (x29) of the calling function.
+// The frame pointer (x29) of the calling function (linux-aarch64; 0 on c).
 fp :: fn() -> uint { return 0 }
 // Saves the callee-saved registers, sp, fp and a resume address in
-// buf[0..168); returns 0, or v when ctx_restore(buf, v) resumes it.
+// buf[0..168); returns 0, or v when ctx_restore(buf, v) resumes it
+// (linux-aarch64 only: on c the shim's setjmp, os.w run_test).
 ctx_save :: fn(buf: uint) -> int { return 0 }
 ctx_restore :: fn(buf: uint, v: int) { }
 // The address of the program info table.
 info :: fn() -> uint { return 0 }
-
-// ---- system calls -------------------------------------------------------------------------
-
-SYS_UNLINKAT    :: 35
-SYS_FCHMOD      :: 52
-SYS_OPENAT      :: 56
-SYS_CLOSE       :: 57
-SYS_GETDENTS64  :: 61
-SYS_READ        :: 63
-SYS_WRITE       :: 64
-SYS_FSTAT       :: 80
-SYS_EXIT_GROUP  :: 94
-SYS_CLOCK_GETTIME :: 113
-SYS_TGKILL      :: 131
-SYS_RT_SIGACTION :: 134
-SYS_RT_SIGPROCMASK :: 135
-SYS_GETPID      :: 172
-SYS_GETTID      :: 178
-SYS_MUNMAP      :: 215
-SYS_MREMAP      :: 216
-SYS_MMAP        :: 222
-SYS_MPROTECT    :: 226
-
-AT_FDCWD :: -100
-
-sys1 :: fn(n: int, a: int) -> int { unsafe { return raw.syscall(n, a, 0, 0, 0, 0, 0) } }
-sys2 :: fn(n: int, a: int, b: int) -> int { unsafe { return raw.syscall(n, a, b, 0, 0, 0, 0) } }
-sys3 :: fn(n: int, a: int, b: int, c: int) -> int { unsafe { return raw.syscall(n, a, b, c, 0, 0, 0) } }
-sys4 :: fn(n: int, a: int, b: int, c: int, d: int) -> int { unsafe { return raw.syscall(n, a, b, c, d, 0, 0) } }
-sys6 :: fn(n: int, a: int, b: int, c: int, d: int, e: int, f: int) -> int {
-    unsafe { return raw.syscall(n, a, b, c, d, e, f) }
-}
-
-// Fresh zeroed memory (a multiple of 64 KiB); 0 when out of memory.
-map :: fn(n: int) -> uint {
-    r := sys6(SYS_MMAP, 0, round(n, 65536), 3, 0x22, -1, 0)
-    if r < 0 && r > -4096 { return 0 }
-    return cast(uint, r)
-}
-
-unmap :: fn(p: uint, n: int) { _ = sys2(SYS_MUNMAP, cast(int, p), round(n, 65536)) }
-
-// Grows the mapping at p from n to m bytes (it may move); 0 when out of memory.
-remap :: fn(p: uint, n: int, m: int) -> uint {
-    r := sys6(SYS_MREMAP, cast(int, p), round(n, 65536), round(m, 65536), 1, 0, 0)
-    if r < 0 && r > -4096 { return 0 }
-    return cast(uint, r)
-}
-
-round :: fn(n: int, k: int) -> int { return (n + k - 1) / k * k }
-
-// Writes all of b[0..n) to fd; false on failure.
-write_fd :: fn(fd: int, p: uint, n: int) -> bool {
-    done := 0
-    while done < n {
-        r := sys3(SYS_WRITE, fd, cast(int, p) + done, n - done)
-        if r == -4 { continue }
-        if r <= 0 { return false }
-        done += r
-    }
-    return true
-}
-
-exit :: fn(code: int) {
-    while true { _ = sys1(SYS_EXIT_GROUP, code) }
-}
 
 // ---- memory access ------------------------------------------------------------------------
 
@@ -192,7 +131,8 @@ State :: struct {
     files:     Buf
     // tests
     in_test:   bool
-    ctx:       [24]u64
+    ctx:       [24]u64  // linux: the runner's context (ctx_save)
+    tsys:      *System  // c: the System of the tests (os.w run_test)
     tout:      Buf
     capt:      Buf
     tseq0:     u64
@@ -255,41 +195,12 @@ text :: fn(st: *State, off: u64, n: u64) -> string {
 
 MainFn :: fn(sys: *System) -> int
 
-// Called by the entry stub on the runtime's stack: sp0 is the kernel's
-// initial stack pointer (argc, argv..., 0, envp..., 0, auxv), base the
-// lowest address of the stack mapping.
-start :: fn(sp0: uint, base: uint) {
-    // the state, with a static header
-    m := map(size_of(State) + 16)
-    if m == 0 { exit(127) }
-    st32(m + 4, raw.FLAG_STATIC)
-    st64(m + 8, cast(u64, size_of(State)))
-    set_tp(m + 16)
-    st := state()
-    st.repw = buf_writer(&st.rep)
-    st.msgw = buf_writer(&st.msg)
-    st.outw = buf_writer(&st.out)
-    st.toutw = buf_writer(&st.tout)
-    // generated code checks sp against stack_lim; 1 MiB of reserve below
-    // it for the trap path, 64 KiB of guard at the bottom
-    _ = sys3(SYS_MPROTECT, cast(int, base), 65536, 0)
-    st.stack_base = base
-    st.stack_lim0 = base + 0x110000
-    st.stack_lim = st.stack_lim0
-    st.info = info()
-    st.text = cast(uint, info_at(st, INFO_TEXT))
-    st.static_h = cast(uint, info_at(st, INFO_STATIC))
-    st.code = cast(uint, info_at(st, INFO_CODE))
-    st.code_end = cast(uint, info_at(st, INFO_CODE_END))
-    st.sites = cast(uint, info_at(st, INFO_SITES))
-    st.calls = cast(uint, info_at(st, INFO_CALLS))
-    st.ncalls = cast(int, info_at(st, INFO_NCALLS))
-    st.testing = info_at(st, INFO_FLAGS) & 1 != 0
-    st.instrument = info_at(st, INFO_FLAGS) & 2 != 0
-    st.argc = cast(int, ld64(sp0))
-    st.argv = sp0 + 8
-    st.envp = sp0 + 8 * cast(uint, st.argc + 2)
-    frame_init(st)
+// The entry point.  linux-aarch64: called by the entry stub on the
+// runtime's stack, a the kernel's initial stack pointer (argc, argv..., 0,
+// envp..., 0, auxv) and b the lowest address of the stack mapping; c:
+// called by the shim's main with argc and argv.
+start :: fn(a: uint, b: uint) {
+    st := init(a, b)
     if st.testing {
         code := run_tests(st)
         finish(st)
@@ -309,6 +220,47 @@ start :: fn(sp0: uint, base: uint) {
     finish(st)
     exit(status)
 }
+
+// The state (with a static header), the program info, the platform's
+// part (os.w platform_init) and the frame region.
+init :: fn(a: uint, b: uint) -> *State {
+    m := map(size_of(State) + 16)
+    if m == 0 { exit(127) }
+    st32(m + 4, raw.FLAG_STATIC)
+    st64(m + 8, cast(u64, size_of(State)))
+    set_tp(m + 16)
+    st := state()
+    st.repw = buf_writer(&st.rep)
+    st.msgw = buf_writer(&st.msg)
+    st.outw = buf_writer(&st.out)
+    st.toutw = buf_writer(&st.tout)
+    platform_init(st, a, b)
+    st.info = info()
+    st.text = cast(uint, info_at(st, INFO_TEXT))
+    st.static_h = cast(uint, info_at(st, INFO_STATIC))
+    st.code = cast(uint, info_at(st, INFO_CODE))
+    st.code_end = cast(uint, info_at(st, INFO_CODE_END))
+    st.sites = cast(uint, info_at(st, INFO_SITES))
+    st.calls = cast(uint, info_at(st, INFO_CALLS))
+    st.ncalls = cast(int, info_at(st, INFO_NCALLS))
+    st.testing = info_at(st, INFO_FLAGS) & 1 != 0
+    st.instrument = info_at(st, INFO_FLAGS) & 2 != 0
+    frame_init(st)
+    return st
+}
+
+// The library interface of the c target (`w build --lib`): the shim's
+// w_lib_init, w_lib_system(argc, argv) and w_lib_flush.
+lib_init :: fn() { _ = init(0, 0) }
+
+lib_system :: fn(argc: int, argv: uint) -> *System {
+    st := state()
+    st.argc = argc
+    st.argv = argv
+    return make_system(st, false)
+}
+
+lib_flush :: fn() { flush_out(state()) }
 
 // Normal exit: flush stdout, write instrumentation output.
 finish :: fn(st: *State) {
@@ -330,17 +282,4 @@ oom :: fn() {
     m := "w: out of memory in the runtime\n"
     _ = write_fd(2, str_addr(m), len(m))
     abort()
-}
-
-// SIGABRT (default action restored first), else exit status 134.
-abort :: fn() {
-    st := state()
-    act := cast(uint, 0)
-    unsafe { act = cast(uint, raw.block_of(&st.scratch).addr) }
-    mfill(act, 0, 32)
-    _ = sys4(SYS_RT_SIGACTION, 6, cast(int, act), 0, 8)
-    st64(act, 1 << 5)
-    _ = sys4(SYS_RT_SIGPROCMASK, 1, cast(int, act), 0, 8)
-    _ = sys3(SYS_TGKILL, sys1(SYS_GETPID, 0), sys1(SYS_GETTID, 0), 6)
-    exit(134)
 }

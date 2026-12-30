@@ -64,10 +64,10 @@ write_file :: fn(st: *State, path: string, b: *Buf) {
     p := cpath(st, &tmp, path)
     defer buf_free(&tmp)
     if p == 0 { return }
-    fd := sys4(SYS_OPENAT, AT_FDCWD, cast(int, p), 0x80000 | 1 | 0x40 | 0x200, 438)
+    fd := open_fd(st, p, .write_create)
     if fd < 0 { return }
     _ = write_fd(fd, b.p, b.n)
-    _ = sys1(SYS_CLOSE, fd)
+    _ = close_fd(fd)
 }
 
 instr_out :: fn(st: *State) {

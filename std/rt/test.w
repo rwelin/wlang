@@ -1,8 +1,6 @@
 // std/rt/test.w: the test runner of `w1 build --test` (spec §19, output
-// as `w test`).  A trap in a test resumes the runner through ctx_restore;
-// the frame region is reset and the stack limit restored.
-
-TestFn :: fn(sys: *System)
+// as `w test`).  A trap in a test resumes the runner (os.w run_test,
+// resume); the frame region is reset and the stack limit restored.
 
 run_tests :: fn(st0: *State) -> int {
     st := st0
@@ -18,18 +16,9 @@ run_tests :: fn(st0: *State) -> int {
         st.tout.n = 0
         st.tseq0 = st.seq
         st.in_test = true
-        good := true
-        if ctx_save(ctx_addr(st)) == 0 {
-            unsafe {
-                f := raw.load(TestFn, cast(rawptr, e + 8))
-                f(sys)
-            }
-        } else {
-            good = false
-            st = state()
-            frame_reset(st)
-        }
+        good := run_test(st, e, i, sys)
         st = state()
+        if !good { frame_reset(st) }
         st.in_test = false
         if good { good = leaks(st) }
         if good { passed += 1 } else { failed += 1 }
