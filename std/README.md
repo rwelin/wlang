@@ -80,3 +80,15 @@ calls and stay pure (usable in contracts).  `mem`, `list`, `map`, `pool`, `bits`
 and `math` have `test` blocks; `make test` runs them with
 `w test std/<module>`. The tests of an imported module are not checked
 (`test.decl.selected`), so they cost nothing in other builds.
+
+**Placeholders.** `proc` (`env` only), `time` (the two clock readings)
+and `thread` (only the `Pool` type, so that `parallel for` reaches its
+v0 diagnostic) are stubs that forward to the capabilities of
+`std/core`; their APIs grow with the std plan (`docs/std-plan.md`).
+
+**Internal modules** (not part of the std API, spec §18): `std/rt` is
+the runtime of the native target, compiled with every native program;
+`std/rt/flt` (exact float formatting and parsing) and `std/rt/report`
+(the text of trap reports, test results, leak reports and the
+instrumentation outputs) are shared by the compiler's interpreter,
+`std/rt` and, for `flt`, `fmt.write_float` and the compiler itself.

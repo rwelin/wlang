@@ -132,7 +132,9 @@ The compiler follows design.md §12: data-oriented, flat arrays indexed by
 Each module is a directory under `src/` (the project directory), imported
 as `name :: import "name"`. The compiler also uses std, including the
 internal `std/rt/flt` (exact float parsing and formatting, shared with the
-native runtime and `std/fmt`).
+native runtime and `std/fmt`) and `std/rt/report` (the text of trap
+reports, test output, leak reports and the instrumentation outputs,
+shared with the native runtime).
 
 | module | contents |
 |---|---|
@@ -150,10 +152,10 @@ native runtime and `std/fmt`).
 | `lower` | checked tree → IR (ir.md §5), on demand per function |
 | `interp` | IR interpreter (ir.md §7): `w1 run`, `w1 test`, compile-time execution |
 | `ct` | compile-time execution behind `check.CtHooks`: the compile-time IR module, thunks, results → checker values |
-| `driver` | `dump-ir`, `run`, `test` on a checked program |
+| `driver` | the commands (§20.2): `driver.w` options, front end (load, parse, check) and dispatch; `run.w` `run`, `test`, `dump-ir`; `build.w` `build`; `debug.w` `lex`, `dump-ast`, `--stats` |
 | `cgen` | IR → C89 (the C target); `rt.w` is `rt/` embedded |
 | `native` | IR → A64 machine code and a static ELF (the linux-aarch64 target): `a64.w` encoder, `func.w` code generation, `ra.w` register allocation, `elf.w`, `native.w` (tables, linking) |
-| `main.w` | the driver (§20.2): flags, commands, reporting |
+| `main.w` | argument parsing (`build.driver.flags`) into `driver.Options` |
 
 ### The checker
 
@@ -326,7 +328,8 @@ error-free code; a construct it cannot lower is a w1 bug and panics
   merging a block into its only predecessor, renumbering.
 
 **Interpreter** (`src/interp/`: `interp.w` state, segments, entry points;
-`prep.w` prepared code; `exec.w` the main loop; `trap.w` reports;
+`prep.w` prepared code; `exec.w` the main loop; `trap.w` reports (their
+text is `std/rt/report`);
 `intrin.w` intrinsics and `#foreign`; `host.w` System, `run_main`,
 `run_test`; `instr.w` recorder and outputs).
 - Memory is ir.md §7.1: virtual addresses `segment << 32 | offset`, every
@@ -353,7 +356,8 @@ error-free code; a construct it cannot lower is a w1 bug and panics
   goes on. All open zones are closed with `trap: true`. A `#foreign`
   function outside the interpreter's fixed table traps `unsupported`
   (`build.driver.run_foreign`).
-- The host System forwards to the compiler's own capabilities; `w test`
+- The host System forwards to the compiler's own capabilities (their
+  errors become the program's errors of the same name); `w test`
   uses a second System with captured stdout/stderr and a leak-checking
   allocator (allocation site: the innermost non-std frame's current call).
 

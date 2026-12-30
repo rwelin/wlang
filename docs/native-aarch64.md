@@ -23,13 +23,14 @@ runtime, W code compiled with every native program).
 | `native/ra.w` | register allocation |
 | `native/elf.w` | ELF header and program headers |
 | `std/rt/rt.w` | state, system calls, start-up, exit, abort |
-| `std/rt/trap.w` | trap reports, call-table lookup, message builders, string/name helpers |
+| `std/rt/trap.w` | the trap path, call-table lookup, message arguments, string/name helpers |
 | `std/rt/heap.w` | runtime allocator (`core.alloc.runtime`) |
 | `std/rt/frame.w` | frame region (boxed locals) |
 | `std/rt/sys.w` | the `System`: capabilities on Linux system calls |
 | `std/rt/test.w` | test runner (`--test`) |
 | `std/rt/instr.w` | instrumentation output (§23) |
-| `std/rt/buf.w`; `std/rt/flt` (its own module) | byte buffers; exact float formatting (the module the compiler and `std/fmt` use too) |
+| `std/rt/buf.w` | byte buffers (with a static header: viewed as slices, written through a `Writer`) |
+| `std/rt/flt`, `std/rt/report` (modules of their own) | exact float formatting (used by the compiler and `std/fmt` too); the text of every report (used by the interpreter too) |
 
 ## 1. Building
 
@@ -334,7 +335,10 @@ timestamps in microseconds with three decimals) and the summary (sorted
 a trap; with neither path given the trace goes to `w-trace.json`.
 
 Floats are formatted exactly (`trap.format.float`, `fmt.write_float`)
-by the same code as the interpreter's (`std/rt/flt`).
+by the same code as the interpreter's (`std/rt/flt`), and every report
+above (traps, test results, leaks, trace, summary) is written by the
+interpreter's code too (`std/rt/report`, on a `Writer` over a runtime
+buffer).
 
 ## 7. Code generation
 
