@@ -26,8 +26,9 @@ One directory per spec section, named by section number: `00-conformance`
 `19-tests`, `20-driver`, `21-v0` ([later] features rejected with E0001),
 `22-examples` (the programs of §22; `22-examples/spec/` holds the
 verbatim copies extracted by `tools/extract_examples.sh`, which are not
-tests themselves), `23-instrumentation`, `A-builtins`
-(Appendix A).
+tests themselves), `23-instrumentation`, `24-code`, `24-macro` and
+`24-lint` (§24, from milestone M2 on; the syntax of §24 is tested in
+`02-lexical`, `03-syntax` and `21-v0`), `A-builtins` (Appendix A).
 
 A test is one of:
 

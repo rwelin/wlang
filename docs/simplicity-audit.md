@@ -376,7 +376,7 @@ Make macros-decision.md explicitly the rationale archive, keep the spec normativ
 - *Risk:* low.
 - *Effort:* S.
 
-**D2. Simplify E0001, the "[later] feature not implemented" error.**
+**D2. Simplify E0001, the "[later] feature not implemented" error.** *Done with milestone M0:* `v0.later.report` (E0001 at the first syntactic [later] construct of each file, and nothing else; checker-found ones stay ordinary unit errors) replaces `v0.later.syntactic`, `v0.later.checked` and `v0.later.order`.
 
 - *What:* the rules are `conf.impl.later`, `v0.parse.full`, `v0.later.syntactic` (E0001 at *every* occurrence in every file), `v0.later.checked` (E0001 as an ordinary per-unit error) and `v0.later.order`. On top of them come gap fixes G9, G10 and G11, and the `21-v0/later_*` tests.
 

@@ -50,3 +50,6 @@ E0290 limit.nest.syntax: an implementation may allow deeper nesting, so no progr
 E0490 limit.nest.type: as E0290, for nested type definitions
 E0903 limit.ct.heap: v0 compile-time code cannot allocate heap memory
 mem.target.native_foreign  a permission for one target, which an implementation need not provide; w1's native tests check its message (compiler/tests/native_tests.sh)
+v0.later.syntactic     retired (replaced by v0.later.report)
+v0.later.checked       retired (part of v0.later.report)
+v0.later.order         retired (part of v0.later.report)

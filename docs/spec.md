@@ -21,7 +21,7 @@ Contents: 0 Conventions and conformance · 1 Overview · 2 Lexical structure · 
 - [conf.impl.accept] A conforming implementation accepts every valid program of the subset it implements (for a v0 implementation: every valid program that uses only [v0] features).
 - [conf.impl.reject] It rejects every invalid program, reporting the diagnostic code and primary location that this specification gives for the error, under the reporting rules of §0.4.
 - [conf.impl.behaviour] For every accepted program it produces the observable behaviour of §7.12, identically on every backend it provides (interpreter, `c` target, native targets) and at every optimisation level.
-- [conf.impl.later] A v0 implementation that does not implement a [later] feature rejects every use of it with E0001 at the first token of the construct (§21). It must still parse the whole grammar of §3.
+- [conf.impl.later] A v0 implementation that does not implement a [later] feature rejects every program that uses it, with E0001 at the first token of the construct as §21 specifies (`v0.later.report`). It must still parse the whole grammar of §3.
 - [conf.impl.std] Conformance is defined together with the standard library sources shipped with this specification (`std/`): a conforming implementation compiles those sources as the `std` package, and source locations inside `std` in trap reports refer to them. The library's API and contracts are given in §18.
 - [conf.impl.driver] A conforming implementation provides the driver commands and flags of §20.2 that conformance testing uses.
 - Informative parts: `design.md`, `ir.md`, every *Note:*, §22, the human-readable text of diagnostics, the timing and layout of profiling output beyond §23.6, and anything this document explicitly calls implementation-defined.
@@ -76,7 +76,7 @@ An implementation may impose limits only where this section allows it, and each 
 | [limit.macro.depth] [later] | nesting of macro expansions within one expansion chain (an invocation in the result of an expansion, …; §24.4) | 64 | E0990 at the invocation that exceeds it |
 | [limit.macro.nodes] [later] | syntax-tree nodes in the result of one expansion (§24.4) | 2²⁰ | E0991 at the invocation |
 
-- [limit.nest.depth] The **nesting depth** of a token is the number of the following constructs that contain it: a block `{ … }` (of any statement, function body or test); a parenthesised expression `( … )`; a call's argument list `( … )`; an index or slice `[ … ]`; a composite literal `.{ … }`; a `struct`, `enum` or `union` body; a function literal or function type (its parameters, results, contracts and body, the body block counting once more as a block); and the operand of a prefix operator (`-` `!` `~` `&`, the type prefixes `*` `?` `[]` `[N]` — for `[N]T` both `N` and `T` —, `distinct`, `#run`). A binary operator does not add a level (`1 + 1 + … + 1` has the depth of its operands). A file in which no token has a depth above 256 is within the limit; an implementation may accept deeper nesting. *Note:* an implementation that counts differently (e.g. one level per recursive call of its parser) must still accept every file whose depth by this definition is at most 256.
+- [limit.nest.depth] The **nesting depth** of a token is the number of the following constructs that contain it: a block `{ … }` (of any statement, function body or test); a parenthesised expression `( … )`; a call's argument list `( … )`; an index or slice `[ … ]`; a composite literal `.{ … }`; a `struct`, `enum` or `union` body; a macro invocation's argument list `( … )`; a `Quote`'s `( … )` or `{ … }` and an `Unquote` `$( … )`; a function literal or function type (its parameters, results, contracts and body, the body block counting once more as a block); and the operand of a prefix operator (`-` `!` `~` `&`, the type prefixes `*` `?` `[]` `[N]` — for `[N]T` both `N` and `T` —, `distinct`, `#run`). A binary operator does not add a level (`1 + 1 + … + 1` has the depth of its operands). A file in which no token has a depth above 256 is within the limit; an implementation may accept deeper nesting. *Note:* an implementation that counts differently (e.g. one level per recursive call of its parser) must still accept every file whose depth by this definition is at most 256.
 - [limit.ct.step_count] The **steps** of a compile-time evaluation are counted in an implementation-defined way, subject to: every call and every iteration of a loop the evaluation performs counts at least one step, and an evaluation counts no more steps than the operations of its compiled form it executes (e.g. IR instructions, `ir.md`). So every non-terminating evaluation exceeds the limit, and the default accepts every evaluation that executes at most 10⁹ such operations. *Note:* stage 0 counts IR instructions; w1 counts jumps, branches and calls.
 - [limit.ct.heap_what] `limit.ct.heap` counts memory an evaluation obtains from the compiler's allocator (that of the compile-time `System`, [later]). Memory that program code manages itself — an allocator over a local or static buffer — consists of ordinary values and is bounded only by the step limit. In v0, compile-time code has no `System` (`ct.system.where` is [later]), so E0903 cannot occur.
 - [limit.ct.deterministic] Whether a compile-time evaluation exceeds `limit.ct.steps` must be a deterministic function of the program and the flags. *Note:* step counts depend on the implementation's IR, so programs near the limit may be accepted by one implementation and rejected by another; the same holds for `limit.ct.clause`.
@@ -94,7 +94,7 @@ A W program is a set of **modules** (§11). A module is a directory of `.w` sour
 - [lex.src.nul] A NUL byte anywhere in a file is an error (E0103).
 - [lex.src.lf] Lines end with LF (U+000A). [lex.src.cr] CR (U+000D) is permitted only immediately before LF and is then ignored; any other CR is an error (E0104).
 - [lex.src.charset] Outside comments, string literals and character literals, only these characters may appear: printable ASCII (U+0020–U+007E), HT (tab) and LF; any other character there is an error (E0105). Non-ASCII text may appear only inside comments and literals.
-- [lex.src.stray] The printable ASCII characters `@` and `\` cannot begin any token; outside comments and literals they are errors (E0105). [later] With code as data (§24), `@` begins a macro invocation (`lex.token.at`) and only `\` is stray. *Note:* until milestone M0 (design.md §16) is implemented, implementations report `@` by this rule.
+- [lex.src.stray] The printable ASCII character `\` cannot begin any token; outside comments and literals it is an error (E0105).
 - [lex.src.position] Positions (for diagnostics and traps) are `file:line:column`, lines and columns counted from 1, columns counted in bytes; a tab counts as one byte.
 
 ### 2.2 Whitespace and comments
@@ -106,9 +106,9 @@ A W program is a set of **modules** (§11). A module is a directory of `.w` sour
 ### 2.3 Tokens
 
 - [lex.token.longest] The lexer produces, by longest match: identifiers, keywords, directives, operators and punctuation, literals, and `;` (explicit or automatic).
-- [lex.token.dollar] The token after a `$` must be an identifier with no intervening whitespace; anything else (including a keyword) is an error (E0108 at the `$`). [later] Except that `$` immediately followed by `(` is the token `$(` (`lex.token.unquote`).
-- [lex.token.unquote] [later] `$` immediately followed by `(` is the single token `$(`, which begins an *unquote* (§24.2).
-- [lex.token.at] [later] `@` is a token that begins a macro invocation (§24.4). The token after it must be an identifier with no intervening whitespace; anything else (including a keyword) is an error (E0109 at the `@`).
+- [lex.token.dollar] The token after a `$` must be an identifier with no intervening whitespace, unless the `$` is immediately followed by `(` (`lex.token.unquote`); anything else (including a keyword) is an error (E0108 at the `$`).
+- [lex.token.unquote] `$` immediately followed by `(` is the single token `$(`, which begins an *unquote* (§24.2).
+- [lex.token.at] `@` is a token that begins a macro invocation (§24.4). The token after it must be an identifier with no intervening whitespace; anything else (including a keyword) is an error (E0109 at the `@`).
 
 ### 2.4 Identifiers
 
@@ -136,7 +136,7 @@ unsafe    while     worker
 ### 2.6 Directives
 
 - [lex.directive.form] A directive is `#` immediately followed by an identifier; `#` followed by anything else is an error (E0107).
-- [lex.directive.known] The known directives are `#run` [v0], `#foreign` [v0], `#zone` [v0], `#count` [v0], `#unchecked` [later], `#insert` [later], `#system` [later], `#export` [later], `#quote` [later], `#tag` [later], `#lint` [later] (§24, §6.6). Any other directive is an error (E0106 at the `#`). *Note:* until milestone M0 is implemented, implementations report `#quote`, `#tag` and `#lint` with E0106 and `$(` with E0108; `#zone` and `#count` are slated for removal (§23).
+- [lex.directive.known] The known directives are `#run` [v0], `#foreign` [v0], `#zone` [v0], `#count` [v0], `#unchecked` [later], `#insert` [later], `#system` [later], `#export` [later], `#quote` [later], `#tag` [later], `#lint` [later] (§24, §6.6). Any other directive is an error (E0106 at the `#`). *Note:* `#zone` and `#count` are slated for removal (§23).
 
 ### 2.7 Operators and punctuation
 
@@ -251,7 +251,7 @@ Name        = IDENT | Unquote .                      (Unquote: [later], §24.2)
 Str         = STRING | Unquote .                     (Unquote: [later], §24.2)
 ```
 
-- [syn.name.unquote] [later] `Name` and `Str` stand for an IDENT and a STRING; their `Unquote` alternative is valid only inside a `Quote` (`syn.unquote.where`), where it is replaced by an identifier or a string when the quote is evaluated (`code.quote.convert`). Outside quotes, `Name` is IDENT and `Str` is STRING.
+- [syn.name.unquote] `Name` and `Str` stand for an IDENT and a STRING; their `Unquote` alternative is valid only inside a `Quote` (`syn.unquote.where`), where it is replaced by an identifier or a string when the quote is evaluated (`code.quote.convert`). Outside quotes, `Name` is IDENT and `Str` is STRING.
 
 - [syn.top.no_vars] There are no module-level variables: `x : T = e` or `x : T` at top level is an error (E0221 at the name).
 
@@ -308,7 +308,7 @@ CountStmt    = "#count" Expr [ "," Expr ] .          (§23.3)
 
 | Form | Restriction | Code |
 |---|---|---|
-| `ExprList` alone | exactly one expression, which must be a call (§8.3), or [later] an `#insert` or a macro invocation (§24.4) | E0210 at the first expression |
+| `ExprList` alone | exactly one expression, which must be a call (§8.3), or [later] an `#insert`, a macro invocation (§24.4) or an `Unquote` (§24.2) | E0210 at the first expression |
 | `ExprList Block` [later] | exactly one expression, which must be a macro invocation (a `MacroCall` without a suffix): an invocation with a trailing block argument (§24.4) | E0201 at the `{` (as if the production did not exist) |
 | `a, b := e1, e2` / `a, b := f()` | every left expression is an IDENT (or `_`) | E0211 at the first offending left expression |
 | `a = e`, `a, b = e1, e2` | left expressions are places (checked later, §7.11) | — |
@@ -317,17 +317,17 @@ CountStmt    = "#count" Expr [ "," Expr ] .          (§23.3)
 | `x : T`, `x : T = e`, `x : T : e` | exactly one left element, an IDENT; variable / typed constant | E0212 / E0213 |
 | `name : while…` / `for…` / `parallel…` | exactly one left element, an IDENT: a loop label | E0212 / E0213 |
 
-E0212 is located at the second left element; E0213 (left element not an IDENT) at the left element. [later] Inside a `Quote`, an `Unquote` without `..` is accepted wherever these shapes require an IDENT (so `$(n) :: e` and `$(l): while …` are a constant and a label).
+E0212 is located at the second left element; E0213 (left element not an IDENT) at the left element. An `Unquote` without `..` is accepted wherever these shapes, `syn.cond.ident`, `syn.expr.elem_named` and `syn.results.named` require an IDENT (so `$(n) :: e` and `$(l): while …` are a constant and a label).
 
 - [syn.exprlist.trailing] A trailing comma does not add an element: the `ExprList` `f(),` has one expression, so the statement `f(),` (before an explicit `;` or a `}`; at the end of a line the `,` continues the statement, `lex.semi.only`) is the single call `f()`, and `a, = f()` assigns to one place.
 
 - [syn.cond.ident] **`Cond`.** `if e {` tests a `bool`. `if x := e {` unwraps an optional (§8.4); the left side must be an IDENT (E0214 at it). Same for `while`.
 - [syn.reduce.op] **`ReduceOp`.** The IDENT alternative must be `min` or `max` (E0216 at it).
 - [syn.parallel.select] **`ParallelStmt`.** After the pool expression's `)`, the token `for` selects a parallel loop; `worker` or `{` selects a task block (§15.4). [syn.parallel.label] A label (`name: parallel …`) is valid only on a parallel loop (E0215 at the label).
-- [syn.unquote.where] [later] **Unquotes** (§24.2). An `Unquote` may appear only inside a `Quote` (E0222 at the `$(`).
-- [syn.unquote.list] [later] An `Unquote` with `..` (a *list splice*) may appear only as an item of an `ArgList`, `ElemList`, `ExprList`, `ParamList`, `ResultList`, `FieldList`, `MemberList`, `VariantList`, `StmtList` or `QuoteList`, or before the first `CaseClause` of a `SwitchStmt` (E0225 at the `..`). An `Unquote` without `..` may appear as an `Operand` and as the `Name` or `Str` of the productions that use them. In a `Param`, `Field`, `Member` or `Variant`, an item that begins with `$(` is a list splice if `..` follows the `$(`, and otherwise a `Name` (Appendix B). An `Unquote` before the cases of a `SwitchStmt` must have `..` (E0201 at the token after the `$(`).
-- [syn.quote.nest] [later] A `Quote` inside a `Quote` is an error (E0223 at the inner `#quote`).
-- [syn.tag.target] [later] **Tags** (§6.6). A `TagItem` must be followed in its list (after any further `TagItem`s) by an item it can apply to: in a `File` or `QuoteList`, a constant declaration (`[ "pub" ] Name ConstRest`, or in a `QuoteList` a `SimpleStmt` of the form `x :: e` or `x : T : e`); in a `FieldList`, `MemberList` or `VariantList`, a field, member or variant (E0224 at the `#tag`).
+- [syn.unquote.where] **Unquotes** (§24.2). An `Unquote` may appear only inside a `Quote` (E0222 at the `$(`); its operand is not inside the `Quote` (it may contain a `Quote` but no `Unquote`).
+- [syn.unquote.list] An `Unquote` with `..` (a *list splice*) may appear only as an item of an `ArgList`, `ElemList`, `ExprList`, `ParamList`, `ResultList`, `FieldList`, `MemberList`, `VariantList`, `StmtList` or `QuoteList`, or before the first `CaseClause` of a `SwitchStmt` (E0225 at the `..`). An `Unquote` without `..` may appear as an `Operand` and as the `Name` or `Str` of the productions that use them. In a `Param`, `Field`, `Member` or `Variant`, an item that begins with `$(` is a list splice if `..` follows the `$(`, and otherwise a `Name` (Appendix B). An `Unquote` before the cases of a `SwitchStmt` must have `..` (E0201 at the token after the `$(`).
+- [syn.quote.nest] A `Quote` inside a `Quote` is an error (E0223 at the inner `#quote`).
+- [syn.tag.target] **Tags** (§6.6). A `TagItem` must be followed in its list (after any further `TagItem`s) by an item it can apply to: in a `File` or `QuoteList`, a constant declaration (`[ "pub" ] Name ConstRest`, or in a `QuoteList` a `SimpleStmt` of the form `x :: e` or `x : T : e`); in a `FieldList`, `MemberList` or `VariantList`, a field, member or variant (E0224 at the `#tag`).
 
 ### 3.3 Expressions
 
@@ -909,7 +909,7 @@ Discard explicitly with `_` (`_ = io.write_str(w, s)`, `n, _ := f()`).
 
 ### 8.3 Expression statements
 
-[stmt.expr.call] The only expression permitted as a statement is a call (E0210). Its results, if any, are discarded, subject to §8.2. [later] An `#insert` and a macro invocation (§24.4) are permitted as statements too; they are spliced by `macro.splice.category`.
+[stmt.expr.call] The only expression permitted as a statement is a call (E0210). Its results, if any, are discarded, subject to §8.2. [later] An `#insert` and a macro invocation (§24.4) are permitted as statements too; they are spliced by `macro.splice.category`. So is an `Unquote` in a `Quote` (§24.2).
 
 ### 8.4 `if` and `while`
 
@@ -2430,14 +2430,19 @@ test "divmod" {
 
 v0 is what every conforming v0 implementation — first the C89 prototype compiler, then the self-hosted compiler's first version — must implement, so that the self-hosted compiler can be written in W.
 
-- [v0.parse.full] A v0 implementation parses the **whole** grammar of §3 and reports E0001 (`conf.impl.later`) for each [later] construct it does not implement, at the construct's first token: `parallel` statements, `#unchecked`, `#insert`, `#system`, `#export`, `switch` on strings, C variadic `#foreign` declarations, `type_info`, `offset_of`, and `--instrument=functions` / `--profile=sample` / `--profile-compiler` (as driver errors).
-- [v0.later.syntactic] The [later] constructs `parallel` statements (loops and task blocks), `#unchecked`, `#insert` (in any position), `#system` and `#export` are recognised from the syntax alone. [later] So are, once the syntax of §24 is implemented (milestone M0, design.md §16), macro invocations (with or without a trailing block), `#quote`, unquotes, `#tag` and `#lint`. If no file of the program has a lexical or syntax error but some file contains one of them, the implementation reports E0001 at **every** occurrence of these constructs in the program's files (`diag.report.syntax_first` defines the files), including occurrences nested inside another [later] construct and several in one unit, and reports nothing else (no E0002, no other error of any unit).
-- [v0.later.checked] The other [later] constructs — `switch` on strings, C variadic `#foreign` declarations, `type_info`, `offset_of` (and the other type-information builtins, `build_option` and the static-registry builtins of §13.7–§13.11; a v0 implementation reports the uses of compile-time-only types that §13.9 permits with E0424 and E0485 as before) — can only be recognised by the checker (they depend on types and on what names denote). For them E0001 is an ordinary error of the unit containing the construct (`diag.report.per_unit`): at least the unit's first is reported.
-- [v0.later.order] E0001 is not a syntax error for `diag.report.syntax_first`: when any file has a lexical or syntax error, only those are reported. E0001 for an unsupported driver flag is reported before the program is read.
+- [v0.parse.full] A v0 implementation parses the **whole** grammar of §3, including the [later] productions and their shape checks, and reports its lexical and syntax errors (`diag.report.syntax_first`).
+- [v0.later.report] A [later] construct that the implementation does not implement is reported with E0001 at its first token (`conf.impl.later`):
+  - The constructs recognised from the syntax alone — `parallel` statements (loops and task blocks), `#unchecked`, `#insert` (in any position), `#system`, `#export`, macro invocations (with or without a trailing block), `#quote`, `#tag` and `#lint` — are reported before checking: if no file of the program has a lexical or syntax error but some file contains one of them, the implementation reports, for each such file, E0001 at the first of them in the file, and nothing else.
+  - The others — `switch` on strings, C variadic `#foreign` declarations, `type_info`, `offset_of` (and the other type-information builtins, `build_option` and the static-registry builtins of §13.7–§13.11; a v0 implementation reports the uses of compile-time-only types that §13.9 permits with E0424 and E0485 as before) — can only be recognised by the checker. For them E0001 is an ordinary error of the unit containing the construct (`diag.report.per_unit`).
+  - An unsupported driver flag (`--instrument=functions`, `--profile=sample`, `--profile-compiler`) is E0001 before the program is read.
+- [v0.later.syntactic] *Retired* (replaced by `v0.later.report`, which reports only the first construct of each file).
+- [v0.later.checked] *Retired* (part of `v0.later.report`).
+- [v0.later.order] *Retired* (part of `v0.later.report`).
 
 **In v0:**
 
 - Lexical structure (§2) complete, including raw strings and automatic semicolons; directives `#run`, `#foreign`, `#zone`, `#count`.
+- Grammar (§3) complete, including the syntax of the [later] features (`v0.parse.full`): the tokens `@` and `$(`, the directives `#quote`, `#tag` and `#lint`, and the shape checks E0222–E0225.
 - Types (§5): all primitive types, `int`/`uint`, arrays (incl. `[_]`), slices, pointers, optionals with niche layout, structs, enums, tagged unions (construction, `switch`, `u.v`), function types and values (no closures), `string`, `Error`, `any`, `distinct`, `rawptr`, `type` (compile time only). Zero values, poison values, canonical names.
 - Declarations, scopes, order independence, no-shadowing, typed constants (§6). Definite initialisation by declaration-site rules (§6.5).
 - Expressions (§7): literal typing, selection with auto-deref, implicit selectors, indexing, slicing, calls, composite literals, all operators including wrapping ones, `cast`/`truncate`/`bitcast`, `to_any`/`from_any`/`any_is`/`any_id`/`any_type_name`, evaluation order, observable behaviour.
@@ -3367,7 +3372,7 @@ The grammar is LL(1) with one token of lookahead and no symbol table, given thes
 7. **Selection vs. deref vs. literal** after an operand is decided by the token: `.` IDENT, `.*`, `.{`.
 8. **`enum` backing type** is present iff `enum` is not followed by `{`.
 9. **Switch clauses** end at `case`, `else` or `}`, none of which can start a statement. An `else` directly after the block of an `if` always belongs to that `if` (so in a case clause, `if c { … } else: …` on one line is a syntax error; end the `if` with a newline or `;` first).
-10. **Directives** are distinct tokens: `#run`, `#system`, `#foreign` and `#export` start an Operand; `#unchecked`, `#zone` and `#count` start a statement; `#insert` starts an Operand and a top-level declaration ([later]: it started a statement before §24; it is now an Operand, so in statement position it is a `SimpleStmt`). The operand of `#foreign STRING` is parsed in type context. The name expression of `#zone` ends before the `{` of its block, as the condition of `if` does; the name of `#count` ends at `,` or the end of the statement.
+10. **Directives** are distinct tokens: `#run`, `#system`, `#foreign` and `#export` start an Operand; `#unchecked`, `#zone` and `#count` start a statement; `#insert` starts an Operand (so in statement position it is a `SimpleStmt`) and a top-level declaration. The operand of `#foreign STRING` is parsed in type context. The name expression of `#zone` ends before the `{` of its block, as the condition of `if` does; the name of `#count` ends at `,` or the end of the statement.
 11. **Spread arguments** start with `..`, which cannot start an `Expr`; a variadic parameter's `..` follows the `:` and cannot start a `TypeExpr`.
 12. **Parallel statements.** After `parallel ( Expr )`, `for` selects a loop and `worker` or `{` a task block; in a loop, the `ForHead` expression ends at `reduce`, `worker` or `{` (keywords, never part of an `Expr`).
 13. [later] **Macro invocations.** `@` is a distinct token and starts only a `MacroCall`; its path `IDENT { "." IDENT }` is followed by a mandatory `(` and is decided token by token. Whether an argument is passed as syntax is decided by the checker from the callee's parameter types, never by the parser.
@@ -3386,7 +3391,7 @@ The code and primary location are normative (§0.4); the condition column summar
 
 | Code | Condition | Primary location | Rule |
 |---|---|---|---|
-| E0001 | use of a [later] feature not implemented by this (v0) implementation | first token of the construct | `conf.impl.later`, `v0.parse.full`, `v0.later.syntactic`, `v0.later.checked` |
+| E0001 | use of a [later] feature not implemented by this (v0) implementation | first token of the construct | `conf.impl.later`, `v0.later.report` |
 | E0002 | the root module declares no `main` | line 1, column 1 of the root module's first file (sorted) | `entry.main.sig` |
 | E0003 | `main` does not have type `fn(sys: *System) -> int` | the name `main` | `entry.main.sig` |
 | E0004 | duplicate test name in a module | the later test's STRING | `test.decl.unique` |
@@ -3400,11 +3405,11 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0102 | byte-order mark | 1:1 | `lex.src.bom` |
 | E0103 | NUL byte | the NUL | `lex.src.nul` |
 | E0104 | CR not followed by LF | the CR | `lex.src.cr` |
-| E0105 | character not permitted outside comments and literals (non-ASCII, control character, `@`, `\`) | the character | `lex.src.charset`, `lex.src.stray` |
+| E0105 | character not permitted outside comments and literals (non-ASCII, control character, `\`) | the character | `lex.src.charset`, `lex.src.stray` |
 | E0106 | unknown directive | the `#` | `lex.directive.known` |
 | E0107 | `#` not followed by an identifier | the `#` | `lex.directive.form` |
 | E0108 | `$` not immediately followed by an identifier | the `$` | `lex.token.dollar` |
-| E0109 | [later] `@` not immediately followed by an identifier | the `@` | `lex.token.at` |
+| E0109 | `@` not immediately followed by an identifier | the `@` | `lex.token.at` |
 | E0110 | misplaced `_` in a number literal | first byte of the literal | `lex.int.underscore`, `lex.float.underscore` |
 | E0111 | decimal literal with a leading zero | first byte of the literal | `lex.int.leading_zero` |
 | E0112 | missing or invalid digit for the base, or a letter/digit/`_` directly after a literal | first byte of the literal | `lex.int.digits`, `lex.int.suffix` |
@@ -3435,10 +3440,10 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0219 | result name not an identifier | the name expression | `syn.results.named` |
 | E0220 | contracts without a body | the first token of the signature (`fn`, or `unsafe`) | `syn.fn.contract_body` |
 | E0221 | module-level variable | the name | `syn.top.no_vars` |
-| E0222 | [later] unquote `$(` outside a `#quote` | the `$(` | `syn.unquote.where` |
-| E0223 | [later] `#quote` inside a `#quote` | the inner `#quote` | `syn.quote.nest` |
-| E0224 | [later] `#tag` not followed by an item it can apply to | the `#tag` | `syn.tag.target` |
-| E0225 | [later] list splice `$(..e)` outside a list position | the `..` | `syn.unquote.list` |
+| E0222 | unquote `$(` outside a `#quote` | the `$(` | `syn.unquote.where` |
+| E0223 | `#quote` inside a `#quote` | the inner `#quote` | `syn.quote.nest` |
+| E0224 | `#tag` not followed by an item it can apply to | the `#tag` | `syn.tag.target` |
+| E0225 | list splice `$(..e)` outside a list position | the `..` | `syn.unquote.list` |
 | E0290 | syntax nesting limit exceeded | the token that exceeds it | `limit.nest.syntax` |
 
 ### E03xx — declarations, scope, modules
