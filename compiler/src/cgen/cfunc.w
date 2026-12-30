@@ -20,6 +20,9 @@ res_type :: fn(g: *Gen, f: u32, i: int) -> u32 {
 proto :: fn(g: *Gen, f: u32) {
     fu := g.m.funcs.items[cast(int, f)]
     if !g.o.lib { s(g, "static ") }
+    // (the runtime's entry points are emitted whether the program uses them
+    // or not; its traps do not return)
+    if rt_trap(g, f) { s(g, "W_RT W_NORET W_COLD ") } else if rt_entry(g, f) { s(g, "W_RT ") }
     if fu.nres == 0 { s(g, "void") } else { s(g, ctype(g, res_type(g, f, 0))) }
     s(g, " ")
     s(g, g.fname.items[cast(int, f)])
@@ -418,6 +421,8 @@ translate :: fn(g: *Gen, f: u32) {
         }
     }
     g.usesw = g.o.tests && fu.flags & ir.IRF_STD == 0 && calls
+    g.in_rt = backend.in_runtime(g.p, f)
+    g.in_trap = rt_trap(g, f)
     // labels: every jump target that is not the next block
     for k in 0..fu.nblocks {
         bl := m.blocks.items[fu.block0 + k]
@@ -681,7 +686,8 @@ ins :: fn(g: *Gen, x: ir.Ins, k: int) -> bool {
         k2 := site(g, x.site)
         s(g, "    if (W_UNLIKELY(")
         ucmp(g, x.a, ">=", x.b)
-        s(g, ")) w_trap_bounds(")
+        s(g, ")) ")
+        rtcall(g, backend.RT_TRAP_BOUNDS)
         u(g, cast(u64, k2))
         s(g, ", ")
         op_u64(g, x.a)
@@ -694,7 +700,8 @@ ins :: fn(g: *Gen, x: ir.Ins, k: int) -> bool {
         ucmp(g, x.a, ">", x.b)
         s(g, " || ")
         ucmp(g, x.b, ">", x.c)
-        s(g, ")) w_trap_slice(")
+        s(g, ")) ")
+        rtcall(g, backend.RT_TRAP_SLICE)
         u(g, cast(u64, k2))
         s(g, ", ")
         op_u64(g, x.a)
@@ -717,7 +724,8 @@ ins :: fn(g: *Gen, x: ir.Ins, k: int) -> bool {
         op(g, x.a)
         s(g, ".addr[")
         op_idx(g, x.b)
-        s(g, "] & 0xC0) == 0x80)) w_trap_strb(")
+        s(g, "] & 0xC0) == 0x80)) ")
+        rtcall(g, backend.RT_TRAP_STRB)
         u(g, cast(u64, k2))
         s(g, ", ")
         op_u64(g, x.b)
@@ -730,7 +738,8 @@ ins :: fn(g: *Gen, x: ir.Ins, k: int) -> bool {
         op(g, x.a)
         s(g, ".tid != ")
         u(g, cast(u64, x.b))
-        s(g, "U)) w_trap_any(")
+        s(g, "U)) ")
+        rtcall(g, backend.RT_TRAP_ANY)
         u(g, cast(u64, k2))
         s(g, ", ")
         op(g, x.a)
@@ -750,15 +759,19 @@ ins :: fn(g: *Gen, x: ir.Ins, k: int) -> bool {
         op(g, x.a)
         s(g, ";\n")
     case .zone_begin:
-        s(g, "    w_zb(")
+        s(g, "    ")
+        rtcall(g, backend.RT_ZONE_BEGIN)
         u(g, cast(u64, x.a))
         s(g, "U, ")
         u(g, cast(u64, x.b))
         s(g, "U);\n")
     case .zone_end:
-        s(g, "    w_ze();\n")
+        s(g, "    ")
+        rtcall(g, backend.RT_ZONE_END)
+        s(g, ");\n")
     case .count:
-        s(g, "    w_count(")
+        s(g, "    ")
+        rtcall(g, backend.RT_COUNT)
         u(g, cast(u64, x.a))
         s(g, "U, ")
         u(g, cast(u64, x.b))
@@ -766,11 +779,14 @@ ins :: fn(g: *Gen, x: ir.Ins, k: int) -> bool {
         if x.c == 0 { s(g, "W_IS(1)") } else { op_i64(g, x.c) }
         s(g, ");\n")
     case .frame_enter:
-        s(g, "    w_fb = w_frame_enter(")
-        u(g, cast(u64, x.a))
-        s(g, "UL, w_csv);\n    w_fg = w_fr_g;\n    w_fh = w_fr_h;\n")
+        s(g, "    w_fb = ")
+        rtcall(g, backend.RT_FRAME_ENTER)
+        lit(g, types.T_U64, cast(u64, x.a))
+        s(g, ", &w_fg, &w_fh);\n")
     case .frame_exit:
-        s(g, "    w_frame_exit();\n")
+        s(g, "    ")
+        rtcall(g, backend.RT_FRAME_EXIT)
+        s(g, ");\n")
     case .jmp:
         if cast(int, x.a) != k + 1 {
             s(g, "    goto b")
@@ -784,7 +800,8 @@ ins :: fn(g: *Gen, x: ir.Ins, k: int) -> bool {
     case .ret:
         ret_op(g, x)
     case .unreachable:
-        s(g, "    w_unreachable(")
+        s(g, "    ")
+        rtcall(g, backend.RT_UNREACHABLE)
         u(g, cast(u64, site(g, x.site)))
         s(g, ");\n")
     else:
@@ -858,7 +875,7 @@ overflow_msg :: fn(g: *Gen, st: u32, t: u32) {
 }
 
 trap_call :: fn(g: *Gen, x: ir.Ins) {
-    s(g, "w_trap(")
+    rtcall(g, backend.RT_TRAP)
     u(g, cast(u64, site(g, x.site)))
     s(g, ", ")
 }
@@ -960,7 +977,8 @@ divide :: fn(g: *Gen, x: ir.Ins) {
         op(g, x.b)
         s(g, " == 0")
     }
-    s(g, ")) w_trap(")
+    s(g, ")) ")
+    rtcall(g, backend.RT_TRAP)
     u(g, cast(u64, k))
     s(g, ", ")
     if x.op == .div { text_args(g, "division by zero") } else { text_args(g, "remainder by zero") }
@@ -982,7 +1000,8 @@ divide :: fn(g: *Gen, x: ir.Ins) {
             s(g, " == ")
             min_lit(g, t)
         }
-        s(g, ")) w_trap(")
+        s(g, ")) ")
+        rtcall(g, backend.RT_TRAP)
         u(g, cast(u64, k))
         s(g, ", ")
         b: Buf
@@ -1184,7 +1203,8 @@ shift :: fn(g: *Gen, x: ir.Ins) {
     if is_const(g, x.b) {
         c := g.cbits.items[cast(int, x.b)]
         if bsg && bitcast(i64, c) < 0 || c >= cast(u64, n) {
-            s(g, "    w_trap_shift(")
+            s(g, "    ")
+            rtcall(g, backend.RT_TRAP_SHIFT)
             u(g, cast(u64, k))
             s(g, ", ")
             op_u64(g, x.b)
@@ -1223,7 +1243,8 @@ shift_check :: fn(g: *Gen, x: ir.Ins, n: int, b64: bool, bsg: bool, k: u32) {
         s(g, " >= ")
         u(g, cast(u64, n))
     }
-    s(g, ")) w_trap_shift(")
+    s(g, ")) ")
+    rtcall(g, backend.RT_TRAP_SHIFT)
     u(g, cast(u64, k))
     s(g, ", ")
     op_u64(g, x.b)
@@ -1301,39 +1322,54 @@ compare :: fn(g: *Gen, x: ir.Ins) {
     else: c = " >= "
     }
     if k == .string {
-        if !needed(g, x.dst) {
-            // only the generation checks remain
+        // equal lengths, then (both generation-checked) equal bytes
+        kk := site(g, x.site)
+        if needed(g, x.dst) {
+            ind(g)
+            reg(g, x.dst)
+            s(g, " = W_EQ(")
+        } else {
             s(g, "    if (W_EQ(")
-            op(g, x.a)
-            s(g, ".len, ")
-            op(g, x.b)
-            s(g, ".len) && !W_ISZ(")
-            op(g, x.a)
-            s(g, ".len)) (void)w_streq(")
-            op(g, x.a)
-            s(g, ", ")
-            op(g, x.b)
-            s(g, ", ")
-            u(g, cast(u64, site(g, x.site)))
-            s(g, ");\n")
-            return
         }
-        ind(g)
-        reg(g, x.dst)
-        if x.op == .eq { s(g, " = (") } else { s(g, " = !(") }
-        s(g, "W_EQ(")
         op(g, x.a)
         s(g, ".len, ")
         op(g, x.b)
-        s(g, ".len) && (W_ISZ(")
+        if needed(g, x.dst) {
+            s(g, ".len);\n    if (")
+            reg(g, x.dst)
+            s(g, " && !W_ISZ(")
+        } else {
+            s(g, ".len) && !W_ISZ(")
+        }
         op(g, x.a)
-        s(g, ".len) || w_streq(")
+        s(g, ".len)) { W_CHKGEN(")
+        u(g, cast(u64, kk))
+        s(g, ", ")
         op(g, x.a)
+        s(g, "); W_CHKGEN(")
+        u(g, cast(u64, kk))
         s(g, ", ")
         op(g, x.b)
-        s(g, ", ")
-        u(g, cast(u64, site(g, x.site)))
-        s(g, ")));\n")
+        s(g, ");")
+        if needed(g, x.dst) {
+            s(g, " ")
+            reg(g, x.dst)
+            s(g, " = memcmp(")
+            op(g, x.a)
+            s(g, ".addr, ")
+            op(g, x.b)
+            s(g, ".addr, W_IDX(")
+            op(g, x.a)
+            s(g, ".len)) == 0;")
+        }
+        s(g, " }\n")
+        if needed(g, x.dst) && x.op == .ne {
+            ind(g)
+            reg(g, x.dst)
+            s(g, " = !")
+            reg(g, x.dst)
+            s(g, ";\n")
+        }
         return
     }
     ind(g)
@@ -1460,7 +1496,8 @@ conv :: fn(g: *Gen, x: ir.Ins) {
         sg := isgn(g, dt)
         s(g, "    { double w_f = ")
         op(g, x.a)
-        s(g, ";\n      if (W_UNLIKELY(w_f != w_f)) w_trap_fcast(")
+        s(g, ";\n      if (W_UNLIKELY(w_f != w_f)) ")
+        rtcall(g, backend.RT_TRAP_FCAST)
         u(g, cast(u64, k))
         if is_f32(g, st) { s(g, ", w_f, 32, 1, ") } else { s(g, ", w_f, 64, 1, ") }
         type_text(g, dt)
@@ -1480,7 +1517,8 @@ conv :: fn(g: *Gen, x: ir.Ins) {
             s(g, "> -1.0 && w_f < ")
             pow2(g, n)
         }
-        s(g, "))) w_trap_fcast(")
+        s(g, "))) ")
+        rtcall(g, backend.RT_TRAP_FCAST)
         u(g, cast(u64, k))
         if is_f32(g, st) { s(g, ", w_f, 32, 0, ") } else { s(g, ", w_f, 64, 0, ") }
         type_text(g, dt)
@@ -1528,7 +1566,8 @@ conv :: fn(g: *Gen, x: ir.Ins) {
             }
             s(g, ")")
         }
-        s(g, ")) w_trap_cast(")
+        s(g, ")) ")
+        rtcall(g, backend.RT_TRAP_CAST)
         u(g, cast(u64, k))
         if ssg { s(g, ", W_S2U(w_v), 1, 0, ") } else { s(g, ", w_v, 0, 0, ") }
         type_text(g, dt)
@@ -1568,7 +1607,8 @@ conv :: fn(g: *Gen, x: ir.Ins) {
             s(g, kl)
             s(g, "57343")
             s(g, ks)
-            s(g, ")))) w_trap_cast(")
+            s(g, ")))) ")
+            rtcall(g, backend.RT_TRAP_CAST)
             u(g, cast(u64, k))
             if ssg { s(g, ", W_S2U(w_v), 1, 2, ") } else { s(g, ", w_v, 0, 2, ") }
             type_text(g, dt)
@@ -1656,7 +1696,8 @@ enum_check :: fn(g: *Gen, dt: u32, ssg: bool, k: u32) {
             s(g, "))")
         }
     }
-    s(g, "))) w_trap_cast(")
+    s(g, "))) ")
+    rtcall(g, backend.RT_TRAP_CAST)
     u(g, cast(u64, k))
     if ssg { s(g, ", W_S2U(w_v), 1, 1, ") } else { s(g, ", w_v, 0, 1, ") }
     type_text(g, dt)
@@ -2026,14 +2067,15 @@ check_op :: fn(g: *Gen, x: ir.Ins) {
     s(g, "    if (W_UNLIKELY(!")
     op(g, x.a)
     if st.kind == .requires_ {
-        s(g, ")) w_trap_cs(")
+        // the report's "called from": the call site this function was entered by
+        s(g, ")) { w_cs = w_csv; ")
+        rtcall(g, backend.RT_TRAP_REQ)
         u(g, cast(u64, k))
-        s(g, ", ")
-        text_args(g, msg)
-        s(g, ", w_csv);\n")
+        s(g, "); }\n")
         return
     }
-    s(g, ")) w_trap(")
+    s(g, ")) ")
+    rtcall(g, backend.RT_TRAP)
     u(g, cast(u64, k))
     s(g, ", ")
     text_args(g, msg)
@@ -2047,7 +2089,8 @@ trap_op :: fn(g: *Gen, x: ir.Ins) {
     if !st.has_fmt {
         msg := ""
         if st.kind == .assert_ { msg = "assertion failed" } else if st.kind == .audit_ { msg = "audit failed" }
-        s(g, "    w_trap(")
+        s(g, "    ")
+        rtcall(g, backend.RT_TRAP)
         u(g, cast(u64, k))
         s(g, ", ")
         text_args(g, msg)
@@ -2079,14 +2122,16 @@ trap_op :: fn(g: *Gen, x: ir.Ins) {
         i += 1
     }
     chunk(g, st.fmt, start, len(f))
-    s(g, "    w_trap_msg(")
+    s(g, "    ")
+    rtcall(g, backend.RT_TRAP_MSG)
     u(g, cast(u64, k))
     s(g, ");\n")
 }
 
 chunk :: fn(g: *Gen, fmt: u32, i: int, j: int) {
     if j <= i { return }
-    s(g, "    w_mb_t(")
+    s(g, "    ")
+    rtcall(g, backend.RT_MB_TEXT)
     u(g, cast(u64, fmt) + cast(u64, i))
     s(g, ", ")
     u(g, cast(u64, j - i))
@@ -2100,27 +2145,35 @@ format_arg :: fn(g: *Gen, r: u32) {
     bt := types.base(tt, t)
     switch types.kind(tt, bt) {
     case .f64:
-        s(g, "    w_mb_f(")
+        s(g, "    ")
+        rtcall(g, backend.RT_MB_FLOAT)
+        s(g, "64, ")
         op(g, r)
-        s(g, ", 64);\n")
+        s(g, ");\n")
     case .f32:
-        s(g, "    w_mb_f((double)")
+        s(g, "    ")
+        rtcall(g, backend.RT_MB_FLOAT)
+        s(g, "32, (double)")
         op(g, r)
-        s(g, ", 32);\n")
+        s(g, ");\n")
     case .boolean:
-        s(g, "    w_mb_b(")
+        s(g, "    ")
+        rtcall(g, backend.RT_MB_BOOL)
         op(g, r)
         s(g, ");\n")
     case .rune:
-        s(g, "    w_mb_r(")
+        s(g, "    ")
+        rtcall(g, backend.RT_MB_RUNE)
         op(g, r)
         s(g, ");\n")
     case .string:
-        s(g, "    w_mb_s(")
+        s(g, "    ")
+        rtcall(g, backend.RT_MB_STR)
         op(g, r)
         s(g, ");\n")
     case .error_val:
-        s(g, "    w_mb_e(")
+        s(g, "    ")
+        rtcall(g, backend.RT_MB_ERROR)
         op(g, r)
         s(g, ");\n")
     case .enum_t:
@@ -2140,25 +2193,28 @@ format_arg :: fn(g: *Gen, r: u32) {
                 s(g, " == ")
                 lit(g, t, mb.value)
             }
-            s(g, ") w_mb_t(")
+            s(g, ") ")
+            rtcall(g, backend.RT_MB_TEXT)
             text_args(g, intern.name(g.c.names, mb.name))
             s(g, "); else ")
         }
         if sg {
-            s(g, "w_mb_i(")
+            rtcall(g, backend.RT_MB_INT)
             op_i64(g, r)
         } else {
-            s(g, "w_mb_u(")
+            rtcall(g, backend.RT_MB_UINT)
             op_u64(g, r)
         }
         s(g, ");\n")
     else:
         if ir.class(tt, t) == .int_ {
             if isgn(g, t) {
-                s(g, "    w_mb_i(")
+                s(g, "    ")
+                rtcall(g, backend.RT_MB_INT)
                 op_i64(g, r)
             } else {
-                s(g, "    w_mb_u(")
+                s(g, "    ")
+                rtcall(g, backend.RT_MB_UINT)
                 op_u64(g, r)
             }
             s(g, ");\n")
@@ -2169,7 +2225,8 @@ format_arg :: fn(g: *Gen, r: u32) {
             bs(&b, g.a, nm)
             str.free(g.a, nm)
             bs(&b, g.a, ">")
-            s(g, "    w_mb_t(")
+            s(g, "    ")
+            rtcall(g, backend.RT_MB_TEXT)
             u(g, cast(u64, textb(g, vec.view(&b))))
             s(g, ", ")
             u(g, cast(u64, b.n))
@@ -2203,14 +2260,16 @@ call :: fn(g: *Gen, x: ir.Ins) -> bool {
         s(g, "U;\n")
     }
     if x.op == .calli || g.fcs.items[cast(int, callee)] != 0 {
+        // calls from the runtime have no call site (as on linux-aarch64)
         s(g, "    w_cs = ")
-        u(g, cast(u64, k))
+        if g.in_rt { s(g, "0") } else { u(g, cast(u64, k)) }
         s(g, "U;\n")
     }
     if probe {
-        s(g, "    if (W_UNLIKELY(W_DEEP())) w_trap_res(")
+        s(g, "    if (W_UNLIKELY(W_DEEP())) ")
+        rtcall(g, backend.RT_TRAP_STACK)
         u(g, cast(u64, k))
-        s(g, ", 0);\n")
+        s(g, ");\n")
     }
     nres := ir.list_len(m, x.dst)
     sd := slot_type(g, ft)
@@ -2337,6 +2396,11 @@ ret_op :: fn(g: *Gen, x: ir.Ins) {
         s(g, " = ")
         op(g, ir.list_at(m, x.a, i))
         s(g, ";\n")
+    }
+    if g.in_trap {
+        // a trap ends in the runtime's exit or test resumption: never here
+        s(g, "    for (;;) ;\n")
+        return
     }
     if n == 0 {
         s(g, "    return;\n")
@@ -2587,16 +2651,18 @@ intrinsic :: fn(g: *Gen, x: ir.Ins) {
         if !needed(g, d) { return }
         ind(g)
         reg(g, d)
-        s(g, " = w_type_name(")
+        s(g, " = ")
+        rtcall(g, backend.RT_TYPE_NAME)
         op(g, arg_(g, x, 0))
         s(g, ");\n")
     case .error_name, .error_message:
         if !needed(g, d) { return }
         ind(g)
         reg(g, d)
-        s(g, " = w_error_name(")
+        s(g, " = ")
+        if k == .error_name { rtcall(g, backend.RT_ERROR_NAME) } else { rtcall(g, backend.RT_ERROR_MSG) }
         op(g, arg_(g, x, 0))
-        if k == .error_name { s(g, ", 0);\n") } else { s(g, ", 1);\n") }
+        s(g, ");\n")
     case .utf8_decode:
         sv := arg_(g, x, 0)
         if x.flags & ir.IRI_CHECKED == 0 {
@@ -2611,16 +2677,47 @@ intrinsic :: fn(g: *Gen, x: ir.Ins) {
             reg(g, d)
             s(g, " = ")
         }
-        s(g, "w_utf8_dec(")
+        rtcall(g, backend.RT_UTF8_DECODE)
+        s(g, "W_P2U(")
         op(g, sv)
-        s(g, ", ")
+        s(g, ".addr), ")
+        op(g, sv)
+        s(g, ".len, ")
         op_u64(g, arg_(g, x, 1))
         s(g, ", &")
         reg(g, res_(g, x, 1))
         s(g, ");\n")
+    case .tp:
+        if !needed(g, d) { return }
+        ind(g)
+        reg(g, d)
+        s(g, " = W_P2U(w_tp);\n")
+    case .set_tp:
+        s(g, "    w_tp = W_U2P(")
+        op(g, arg_(g, x, 0))
+        s(g, ");\n")
+    case .fp:
+        // no frame-pointer chain on this target (std/rt os.w entry_site)
+        if !needed(g, d) { return }
+        ind(g)
+        reg(g, d)
+        s(g, " = W_IU(0);\n")
+    case .info:
+        if !needed(g, d) { return }
+        ind(g)
+        reg(g, d)
+        s(g, " = W_P2U((w_rawptr)w_info);\n")
     else:
-        s(g, "    w_unreachable(")
+        // syscall, ctx_save, ctx_restore: linux-aarch64 only
+        s(g, "    ")
+        rtcall(g, backend.RT_UNREACHABLE)
         u(g, cast(u64, kk))
         s(g, ");\n")
     }
+}
+
+// Writes "NAME(" of runtime entry point k (backend.RT_*).
+rtcall :: fn(g: *Gen, k: int) {
+    s(g, rt_name(g, k))
+    s(g, "(")
 }

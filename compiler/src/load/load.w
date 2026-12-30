@@ -35,7 +35,7 @@ pub Root :: struct {
     pub project: string             // the project directory ("." if none)
     pub files:   vec.Vec(FileRef)   // the root module's files, sorted
     pub single:  bool               // the program is a single file
-    pub runtime: bool               // also load std/rt (the native runtime, docs/native-aarch64.md)
+    pub runtime: bool               // also load std/rt (the runtime of the compiled targets)
 }
 
 pub NoFiles :: error "the directory contains no .w files"

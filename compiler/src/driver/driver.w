@@ -84,7 +84,7 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
         _ = fmt.print(sys.stderr, "w1: cannot load %: %\n", o.prog, error_message(err))
         return 1
     }
-    root.runtime = o.cmd == "build" && o.target == "linux-aarch64"
+    root.runtime = o.cmd == "build"
 
     names := intern.init(a)
     defer intern.release(&names)

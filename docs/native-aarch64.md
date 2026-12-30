@@ -233,8 +233,9 @@ runtime function, which never returns. The success path carries nothing
 but the compare and branch.
 
 **Runtime intrinsics.** These `std/rt` functions (and `raw.syscall`) have
-placeholder bodies; the code generator compiles their calls inline
-(recognised by IR function identity, `native.INTR_NAMES`):
+placeholder bodies; lowering turns their calls into the platform
+intrinsics of `ir.Intrin` (`ir.md` §4.7; only for a code generator,
+`Lowerer.platform`), which the code generator compiles inline:
 `raw.syscall(n, a0..a5) -> int` (spec `std.raw.syscall`; `svc #0`, x8 =
 n; std modules outside `std/rt` may use it too), `tp()`/`set_tp(p)` (`TPIDR_EL0`), `fp()` (the calling
 function's x29), `info()` (the address of the program info table),
@@ -259,16 +260,29 @@ address (functions are emitted in order). The runtime finds:
 - the location of `bad free` and of capability traps: the call into the
   runtime function itself;
 - the leak-report location of an allocation by the test allocator: the
-  innermost call outside std on the frame-pointer chain (`user_site`,
+  innermost call outside std on the frame-pointer chain (`user_call`,
   `test.output.format`).
 
-**Program info.** A table of 8-byte fields (`native.INFO_*`): addresses
+These walks are the platform layer's (`std/rt/os.w` `entry_site`,
+`call_site`, `user_site`); the C target, which has no frame-pointer
+chain, keeps the same sites in globals the generated code sets
+(`compiler/README.md`, the C target).
+
+**Program info.** A table of 8-byte fields (`backend.INFO_*`, shared with
+the C target, which fills the same table at start-up): addresses
 of the texts, site table, call table, code, function table, type-name
 table, error name/message tables, `main`, the test table;
 counts; the exit-code site; flags (bit 0 test runner, bit 1
 instrumentation); the trace and summary paths (text offsets).
 
 ## 6. The runtime
+
+The runtime is portable W except its platform layer, `std/rt/os.w`
+(memory, file descriptors, clocks, the environment, exit and abort, call
+sites, the stack budget, the test context): on this target system calls,
+the frame-pointer walk and `ctx_save`/`ctx_restore`; on the C target
+(`build_option("target") == "c"`) `#foreign` calls of the C shim
+(`compiler/rt/body.c`). The C target compiles the same runtime.
 
 State. W has no module variables; the runtime's state is one
 `rt.State` in an anonymous mapping, with a 16-byte static header (gen 0,
@@ -304,8 +318,8 @@ payload address, capacity, allocation sequence number, requested size,
 allocation site, owner (1 main allocator, 2 test allocator), class, live
 flag. `free` traps `bad free` for static data, frame headers, headers
 not made by this allocator, a dead block (double free), another
-allocator's block and interior references — the checks and messages of
-the C runtime.
+allocator's block and interior references (a hash set of the headers
+the allocator made tells its blocks from foreign memory).
 
 Frame region (`limit.rt.frames`): a pool of 65536 + 1024 frame headers
 and 64 MiB of boxes in one mapping; as `design.md` §3.3.
@@ -318,8 +332,8 @@ static-header host chunks; capability data is an `any` holding a
 `O_CLOEXEC`, permissions 0666), `fstat` (a directory opened for reading
 is `IsDirectory`), `getdents64` (names sorted bytewise, `.` and `..`
 omitted, allocated through the given allocator), `unlinkat` (an empty
-directory is removed too, like C `remove`); errno values map to errors as
-in the C runtime (ENOENT NotFound, EACCES/EPERM PermissionDenied, EISDIR,
+directory is removed too, like C `remove`); errno values map to errors
+(`core.fs.errors`: ENOENT NotFound, EACCES/EPERM PermissionDenied, EISDIR,
 ENOTDIR, EEXIST, EINVAL, ENOMEM, else IoFailure). A path containing a NUL
 byte is `InvalidArgument`. The `Clock` uses `clock_gettime`
 (`CLOCK_MONOTONIC`, `CLOCK_REALTIME`); `Process.env` searches the initial

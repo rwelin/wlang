@@ -245,23 +245,6 @@ err_of :: fn(l: *Lowerer, bits: u64) -> u64 {
     return cast(u64, l.err_id.items[cast(int, bits)])
 }
 
-// The error id of the error named `module.Name` (0 if none).
-pub error_named :: fn(l: *Lowerer, name: string) -> u32 {
-    for i in 1..l.m.err_name.n {
-        sp := l.m.err_name.items[i]
-        if same_str(ir.data_bytes(l.m, sp.off, sp.len), name) { return cast(u32, i) }
-    }
-    return 0
-}
-
-same_str :: fn(b: []u8, s: string) -> bool {
-    if len(b) != len(s) { return false }
-    for i in 0..len(b) {
-        if b[i] != s[i] { return false }
-    }
-    return true
-}
-
 // Type ids: the types reaching type_id, to_any, ..any arguments, type
 // switches, from_any and any_is (SPEC-GAPS G26), sorted by canonical name,
 // numbered from 1.
@@ -1223,17 +1206,6 @@ pub main_func :: fn(l: *Lowerer) -> u32 {
 pub lower_cb :: fn(ctx: any, f: u32) -> bool {
     l := from_any(Lowerer, ctx)
     return lower(l, f)
-}
-
-CORE_ERRORS :: [10]string.{
-    "std/core.OutOfMemory", "std/core.NotFound", "std/core.AlreadyExists", "std/core.PermissionDenied",
-    "std/core.IsDirectory", "std/core.NotDirectory", "std/core.InvalidArgument", "std/core.InvalidUtf8",
-    "std/core.IoFailure", "std/core.Unsupported",
-}
-
-// The error ids of the std/core errors in declaration order.
-pub core_errors :: fn(l: *Lowerer, out: *[10]u32) {
-    for i in 0..10 { out[i] = error_named(l, CORE_ERRORS[i]) }
 }
 
 clone_str :: fn(l: *Lowerer, s: string) -> string {

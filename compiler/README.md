@@ -366,18 +366,18 @@ text is `std/rt/report`);
 ### The C target
 
 `cgen` translates the IR module (every function reachable from `main`, the
-tests, or the `--lib` root module's functions, lowered on demand) into one
-C file: a header comment and configuration macros (`W_TEST`, `W_INSTR`,
-`W_LIB`, trace paths), the runtime's part 1 (`rt/head.h`), the types, the
+tests, or the `--lib` root module's functions, lowered on demand, and the
+runtime `std/rt`, as on the native target) into one C file: the
+configuration macro `W_LIB`, the prelude (`rt/head.h`), the types, the
 static data, the site table, prototypes, blobs and globals,
-`w_init_consts`, the functions, the glue tables (error names, type names,
-tests), and the runtime's part 2 (`rt/body.c`). The runtime is written in
-`rt/` as ordinary C and embedded as raw strings into `src/cgen/rt.w` by
-`rt/embed.sh` (a Makefile rule; both are committed, so a checkout builds
-without running the script). The generated C and the runtime compile
-warning-free under `gcc -std=c89 -pedantic-errors -Wall -Wextra -Werror` at
--O0…-O3, natively and with `-DW_EMULATE_I64`, and are clean under ASan +
-UBSan.
+`w_init_consts` (which also fills the program info table `w_info`, the
+`INFO_*` fields of `backend.w` that the runtime reads), the functions, the
+test dispatcher, and the platform shim (`rt/body.c`). `rt/` is ordinary C,
+embedded as raw strings into `src/cgen/rt.w` by `rt/embed.sh` (a Makefile
+rule; both are committed, so a checkout builds without running the
+script). The generated C compiles warning-free under `gcc -std=c89
+-pedantic-errors -Wall -Wextra -Werror` at -O0…-O3, natively and with
+`-DW_EMULATE_I64` and `-DW_NO_POSIX`, and is clean under ASan + UBSan.
 
 - **Files.** `cgen.w`: driver of the translation, names and mangling (`wf_`
   + display name sanitised and made unique), static data (the poison header
@@ -397,7 +397,8 @@ UBSan.
   `refoff`/`refidx`/`subslice`/`mov`) was checked earlier in the block with
   no call or raw store in between; labels only for jump targets that are
   not the next block; `switch` on ≤32-bit values is a C `switch`. Every
-  check is a compare and a cold `W_NORET` call (`w_trap*`) before the
+  check is a compare and a cold `W_NORET` call of a runtime trap (`wr_trap*`,
+  the `RT_NAMES` entry points of `std/rt`, named `wr_` + name) before the
   operation it guards; narrow wrapping arithmetic goes through `w_u32`, 64-bit
   through the `W_*` macros. The stack probe (`W_DEEP()`: one compare of
   `__builtin_frame_address(0)` with `w_stack_lim`) is emitted only before
@@ -406,15 +407,19 @@ UBSan.
   reports and frame-region exhaustion) is set only before calls to
   functions that need it and before indirect calls; `w_us` (leak sites)
   only in test builds, in non-std functions.
-- **Runtime** (`rt/`). Floats are formatted exactly (trap.format.float.exact: bignums in base 10⁴, no `printf`/`strtod`, so `f32` is not double-rounded and every host gives the same text); float `min`/`max` are `w_fmin`/`w_fmax` (builtin.minmax.float). Traps with the §17 report (sites and texts are
-  offsets into one static table), the heap (size classes on `malloc`,
-  in-line 16-byte headers, generations bumped on free, retired headers
-  never reused, double/foreign/static/frame free detection), the frame
-  region (64 MiB of boxes, 65536 headers), the `System` on stdio/POSIX
-  (`opendir` for `list_dir`, `getenv`, `clock_gettime`), the test runner
-  (captured output, leak report), instrumentation (§23: Chrome trace JSON,
-  profile summary). The stack budget is 64 MiB (the soft `RLIMIT_STACK` is
-  raised when allowed).
+- **Runtime.** The runtime is `std/rt`, the W code of the native target:
+  its platform layer `std/rt/os.w` selects, with `build_option("target")`,
+  `#foreign` calls of the shim's `w_os_*` functions instead of system
+  calls. The shim (`rt/body.c`, part 2) is what W cannot be: the 64-bit
+  emulation, float helpers of the generated code (`w_fmin`/`w_fmax`, f32
+  rounding), blob relocations, 16-aligned zeroed memory on `calloc`, the
+  standard streams and files on stdio (`fstat`, `fchmod`, `opendir`,
+  `clock_gettime` unless `W_NO_POSIX`), `getenv`, `exit`/`abort`, the
+  call-site globals (`w_cs`, `w_us`: no frame-pointer walk on this
+  target), the stack budget (64 MiB; the soft `RLIMIT_STACK` is raised
+  when allowed), `setjmp`/`longjmp` around each test, and `main`. The
+  intrinsics of `std/rt` are C: `tp` a global `w_tp`, `info` the address
+  of `w_info`, `fp` zero.
 - **#foreign** symbols (`"lib:sym"` → `sym`) are called directly with
   `extern` declarations unless a header the runtime includes declares them;
   then, unless the W type matches, through a `volatile` function pointer to
@@ -426,8 +431,9 @@ UBSan.
 `native` writes a static linux-aarch64 ELF executable: its own A64
 encoder, code generation per IR instruction with linear-scan register
 allocation, and an ELF writer. The runtime is W code, `std/rt`, compiled
-with every program; generated code calls the functions of `RT_NAMES`
-directly, and the `std/rt` functions of `INTR_NAMES` are compiled inline.
+with every program; generated code calls the functions of
+`backend.RT_NAMES` directly, and the platform intrinsics of `std/rt`
+(`ir.Intrin` `syscall` … `info`) are compiled inline.
 The executable layout, calling convention, frames, runtime and code
 generation are described in [docs/native-aarch64.md](../docs/native-aarch64.md).
 

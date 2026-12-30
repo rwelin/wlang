@@ -8,7 +8,7 @@
 //
 // Files are numbered as on Linux: 0, 1 and 2 are the standard streams.
 // Failures are negative Linux errno values on both targets (the shim maps
-// its host's errno; os.w errno_err maps them to errors).
+// its host's errno; sys.w errno_err maps them to errors).
 
 C :: build_option("target") == "c"
 
@@ -323,6 +323,7 @@ abort :: fn() {
     if C {
         unsafe { c_abort() }
         exit(134)
+        return
     }
     st := state()
     act := scratch(st)

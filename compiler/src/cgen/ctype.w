@@ -3,8 +3,7 @@
 // Integers, bool, rune, Error, type and enums are the w_ exact-width types,
 // floats float/double, rawptr w_rawptr, function values w_fnptr,
 // references w_ref, slices and strings w_slice, any w_any, niche optionals
-// the type of their payload, std/raw.Block and std/core.File the runtime's
-// w_Block and w_File.  Structs, arrays and flag optionals become C structs
+// the type of their payload.  Structs, arrays and flag optionals become C structs
 // when every member has an exact C layout of non-zero size; everything else
 // (unions, zero-size members) is a byte union with an alignment member,
 // accessed with memcpy, and zero-size types are w_zst (never copied: every
@@ -25,8 +24,6 @@ REP_ARRAY  : u8 : 10      // struct { E a[N]; }
 REP_FOPT   : u8 : 11      // struct { P v; w_bool s; }
 REP_BYTES  : u8 : 12      // union { unsigned char b[S]; A w_a; }
 REP_ZST    : u8 : 13      // size 0
-REP_BLOCK  : u8 : 14      // w_Block
-REP_FILE   : u8 : 15      // w_File
 
 grow_types :: fn(g: *Gen) {
     while g.ctn.n < g.tt.types.n {
@@ -127,14 +124,6 @@ compound :: fn(g: *Gen, t: u32, bt: u32) -> string {
         return g.ctn.items[cast(int, t)]
     }
     ty := types.get(tt, t).*
-    if ty.kind == .struct_t && ty.name == "std/raw.Block" {
-        set_ctype(g, t, "w_Block", REP_BLOCK)
-        return g.ctn.items[cast(int, t)]
-    }
-    if ty.kind == .struct_t && ty.name == "std/core.File" {
-        set_ctype(g, t, "w_File", REP_FILE)
-        return g.ctn.items[cast(int, t)]
-    }
     // can it be a C struct?
     r := REP_BYTES
     switch ty.kind {
@@ -376,22 +365,12 @@ resolve :: fn(g: *Gen, t: u32, off: i64, want: u32) -> int {
             return PATH_SAME
         }
         return PATH_FAIL
-    case REP_REF, REP_SLICE, REP_ANY, REP_BLOCK, REP_FILE:
+    case REP_REF, REP_SLICE, REP_ANY:
         r := rep(g, t)
         mt := ""
-        if r == REP_FILE {
-            if off != 0 { return PATH_FAIL }
-            bs(&g.path, g.a, ".handle")
-            mt = "w_u64"
-        } else if off == 0 {
+        if off == 0 {
             bs(&g.path, g.a, ".addr")
             mt = "w_rawptr"
-        } else if off == 8 && r == REP_BLOCK {
-            bs(&g.path, g.a, ".header")
-            mt = "w_rawptr"
-        } else if off == 16 && r == REP_BLOCK {
-            bs(&g.path, g.a, ".size")
-            mt = "w_i64"
         } else if off == 8 {
             bs(&g.path, g.a, ".gen")
             mt = "w_u32"

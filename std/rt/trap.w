@@ -114,7 +114,7 @@ trap_requires :: fn(k: u32) {
     rep_end(st, k, cs)
 }
 
-trap_bounds :: fn(k: u32, i: u64, sgn: u64, n: u64) {
+trap_bounds :: fn(k: u32, i: u64, sgn: u32, n: u64) {
     st := state()
     report.bounds(rep(st), i, sgn != 0, n)
     rep_end(st, k, 0)
@@ -138,21 +138,24 @@ trap_stale :: fn(k: u32, h: uint, gen: u32) {
     rep_end(st, k, 0)
 }
 
-trap_shift :: fn(k: u32, n: u64, sgn: u64, toff: u32, tlen: u32) {
+trap_shift :: fn(k: u32, n: u64, sgn: u32, toff: u32, tlen: u32) {
     st := state()
     report.shift(rep(st), n, sgn != 0, text(st, cast(u64, toff), cast(u64, tlen)))
     rep_end(st, k, 0)
 }
 
-trap_cast :: fn(k: u32, v: u64, sgn: u64, why: u64, toff: u32, tlen: u32) {
+trap_cast :: fn(k: u32, v: u64, sgn: u32, why: u32, toff: u32, tlen: u32) {
     st := state()
-    report.cast_int(rep(st), v, sgn != 0, cast(report.CastFail, why), text(st, cast(u64, toff), cast(u64, tlen)))
+    // (no checked enum conversion: its failure would trap here again)
+    f := report.CastFail.range
+    if why == 1 { f = .enum_value } else if why == 2 { f = .scalar }
+    report.cast_int(rep(st), v, sgn != 0, f, text(st, cast(u64, toff), cast(u64, tlen)))
     rep_end(st, k, 0)
 }
 
-trap_fcast :: fn(k: u32, v: f64, bits: int, nan: int, toff: u32, tlen: u32) {
+trap_fcast :: fn(k: u32, v: f64, bits: u32, nan: u32, toff: u32, tlen: u32) {
     st := state()
-    report.cast_float(rep(st), v, bits, nan != 0, text(st, cast(u64, toff), cast(u64, tlen)))
+    report.cast_float(rep(st), v, cast(int, bits), nan != 0, text(st, cast(u64, toff), cast(u64, tlen)))
     rep_end(st, k, 0)
 }
 
@@ -230,7 +233,7 @@ mb_int :: fn(x: i64) { report.put_int(&state().msgw, x) }
 
 mb_uint :: fn(x: u64) { report.put_uint(&state().msgw, x) }
 
-mb_float :: fn(bits: int, x: f64) { report.put_float(&state().msgw, x, bits) }
+mb_float :: fn(bits: u32, x: f64) { report.put_float(&state().msgw, x, cast(int, bits)) }
 
 mb_bool :: fn(b: bool) { report.put_bool(&state().msgw, b) }
 

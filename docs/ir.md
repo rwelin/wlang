@@ -223,7 +223,12 @@ s`), and, in the compile-time module only, the type queries `type_size`,
 `type_align`, `type_zeroable`, `type_info`, `field_info`, `member_info`,
 `variant_info`, `param_info` and `result_info` of a `type` value that is
 not comptime-known (spec `ct.typeinfo.known`; the result type is the
-destination's; `interp/ctinfo.w`). Arguments are evaluated left to right
+destination's; `interp/ctinfo.w`), and, for a code generator only
+(`Lowerer.platform`), the **platform intrinsics** of the runtime: calls of
+the placeholder functions `tp`, `set_tp`, `fp`, `info`, `ctx_save`,
+`ctx_restore` of `std/rt` and, on linux-aarch64, of `std/raw.syscall`
+(`docs/native-aarch64.md` §5; the C target compiles `tp`, `set_tp`, `fp`
+and `info` as C and has no use for the others). Arguments are evaluated left to right
 before the call. The flag `checked` (`IRI_CHECKED`, set only by the
 cleanup of §9.1) on `block_of` and `utf8_decode` says that their
 generation check is dominated by an earlier one and is omitted.
@@ -546,9 +551,9 @@ differ in the details below as `compiler/README.md` describes).
 - **The C backends** (stage0 `src/cgen.c`, w1 `cgen`; design.md §13.1,
   `compiler/README.md`). One C local per register; `extract`/`insert`
   become member accesses (the layouts are the C layouts) or `memcpy`;
-  each trapping instruction becomes a pre-check calling a cold `w_trap*`
-  function with its site; `frame_enter`/`frame_exit` call the runtime's
-  frame region. Static data becomes one C array behind the static and
+  each trapping instruction becomes a pre-check calling a cold trap of the
+  runtime (`std/rt`, compiled with the program as on native) with its site;
+  `frame_enter`/`frame_exit` call the runtime's frame region. Static data becomes one C array behind the static and
   poison headers; blob relocations become initialisers.
 - **The native backend** (w1 `native`, `docs/native-aarch64.md`). Each
   instruction becomes a short fixed sequence over registers given by a

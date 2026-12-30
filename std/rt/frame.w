@@ -29,7 +29,7 @@ frame_init :: fn(st: *State) {
 
 // Enters a frame with n bytes of boxes: their base, and the generation and
 // header offset of references to them.
-frame_enter :: fn(n: uint) -> (uint, u32, u32) {
+frame_enter :: fn(n: uint) -> (rawptr, u32, u32) {
     st := state()
     base := (st.fr_bsp + 15) / 16 * 16
     if n > st.fr_end - base || st.fr_d >= FR_DEPTH {
@@ -41,7 +41,7 @@ frame_enter :: fn(n: uint) -> (uint, u32, u32) {
     if ld32(h + 4) == 0 { hset(h, 1, raw.FLAG_FRAME, cast(u64, st.fr_end - h - 16)) }
     st64(st.fr_saved + 8 * d, cast(u64, st.fr_bsp))
     st.fr_bsp = base + n
-    return base, ld32(h), cast(u32, base - h)
+    unsafe { return cast(rawptr, base), ld32(h), cast(u32, base - h) }
 }
 
 frame_exit :: fn() {

@@ -36,7 +36,6 @@ pub Prog :: struct {
     pub funcs:  vec.Vec(u32)    // IR functions to emit, in discovery order
     pub main_f: u32             // the main function (0: tests or library)
     pub tests:  vec.Vec(u32)    // the test functions (tests)
-    pub errs:   [10]u32         // the core error ids (lower.core_errors)
     pub rt:     [36]u32         // the IR functions of the runtime's entry points (RT_*)
     rtm:    int                 // the module std/rt (-1: not loaded)
     fl:     vec.Vec(u8)         // per IR function: PF_*
@@ -60,7 +59,6 @@ pub init :: fn(prog: *load.Program, c: *check.Checker, audits: bool, instrument:
     }
     vec.push(&p.smap, a, 0)
     vec.push(&p.slist, a, 0)
-    lower.core_errors(lw, &p.errs)
     return p
 }
 

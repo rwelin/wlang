@@ -1,13 +1,15 @@
-/* ---- W C target runtime, part 1: prelude (compiler/rt/head.h) ----------
+/* ---- W C target, part 1: prelude (compiler/rt/head.h) ------------------
  *
- * Strict C89.  Configuration macros (defined by the generated file before
- * this part): W_TEST (test runner instead of main), W_INSTR
- * (instrumentation), W_LIB (no entry point).  User options: W_EMULATE_I64
+ * Strict C89.  The runtime is W code (std/rt), compiled with the program;
+ * this prelude and the platform shim (part 2, compiler/rt/body.c) are the
+ * C around it.  Configuration macro (defined by the generated file before
+ * this part): W_LIB (no entry point).  User options: W_EMULATE_I64
  * (64-bit integers as two 32-bit halves), W_NATIVE_I64 (force a native
- * 64-bit type), W_NO_POSIX (C89 fallbacks instead of the POSIX hook).
+ * 64-bit type), W_NO_POSIX (C89 fallbacks instead of the POSIX hooks).
  *
  * Every identifier defined here and in part 2 begins with w_ or W_ (the
- * generated program's functions begin with "wf" and an underscore, its types with t).
+ * generated program's functions begin with "wf" and an underscore, the
+ * runtime's entry points with "wr" and an underscore, its types with t).
  */
 #ifndef W_NO_POSIX
 #define _POSIX_C_SOURCE 200112L
@@ -32,6 +34,7 @@
 #if defined(__GNUC__) || defined(__clang__)
 #define W_NORET __attribute__((noreturn))
 #define W_COLD __attribute__((cold, noinline))
+#define W_RT __attribute__((unused))
 #define W_LIKELY(x) __builtin_expect(!!(x), 1)
 #define W_UNLIKELY(x) __builtin_expect(!!(x), 0)
 #if !defined(__clang__)
@@ -43,6 +46,7 @@
 #else
 #define W_NORET
 #define W_COLD
+#define W_RT
 #define W_LIKELY(x) (x)
 #define W_UNLIKELY(x) (x)
 #endif
@@ -290,54 +294,20 @@ int w_ck_n(void *d, int t, int op, long a, long b);
 typedef struct { w_rawptr addr; w_u32 gen; w_u32 hoff; } w_ref;
 typedef struct { w_rawptr addr; w_u32 gen; w_u32 hoff; w_u64 len; } w_slice;
 typedef struct { w_rawptr addr; w_u32 gen; w_u32 hoff; w_u32 tid; w_u32 pad; } w_any;
-typedef struct { w_rawptr addr; w_rawptr header; w_i64 size; } w_Block;     /* std/raw.Block */
-typedef struct { w_u64 handle; } w_File;                                    /* std/core.File */
 typedef struct { unsigned char w_z; } w_zst;                                /* zero-size types */
 typedef char w_check_ptr[sizeof(void *) == 8 && sizeof(w_ref) == 16 && sizeof(w_slice) == 24 &&
     sizeof(w_any) == 24 && sizeof(w_i64) == 8 && sizeof(w_fnptr) == 8 ? 1 : -1];
 
-/* the generation in the header at h */
+/* the generation check of reference r at site k (the runtime's trap_stale) */
 #define W_CHKGEN(k, r) do { w_u32 w_g_; memcpy(&w_g_, (r).addr - (r).hoff, 4); \
-    if (W_UNLIKELY(w_g_ != (r).gen)) w_trap_stale((k), (r).addr - (r).hoff, (r).gen); } while (0)
+    if (W_UNLIKELY(w_g_ != (r).gen)) wr_trap_stale((k), W_P2U((r).addr - (r).hoff), (r).gen); } while (0)
 #define W_RETIRED 0xFFFFFFFFU
-#define W_HOST_TID 0xFFFFFFF0U
 
-typedef struct { w_u32 kind, kindn, loc, locn, fn, fnn, cond, condn; } w_site_t;   /* texts in w_tx */
-
-/* runtime entry points used by the generated code (part 2) */
+/* the shim's globals the generated code uses (part 2) */
+extern w_rawptr w_tp;           /* the thread pointer: the runtime's state (std/rt tp) */
 extern w_u32 w_cs;              /* call site of the current call (requires, frame region, runtime capabilities) */
 extern w_u32 w_us;              /* innermost user call site (test builds: leak reports) */
 extern size_t w_stack_lim;      /* stack budget (address below which calls trap) */
-extern w_u32 w_fr_g, w_fr_h;    /* frame_enter results: generation, hoff of the boxes */
-w_u32 w_hgen(const unsigned char *h);
-W_NORET void w_trap(w_u32 k, w_u32 moff, w_u32 mlen) W_COLD;
-W_NORET void w_trap_cs(w_u32 k, w_u32 moff, w_u32 mlen, w_u32 cs) W_COLD;
-W_NORET void w_trap_bounds(w_u32 k, w_u64 i, int sgn, w_u64 n) W_COLD;
-W_NORET void w_trap_slice(w_u32 k, w_u64 lo, w_u64 hi, w_u64 n) W_COLD;
-W_NORET void w_trap_strb(w_u32 k, w_u64 i) W_COLD;
-W_NORET void w_trap_stale(w_u32 k, const unsigned char *h, w_u32 gen) W_COLD;
-W_NORET void w_trap_shift(w_u32 k, w_u64 n, int sgn, w_u32 toff, w_u32 tlen) W_COLD;
-W_NORET void w_trap_cast(w_u32 k, w_u64 v, int sgn, int why, w_u32 toff, w_u32 tlen) W_COLD;
-W_NORET void w_trap_fcast(w_u32 k, double v, int bits, int nan, w_u32 toff, w_u32 tlen) W_COLD;
-W_NORET void w_trap_any(w_u32 k, w_u32 have, w_u32 want) W_COLD;
-W_NORET void w_trap_msg(w_u32 k) W_COLD;
-W_NORET void w_trap_res(w_u32 k, int frame) W_COLD;
-W_NORET void w_unreachable(w_u32 k) W_COLD;
-W_NORET void w_poison_fn(void) W_COLD;
-void w_mb_t(w_u32 off, w_u32 len);
-void w_mb_s(w_slice s);
-void w_mb_i(w_i64 x);
-void w_mb_u(w_u64 x);
-void w_mb_f(double x, int bits);
-void w_mb_b(int b);
-void w_mb_r(w_u32 r);
-void w_mb_e(w_u32 e);
-int w_streq(w_slice a, w_slice b, w_u32 k);
-w_rawptr w_frame_enter(size_t n, w_u32 cs);
-void w_frame_exit(void);
-w_u32 w_utf8_dec(w_slice s, w_u64 i, w_i64 *size);
-w_slice w_type_name(w_u32 tid);
-w_slice w_error_name(w_u32 e, int message);
 float w_f64_to_f32(double d);
 double w_fmin(double a, double b);
 double w_fmax(double a, double b);
@@ -346,9 +316,6 @@ float w_f32_of(w_u32 bits);
 void w_rel_str(void *p, w_u32 at, w_u32 off, w_u32 len);
 void w_rel_fn(void *p, w_u32 at, w_fnptr f);
 void w_rel_poison(void *p, w_u32 at);
-void w_zb(w_u32 off, w_u32 len);
-void w_ze(void);
-void w_count(w_u32 off, w_u32 len, w_i64 v);
 /* stack budget probe at calls that may recurse (W_SPDECL at the start of the function) */
 #if defined(__GNUC__) || defined(__clang__)
 #define W_SPDECL
