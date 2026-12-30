@@ -350,38 +350,24 @@ translate :: fn(g: *Gen, f: u32) {
     vec.clear(&g.pend)
     vec.clear(&g.cst)
     vec.clear(&g.cbits)
-    vec.clear(&g.ndef)
-    vec.clear(&g.need)
     for i in 0..nr {
         vec.push(&g.sub, a, "")
         vec.push(&g.issub, a, 0)
         vec.push(&g.pend, a, 0)
         vec.push(&g.cst, a, 0)
         vec.push(&g.cbits, a, 0)
-        vec.push(&g.ndef, a, 0)
-        vec.push(&g.need, a, 0)
     }
     vec.clear(&g.lbl)
     for k in 0..fu.nblocks + 1 { vec.push(&g.lbl, a, 0) }
     // definitions and reads
-    calls := false
-    for k in 0..fu.nblocks {
-        bl := m.blocks.items[fu.block0 + k]
-        for j in bl.first..bl.first + bl.n {
-            x := m.ins.items[j]
-            ir.defs(m, x, &g.ops)
-            for r in vec.view(&g.ops) { g.ndef.items[cast(int, r)] += 1 }
-            ir.uses(m, x, &g.ops)
-            for r in vec.view(&g.ops) { g.need.items[cast(int, r)] = 1 }
-            if x.op == .call || x.op == .calli || x.op == .callf { calls = true }
-        }
-    }
+    g.ndef = g.p.cl.ndef.items[fu.reg0..fu.reg0 + nr]
+    g.nuse = g.p.cl.nuse.items[fu.reg0..fu.reg0 + nr]
     // block-0 constants defined once
     b0 := m.blocks.items[fu.block0]
     for j in b0.first..b0.first + b0.n {
         x := m.ins.items[j]
         if x.op != .const_ && x.op != .str_ && x.op != .blob && x.op != .func && x.op != .zero { continue }
-        if x.dst == 0 || cast(int, x.dst) <= fu.nparams || g.ndef.items[cast(int, x.dst)] != 1 { continue }
+        if x.dst == 0 || cast(int, x.dst) <= fu.nparams || g.ndef[cast(int, x.dst)] != 1 { continue }
         e := ""
         t := rt(g, x.dst)
         switch x.op {
@@ -420,7 +406,7 @@ translate :: fn(g: *Gen, f: u32) {
             g.issub.items[cast(int, x.dst)] = 1
         }
     }
-    g.usesw = g.o.tests && fu.flags & ir.IRF_STD == 0 && calls
+    g.usesw = g.o.tests && fu.flags & ir.IRF_STD == 0 && backend.calls(g.p, f)
     g.in_rt = backend.in_runtime(g.p, f)
     g.in_trap = rt_trap(g, f)
     // labels: every jump target that is not the next block
@@ -464,7 +450,7 @@ translate :: fn(g: *Gen, f: u32) {
     s(g, " {\n")
     for r in fu.nparams + 1..nr {
         if g.issub.items[r] != 0 { continue }
-        if g.ndef.items[r] == 0 && g.need.items[r] == 0 { continue }
+        if g.ndef[r] == 0 && g.nuse[r] == 0 { continue }
         ind(g)
         s(g, ctype(g, rt(g, cast(u32, r))))
         s(g, " r")
@@ -495,7 +481,7 @@ global_name :: fn(g: *Gen, prefix: string, k: int) -> string {
 }
 
 needed :: fn(g: *Gen, r: u32) -> bool {
-    return r != 0 && g.need.items[cast(int, r)] != 0
+    return r != 0 && g.nuse[cast(int, r)] != 0
 }
 
 // ---- instructions ----------------------------------------------------------------------------

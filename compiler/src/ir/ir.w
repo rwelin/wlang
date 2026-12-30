@@ -5,7 +5,8 @@
 // types, operand lists, scalar constants, trap sites, static data, blobs
 // (aggregate constants) and their relocations.  The blocks of a function
 // are contiguous in `blocks`, their instructions contiguous in `ins` in
-// block order; a function is appended once it has been lowered as a whole
+// block order (after `clean`, a block may be followed by unused
+// instructions); a function is appended once it has been lowered as a whole
 // (`lower` builds it in scratch storage first), so functions can be
 // lowered on demand in any order.
 //

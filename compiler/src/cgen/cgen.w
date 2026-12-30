@@ -81,10 +81,9 @@ Gen :: struct {
     pend:   vec.Vec(u32)        // per register: 1 + the block-0 instruction of a global made on first use
     cst:    vec.Vec(u8)         // per register: 1 if a substituted integer constant
     cbits:  vec.Vec(u64)        // its value (zero- or sign-extended to 64 bits)
-    ndef:   vec.Vec(u32)        // per register: definitions
-    need:   vec.Vec(u8)         // per register: read by emitted code
+    ndef:   []u32               // per register: definitions (ir.clean)
+    nuse:   []u32               // per register: reads (ir.clean)
     lbl:    vec.Vec(u8)         // per block: label needed
-    ops:    vec.Vec(u32)        // operand scratch
     usesw:  bool                // test build: maintains w_us
     in_rt:  bool                // it belongs to the runtime (std/rt)
     in_trap: bool               // it is one of the runtime's traps (rt_trap)
@@ -102,26 +101,16 @@ sbytes :: fn(s: string) -> []u8 {
 }
 
 bput :: fn(o: *Buf, a: *Allocator, b: []u8) {
+    if len(b) == 0 { return }
     if o.n + len(b) > len(o.items) { vec.reserve(o, a, o.n + len(b)) }
-    n := o.n
-    for i in 0..len(b) { o.items[n + i] = b[i] }
-    o.n = n + len(b)
+    d := o.items[o.n..o.n + len(b)]
+    unsafe { raw.copy(raw.slice_block(d).addr, raw.slice_block(b).addr, len(b)) }
+    o.n += len(b)
 }
 
 bs :: fn(o: *Buf, a: *Allocator, s: string) { bput(o, a, sbytes(s)) }
 
-bu :: fn(o: *Buf, a: *Allocator, x: u64) {
-    tmp: [20]u8
-    i := 20
-    y := x
-    while true {
-        i -= 1
-        tmp[i] = truncate(u8, y % 10) + '0'
-        y /= 10
-        if y == 0 { break }
-    }
-    bput(o, a, tmp[i..])
-}
+bu :: fn(o: *Buf, a: *Allocator, x: u64) { backend.put_dec(o, a, x) }
 
 bi :: fn(o: *Buf, a: *Allocator, x: i64) {
     if x < 0 {
@@ -397,10 +386,7 @@ release :: fn(g: *Gen) {
     vec.free(&g.issub, a)
     vec.free(&g.pend, a)
     vec.free(&g.cbits, a)
-    vec.free(&g.ndef, a)
-    vec.free(&g.need, a)
     vec.free(&g.lbl, a)
-    vec.free(&g.ops, a)
     vec.free(&g.path, a)
 }
 

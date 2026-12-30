@@ -115,7 +115,8 @@ Gen :: struct {
     rreg:   vec.Vec(u32)        // per register: physical register + 1 (0: in its slot)
     rcon:   vec.Vec(u8)         // per register: 1 a constant (block 0, defined once)
     rbits:  vec.Vec(u64)        // its value (normalised)
-    ndef:   vec.Vec(u32)        // per register: number of definitions
+    ndef:   []u32               // per register: definitions (ir.clean)
+    nuse:   []u32               // per register: reads (ir.clean)
     bpos:   vec.Vec(i64)        // per block: word index of its first instruction
     fix:    vec.Vec(i64)        // branch fixups: (word << 24) | block
     stubs:  vec.Vec(Stub)
@@ -266,7 +267,6 @@ release :: fn(g: *Gen) {
     vec.free(&g.rreg, a)
     vec.free(&g.rcon, a)
     vec.free(&g.rbits, a)
-    vec.free(&g.ndef, a)
     vec.free(&g.bpos, a)
     vec.free(&g.fix, a)
     vec.free(&g.stubs, a)

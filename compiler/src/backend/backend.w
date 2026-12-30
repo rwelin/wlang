@@ -25,6 +25,7 @@ Buf :: vec.Vec(u8)
 PF_QUEUED : u8 : 1      // in funcs
 PF_TAKEN  : u8 : 2      // its address is taken (func, blob relocation)
 PF_REC    : u8 : 4      // in a recursive component of the call graph
+PF_CALLS  : u8 : 8      // it calls (call, calli, callf)
 
 pub Prog :: struct {
     pub a:      *Allocator
@@ -42,7 +43,7 @@ pub Prog :: struct {
     scc:    vec.Vec(u32)        // per IR function: its strongly connected component (1..)
     smap:   vec.Vec(u32)        // IR site -> table index (0: not yet)
     pub slist: vec.Vec(u32)     // table index -> IR site (0 unused)
-    cl:     ir.Cleaner
+    pub cl: ir.Cleaner          // ir.clean's scratch, and the definitions and reads of the registers
 }
 
 // The program part of a target for the checked program: an IR module and
@@ -281,8 +282,12 @@ scan :: fn(p: *Prog, f: u32) -> bool {
             switch x.op {
             case .call:
                 root(p, x.a)
+                set(p, f, PF_CALLS)
+            case .calli:
+                set(p, f, PF_CALLS)
             case .callf:
                 ok = false
+                set(p, f, PF_CALLS)
             case .func:
                 if is_foreign(p, x.a) { ok = false }
                 taken(p, x.a)
@@ -301,6 +306,9 @@ scan :: fn(p: *Prog, f: u32) -> bool {
     }
     return ok
 }
+
+// Does IR function f call (call, calli, callf)?
+pub calls :: fn(p: *Prog, f: u32) -> bool { return flag(p, f, PF_CALLS) }
 
 // Is IR function f's address taken?
 pub is_taken :: fn(p: *Prog, f: u32) -> bool { return flag(p, f, PF_TAKEN) }
@@ -489,14 +497,20 @@ pub text :: fn(p: *Prog, t: string) -> ir.Span {
 
 // Appends the decimal digits of x.
 pub put_dec :: fn(b: *Buf, a: *Allocator, x: u64) {
-    tmp: [20]u8
-    i := 20
-    y := x
-    while true {
-        i -= 1
-        tmp[i] = truncate(u8, y % 10) + '0'
+    n := 1
+    y := x / 10
+    while y != 0 {
+        n += 1
         y /= 10
-        if y == 0 { break }
     }
-    for k in i..20 { vec.push(b, a, tmp[k]) }
+    if b.n + n > len(b.items) { vec.reserve(b, a, b.n + n) }
+    d := b.items[b.n..b.n + n]
+    y = x
+    i := n
+    while i > 0 {
+        i -= 1
+        d[i] = truncate(u8, y % 10) + '0'
+        y /= 10
+    }
+    b.n += n
 }

@@ -21,8 +21,7 @@
 // Allocatable registers: x19-x28 and d8-d15 callee-saved; x13-x15 and
 // d20-d31 caller-saved.  Floats are numbered 64 + n in the save list.
 RA :: struct {
-    used:   vec.Vec(bool)     // per IR register: read or written somewhere
-    nuse:   vec.Vec(u32)      // per IR register: number of reads
+    used:   vec.Vec(bool)     // per IR register: a parameter, read or written
     start:  vec.Vec(i64)      // per IR register: interval (-1: none)
     end:    vec.Vec(i64)
     cross:  vec.Vec(bool)     // the interval contains a call
@@ -44,7 +43,6 @@ ra_release :: fn(g: *Gen) {
     a := g.a
     r := &g.ra
     vec.free(&r.used, a)
-    vec.free(&r.nuse, a)
     vec.free(&r.start, a)
     vec.free(&r.end, a)
     vec.free(&r.cross, a)
@@ -112,21 +110,18 @@ ra_allocate :: fn(g: *Gen) {
     nr := g.nr
     nb := fu.nblocks
     vec.clear(&r.used)
-    vec.clear(&r.nuse)
     vec.clear(&r.start)
     vec.clear(&r.end)
     vec.clear(&r.cross)
     vec.clear(&r.cand)
     vec.clear(&r.calls)
     for i in 0..nr {
-        vec.push(&r.used, a, false)
-        vec.push(&r.nuse, a, 0)
+        vec.push(&r.used, a, i > 0 && (i <= fu.nparams || g.ndef[i] > 0 || g.nuse[i] > 0))
         vec.push(&r.start, a, 0x7FFF_FFFF_FFFF_FFFF)
         vec.push(&r.end, a, -2)
         vec.push(&r.cross, a, false)
         vec.push(&r.cand, a, i > 0 && g.rcls.items[i] != CL_AGG && g.rcon.items[i] == 0 && g.rsz.items[i] > 0)
     }
-    for p in 1..fu.nparams + 1 { r.used.items[p] = true }
     nw := (nr + 63) / 64
     r.nw = nw
     vec.clear(&r.live)
@@ -139,7 +134,7 @@ ra_allocate :: fn(g: *Gen) {
         vec.push(&r.gen, a, 0)
         vec.push(&r.kill, a, 0)
     }
-    // local sets, positions, used flags, call positions
+    // local sets, positions, call positions
     pos: i64 = 0
     setjmp := false
     for k in 0..nb {
@@ -150,14 +145,11 @@ ra_allocate :: fn(g: *Gen) {
             ir.uses(m, x, &r.ops)
             for u in vec.view(&r.ops) {
                 if u == 0 { continue }
-                r.used.items[cast(int, u)] = true
-                r.nuse.items[cast(int, u)] += 1
                 if r.cand.items[cast(int, u)] && !bit_has(&r.kill, k * nw, u) { bit_set(&r.gen, k * nw, u) }
             }
             ir.defs(m, x, &r.ops)
             for d in vec.view(&r.ops) {
                 if d == 0 { continue }
-                r.used.items[cast(int, d)] = true
                 if r.cand.items[cast(int, d)] { bit_set(&r.kill, k * nw, d) }
             }
             if is_call(g, x) { vec.push(&r.calls, a, pos + 1) }

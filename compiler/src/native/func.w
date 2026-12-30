@@ -549,7 +549,6 @@ translate :: fn(g: *Gen, f: u32) {
     vec.clear(&g.rreg)
     vec.clear(&g.rcon)
     vec.clear(&g.rbits)
-    vec.clear(&g.ndef)
     vec.reserve(&g.rty, a, nr)
     for r in 0..nr {
         t: u32 = 0
@@ -568,7 +567,6 @@ translate :: fn(g: *Gen, f: u32) {
         vec.push(&g.rreg, a, 0)
         vec.push(&g.rcon, a, 0)
         vec.push(&g.rbits, a, 0)
-        vec.push(&g.ndef, a, 0)
     }
     vec.clear(&g.bpos)
     for k in 0..fu.nblocks + 1 { vec.push(&g.bpos, a, -1) }
@@ -576,6 +574,8 @@ translate :: fn(g: *Gen, f: u32) {
     vec.clear(&g.stubs)
     vec.clear(&g.saves)
     g.in_rt = backend.in_runtime(g.p, f)
+    g.ndef = g.p.cl.ndef.items[fu.reg0..fu.reg0 + nr]
+    g.nuse = g.p.cl.nuse.items[fu.reg0..fu.reg0 + nr]
     // calls: outgoing argument area and memory results
     g.out_sz = 0
     res_sz: i64 = 0
@@ -584,8 +584,6 @@ translate :: fn(g: *Gen, f: u32) {
         bl_ := m.blocks.items[fu.block0 + k]
         for j in bl_.first..bl_.first + bl_.n {
             x := m.ins.items[j]
-            ir.defs(m, x, &g.ra.ops)
-            for r in vec.view(&g.ra.ops) { g.ndef.items[cast(int, r)] += 1 }
             if x.op == .call || x.op == .calli {
                 st := Abi.{}
                 for i in 0..ir.list_len(m, x.b) { _ = classify(g, rtype(g, ir.list_at(m, x.b, i)), &st, false) }
@@ -819,7 +817,7 @@ find_consts :: fn(g: *Gen) {
         x := m.ins.items[j]
         if x.op != .const_ && x.op != .zero { continue }
         r := cast(int, x.dst)
-        if r == 0 || r <= fu.nparams || g.ndef.items[r] != 1 || g.rcls.items[r] != CL_INT { continue }
+        if r == 0 || r <= fu.nparams || g.ndef[r] != 1 || g.rcls.items[r] != CL_INT { continue }
         g.rcon.items[r] = 1
         if x.op == .const_ { g.rbits.items[r] = ir.norm_bits(g.tt, g.rty.items[r], m.consts.items[cast(int, x.a)]) }
     }
@@ -1435,7 +1433,7 @@ compare :: fn(g: *Gen, x: ir.Ins) {
 
 // Can compare x be fused with the branch that follows it?
 fusable :: fn(g: *Gen, x: ir.Ins, nx: ir.Ins) -> bool {
-    if nx.op != .br || nx.a != x.dst || g.ra.nuse.items[cast(int, x.dst)] != 1 { return false }
+    if nx.op != .br || nx.a != x.dst || g.nuse[cast(int, x.dst)] != 1 { return false }
     if x.op != .eq && x.op != .ne && x.op != .lt && x.op != .le && x.op != .gt && x.op != .ge { return false }
     return tkind(g, x.ty) != .string
 }
@@ -1846,7 +1844,7 @@ fold_ref :: fn(g: *Gen, x: ir.Ins, j0: int, jend: int) -> int {
         n += 1
         j += 1
     }
-    if acc < 0 || seen != g.ra.nuse.items[cast(int, r)] { return 0 }
+    if acc < 0 || seen != g.nuse[cast(int, r)] { return 0 }
     for k in j0..acc { chkgen(g, x.a, m.ins.items[k].site) }
     // x16 = the address
     ls(g, LDRX, IP0, SP, slot(g, x.a))
