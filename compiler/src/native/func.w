@@ -1929,16 +1929,7 @@ check_op :: fn(g: *Gen, x: ir.Ins) {
         stub(g, cbz(1, p, 0), Stub.{ kind = ST_REQ, site = k })
         return
     }
-    msg := "check failed"
-    switch st.kind {
-    case .assert_: msg = "assertion failed"
-    case .audit_: msg = "audit failed"
-    case .ensures_: msg = "postcondition failed"
-    case .unwrap: msg = "unwrap of none"
-    case .placeholder: msg = "return with _ and an ok error"
-    else:
-    }
-    stub(g, cbz(1, p, 0), text_stub(g, x.site, msg))
+    stub(g, cbz(1, p, 0), text_stub(g, x.site, ir.check_message(st.kind)))
 }
 
 trap_op :: fn(g: *Gen, x: ir.Ins) {

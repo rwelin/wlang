@@ -149,21 +149,20 @@ INFO_NTNAMES   : int : 9
 INFO_ERRN      : int : 10
 INFO_ERRM      : int : 11
 INFO_NERRS     : int : 12
-INFO_CORE_ERRS : int : 13
-INFO_MAIN      : int : 14
-INFO_MAIN_SITE : int : 15
-INFO_TESTS     : int : 16
-INFO_NTESTS    : int : 17
-INFO_FLAGS     : int : 18
-INFO_TRACE     : int : 19
-INFO_TRACE_N   : int : 20
-INFO_SUMMARY   : int : 21
-INFO_SUMMARY_N : int : 22
-INFO_OK        : int : 23
-INFO_NOERR     : int : 24
-INFO_STATIC    : int : 25
-INFO_CODE_END  : int : 26
-N_INFO         : int : 27
+INFO_MAIN      : int : 13
+INFO_MAIN_SITE : int : 14
+INFO_TESTS     : int : 15
+INFO_NTESTS    : int : 16
+INFO_FLAGS     : int : 17
+INFO_TRACE     : int : 18
+INFO_TRACE_N   : int : 19
+INFO_SUMMARY   : int : 20
+INFO_SUMMARY_N : int : 21
+INFO_OK        : int : 22
+INFO_NOERR     : int : 23
+INFO_STATIC    : int : 24
+INFO_CODE_END  : int : 25
+N_INFO         : int : 26
 
 Buf :: vec.Vec(u8)
 
@@ -366,7 +365,7 @@ pub generate :: fn(prog: *load.Program, c: *check.Checker, o: *Options, a: *Allo
         translate(&g, f)
     }
     // the tables (they add texts, so before the static data is final)
-    tables := build_tables(&g, p.main_f, vec.view(&p.tests), &p.errs)
+    tables := build_tables(&g, p.main_f, vec.view(&p.tests))
     return link(&g, tables)
 }
 
@@ -576,7 +575,7 @@ info_addr :: fn(g: *Gen, info: int, k: int, tk: u8, target: u32, add: i64) {
     vec.push(&g.drels, g.a, DRel.{ at = info + 8 * k, tk = tk, target = target, add = add })
 }
 
-build_tables :: fn(g: *Gen, main_f: u32, tests: []u32, errs: *[10]u32) -> Tables {
+build_tables :: fn(g: *Gen, main_f: u32, tests: []u32) -> Tables {
     m := g.m
     a := g.a
     // texts the runtime needs
@@ -625,8 +624,6 @@ build_tables :: fn(g: *Gen, main_f: u32, tests: []u32, errs: *[10]u32) -> Tables
         ro_u32(g, m.err_msg.items[i].off)
         ro_u32(g, m.err_msg.items[i].len)
     }
-    ce_at := g.ro.n
-    for i in 0..10 { ro_u32(g, errs[i]) }
     // the site table: 8 u32 per site (kind, location, function, condition texts)
     ro_align(g, 16)
     sites_at := g.ro.n
@@ -656,7 +653,6 @@ build_tables :: fn(g: *Gen, main_f: u32, tests: []u32, errs: *[10]u32) -> Tables
     info_addr(g, info, INFO_ERRN, TK_RO, 0, cast(i64, en_at))
     info_addr(g, info, INFO_ERRM, TK_RO, 0, cast(i64, em_at))
     info_field(g, info, INFO_NERRS, cast(u64, m.err_name.n))
-    info_addr(g, info, INFO_CORE_ERRS, TK_RO, 0, cast(i64, ce_at))
     if main_f != 0 { info_addr(g, info, INFO_MAIN, TK_FUNC, main_f, 0) }
     info_field(g, info, INFO_MAIN_SITE, cast(u64, main_site))
     info_addr(g, info, INFO_TESTS, TK_RO, 0, cast(i64, test_at))

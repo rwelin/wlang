@@ -2022,16 +2022,7 @@ subslice :: fn(g: *Gen, x: ir.Ins) {
 check_op :: fn(g: *Gen, x: ir.Ins) {
     st := g.m.sites.items[cast(int, x.site)]
     k := site(g, x.site)
-    msg := "check failed"
-    switch st.kind {
-    case .assert_: msg = "assertion failed"
-    case .audit_: msg = "audit failed"
-    case .requires_: msg = "precondition failed"
-    case .ensures_: msg = "postcondition failed"
-    case .unwrap: msg = "unwrap of none"
-    case .placeholder: msg = "return with _ and an ok error"
-    else:
-    }
+    msg := ir.check_message(st.kind)
     s(g, "    if (W_UNLIKELY(!")
     op(g, x.a)
     if st.kind == .requires_ {

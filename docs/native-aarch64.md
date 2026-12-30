@@ -264,7 +264,7 @@ address (functions are emitted in order). The runtime finds:
 
 **Program info.** A table of 8-byte fields (`native.INFO_*`): addresses
 of the texts, site table, call table, code, function table, type-name
-table, error name/message tables, core error ids, `main`, the test table;
+table, error name/message tables, `main`, the test table;
 counts; the exit-code site; flags (bit 0 test runner, bit 1
 instrumentation); the trace and summary paths (text offsets).
 

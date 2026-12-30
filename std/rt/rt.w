@@ -226,20 +226,19 @@ INFO_NTNAMES   :: 9
 INFO_ERRN      :: 10
 INFO_ERRM      :: 11
 INFO_NERRS     :: 12
-INFO_CORE_ERRS :: 13
-INFO_MAIN      :: 14
-INFO_MAIN_SITE :: 15
-INFO_TESTS     :: 16
-INFO_NTESTS    :: 17
-INFO_FLAGS     :: 18
-INFO_TRACE     :: 19
-INFO_TRACE_N   :: 20
-INFO_SUMMARY   :: 21
-INFO_SUMMARY_N :: 22
-INFO_OK        :: 23
-INFO_NOERR     :: 24
-INFO_STATIC    :: 25
-INFO_CODE_END  :: 26
+INFO_MAIN      :: 13
+INFO_MAIN_SITE :: 14
+INFO_TESTS     :: 15
+INFO_NTESTS    :: 16
+INFO_FLAGS     :: 17
+INFO_TRACE     :: 18
+INFO_TRACE_N   :: 19
+INFO_SUMMARY   :: 20
+INFO_SUMMARY_N :: 21
+INFO_OK        :: 22
+INFO_NOERR     :: 23
+INFO_STATIC    :: 24
+INFO_CODE_END  :: 25
 
 info_at :: fn(st: *State, k: int) -> u64 { return ld64(st.info + cast(uint, 8 * k)) }
 
