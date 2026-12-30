@@ -73,8 +73,8 @@ An implementation may impose limits only where this section allows it, and each 
 | [limit.rt.calls] | nested calls on one thread | 10 000 | trap `stack overflow` |
 | [limit.rt.frames] | box bytes / nested invocations with boxed locals on one thread (§14.6) | 64 MiB / 65 536 | trap `frame region` |
 | [limit.lit.int] | value of an integer literal | 2⁶⁴ − 1 (exactly: larger literals are errors, E0113) | E0113 |
-| [limit.macro.depth] [later] | nesting of macro expansions within one expansion chain (an invocation in the result of an expansion, …; §24.4) | 64 | E0990 at the invocation that exceeds it |
-| [limit.macro.nodes] [later] | syntax-tree nodes in the result of one expansion (§24.4) | 2²⁰ | E0991 at the invocation |
+| [limit.macro.depth] | nesting of macro expansions within one expansion chain (an invocation in the result of an expansion, …; §24.4) | 64 | E0990 at the invocation that exceeds it |
+| [limit.macro.nodes] | syntax-tree nodes in the result of one expansion (§24.4) | 2²⁰ | E0991 at the invocation |
 
 - [limit.nest.depth] The **nesting depth** of a token is the number of the following constructs that contain it: a block `{ … }` (of any statement, function body or test); a parenthesised expression `( … )`; a call's argument list `( … )`; an index or slice `[ … ]`; a composite literal `.{ … }`; a `struct`, `enum` or `union` body; a macro invocation's argument list `( … )`; a `Quote`'s `( … )` or `{ … }` and an `Unquote` `$( … )`; a function literal or function type (its parameters, results, contracts and body, the body block counting once more as a block); and the operand of a prefix operator (`-` `!` `~` `&`, the type prefixes `*` `?` `[]` `[N]` — for `[N]T` both `N` and `T` —, `distinct`, `#run`, `#insert`). A binary operator does not add a level (`1 + 1 + … + 1` has the depth of its operands). A file in which no token has a depth above 256 is within the limit; an implementation may accept deeper nesting. *Note:* an implementation that counts differently (e.g. one level per recursive call of its parser) must still accept every file whose depth by this definition is at most 256.
 - [limit.ct.step_count] The **steps** of a compile-time evaluation are counted in an implementation-defined way, subject to: every call and every iteration of a loop the evaluation performs counts at least one step, and an evaluation counts no more steps than the operations of its compiled form it executes (e.g. IR instructions, `ir.md`). So every non-terminating evaluation exceeds the limit, and the default accepts every evaluation that executes at most 10⁹ such operations.
@@ -1699,7 +1699,7 @@ audit(is_sorted(xs))
   ```
 
   - [trap.report.at] `<path>` is the display path (`diag.loc.path`), `<line>:<col>` the trap location (§17.3), `<function>` the display name (§9.9) of the function containing that location (for `requires`, the callee).
-  - [trap.report.condition] The `condition:` line is present exactly for `assert` (including audits), `requires` and `ensures`; the source text is the condition's source from the first byte of its first token to the last byte of its last token, with each line break and the indentation after it replaced by one space. [later] For a condition in spliced code whose first token's position is not direct (`macro.loc.direct`), the text is `ast.format` of the condition (§24.3).
+  - [trap.report.condition] The `condition:` line is present exactly for `assert` (including audits), `requires` and `ensures`; the source text is the condition's source from the first byte of its first token to the last byte of its last token, with each line break and the indentation after it replaced by one space. For a condition in spliced code whose first token's position is not direct (`macro.loc.direct`), the text is `ast.format` of the condition (§24.3).
   - [trap.report.called_from] The `called from` line is present exactly for `requires`, unless the function was called by the runtime (`main`, a test); it gives the location of the first token of the call expression in the caller. It is required on every backend (`opt.inline.reports`).
   - [trap.report.backtrace] An implementation may append a backtrace: a line `  backtrace:` followed by lines that each begin with four spaces. The backtrace is not observable behaviour (§7.12).
 - [trap.ct.error] At compile time, a trap is a compile error (E0901, `ct.trap.error`).
@@ -1723,7 +1723,7 @@ audit(is_sorted(xs))
 | `exit code` | the name `main` in its declaration (function `main.main`) |
 | a reduction combination [later] | the `reduce` keyword |
 
-[trap.loc.generated] [later] For constructs of spliced code (§24.4), every location of this table, and the `called from` location, is taken by `macro.loc.rule`.
+[trap.loc.generated] For constructs of spliced code (§24.4), every location of this table, and the `called from` location, is taken by `macro.loc.rule`.
 
 [trap.msg.table] The message is (where `T` is the canonical type name of the operand type, `V`, `I`, `N`, `LO`, `HI` are values in decimal, `F` a float formatted by `trap.format.float`):
 
@@ -2186,9 +2186,9 @@ pub hash_string :: fn(s: string) -> u64                                    // pu
 
 `std/thread` (`Pool`, `Scratch`), `std/atomic` (§15.6), `std/math`, `std/json`, `std/net`, `std/http`, `std/png`, `std/deflate`, `std/hash`, `std/font`, `std/ui` (`ui.begin(sys.ui, alloc)` … widgets … `ui.end()`, per-frame arena). See `design.md` §10 and §14.
 
-### 18.10 `std/ast` [later]
+### 18.10 `std/ast` [v0]
 
-The normative interface of code values (§24.3, `code.ast.normative`). Every function is pure (`fn.contract.pure`) and compile-time-only (`ct.only.fn`). The comment of each `Node` variant gives the production it represents (`code.ast.map`) and, in parentheses, its category or the category of its children where that is not `expr`.
+The normative interface of code values (§24.3, `code.ast.normative`). Every function is pure (`fn.contract.pure`) and compile-time-only (`ct.only.fn`). `doc`, `decl_of` and the tag queries are [later]. `Value` has an internal field (the implementation's value), so a `value` node is made only by `ast.value` and unquotes (`code.quote.convert`); `ast.valid` is false for a `Value` built otherwise. The comment of each `Node` variant gives the production it represents (`code.ast.map`) and, in parentheses, its category or the category of its children where that is not `expr`.
 
 ```
 // std/ast — code as data (§24)
@@ -2202,7 +2202,7 @@ pub Category :: enum { absent; list; expr; stmt; decl; part }     // const_decl 
 
 pub Node :: union {
     absent
-    list:          int                 // number of items; ast.at(c, i)
+    list:          int                 // number of items (ast.count); ast.at(c, i)
     // leaves (expr)
     ident:         string              // IDENT (its context is not observable)
     int_lit:       u64                 // INT
@@ -2278,7 +2278,7 @@ pub Node :: union {
     variant:       Variant
 }
 
-pub Value     :: struct { pub type: type; pub text: string }        // text: type.name.ct_value
+pub Value     :: struct { pub type: type; pub text: string; … }    // text: type.name.ct_value
 pub Composite :: struct { pub type: code; pub elems: code }         // type optional
 pub FieldInit :: struct { pub name: code; pub value: code }
 pub Unary     :: struct { pub op: UnOp; pub operand: code }
@@ -2301,7 +2301,7 @@ pub Switch    :: struct { pub operand: code; pub cases: code }
 pub Case      :: struct { pub is_else: bool; pub values: code; pub body: code }  // body: list of statements
 pub Labeled   :: struct { pub label: code; pub loop: code }
 pub Parallel  :: struct { pub pool: code; pub head: code; pub reductions: code
-                          pub worker: code; pub body: code }         // head: a for_stmt without body, or absent (task block)
+                          pub worker_clause: code; pub body: code }         // head: a for_stmt without body, or absent (task block)
 pub Assert    :: struct { pub is_audit: bool; pub cond: code; pub message: code; pub args: code }
 pub Zone      :: struct { pub name: code; pub body: code }
 pub Count     :: struct { pub name: code; pub amount: code }
@@ -2325,13 +2325,14 @@ pub category  :: fn(c: code) -> Category
 pub present   :: fn(c: code) -> bool                 // c is not absent
 pub absent    :: fn() -> code
 pub equal     :: fn(a: code, b: code) -> bool        // structure and names; not contexts, not positions
-pub children  :: fn(c: code) -> code                 // list of every non-absent child, in source order
+pub children  :: fn(c: code) -> code                 // list of every non-absent child node, in source order
 // lists
-pub len       :: fn(l: code) -> int                  requires category(l) == .list
-pub at        :: fn(l: code, i: int) -> code         requires category(l) == .list && 0 <= i && i < len(l)
+pub count     :: fn(l: code) -> int                  requires category(l) == .list
+pub at        :: fn(l: code, i: int) -> code         requires category(l) == .list && 0 <= i && i < count(l)
 pub list      :: fn(items: ..code) -> code
 pub push      :: fn(l: code, x: code) -> code        requires category(l) == .list
-pub concat    :: fn(a: code, b: code) -> code        // a list operand is flattened one level
+pub concat    :: fn(a: code, b: code) -> code        // a ++ b
+// The items of a list are nodes: a list given as an item (to list, push, concat, children) stands for its items.
 // names
 pub is_name   :: fn(s: string) -> bool               // an IDENT that is not a keyword
 pub ident     :: fn(name: string) -> code            requires is_name(name)      // use-site context
@@ -2364,7 +2365,7 @@ pub member_tag  :: fn(t: type, i: int, $Tag: type) -> ?Tag
 pub variant_tag :: fn(t: type, i: int, $Tag: type) -> ?Tag
 ```
 
-- [std.ast.categories] [later] **Categories for `valid`.** Expression children (`paren`, `unary.operand`, `binary.*`, `call.callee`, `index.*`, `slice.base`, `select.base`, `deref`, the operands of the type constructors, `run`, `insert`, conditions, values, sequence expressions) must be `expr`. `call.args` is a list of `expr` with an optional last `spread`; `composite.elems` a list of `expr` or of `field_init`. `block`, `case.body` and the bodies of statements are blocks or lists of `stmt` and `decl` (`const_decl` only). `fn_expr.params` and `.results` are lists of `param` and `result`, `.contracts` a list of `contract`. `struct_type` takes a list of `field`, `enum_type.members` of `member`, `union_type` of `variant`; `switch.cases` a list of `case_clause`; the `tags` of a declaration, field, member or variant a list of `expr`. All names (`select.name`, `implicit_sel`, `dollar`, declared names, labels, `macro_call.path` items) are `ident`. `Composite.type`, `Slice.low` and `.high`, `If.bind` and `.els`, `While.bind`, `For.second` and `.end`, `Fn.body`, `VarDecl.type` and `.init`, `ConstDecl.type`, `Result.name`, `Member.value`, `Variant.payload`, `MacroCall.block`, `TestDecl.param`, `Parallel.head`, `.reductions` and `.worker`, `break_stmt` and `continue_stmt` may be absent. A `list` where a single child is expected is invalid.
+- [std.ast.categories] **Categories for `valid`.** Expression children (`paren`, `unary.operand`, `binary.*`, `call.callee`, `index.*`, `slice.base`, `select.base`, `deref`, the operands of the type constructors, `run`, `insert`, conditions, values, sequence expressions) must be `expr`. `call.args` is a list of `expr` with an optional last `spread`; `composite.elems` a list of `expr` or of `field_init`. `block`, `case.body` and the bodies of statements are blocks or lists of `stmt` and `decl` (`const_decl` only). `fn_expr.params` and `.results` are lists of `param` and `result`, `.contracts` a list of `contract`. `struct_type` takes a list of `field`, `enum_type.members` of `member`, `union_type` of `variant`; `switch.cases` a list of `case_clause`; the `tags` of a declaration, field, member or variant a list of `expr`. All names (`select.name`, `implicit_sel`, `dollar`, declared names, labels, `macro_call.path` items) are `ident`. `Composite.type`, `Slice.low` and `.high`, `If.bind` and `.els`, `While.bind`, `For.second` and `.end`, `Fn.body`, `VarDecl.type` and `.init`, `ConstDecl.type`, `Result.name`, `Member.value`, `Variant.payload`, `MacroCall.block`, `TestDecl.param`, `Parallel.head`, `.reductions` and `.worker_clause`, `break_stmt` and `continue_stmt` may be absent. A `list` where a single child is expected is invalid.
 
 ### 18.11 `std/lint` [later]
 
@@ -2450,10 +2451,13 @@ pub derive :: fn($T: type, s: code, make: code, free: code, get: code, set: code
                 // s :: struct { pub len: int; pub F: []FT for each field F: FT of T }
                 // make :: fn(a: *Allocator, n: int) -> (s, Error);  free :: fn(a: *Allocator, v: s)
                 // get :: fn(v: *s, i: int) -> T;  set :: fn(v: *s, i: int, x: T)
-// std/check
+// std/check [v0]
 pub eq       :: fn(a: code, b: code) -> code             // @check.eq(a, b)
+pub ne       :: fn(a: code, b: code) -> code             // @check.ne(a, b)
 pub near     :: fn(a: code, b: code, tol: code) -> code  // @check.near(a, b, tol)
 pub contains :: fn(xs: code, x: code) -> code            // @check.contains(xs, x)
+pub table    :: fn(f: code, rows: ..code) -> (code, Error(ast.Failure))   // @check.table(f, .{a, b}, …)
+pub NotARow  :: error "a row of check.table must be a literal .{…}"
 ```
 
 - [std.macro.enums] [later] `@enums.to_string(E, name)` declares `name`, which returns the name of its argument's member (an exhaustive `switch`); `@enums.from_string(E, name)` declares `name`, which returns the member with that name, or `none`. `E` must be an enum type.
@@ -2461,7 +2465,8 @@ pub contains :: fn(xs: code, x: code) -> code            // @check.contains(xs, 
 - [std.macro.json] [later] `@json.derive(T, encode, decode)` declares `encode`, which writes a struct value of `T` as one JSON object with the fields in declaration order, each keyed by its name or by the `json.Name` tag of the field, and `decode`, which reads such an object (in any key order; unknown keys are skipped). Internal fields are included exactly when the invocation is in `T`'s module (`macro.hyg.access`).
 - [std.macro.flags] [later] `@flags.derive(E, set, bit)` declares `set` as `distinct uN`, the smallest of `u8`, `u16`, `u32`, `u64` with at least one bit per member of `E`, and `bit`, which maps the k-th member (declaration order, from 0) to the value with only bit k set. An enum with more than 64 members is a failure.
 - [std.macro.soa] [later] `@soa.derive(T, s, make, free, get, set)` declares the struct-of-arrays type `s` of the struct type `T` (a `pub len` and one `pub` slice per field of `T`, with the field's name) and functions that allocate it for `n` elements (zero values; `T`'s fields must be zeroable), free it, and read and write element `i` (`requires 0 <= i && i < v.len`).
-- [std.macro.check] [later] `@check.eq(a, b)`, `@check.near(a, b, tol)` and `@check.contains(xs, x)` are statements that evaluate their operands once each, left to right, and trap `assert` unless `a == b`, `abs(a - b) <= tol` (floats) or some element of the slice or array `xs` equals `x`, respectively. The trap is located at the invocation (`macro.loc.rule`) and its message is `check.eq(A, B): VA != VB`, `check.near(A, B, T): VA and VB differ by more than VT` or `check.contains(XS, X): VX not found`, where A, B, T, XS, X are the operands' text (`ast.text`) and VA, VB, VT, VX their values formatted by `trap.format.values`; its `condition:` line is the canonical text of the generated condition (`trap.report.condition`). The operands' types must be formattable (E0612 at the invocation).
+- [std.macro.check] [v0] `@check.eq(a, b)`, `@check.ne(a, b)`, `@check.near(a, b, tol)` and `@check.contains(xs, x)` are statements that evaluate their operands once each, left to right, and trap `assert` unless `a == b`, `a != b`, `abs(a - b) <= tol` (floats) or some element of the slice or array `xs` equals `x`, respectively. The trap is located at the invocation (`macro.loc.rule`) and its message is `check.eq(A, B): VA != VB`, `check.ne(A, B): both are VA`, `check.near(A, B, T): VA and VB differ by more than VT` or `check.contains(XS, X): VX not found`, where A, B, T, XS, X are the operands' text (`ast.text`) and VA, VB, VT, VX their values formatted by `trap.format.values`; its `condition:` line is the canonical text of the generated condition (`trap.report.condition`). The operands' types must be formattable (E0612 at the invocation).
+- [std.macro.table] [v0] `@check.table(f, R1, …, Rn)` is the statements `f(E1); …; f(En)`, where `Ei` are the elements of the composite literal `Ri` (written `.{…}`, without a type); each call is located at its row (`ast.with_pos`). A row that is not such a literal is a failure (`check.NotARow`, E0921 at the row).
 
 ## 19. Tests [v0]
 
@@ -2573,9 +2578,10 @@ v0 is what every conforming v0 implementation — first the C89 prototype compil
 - Asserts (§16), traps (§17), test blocks (§19), build modes and driver (§20; release may differ from debug only in audits).
 - Diagnostics (§0.4) including `--diag-format=codes`.
 - Instrumentation (§23): `#zone` and `#count` (parsing, checking, purity), `--instrument=off|zones`, `--trace-out`, `--profile-summary`.
+- Code as data (§24): `code`, quotes and unquotes, `std/ast` (§18.10, without `doc`, `decl_of` and the tag queries), `#insert` and macro invocations in expression and statement position with trailing blocks, hygiene, locations in spliced code; `std/check` (§18.13).
 - Library (§18): `std/core`, `std/mem` (runtime heap, arena, tracking), `std/str`, `std/io`, `std/fs`, `std/fmt`, `std/time`, `std/proc`, `std/diag`, `std/raw`, `std/c`, `std/pool`, `std/list`, `std/map`, `std/meta`.
 
-**[later]:** parallel loops, task blocks, worker contexts, atomics and threads (§15); `#unchecked`; `#insert` and code as data: `code`, quotes, macros, tags, lints, `std/ast`, `std/lint` and the standard macros (§6.6, §24, §18.10–§18.13); build options and static registries (§13.10–§13.11); instrumentation as library macros, `std/prof` (§23.9); `#system` and the compile-time System; error-return traces; `switch` on strings; flow-sensitive definite assignment; untagged unions, `#export`, C variadic functions, dynamic imports on native targets, threads in the `c` target; `raw.syscall`; the native aarch64/x86-64 backends; generic function values; property-based tests; cross-build caching; build programs; `random`/`threads`/`net`/`ui` capabilities and their libraries; function instrumentation, the sampling profiler, compiler profiling and the profiling allocator (§23.4–§23.8).
+**[later]:** parallel loops, task blocks, worker contexts, atomics and threads (§15); `#unchecked`; code as data at module scope (module-scope invocations and `InsertDecl`, hidden declarations), `ast.decl_of` and the tag queries, tags, lints, `std/lint` and the standard macros other than `std/check` (§6.6, §24, §18.10–§18.13); build options and static registries (§13.10–§13.11); instrumentation as library macros, `std/prof` (§23.9); `#system` and the compile-time System; error-return traces; `switch` on strings; flow-sensitive definite assignment; untagged unions, `#export`, C variadic functions, dynamic imports on native targets, threads in the `c` target; `raw.syscall`; the native aarch64/x86-64 backends; generic function values; property-based tests; cross-build caching; build programs; `random`/`threads`/`net`/`ui` capabilities and their libraries; function instrumentation, the sampling profiler, compiler profiling and the profiling allocator (§23.4–§23.8).
 ## 22. Examples
 
 This section is informative. Every example is valid W (the [later] ones once their features exist). Each code block is preceded by a comment `<!-- example: NAME -->`; `tools/extract_examples.sh` extracts the blocks to `tests/conformance/22-examples/spec/NAME`, and the conformance tests that name the example (`example:` key) begin with it verbatim.
@@ -3300,9 +3306,11 @@ lex :: @prof.zoned("lex", fn(src: string) -> int { … })
 - [instr.prim.runtime] The runtime pairs the `.begin` and `.end` events of each thread into zones (an `.end` ends the innermost open zone), closes the zones still open at a trap (`instr.zone.trap`) and writes the output of §23.6, naming events by the keys of their ids. During a compile-time evaluation, `prof.record` records into the compiler's profile when compiler profiling is enabled (`instr.ct`).
 - *Note:* `std/prof`'s macros read `build_option("instrument")`: with `"off"`, `@prof.zone(N) { B }` expands to `{ B }` and `@prof.count` to code that checks the amount without evaluating it (an `assert` of it inside `if false`, which also enforces purity); otherwise the zone expands to a block that records `.begin`, registers the `.end` as its first `defer`, and then contains the statements of `B`. Generated code is ordinary code, so the costs of `instr.off.nothing` and `instr.flag.build` are those of the expansions.
 
-## 24. Code as data [later]
+## 24. Code as data [v0]
 
 Macros compute syntax as ordinary compile-time W code. `code` values are immutable syntax trees, built with quotes and `std/ast` (§18.10) and decoded one level at a time into the plain union `ast.Node`; a **macro** is an ordinary module-scope function that returns `code`, invoked with the marked syntax `@m(args)`; its result is spliced in place of the invocation and checked there, with hygienic names. **Tags** attach inert compile-time values to declarations (§6.6), and **lints** are W functions that read the checked program and report diagnostics (§24.8). Nothing here changes existing code silently: every expansion is visible at its invocation, and a program that uses none of `@`, `#insert`, `#quote`, `#tag` and `#lint` is compiled as before.
+
+In v0, invocations and `#insert` are in expression and statement position; module-scope invocations and `InsertDecl` (§24.6 `macro.phase.module`), hidden declarations, `ast.decl_of` and the tag queries, tags (§6.6) and lints (§24.8) are [later].
 
 ```
 check :: import "std/check"
@@ -3359,17 +3367,17 @@ q4 := #quote { case .$(m): return $(m) }    // case clauses
 - [code.ast.valid] `ast.valid(n)` holds if and only if every child has the category `std.ast.categories` requires (`absent` only where it is optional there); every `ident` name satisfies `ast.is_name` (an IDENT that is not a keyword; `_` only in binding positions); and the restrictions `syn.simple.shape`, `syn.cond.ident`, `syn.expr.elem_named` and `syn.results.all_or_none` hold. `ast.make` requires it.
 - [code.ast.source] `ast.source(c)` is the program text of `c`, from the first byte of its first token to the last byte of its last token, if `c` is a view of program text (`code.value.kinds`), and `none` otherwise.
 - [code.ast.format] `ast.format(c)` is the **canonical text** of `c`, on one line: the tokens of `c`, in grammar order, each spelled canonically, separated by one space, except that:
-  - there is no space after `(` `[` `.{` `.` `.*` `$` `$(` `@`, a prefix operator or a type prefix (`*` `?` `[]` `[N]`), or the `..` of a spread or list splice;
-  - there is no space before the `(` of a call or invocation, the `[` of an index or slice, `)` `]` `,` `;` `.` `.*` `.{`, and the `:` of a field, parameter, result, case or label;
-  - a block or body is `{ S1; S2 }`, an empty one `{}`; a list literal is `.{a, b}`;
+  - there is no space after `(` `[` `.{` `.` `$` `@`, a prefix operator or a type prefix (`*` `?` `[]` `[N]`), or the `..` of a spread, a variadic parameter, a slice or a range;
+  - there is no space before the `(` of a call, an invocation, `fn`, `assert` or `audit`, the `[` of an index or slice, `)` `]` `,` `;` `.*` `.{`, the `.` of a selection, the `..` of a slice or a range, and the `:` of a field, parameter, result, variant, case or label;
+  - a block, a body and the braces of a `struct`, `enum`, `union` or `switch` are `{ I1; I2 }` (items separated by `;`), empty ones `{}`; a list literal is `.{a, b}`; a list code is its items separated by `, ` (expressions) or `; `;
   - integers are decimal, floats as stored, characters and strings as in `type.name.ct_value`; a `type_ref` is its type's canonical name and a `value` node the canonical form of its value (`type.name.ct_value`);
-  - the operand of a `binary` that has lower precedence (on the right: lower or equal precedence) than the operator, and a `binary` operand of a `unary`, is written in parentheses when it is not a `paren` node.
+  - the operand of a `binary` that has lower precedence (on the right: lower or equal precedence) than the operator, a `binary` operand of a `unary`, and a `unary` or `binary` base of a call, index, slice, selection, dereference or literal, is written in parentheses when it is not a `paren` node.
 
   For codes without `type_ref` and `value` nodes, `ast.parse_expr` or `ast.parse_list` of the canonical text gives an equal tree.
 - [code.ast.parse] `ast.parse_expr(s)` and `ast.parse_list(s)` parse `s` as an `Expr`, respectively a `QuoteList`, under §2–§3 (as a file that consists of `s`). On failure they return `ast.SyntaxError` with the detail `ParseDetail.{offset, message}` (`offset` a byte offset into `s`; the message is not normative); this is not a compile error. The identifiers of the result have use-site context.
 - [code.ast.positions] No `std/ast` function reveals a source position. `ast.with_pos(c, like)` is `c` with `like`'s position (`macro.loc.rule`).
-- [code.ast.decl_of] `ast.decl_of(T)` is the code of the constant declaration whose initialiser created the nominal type `T` (for a type created by a type-function instantiation, `generic.typefn.created`, the type function's declaration), or absent for other types.
-- [code.ast.tags] `ast.type_tag(T, Tag)` reads the tags (`decl.tag.inert`) of the declaration `ast.decl_of(T)`; `ast.field_tag(T, i, Tag)`, `ast.member_tag(T, i, Tag)` and `ast.variant_tag(T, i, Tag)` those of the i-th field, member or variant of `T` (`requires` as for `field_info`, `member_info`, `variant_info`). `ast.doc(c)` is the doc comment (`lex.comment.doc`) of a declaration, field, member or variant of program text, and `none` otherwise.
+- [code.ast.decl_of] [later] `ast.decl_of(T)` is the code of the constant declaration whose initialiser created the nominal type `T` (for a type created by a type-function instantiation, `generic.typefn.created`, the type function's declaration), or absent for other types.
+- [code.ast.tags] [later] `ast.type_tag(T, Tag)` reads the tags (`decl.tag.inert`) of the declaration `ast.decl_of(T)`; `ast.field_tag(T, i, Tag)`, `ast.member_tag(T, i, Tag)` and `ast.variant_tag(T, i, Tag)` those of the i-th field, member or variant of `T` (`requires` as for `field_info`, `member_info`, `variant_info`). `ast.doc(c)` is the doc comment (`lex.comment.doc`) of a declaration, field, member or variant of program text, and `none` otherwise.
 
 ### 24.4 Splicing and invocations
 
@@ -3390,7 +3398,7 @@ err := @fmtx.print(sys.stdout, "x = {x}\n") // expression position (a user macro
 - [macro.splice.category] The result, or the value of an `#insert` operand, must suit the position (E0922 at the invocation):
   - in an `Operand` position (including type positions) it must be an expression;
   - in statement position (the entire expression of an expression statement) it may be absent (nothing is spliced), an expression (an expression statement; `stmt.expr.call` applies), a statement, or a list of statements and local constant declarations; a list's items replace the statement in its statement list, in order, and no scope is opened;
-  - at module scope (an `InsertDecl` or a `MacroCall` item) it may be absent, a declaration (`const_decl`, `test_decl`, `insert`, `macro_call`), or a list of declarations.
+  - [later] at module scope (an `InsertDecl` or a `MacroCall` item) it may be absent, a declaration (`const_decl`, `test_decl`, `insert`, `macro_call`), or a list of declarations.
 - [macro.splice.check] The spliced code is checked as if it were written in place of the invocation, with its identifiers resolved by §24.5. The restrictions of §3 that `ast.valid` does not cover apply to it, with their codes, located by `macro.loc.rule`; they are errors of the invocation's unit, not syntax errors of a file (`diag.report.syntax_first` does not apply to them).
 - [macro.splice.once] Each invocation and `#insert` is expanded as if exactly once per build, and once per instantiation when it occurs in the body of a generic function or type function (`ct.once`). Expansions are isolated and deterministic (`ct.isolated`, `ct.deterministic`); the meaning of a program does not depend on the order in which they are performed.
 - [macro.splice.nested] A spliced result may contain further invocations and `#insert`s; they are expanded in turn. Their nesting is bounded (`limit.macro.depth`, E0990 at the invocation that exceeds it), and so is the number of nodes in one result (`limit.macro.nodes`, E0991 at the invocation).
@@ -3409,12 +3417,12 @@ err := @fmtx.print(sys.stdout, "x = {x}\n") // expression position (a user macro
 - [macro.hyg.nested] An identifier made by `ast.ident` or `ast.parse_*` while evaluating an invocation that is itself in spliced code takes the context and mark of that invocation's callee name (the `B` of `@B`), instead of use-site context of the outermost invocation.
 - [macro.hyg.unique] The uniqueness rules `decl.shadow.local`, `decl.unique.module`, `decl.unique.params` and `decl.scope.labels` compare identifiers that have the same name, context and mark; identifiers of different contexts never conflict. (Two `@check.eq` in one block each declare their own `left`.)
 - [macro.hyg.access] Visibility (§11.4) of a declaration named by an identifier, and of a field, member or variant named by a selection or literal element, is checked from the module of the name's context: M for quote context, the invoking module for use-site and fresh context. E0315 for a composite literal is checked from the module in which the literal's node was written (M for nodes of a quote, otherwise the invoking module).
-- [macro.hyg.hidden] A module-scope declaration whose name has quote or fresh context is a **hidden declaration** of the invoking module: only identifiers with the same context and mark can refer to it. It may not be `pub` (E0923 at the invocation). Its canonical and display names (`type.name.canonical`, `fn.name.display`) use `NAME@K` for its name, where K numbers from 1 the expansions of the module that declare hidden declarations, in the order of their locations (`macro.loc.rule`; ties in nesting pre-order).
+- [macro.hyg.hidden] [later] A module-scope declaration whose name has quote or fresh context is a **hidden declaration** of the invoking module: only identifiers with the same context and mark can refer to it. It may not be `pub` (E0923 at the invocation). Its canonical and display names (`type.name.canonical`, `fn.name.display`) use `NAME@K` for its name, where K numbers from 1 the expansions of the module that declare hidden declarations, in the order of their locations (`macro.loc.rule`; ties in nesting pre-order).
 
 ### 24.6 Phasing
 
-- [macro.phase.module] Every module-scope invocation and `InsertDecl` is a unit (§0.4) of the declaration phase, and so is each declaration it splices. For ordering (`decl.unique.module`, `diag.format.order`, `test.run.select`, `ct.cycle.report`) a spliced declaration is located at the invocation, and the declarations of one expansion follow their order in the result.
-- [macro.phase.lookup] A lookup of a name in the module scope of module M (an unqualified name that no block scope declares, or a selection `m.X` of M) that finds neither a declaration of M nor a universe name, while M has module-scope invocations that are not yet expanded, is decided only after they have been expanded; then E0301 or E0312 applies. *Note:* a lookup that finds a name never waits: universe names cannot be redeclared (E0303) and module scopes have no shadowing, so a hit cannot change later.
+- [macro.phase.module] [later] Every module-scope invocation and `InsertDecl` is a unit (§0.4) of the declaration phase, and so is each declaration it splices. For ordering (`decl.unique.module`, `diag.format.order`, `test.run.select`, `ct.cycle.report`) a spliced declaration is located at the invocation, and the declarations of one expansion follow their order in the result.
+- [macro.phase.lookup] [later] A lookup of a name in the module scope of module M (an unqualified name that no block scope declares, or a selection `m.X` of M) that finds neither a declaration of M nor a universe name, while M has module-scope invocations that are not yet expanded, is decided only after they have been expanded; then E0301 or E0312 applies. *Note:* a lookup that finds a name never waits: universe names cannot be redeclared (E0303) and module scopes have no shadowing, so a hit cannot change later.
 - [macro.phase.body] An invocation in a function body, test body or constant initialiser is expanded when checking reaches it (in checking order, `diag.report.per_unit`), and its result is checked at that point. Macros cannot observe the types of their argument syntax.
 - [macro.phase.cycle] If an expansion needs, for evaluating its call (the callee's body, its non-code arguments, `type_info` and its accessors, `ast.decl_of`, tag and doc queries), a declaration, type or name that can be produced or completed only after that expansion, the program is in error (E0907, reported by `ct.cycle.report` at the first invocation of the cycle).
 
@@ -3424,7 +3432,7 @@ err := @fmtx.print(sys.stdout, "x = {x}\n") // expression position (a user macro
 - [macro.loc.rule] The **location** of a construct of spliced code is the position of its first token if that position is direct; such positions come from program text (macro arguments, `ast.decl_of`) and from `ast.with_pos` with a node that has a direct position. Otherwise it is the location of the invocation (its `@`, or its `#insert`) whose expansion contains the construct, by this rule applied to that invocation if it is itself spliced. This location is the primary location (`diag.loc.primary`) of every diagnostic about the construct, and its location in trap reports (`trap.loc.generated`).
 - *Note:* human-readable diagnostics should show the chain of invocations and the position in the quote that wrote the construct (`in the expansion of @json.derive at shapes.w:12:1, written by the quote at std/json/derive.w:41:13`). An implementation may provide a command that prints each expansion in canonical form (`w expand`).
 
-### 24.8 Lints
+### 24.8 Lints [later]
 
 ```
 lints :: import "tools/lints"
@@ -3444,7 +3452,7 @@ hash :: fn(s: string) -> u64 { … }
 
 ## Appendix A. Universe scope
 
-**Types:** `bool` `i8` `i16` `i32` `i64` `int` `u8` `u16` `u32` `u64` `uint` `f32` `f64` `rune` `string` `Error` `rawptr` `any` `type` `TypeInfo` `IntInfo` `ArrayInfo` `EnumInfo` `FnInfo` `FieldInfo` `MemberInfo` `VariantInfo` (§13.7), `bytes` [later] (§5.22); aliases `System`, `Allocator`, `NoDetail` (from `std/core`). [later] `code` (§24.1); `StaticId` (§13.11).
+**Types:** `bool` `i8` `i16` `i32` `i64` `int` `u8` `u16` `u32` `u64` `uint` `f32` `f64` `rune` `string` `Error` `rawptr` `any` `type` `TypeInfo` `IntInfo` `ArrayInfo` `EnumInfo` `FnInfo` `FieldInfo` `MemberInfo` `VariantInfo` (§13.7), `bytes` [later] (§5.22); aliases `System`, `Allocator`, `NoDetail` (from `std/core`); `code` (§24.1). [later] `StaticId` (§13.11).
 
 **Constants:** `ok` (keywords `true`, `false`, `none` are literals).
 
@@ -3757,17 +3765,17 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0906 | compile-time value cannot be materialised | the compile-time expression | `ct.materialise.refs` |
 | E0907 | compile-time evaluation depends on its own result | the compile-time expression | `ct.cycle`, `ct.typeinfo.complete` |
 | E0910 | [later] `#system` outside a `#run` operand or a non-`code` macro argument | `#system` | `ct.system.where` |
-| E0911 | [later] `#insert` operand not of type `code` (nor a call returning `(code, Error(D))`) | the operand | `macro.insert.operand` |
+| E0911 | `#insert` operand not of type `code` (nor a call returning `(code, Error(D))`) | the operand | `macro.insert.operand` |
 | E0912 | [later] tag value of a type that is not materialisable or is compile-time-only | the tag expression | `decl.tag.value` |
 | E0913 | [later] `build_option` of a name that is not a build option | the argument | `ct.build.option` |
-| E0920 | [later] invocation callee not a module-scope function returning `code` or `(code, Error(D))` | the callee's last name | `macro.call.callee` |
-| E0921 | [later] macro returned an error (expansion failed) | `macro.fail.report` | `macro.fail.report` |
-| E0922 | [later] expansion result does not suit its position | the invocation | `macro.splice.category` |
+| E0920 | invocation callee not a module-scope function returning `code` or `(code, Error(D))` | the callee's last name | `macro.call.callee` |
+| E0921 | macro returned an error (expansion failed) | `macro.fail.report` | `macro.fail.report` |
+| E0922 | expansion result does not suit its position | the invocation | `macro.splice.category` |
 | E0923 | [later] `pub` hidden declaration | the invocation | `macro.hyg.hidden` |
-| E0924 | [later] unquote operand of a type not allowed in its position | the operand | `code.quote.convert`, `code.quote.splice` |
-| E0925 | [later] trailing block for a parameter that is not of type `code` | the `{` | `macro.call.block` |
-| E0990 | [later] macro expansion nesting limit exceeded | the invocation | `limit.macro.depth`, `macro.splice.nested` |
-| E0991 | [later] macro expansion size limit exceeded | the invocation | `limit.macro.nodes`, `macro.splice.nested` |
+| E0924 | unquote operand of a type not allowed in its position | the operand | `code.quote.convert`, `code.quote.splice` |
+| E0925 | trailing block for a parameter that is not of type `code` | the `{` | `macro.call.block` |
+| E0990 | macro expansion nesting limit exceeded | the invocation | `limit.macro.depth`, `macro.splice.nested` |
+| E0991 | macro expansion size limit exceeded | the invocation | `limit.macro.nodes`, `macro.splice.nested` |
 
 ## Appendix D. Rule-ID areas
 

@@ -17,6 +17,7 @@ CM_VIEW   : u8 : 1
 CM_PARSED : u8 : 2
 CM_QUOTE  : u8 : 3
 CM_SPLICE : u8 : 4
+CM_REPOS  : u8 : 5     // ast.with_pos: into the store, every token without its origin
 
 // The kinds of unquote values.
 pub U_CODE   : u8 : 1
@@ -205,10 +206,16 @@ cp_tok :: fn(cp: *Copier, t: u32, role: u8) -> u32 {
         return token_from(s, cp.src, t)
     case CM_PARSED:
         return stok(s, content(s, cp.src, t, &s.lx), TokInfo.{ file = -1 })
+    case CM_REPOS:
+        ctx: u32 = 0
+        if cp.src.file < 0 { ctx = s.tinfo.items[t].ctx }
+        return stok(s, content(s, cp.src, t, &s.lx), TokInfo.{ file = -1, ctx = ctx })
     case CM_QUOTE:
         if k == .unquote { return uq_tok(cp, t, role) }
+        // identifiers and literals' `.{` carry the quote's context
+        // (macro.hyg.access)
         ctx: u32 = 0
-        if k == .ident { ctx = cp.ctx }
+        if k == .ident || k == .dotbrace { ctx = cp.ctx }
         return stok(s, content(s, cp.src, t, &s.lx), TokInfo.{ file = -1, ctx = ctx })
     else:
     }
@@ -223,6 +230,10 @@ cp_tok :: fn(cp: *Copier, t: u32, role: u8) -> u32 {
         return synth(cp, content(s, tree(s, info.file), info.tok, cp.dst.lx))
     }
     o := content(s, cp.src, t, cp.dst.lx)
+    if o.kind == .dotbrace && info.ctx != 0 && !s.ctxs.items[info.ctx].fresh {
+        // the module the literal was written in, + 1 (literal_module)
+        o.aux = cast(u32, s.ctxs.items[info.ctx].m + 1)
+    }
     if o.kind == .ident && o.aux != cp.blank && !cp.plain {
         if info.ctx == 0 {
             if cp.use_ctx != 0 { o.aux = alias(s, o.aux, cp.use_ctx) }
@@ -272,6 +283,20 @@ uq_node :: fn(cp: *Copier, u: u32) -> u32 {
     if i < 0 { return 0 }
     v := cp.uv[i]
     s := cp.s
+    if cast(u8, cp.uq[2 * i + 1]) == UP_NAME {
+        // a Name that the parser read as an expression (the left side of :=)
+        if v.kind == U_CODE && kind_of(s, v.h) != .ident {
+            fail(cp, "the code in a name position is not an identifier")
+            return 0
+        }
+        if v.kind == U_STRING {
+            if !is_name(v.s) && v.s != "_" {
+                fail(cp, "the string in a name position is not a name")
+                return 0
+            }
+            return own(s, ident(s, v.s, 0))
+        }
+    }
     switch v.kind {
     case U_CODE:
         if v.h == 0 { return 0 }
@@ -410,7 +435,20 @@ walk_node :: fn(tr: Tr, n: u32, a: *Allocator, out: *vec.Vec(u32), pos: u8) {
     }
     sh := ast.SHAPES[cast(int, x.kind)]
     walk_field(tr, x, x.tok, sh[0], a, out)
-    walk_field(tr, x, x.a, sh[1], a, out)
+    if x.kind == .define {
+        // the left side is names (syn.simple.shape): unquotes there are Names
+        for i in 0..ast.list_len(tr.t, x.a) {
+            e := ast.list_at(tr.t, x.a, i)
+            if nd(tr, e).kind == .unquote && nd(tr, e).flags & ast.SPLICE == 0 {
+                vec.push(out, a, e)
+                vec.push(out, a, cast(u32, UP_NAME))
+            } else {
+                walk_node(tr, e, a, out, UP_OPERAND)
+            }
+        }
+    } else {
+        walk_field(tr, x, x.a, sh[1], a, out)
+    }
     walk_field(tr, x, x.b, sh[2], a, out)
     walk_field(tr, x, x.c, sh[3], a, out)
 }
@@ -485,13 +523,16 @@ pub valid_tree :: fn(s: *Store, h: u32) -> bool {
     return true
 }
 
-// ast.with_pos(h, like): h with like's position.
+// ast.with_pos(h, like): h with like's position: a copy whose tokens have
+// no origin (macro.loc.rule: they are all located at like).
 pub with_pos :: fn(s: *Store, h: u32, like: u32) -> u32 {
     if h == 0 { return 0 }
     p := first_pos(s, like)
-    if s.ents.items[h].list { return h }
-    r := own(s, h)
-    c := snode(s, s.tree.nodes.items[r])
+    e := s.ents.items[h]
+    if e.list { return h }
+    start(s)
+    cp := copier(s, tree(s, e.tree), tree(s, -1), CM_REPOS)
+    c := cp_node(&cp, e.idx)
     s.npos.items[c] = p
     return new_ent(s, Ent.{ tree = -1, idx = c })
 }

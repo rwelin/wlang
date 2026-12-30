@@ -1,0 +1,2 @@
+trap: bounds: index 2 out of range for length 2
+  at loc_argument.w:9:9 in main.main

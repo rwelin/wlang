@@ -1,0 +1,5 @@
+f(0, a, c, b + 1, 9)
+pre(); x := 1; y := x * 2; post(y)
+switch v { case .a: return 1; case .b: return 2; else: return 0 }
+.{1}
+4

@@ -225,7 +225,7 @@ node :: fn(p: *Printer, n: u32) {
         base(p, x.a)
         join(p, "[")
         node(p, x.b)
-        sp(p, "..")
+        join(p, "..")
         node(p, x.c)
         tight(p, "]")
     case .select:
@@ -357,7 +357,7 @@ node :: fn(p: *Printer, n: u32) {
         sp(p, "in")
         node(p, hd.b)
         if hd.c != 0 {
-            sp(p, "..")
+            join(p, "..")
             node(p, hd.c)
         }
         pbody(p, x.b)

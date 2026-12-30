@@ -557,9 +557,17 @@ lit_zeroable :: fn(c: *Checker, t: u32) -> bool {
     return types.zeroable(&c.tt, t)
 }
 
+// The module a composite literal with token lt was written in: for one
+// spliced from a quote, the quote's module (macro.hyg.access).
+literal_module :: fn(c: *Checker, lt: u32) -> int {
+    tk := c.toks[lt]
+    if tk.flags & lex.SYNTH != 0 && tk.kind == .dotbrace && tk.aux != 0 { return cast(int, tk.aux) - 1 }
+    return c.module
+}
+
 struct_lit :: fn(c: *Checker, nd: ast.Node, t: u32, bt: u32, lt: u32) -> Opnd {
     nf := types.count(&c.tt, bt)
-    if types.get(&c.tt, bt).module != c.module {
+    if types.get(&c.tt, bt).module != literal_module(c, nd.tok) {
         for i in 0..nf {
             if !types.field(&c.tt, bt, i).is_pub {
                 err(c, 315, lt, "outside its module, a struct with internal fields has only the empty literal")

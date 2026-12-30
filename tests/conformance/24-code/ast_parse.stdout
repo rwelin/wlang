@@ -1,0 +1,6 @@
+f(a, b) + 1
+std/ast.SyntaxError at 4
+std/ast.SyntaxError at 2
+2: x := 1; y := x
+std/ast.SyntaxError at 7
+std/ast.SyntaxError at 0

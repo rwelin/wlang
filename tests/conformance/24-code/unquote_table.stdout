@@ -1,0 +1,11 @@
+(x + 1) * 2
+p.field
+test "text" {}
+"a b" + 1
+name := 1
+p.name
+test "t1" {}
+cast([]i64, y) + size_of(?u8)
+3.5 + true + 'a' + -7 + 200
+main.Color.green + main.Oops + main.S.{a = 1, b = false} + [2]u8.{3, 4} + main.id
+true

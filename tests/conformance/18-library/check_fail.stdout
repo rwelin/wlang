@@ -1,0 +1,21 @@
+test "eq" ... FAIL
+trap: assert: check.eq(sq(3), 10): 9 != 10
+  at check_fail.w:9:5 in test "eq"
+  condition: left == right
+test "ne" ... FAIL
+trap: assert: check.ne(1 + 1, 2): both are 2
+  at check_fail.w:12:5 in test "ne"
+  condition: left != right
+test "near" ... FAIL
+trap: assert: check.near(1.0, 1.5, 0.25): 1.0 and 1.5 differ by more than 0.25
+  at check_fail.w:15:5 in test "near"
+  condition: diff <= tolerance
+test "contains" ... FAIL
+trap: assert: check.contains(xs, 5): 5 not found
+  at check_fail.w:19:5 in test "contains"
+  condition: found
+test "table" ... FAIL
+trap: assert: check.eq(sq(a), b): 9 != 8
+  at check_fail.w:7:30 in main.pair
+  condition: left == right
+0 passed, 5 failed

@@ -1,0 +1,3 @@
+trap: assert: fails
+  at loc_with_pos.w:14:9 in main.main
+  condition: even(3)

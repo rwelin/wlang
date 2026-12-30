@@ -10,7 +10,7 @@ explicitly. Contracts and tests are part of the language, and any function can r
 <table>
 <tr><th>Goal</th><th>What it means</th><th>Status today</th></tr>
 <tr><td>Batteries included</td><td>The standard library ships as source with the compiler and is meant to cover what most programs need, UI included.</td><td>The v0 core is done: <code>core mem str io fs fmt time proc diag raw c pool list map</code>. JSON, HTTP, PNG, fonts, UI and the rest are """ + LATER + """.</td></tr>
-<tr><td>Compile-time execution of anything</td><td>Types are values, and any function can run in the compiler with the full language: loops, allocation, generics, even <code>unsafe</code>.</td><td>""" + V0 + """ <code>#run</code>, constants, type functions. <code>#insert</code> and the sandboxed compile-time <code>System</code> are """ + LATER + """.</td></tr>
+<tr><td>Compile-time execution of anything</td><td>Types are values, and any function can run in the compiler with the full language: loops, allocation, generics, even <code>unsafe</code>.</td><td>""" + V0 + """ <code>#run</code>, constants, type functions, macros and <code>#insert</code> (see <a href="#macros">Macros</a>). The sandboxed compile-time <code>System</code> is """ + LATER + """.</td></tr>
 <tr><td>Own backends, no LLVM, no system linker</td><td>The compiler writes executables directly (aarch64 first, then x86-64).</td><td>""" + V0 + """ linux-aarch64 (own encoder and ELF writer, see <a href="#native">the native target</a>), besides the interpreter and the strict-C89 backend. x86-64 is """ + LATER + """.</td></tr>
 <tr><td>Data-parallel threading</td><td>Structured fork-join <code>parallel for</code> loops and task blocks, with determinism and data-race freedom checked by the compiler.</td><td>Specified (§15), """ + LATER + """.</td></tr>
 <tr><td>Immediate-mode UI</td><td>A zero-dependency UI library with a software rasteriser that speaks the Wayland protocol directly.</td><td>Designed, """ + LATER + """.</td></tr>
@@ -367,11 +367,30 @@ slicing needs no boundary check, and <code>for</code> yields bytes. <code>cast(b
 which is how data computed at compile time is embedded. Views between <code>bytes</code> and <code>[]u8</code> need <code>unsafe</code>,
 because the <code>[]u8</code> could write what the <code>bytes</code> promises is constant. <code>bytes</code> is implemented in w1 only (spec §5.22).</p>""",
 ex("embed.w", [("w1", ["run", "embed.w"])]),
-"""<h3><code>#insert</code> and the compile-time System """ + LATER + """</h3>
-<p><code>#insert e</code> will splice a compile-time-known string into the program as declarations or statements, and
-<code>#system</code> will give code inside <code>#run</code> a sandboxed <code>System</code> whose file reads are recorded for caching.
-Both are specified (spec §13.4 and §13.8) but not implemented. w1 parses them and rejects them:</p>""",
-ex("insert.w", [("w1", ["check", "insert.w"])], NOT_RUN),
+"""<h3>The compile-time System """ + LATER + """</h3>
+<p><code>#system</code> will give code inside <code>#run</code> a sandboxed <code>System</code> whose file reads are recorded for caching.
+It is specified (spec §13.4) but not implemented. w1 parses it and rejects it:</p>""",
+ex("ctsystem.w", [("w1", ["check", "ctsystem.w"])], NOT_RUN),
+)
+
+section("macros", "Macros: code as data",
+"""<p>A <em>macro</em> is an ordinary function that takes and returns <code>code</code>, the type of syntax trees.
+<code>#quote(e)</code> and <code>#quote { … }</code> write code, <code>$(x)</code> inside a quote puts a value in (code, a string,
+a type or a number), and <code>@m(args)</code> calls <code>m</code> at compile time with the <em>syntax</em> of its arguments and
+splices the result in place of the call. A block after the call is one more code argument. Every expansion is marked by its
+<code>@</code>, so nothing changes behind your back, and a program without <code>@</code>, <code>#quote</code> and <code>#insert</code>
+pays nothing for them.</p>""",
+ex("macros.w", [("w1", ["run", "macros.w"])]),
+"""<p>Names are <em>hygienic</em>: a name written in a quote refers to the macro's own module and never captures (or
+conflicts with) a name at the call site, so the <code>tmp</code> that <code>swap</code> declares is not the caller's <code>tmp</code>.
+<code>std/ast</code> (spec §18.10) decodes code one level at a time into the plain union <code>ast.Node</code>, builds it with
+<code>ast.make</code>, prints it (<code>ast.format</code>) and parses strings into it.
+<code>#insert c</code> splices a code value computed elsewhere, such as a constant.</p>
+<p>Because a macro gets the argument's syntax, it can show it. <code>std/check</code> uses that for test assertions that report
+the operands' source and their values:</p>""",
+ex("checks.w", [("w1", ["test", "checks.w"])]),
+"""<p>Errors and traps in generated code point at the <code>@</code> that produced it (or at the argument's own text, when the
+construct came from there). Macros at module scope (deriving declarations), tags and lints are specified (spec §24) but """ + LATER + """.</p>""",
 )
 
 section("tests", "Tests",
@@ -542,13 +561,14 @@ section("status", "Implemented today vs planned",
 <li><code>#zone</code>/<code>#count</code>, <code>--trace-out</code>, <code>--profile-summary</code></li>
 <li>std: <code>core mem str io fs fmt time proc diag raw c pool list map bits math meta</code></li>
 <li><code>type_info</code> and compile-time-only functions</li>
+<li>code as data: <code>code</code>, quotes, <code>std/ast</code>, macros in expressions and statements, <code>#insert</code>, <code>std/check</code></li>
 <li><code>bytes</code>, binary data embedded from compile time; <code>build_option("target")</code> and code per target</li>
 <li>self-hosting and the C89 bootstrap</li>
 </ul></td><td>
 <ul>
 <li>the x86-64 backend; <code>#foreign</code> on the native target; an optimiser (SSA, check hoisting)</li>
 <li><code>parallel</code> loops, task blocks, worker contexts, threads, atomics</li>
-<li><code>#insert</code>, <code>#system</code> (the compile-time System), cross-build caching of <code>#run</code></li>
+<li>macros at module scope, tags and lints; <code>#system</code> (the compile-time System), cross-build caching of <code>#run</code></li>
 <li><code>#unchecked</code> blocks for profiled hot paths</li>
 <li>error-return traces</li>
 <li><code>switch</code> on strings</li>

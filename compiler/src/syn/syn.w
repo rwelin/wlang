@@ -272,20 +272,19 @@ pub at :: fn(s: *Store, h: u32, i: int) -> u32 {
     return hnode(s, tr, ast.list_at(tr.t, e.idx, i))
 }
 
-// The list of the items (absent items are left out; a list item is
-// flattened one level when flat).
-pub list :: fn(s: *Store, items: []u32, flat: bool) -> u32 {
+// The list of the items: absent items are left out, and a list item
+// stands for its items (lists hold nodes).
+pub list :: fn(s: *Store, items: []u32) -> u32 {
     start(s)
     from := s.stack.n
-    for h in items { push_item(s, h, flat) }
+    for h in items { push_item(s, h) }
     return new_ent(s, Ent.{ tree = -1, list = true, idx = slist(s, from) })
 }
 
-push_item :: fn(s: *Store, h: u32, flat: bool) {
+push_item :: fn(s: *Store, h: u32) {
     if h == 0 { return }
     e := s.ents.items[h]
     if e.list {
-        if !flat { return }
         tr := tree(s, e.tree)
         n := ast.list_len(tr.t, e.idx)
         for i in 0..n {
@@ -301,15 +300,15 @@ push_item :: fn(s: *Store, h: u32, flat: bool) {
 // ast.push(l, x): l with x appended.
 pub push :: fn(s: *Store, l: u32, x: u32) -> u32 {
     from := s.stack.n
-    push_item(s, l, true)
-    if x != 0 && !s.ents.items[x].list { vec.push(&s.stack, s.a, own(s, x)) }
+    push_item(s, l)
+    push_item(s, x)
     return new_ent(s, Ent.{ tree = -1, list = true, idx = slist(s, from) })
 }
 
-// ast.concat(a, b): the items of both (a list operand is flattened one level).
+// ast.concat(a, b): the items of both.
 pub concat :: fn(s: *Store, a: u32, b: u32) -> u32 {
     two := [2]u32.{ a, b }
-    return list(s, two[..], true)
+    return list(s, two[..])
 }
 
 // ---- names -----------------------------------------------------------------------------------
@@ -419,7 +418,8 @@ pub V :: enum u8 {
 //   block or a list of statements)   B a body or absent   q a statement
 //   E else (if_stmt, a body, or absent)   L a while or for statement
 //   m a param or absent   G a string_lit or absent
-//   lists: A arguments   Z composite elements   Y expressions   J idents
+//   lists: A arguments   Z composite elements   Y expressions   X the
+//   left side of an assignment (expressions or _)   J idents
 //   S statements   P params   R results   C contracts   F fields   M members
 //   W variants   K cases   T tags   H a path (idents, at least one)
 //   scalars: f bool   k enum   u u64   r rune   s string   t type
@@ -433,7 +433,7 @@ ROLES :: [72]string.{
     "HAB",
     "S", "NebE", "Neb", "fnNeob", "eK", "Y", "N", "N",
     "nL", "q", "b", "b", "-", "feGY", "eb", "eo",
-    "e", "JY", "YY", "kee", "noo",
+    "e", "XY", "XY", "kee", "noo",
     "fTnoe", "smb",
     "fYS", "ffne", "Ne", "ffe", "fTne", "Tno", "Tno",
 }
@@ -854,8 +854,8 @@ valid_float :: fn(d: string) -> bool {
 valid_field :: fn(s: *Store, f: Fields, r: u8, x: u64, str_: string) -> bool {
     h := cast(u32, x)
     switch r {
-    case 'e': return category(s, h) == .expr
-    case 'o': return h == 0 || category(s, h) == .expr
+    case 'e': return is_operand(s, h)
+    case 'o': return h == 0 || is_operand(s, h)
     case 'n': return kind_of(s, h) == .ident
     case 'N': return h == 0 || kind_of(s, h) == .ident
     case 'b': return is_body(s, h)
@@ -870,16 +870,22 @@ valid_field :: fn(s: *Store, f: Fields, r: u8, x: u64, str_: string) -> bool {
         n := count(s, h)
         for i in 0..n {
             k := kind_of(s, at(s, h, i))
-            if !(category(s, at(s, h, i)) == .expr || k == .spread && i == n - 1) { return false }
+            if !(is_operand(s, at(s, h, i)) || k == .spread && i == n - 1) { return false }
         }
         return true
     case 'Z':
         if category(s, h) != .list { return false }
         for i in 0..count(s, h) {
-            if !(category(s, at(s, h, i)) == .expr || kind_of(s, at(s, h, i)) == .field_init) { return false }
+            if !(is_operand(s, at(s, h, i)) || kind_of(s, at(s, h, i)) == .field_init) { return false }
         }
         return true
     case 'Y', 'T': return all(s, h, .null, true)
+    case 'X':
+        if category(s, h) != .list { return false }
+        for i in 0..count(s, h) {
+            if category(s, at(s, h, i)) != .expr { return false }
+        }
+        return true
     case 'J', 'H':
         if r == 'H' && (category(s, h) != .list || count(s, h) == 0) { return false }
         return all(s, h, .ident, false)
@@ -899,12 +905,20 @@ valid_field :: fn(s: *Store, f: Fields, r: u8, x: u64, str_: string) -> bool {
 }
 
 // Is h a list whose items are all of kind k (expr: all expressions)?
+// Is h an expression that may be an operand (not the blank _, which
+// only binds: code.ast.valid)?
+is_operand :: fn(s: *Store, h: u32) -> bool {
+    if category(s, h) != .expr { return false }
+    if kind_of(s, h) != .ident { return true }
+    return decode(s, h).s[0] != "_"
+}
+
 all :: fn(s: *Store, h: u32, k: Kind, expr: bool) -> bool {
     if category(s, h) != .list { return false }
     for i in 0..count(s, h) {
         x := at(s, h, i)
         if expr {
-            if category(s, x) != .expr { return false }
+            if !is_operand(s, x) { return false }
         } else if kind_of(s, x) != k {
             return false
         }
@@ -926,7 +940,7 @@ is_body :: fn(s: *Store, h: u32) -> bool { return kind_of(s, h) == .block || is_
 // ast.make(f), for a valid f: a new store node.
 pub make :: fn(s: *Store, f: Fields) -> u32 {
     if f.v == .absent { return 0 }
-    if f.v == .list { return list(s, []u32.{}, false) }
+    if f.v == .list { return list(s, []u32.{}) }
     n := ast.Node.{}
     c := f.x
     switch f.v {
@@ -1189,10 +1203,10 @@ pub equal :: fn(s: *Store, a: u32, b: u32) -> bool {
 
 // ast.children(h): every non-absent child, in order.
 pub children :: fn(s: *Store, h: u32) -> u32 {
-    if h == 0 { return list(s, []u32.{}, false) }
+    if h == 0 { return list(s, []u32.{}) }
     if s.ents.items[h].list {
         one := [1]u32.{ h }
-        return list(s, one[..], true)
+        return list(s, one[..])
     }
     f := decode(s, h)
     r := roles(f.v)
@@ -1205,7 +1219,7 @@ pub children :: fn(s: *Store, h: u32) -> u32 {
             if f.x[i] != 0 { vec.push(&items, s.a, cast(u32, f.x[i])) }
         }
     }
-    return list(s, vec.view(&items), false)
+    return list(s, vec.view(&items))
 }
 
 // ---- parsing (ast.parse_expr, ast.parse_list) ----------------------------------------------------

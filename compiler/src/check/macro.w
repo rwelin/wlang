@@ -220,7 +220,7 @@ insert_operand :: fn(c: *Checker, nd: ast.Node) -> (u32, bool) {
             q := CtQuery.{ kind = .macro_expr, file = c.file, node = e, ty = types.T_CODE }
             v, okv := ct_run(c, &q, first_tok(c, e), false)
             if !okv { return 0, false }
-            return failed(c, v, first_tok(c, e))
+            return failed(c, v, nd.tok)
         }
     }
     if o.mode != .value && o.mode != .place || o.ty != types.T_CODE && !absorbing(c, o.ty) {

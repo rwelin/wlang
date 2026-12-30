@@ -25,24 +25,35 @@ quote :: fn(l: *Lowerer, n: u32) -> u32 {
     return d
 }
 
-// A call of std/ast function op (syn.OPS) of type ft: the operation on
-// the arguments; returns the result list.
-code_call :: fn(l: *Lowerer, n: u32, nd: ast.Node, ft: u32, op: u32) -> u32 {
-    if !l.ct { panic("lower: internal error (code_call)") }
-    args: u32 = 0
-    rl: u32 = 0
-    if op == syn.OP_VALUE {
-        args = one(l, expr(l, list_at(l, nd.b, 0)))
-        rl = one(l, new_reg(l, types.T_CODE))
-    } else {
-        args = call_args(l, nd, ft)
-        start := l.scratch.n
-        for i in 0..types.nresults(l.tt, ft) { vec.push(&l.scratch, l.a, new_reg(l, types.result(l.tt, ft, i))) }
-        rl = ir.list(l.m, l.scratch.items[start..l.scratch.n])
-        l.scratch.n = start
-    }
-    emit(l, Ins.{ op = .intrin, dst = rl, a = cast(u32, ir.Intrin.code), b = args, c = op,
-        site = site(l, .call, first_tok(l, n), 0) })
+// The operation (syn.OPS) that is the body of function cfn, a function of
+// std/ast that the compiler implements, or 0.
+code_op :: fn(l: *Lowerer, cfn: int) -> u32 {
+    if cfn < 0 { return 0 }
+    cf := l.c.fns.items[cfn]
+    if cf.sym == 0 || modpath(l, cf.module) != "std/ast" { return 0 }
+    return syn.op_of(sym_name(l, cf.sym))
+}
+
+// The body of such a function: the operation on its parameters, into its
+// results.
+code_body :: fn(l: *Lowerer, fu: ir.Func, op: u32) {
+    if !l.ct { panic("lower: internal error (code_body)") }
+    regs: vec.Vec(u32)
+    defer vec.free(&regs, l.a)
+    cf := l.c.fns.items[fu.cfn]
+    for i in 0..fu.nparams { vec.push(&regs, l.a, l.symreg.items[cast(int, cf.params) + i]) }
+    emit(l, Ins.{ op = .intrin, dst = ir.list(l.m, vec.view(&l.res)), a = cast(u32, ir.Intrin.code),
+        b = ir.list(l.m, vec.view(&regs)), c = op, site = site(l, .call, l.stmt_tok, 0) })
+    to_epilogue(l)
+}
+
+// A call of the generic ast.value(v): the operation on the typed argument
+// (the operation reads the argument's type from the IR).
+value_call :: fn(l: *Lowerer, n: u32, nd: ast.Node) -> u32 {
+    if !l.ct { panic("lower: internal error (value_call)") }
+    rl := one(l, new_reg(l, types.T_CODE))
+    emit(l, Ins.{ op = .intrin, dst = rl, a = cast(u32, ir.Intrin.code), b = one(l, expr(l, list_at(l, nd.b, 0))),
+        c = syn.OP_VALUE, site = site(l, .call, first_tok(l, n), 0) })
     return rl
 }
 

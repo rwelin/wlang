@@ -976,7 +976,7 @@ call_m :: fn(l: *Lowerer, n: u32, mode: int) -> u32 {
         fi := cast(int, l.c.syms.items[cs].aux)
         cf := l.c.fns.items[fi]
         if modpath(l, cf.module) == "std/raw" { return raw_call(l, n, nd, ir.raw_intrin(sym_name(l, cf.sym))) }
-        if modpath(l, cf.module) == "std/ast" { return code_call(l, n, nd, ct, syn.op_of(sym_name(l, cf.sym))) }
+        if modpath(l, cf.module) == "std/ast" { return value_call(l, n, nd) }
         // an instantiation: the checker put its function value on the callee
         iv := l.a_val[nd.a]
         if !known(iv) || l.c.vals.items[iv].kind != .fn_ { panic("lower: internal error (call_m)") }
@@ -1003,10 +1003,6 @@ call_m :: fn(l: *Lowerer, n: u32, mode: int) -> u32 {
             if k != .none_ { return raw_call(l, n, nd, k) }
         }
         if cf.flags & check.F_FOREIGN != 0 { return foreign_call(l, n, nd, ct, cf) }
-        if mp == "std/ast" && cf.sym != 0 {
-            op := syn.op_of(sym_name(l, cf.sym))
-            if op != 0 { return code_call(l, n, nd, ct, op) }
-        }
     } else {
         fnreg = expr(l, nd.a)
     }

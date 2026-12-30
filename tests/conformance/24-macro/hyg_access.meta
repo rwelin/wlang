@@ -1,0 +1,2 @@
+rules: macro.hyg.access macro.hyg.resolve
+kind: run

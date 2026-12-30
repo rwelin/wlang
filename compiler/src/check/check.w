@@ -1337,6 +1337,10 @@ generic_signature :: fn(c: *Checker, n: u32) -> bool {
                 err_at(c, 813, pn.a, "a $ value parameter must have a type whose values can be materialised")
                 return false
             }
+            if t == types.T_CODE {
+                err_at(c, 813, pn.a, "a $ parameter cannot have type code (a code parameter receives the argument's syntax)")
+                return false
+            }
         }
     }
     nr := ast.list_len(c.t, fe.b)

@@ -1,7 +1,9 @@
 // Imports every std module, so that `w1 check --lib` checks all of std
 // (make check-self).
+ast_ :: import "std/ast"
 bits_ :: import "std/bits"
 c_ :: import "std/c"
+check_ :: import "std/check"
 core_ :: import "std/core"
 diag_ :: import "std/diag"
 fmt_ :: import "std/fmt"

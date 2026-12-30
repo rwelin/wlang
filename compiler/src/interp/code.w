@@ -87,7 +87,7 @@ code_op :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
         items, ok := code_slice(it, fp, lo(it, b, 0))
         defer vec.free_slice(it.a, items)
         if !ok { return code_trap(it, x, "ast.list: invalid slice") }
-        w64(fp, lo(it, c, 0), cast(u64, syn.list(s, items, false)))
+        w64(fp, lo(it, c, 0), cast(u64, syn.list(s, items)))
     case syn.OP_PUSH:
         h := r32(fp, lo(it, b, 0))
         if syn.category(s, h) != .list { return code_trap(it, x, "ast.push: the code is not a list") }
