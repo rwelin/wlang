@@ -29,7 +29,8 @@
 #                          that it is up to date (part of check)
 #   make cc-cache-clean    empty build/cc-cache (see below); cc-cache-prune
 #                          removes the entries not used for CC_CACHE_DAYS (14)
-#                          days (check and check-all do)
+#                          days and keeps at most CC_CACHE_MB (1024) MB, most
+#                          recently used first (check and check-all do)
 #
 # The compilers: build/bin/w1 is built from bootstrap/w1.c; it builds
 # compiler/build/w1 from compiler/src, the w1 every check uses, which
@@ -335,10 +336,12 @@ bootstrap-update:
 
 cc-cache-clean:
 	rm -rf build/cc-cache
-# entries not used for CC_CACHE_DAYS days (run by check and check-all)
+# entries not used for CC_CACHE_DAYS days, then the least recently used
+# beyond CC_CACHE_MB megabytes (run by check and check-all)
 CC_CACHE_DAYS ?= 14
+CC_CACHE_MB ?= 1024
 cc-cache-prune:
-	@if [ -d build/cc-cache ]; then find build/cc-cache -type f -mtime +$(CC_CACHE_DAYS) -exec rm -f {} +; fi
+	@sh tools/cc_cache_prune.sh build/cc-cache $(CC_CACHE_DAYS) $(CC_CACHE_MB)
 
 clean:
 	rm -rf build
