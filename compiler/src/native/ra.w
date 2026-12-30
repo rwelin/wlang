@@ -61,68 +61,6 @@ ra_release :: fn(g: *Gen) {
     vec.free(&r.bend, a)
 }
 
-// The registers instruction x reads (into r.ops).
-uses_of :: fn(g: *Gen, x: ir.Ins) {
-    m := g.m
-    o := &g.ra.ops
-    vec.clear(o)
-    switch x.op {
-    case .const_, .blob, .str_, .zero, .func, .frameref, .zone_begin, .zone_end, .frame_enter, .frame_exit,
-         .jmp, .unreachable, .nop:
-    case .mov, .neg, .abs, .not, .lnot, .cast_, .trunc, .bitcast_, .extract, .chkgen, .load, .refoff, .mkany,
-         .chk, .chktid, .br, .switch_:
-        vec.push(o, g.a, x.a)
-    case .insert:
-        vec.push(o, g.a, x.a)
-        vec.push(o, g.a, x.dst)
-    case .inserti:
-        vec.push(o, g.a, x.a)
-        vec.push(o, g.a, x.b)
-        vec.push(o, g.a, x.dst)
-    case .store:
-        vec.push(o, g.a, x.a)
-        if x.c != 0 { vec.push(o, g.a, x.c) }
-    case .subslice, .chkslice:
-        vec.push(o, g.a, x.a)
-        vec.push(o, g.a, x.b)
-        vec.push(o, g.a, x.c)
-    case .count:
-        if x.c != 0 { vec.push(o, g.a, x.c) }
-    case .dstore:
-        vec.push(o, g.a, x.a)
-    case .trap, .ret:
-        for i in 0..ir.list_len(m, x.a) { vec.push(o, g.a, ir.list_at(m, x.a, i)) }
-    case .call, .intrin, .callf:
-        for i in 0..ir.list_len(m, x.b) { vec.push(o, g.a, ir.list_at(m, x.b, i)) }
-    case .calli:
-        vec.push(o, g.a, x.a)
-        for i in 0..ir.list_len(m, x.b) { vec.push(o, g.a, ir.list_at(m, x.b, i)) }
-    else:
-        // binary operators, comparisons, checked arithmetic, extracti,
-        // refidx, chkbounds, chkstrb
-        vec.push(o, g.a, x.a)
-        vec.push(o, g.a, x.b)
-    }
-}
-
-// The registers instruction x writes (into r.ops).
-defs_of :: fn(g: *Gen, x: ir.Ins) {
-    m := g.m
-    o := &g.ra.ops
-    vec.clear(o)
-    switch x.op {
-    case .call, .calli, .callf, .intrin:
-        for i in 0..ir.list_len(m, x.dst) { vec.push(o, g.a, ir.list_at(m, x.dst, i)) }
-    case .addc, .subc, .mulc:
-        vec.push(o, g.a, x.dst)
-        if x.c != 0 { vec.push(o, g.a, x.c) }
-    case .store, .chkgen, .chkbounds, .chkslice, .chkstrb, .chk, .chktid, .trap, .zone_begin, .zone_end, .count,
-         .frame_enter, .frame_exit, .jmp, .br, .switch_, .ret, .unreachable, .nop:
-    else:
-        if x.dst != 0 { vec.push(o, g.a, x.dst) }
-    }
-}
-
 // Does instruction x clobber the caller-saved registers?
 is_call :: fn(g: *Gen, x: ir.Ins) -> bool {
     switch x.op {
@@ -211,14 +149,14 @@ ra_allocate :: fn(g: *Gen) {
         vec.push(&r.bstart, a, pos)
         for j in bl_.first..bl_.first + bl_.n {
             x := m.ins.items[j]
-            uses_of(g, x)
+            ir.uses(m, x, &r.ops)
             for u in vec.view(&r.ops) {
                 if u == 0 { continue }
                 r.used.items[cast(int, u)] = true
                 r.nuse.items[cast(int, u)] += 1
                 if r.cand.items[cast(int, u)] && !bit_has(&r.kill, k * nw, u) { bit_set(&r.gen, k * nw, u) }
             }
-            defs_of(g, x)
+            ir.defs(m, x, &r.ops)
             for d in vec.view(&r.ops) {
                 if d == 0 { continue }
                 r.used.items[cast(int, d)] = true
@@ -277,13 +215,13 @@ ra_allocate :: fn(g: *Gen) {
         }
         for j in bl_.first..bl_.first + bl_.n {
             x := m.ins.items[j]
-            uses_of(g, x)
+            ir.uses(m, x, &r.ops)
             up := pos
             if x.op == .trap { up = pos + 2 }
             for u in vec.view(&r.ops) {
                 if r.cand.items[cast(int, u)] { extend(r, u, up) }
             }
-            defs_of(g, x)
+            ir.defs(m, x, &r.ops)
             for d in vec.view(&r.ops) {
                 if r.cand.items[cast(int, d)] { extend(r, d, pos + 1) }
             }

@@ -148,11 +148,12 @@ shared with the native runtime).
 | `load` | root module files, imports, std and project modules, the module graph, import cycles |
 | `types` | type table: hash-consed structural types, nominal types, layout and its status (§5, §14) |
 | `check` | declarations, name resolution, typing, constants, contracts and purity, statements; generics (`generic.w`); compile-time execution from the checker's side (`ctexec.w`) |
-| `ir` | the IR of docs/ir.md: module tables, instructions, sites, blobs; `dump.w` (§6) |
+| `ir` | the IR of docs/ir.md: module tables, instructions, sites, blobs; `dump.w` (§6); `opt.w`: operand tables, integer helpers, the cleanup `ir.clean` (§9.1) |
 | `lower` | checked tree → IR (ir.md §5), on demand per function |
 | `interp` | IR interpreter (ir.md §7): `w1 run`, `w1 test`, compile-time execution |
 | `ct` | compile-time execution behind `check.CtHooks`: the compile-time IR module, thunks, results → checker values |
 | `driver` | the commands (§20.2): `driver.w` options, front end (load, parse, check) and dispatch; `run.w` `run`, `test`, `dump-ir`; `build.w` `build`; `debug.w` `lex`, `dump-ast`, `--stats` |
+| `backend` | what both targets need of the whole program (ir.md §9): the reachable functions (lowered on demand, cleaned), address-taken functions, recursive components of the call graph, the site table and its texts |
 | `cgen` | IR → C89 (the C target); `rt.w` is `rt/` embedded |
 | `native` | IR → A64 machine code and a static ELF (the linux-aarch64 target): `a64.w` encoder, `func.w` code generation, `ra.w` register allocation, `elf.w`, `native.w` (tables, linking) |
 | `main.w` | argument parsing (`build.driver.flags`) into `driver.Options` |

@@ -224,7 +224,9 @@ s`), and, in the compile-time module only, the type queries `type_size`,
 `variant_info`, `param_info` and `result_info` of a `type` value that is
 not comptime-known (spec `ct.typeinfo.known`; the result type is the
 destination's; `interp/ctinfo.w`). Arguments are evaluated left to right
-before the call.
+before the call. The flag `checked` (`IRI_CHECKED`, set only by the
+cleanup of §9.1) on `block_of` and `utf8_decode` says that their
+generation check is dominated by an earlier one and is omitted.
 
 Passing a register to a call is **by value**: the callee's parameter is a
 new register holding a copy of the argument (an aggregate register is
@@ -552,3 +554,37 @@ differ in the details below as `compiler/README.md` describes).
   instruction becomes a short fixed sequence over registers given by a
   linear-scan allocator; sites become entries of a static table read by
   the runtime's trap path (`std/rt`).
+
+In w1 both backends start from the same program pass (`backend`): it
+lowers on demand everything reachable from the roots (main, the tests or
+the library, plus the target's runtime), cleans each function (§9.1),
+finds the address-taken functions and the recursive components of the
+call graph (a `calli` may reach every address-taken function of its type;
+these get stack probes), and numbers the trap sites the code refers to
+and gives their texts. The operand tables (`ir.uses`, `ir.defs`) and the
+integer helpers (`ir.norm_bits`, `ir.int_range`, `ir.cast_checks`,
+zero templates) are shared too.
+
+### 9.1 The cleanup (`ir.clean`, w1)
+
+Before a backend translates a function, w1 rewrites it in place:
+
+1. A check dominated by an equal earlier check in the same block is
+   removed (spec `opt.check.dominated`): a `chkgen` of a header checked
+   since the block began with no call (`call`, `calli`, `callf`),
+   `frame_exit` or memory-writing or runtime-calling intrinsic in between
+   (a reference derived by `mov`, `refoff`, `refidx` or `subslice` has
+   its base's header; a redefinition starts a new version); a `chkbounds`
+   of the same unchanged registers as an earlier one (at most 16 per block
+   are remembered), or of block-0 integer constants defined once that
+   pass. The generation check of `block_of` and `utf8_decode` counts as a
+   check, and is flagged `checked` when dominated.
+2. Pure instructions (no effect, no trap: values, wrapping and float
+   arithmetic, non-string comparisons, unchecked casts, aggregates,
+   `load`, reference arithmetic, `frameref`, `mkany`, the reading
+   intrinsics) whose results no remaining instruction reads are removed,
+   to a fixed point.
+3. Each block is compacted: no `nop` remains.
+
+The interpreter executes uncleaned IR; the result is the same, since
+only checks that cannot fail and values nobody reads are removed.

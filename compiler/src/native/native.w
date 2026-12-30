@@ -4,11 +4,11 @@
 // or C library).
 //
 // Files:
-// - native.w (this file): the generator context, the functions to emit
-//   (everything reachable from the entry point, lowered on demand: main or
-//   the tests, and the runtime std/rt), the runtime's entry stubs, the
-//   read-only data (static data, blobs, sites, call table, program info),
-//   relocations and the layout of the executable.
+// - native.w (this file): the generator context, the roots (main or the
+//   tests, and the runtime std/rt; the functions to emit are found by
+//   `backend`), the runtime's entry stubs, the read-only data (static
+//   data, blobs, sites, call table, program info), relocations and the
+//   layout of the executable.
 // - a64.w: instruction encodings.
 // - func.w: the translation of one IR function.
 // - ra.w: liveness and register allocation.
@@ -23,13 +23,12 @@ mem    :: import "std/mem"
 raw    :: import "std/raw"
 vec    :: import "vec"
 intern :: import "intern"
-source :: import "source"
 load   :: import "load"
 check  :: import "check"
 types  :: import "types"
 ir     :: import "ir"
 lower  :: import "lower"
-lex    :: import "lex"
+backend :: import "backend"
 
 Op :: ir.Op
 
@@ -173,8 +172,7 @@ Gen :: struct {
     m:     *ir.Module
     tt:    *types.Table
     c:     *check.Checker
-    prog:  *load.Program
-    lw:    *lower.Lowerer
+    p:     *backend.Prog         // the program: functions to emit, sites
     o:     Options
     // output
     code:  vec.Vec(u32)
@@ -183,27 +181,21 @@ Gen :: struct {
     drels: vec.Vec(DRel)
     calls: vec.Vec(u64)         // (return word index << 32) | site | CALL_* flags
     // functions
-    emit:   vec.Vec(u32)        // IR functions to emit, in discovery order
-    fstate: vec.Vec(u8)         // per IR function: 1 queued
     fentry: vec.Vec(i64)        // per IR function: word index of its entry (-1: none)
     fintr:  vec.Vec(u8)         // per IR function: IN_* of a runtime intrinsic
-    ftaken: vec.Vec(u8)         // per IR function: address taken
-    frec:   vec.Vec(u8)         // per IR function: in a recursive component (stack checks)
-    frt:    vec.Vec(u8)         // per IR function: belongs to std/rt
     rtf:    [34]u32             // IR functions of the RT_* runtime functions
     rtm:    int                 // the module std/rt
     w_memmove: i64              // code word index of the memmove stub
     w_memset:  i64
     w_start:   i64
     info_at:   int              // read-only offset of the info table
-    // sites
-    smap:   vec.Vec(u32)        // IR site -> table index (0: not yet)
-    slist:  vec.Vec(u32)        // table index -> IR site
+    // read-only data
     bloff:  vec.Vec(i64)        // per blob: read-only data offset + 1 (0: not placed)
     zoff:   vec.Vec(i64)        // per type: read-only offset + 1 of its zero template
     // the function being translated (func.w)
     f:      u32
     fu:     ir.Func
+    in_rt:  bool                // it belongs to std/rt
     nr:     int
     rty:    vec.Vec(u32)        // per register: type
     rcls:   vec.Vec(u8)         // per register: CL_*
@@ -225,16 +217,6 @@ Gen :: struct {
     s_res:  i64                 // the result buffer of calls with memory results
     saves:  vec.Vec(u32)        // callee-saved registers used (x19..x28; 64 + n for d8..d15)
     s_save: i64                 // their save area
-    cur_blk: int
-    bchk:   vec.Vec(u64)        // bounds checks done in block bchk_blk: (a << 32 | version) pairs
-    bchk_blk: int
-    // generation-check elimination
-    ver:    vec.Vec(u32)
-    rootr:  vec.Vec(u32)
-    rootv:  vec.Vec(u32)
-    chkv:   vec.Vec(u32)
-    chke:   vec.Vec(u32)
-    epoch:  u32
     // register allocation (ra.w)
     ra:     RA
 }
@@ -322,20 +304,17 @@ text :: fn(g: *Gen, t: string) -> u32 { return ir.data_string(g.m, t) }
 
 textb :: fn(g: *Gen, t: []u8) -> u32 { return ir.data_str(g.m, t) }
 
+// The table index of IR site k (0 for none).
+site :: fn(g: *Gen, k: u32) -> u32 { return backend.site(g.p, k) }
+
 // ---- the program ---------------------------------------------------------------------------
 
 // Translates the checked program; the result's bytes are allocated with a.
 pub generate :: fn(prog: *load.Program, c: *check.Checker, o: *Options, a: *Allocator) -> Result {
-    m := ir.init(a, &c.tt)
-    defer ir.release(&m)
-    lw := lower.init(c, &m, o.audits, o.instrument, a)
-    defer lower.release(&lw)
-    g := Gen.{ a = a, m = &m, tt = &c.tt, c = c, prog = prog, lw = &lw, o = o.*, rtm = -1 }
+    p := backend.init(prog, c, o.audits, o.instrument, a)
+    defer backend.release(&p)
+    g := Gen.{ a = a, m = p.m, tt = &c.tt, c = c, p = &p, o = o.*, rtm = -1 }
     defer release(&g)
-    vec.push(&g.smap, a, 0)
-    vec.push(&g.slist, a, 0)
-    errs: [10]u32
-    lower.core_errors(&lw, &errs)
     // the runtime; raw.syscall is the intrinsic syscall
     rawm := -1
     for i in 0..prog.modules.n {
@@ -350,11 +329,12 @@ pub generate :: fn(prog: *load.Program, c: *check.Checker, o: *Options, a: *Allo
         nm := intern.name(c.names, c.syms.items[f.sym].name)
         for k in 0..N_RT {
             if f.module != g.rtm { break }
-            if RT_NAMES[k] == nm { g.rtf[k] = lower.func_of(&lw, fi) }
+            if RT_NAMES[k] == nm { g.rtf[k] = lower.func_of(p.lw, fi) }
         }
         for k in 1..N_INTR {
             if INTR_NAMES[k] == nm {
-                ifn := lower.func_of(&lw, fi)
+                ifn := lower.func_of(p.lw, fi)
+                backend.exclude(&p, ifn)
                 grow_funcs(&g)
                 g.fintr.items[cast(int, ifn)] = cast(u8, k)
             }
@@ -368,52 +348,25 @@ pub generate :: fn(prog: *load.Program, c: *check.Checker, o: *Options, a: *Allo
             return Result.{ msg = str.finish(&b) }
         }
     }
-    // roots
-    main_f: u32 = 0
-    tests: vec.Vec(u32)
-    defer vec.free(&tests, a)
-    if o.tests {
-        for i in 0..c.tests.n {
-            t := lower.test_func(&lw, i)
-            vec.push(&tests, a, t)
-            queue(&g, t)
-        }
-    } else {
-        main_f = lower.main_func(&lw)
-        if main_f == 0 { return Result.{ msg = "the program has no main function" } }
-        queue(&g, main_f)
-    }
-    for k in 0..N_RT { queue(&g, g.rtf[k]) }
-    // lower everything reachable
-    k := 0
-    while k < g.emit.n {
-        f := g.emit.items[k]
-        k += 1
-        if !lower.lower(&lw, f) {
-            return Result.{ msg = "a reachable function could not be lowered" }
-        }
-        msg := scan(&g, f)
-        if msg != "" { return Result.{ msg = msg } }
-    }
-    analyse(&g)
+    msg := backend.roots(&p, o.tests, false)
+    if msg != "" { return Result.{ msg = msg } }
+    for k in 0..N_RT { backend.root(&p, g.rtf[k]) }
+    msg = backend.close(&p, FOREIGN_MSG)
+    if msg != "" { return Result.{ msg = msg } }
+    grow_funcs(&g)
     // the code: entry stub, memmove/memset, the functions
-    for i in 0..g.m.funcs.n {
-        vec.push(&g.fentry, a, -1)
-    }
     g.w_start = cast(i64, pos(&g))
     entry_stub(&g)
     g.w_memmove = cast(i64, pos(&g))
     memmove_stub(&g)
     g.w_memset = cast(i64, pos(&g))
     memset_stub(&g)
-    for i in 0..g.emit.n {
-        f := g.emit.items[i]
-        while g.fentry.n < g.m.funcs.n { vec.push(&g.fentry, a, -1) }
+    for f in vec.view(&p.funcs) {
         g.fentry.items[cast(int, f)] = cast(i64, pos(&g))
         translate(&g, f)
     }
     // the tables (they add texts, so before the static data is final)
-    tables := build_tables(&g, main_f, vec.view(&tests), &errs)
+    tables := build_tables(&g, p.main_f, vec.view(&p.tests), &p.errs)
     return link(&g, tables)
 }
 
@@ -424,15 +377,8 @@ release :: fn(g: *Gen) {
     vec.free(&g.ro, a)
     vec.free(&g.drels, a)
     vec.free(&g.calls, a)
-    vec.free(&g.emit, a)
-    vec.free(&g.fstate, a)
     vec.free(&g.fentry, a)
     vec.free(&g.fintr, a)
-    vec.free(&g.ftaken, a)
-    vec.free(&g.frec, a)
-    vec.free(&g.frt, a)
-    vec.free(&g.smap, a)
-    vec.free(&g.slist, a)
     vec.free(&g.bloff, a)
     vec.free(&g.zoff, a)
     vec.free(&g.rty, a)
@@ -447,205 +393,20 @@ release :: fn(g: *Gen) {
     vec.free(&g.fix, a)
     vec.free(&g.stubs, a)
     vec.free(&g.saves, a)
-    vec.free(&g.ver, a)
-    vec.free(&g.rootr, a)
-    vec.free(&g.rootv, a)
-    vec.free(&g.chkv, a)
-    vec.free(&g.chke, a)
-    vec.free(&g.bchk, a)
     ra_release(g)
 }
 
-// ---- functions to emit ---------------------------------------------------------------------
+// ---- functions ----------------------------------------------------------------------------
 
+// Grows the per-function tables to the IR functions.
 grow_funcs :: fn(g: *Gen) {
-    n := g.m.funcs.n
-    while g.fstate.n < n {
-        vec.push(&g.fstate, g.a, 0)
+    while g.fintr.n < g.m.funcs.n {
         vec.push(&g.fintr, g.a, 0)
-        vec.push(&g.ftaken, g.a, 0)
-        vec.push(&g.frec, g.a, 0)
-        vec.push(&g.frt, g.a, 0)
+        vec.push(&g.fentry, g.a, -1)
     }
-}
-
-queue :: fn(g: *Gen, f: u32) {
-    grow_funcs(g)
-    if f == 0 { return }
-    if g.fstate.items[cast(int, f)] != 0 || g.fintr.items[cast(int, f)] != 0 { return }
-    if g.m.funcs.items[cast(int, f)].flags & ir.IRF_FOREIGN != 0 { return }
-    g.fstate.items[cast(int, f)] = 1
-    vec.push(&g.emit, g.a, f)
 }
 
 FOREIGN_MSG :: "#foreign functions are not supported on the linux-aarch64 target (mem.target.native_foreign)"
-
-// Queues the functions IR function f refers to; "" or why the program
-// cannot be built.
-scan :: fn(g: *Gen, f: u32) -> string {
-    m := g.m
-    grow_funcs(g)
-    fu := m.funcs.items[cast(int, f)]
-    if fu.cfn >= 0 && g.c.fns.items[fu.cfn].module == g.rtm { g.frt.items[cast(int, f)] = 1 }
-    for k in 0..fu.nblocks {
-        bl_ := m.blocks.items[fu.block0 + k]
-        for j in bl_.first..bl_.first + bl_.n {
-            x := m.ins.items[j]
-            switch x.op {
-            case .call:
-                queue(g, x.a)
-            case .callf:
-                return FOREIGN_MSG
-            case .func:
-                if x.a != 0 && m.funcs.items[cast(int, x.a)].flags & ir.IRF_FOREIGN != 0 { return FOREIGN_MSG }
-                queue(g, x.a)
-                grow_funcs(g)
-                g.ftaken.items[cast(int, x.a)] = 1
-            case .blob:
-                b := m.blobs.items[cast(int, x.a)]
-                for r in b.reloc0..b.reloc0 + b.nrelocs {
-                    rl := m.relocs.items[r]
-                    if rl.kind == ir.RELOC_FN {
-                        if rl.target != 0 && m.funcs.items[cast(int, rl.target)].flags & ir.IRF_FOREIGN != 0 {
-                            return FOREIGN_MSG
-                        }
-                        queue(g, rl.target)
-                        grow_funcs(g)
-                        g.ftaken.items[cast(int, rl.target)] = 1
-                    }
-                }
-            else:
-            }
-        }
-    }
-    return ""
-}
-
-// The recursive components of the call graph (functions that check the
-// stack at entry).  Indirect calls go to every address-taken function of
-// the same type.
-analyse :: fn(g: *Gen) {
-    m := g.m
-    grow_funcs(g)
-    n := m.funcs.n
-    taken: vec.Vec(u32)
-    defer vec.free(&taken, g.a)
-    for i in 0..g.emit.n {
-        f := g.emit.items[i]
-        if g.ftaken.items[cast(int, f)] != 0 { vec.push(&taken, g.a, f) }
-    }
-    index := vec.make(u32, g.a, n)
-    defer vec.free_slice(g.a, index)
-    low := vec.make(u32, g.a, n)
-    defer vec.free_slice(g.a, low)
-    onst := vec.make(u8, g.a, n)
-    defer vec.free_slice(g.a, onst)
-    st: vec.Vec(u32)
-    defer vec.free(&st, g.a)
-    cf: vec.Vec(u32)
-    defer vec.free(&cf, g.a)
-    cc: vec.Vec(int)
-    defer vec.free(&cc, g.a)
-    edges: vec.Vec(u32)
-    defer vec.free(&edges, g.a)
-    estart := vec.make(int, g.a, n + 1)
-    defer vec.free_slice(g.a, estart)
-    eend := vec.make(int, g.a, n + 1)
-    defer vec.free_slice(g.a, eend)
-    self := vec.make(u8, g.a, n)
-    defer vec.free_slice(g.a, self)
-    for i in 0..g.emit.n {
-        f := g.emit.items[i]
-        fu := m.funcs.items[cast(int, f)]
-        estart[cast(int, f)] = edges.n
-        for k in 0..fu.nblocks {
-            bl_ := m.blocks.items[fu.block0 + k]
-            for j in bl_.first..bl_.first + bl_.n {
-                x := m.ins.items[j]
-                if x.op == .call {
-                    if g.fintr.items[cast(int, x.a)] != 0 { continue }
-                    vec.push(&edges, g.a, x.a)
-                    if x.a == f { self[cast(int, f)] = 1 }
-                } else if x.op == .calli {
-                    ft := types.base(g.tt, ir.reg_type(m, f, x.a))
-                    for t in vec.view(&taken) {
-                        if m.funcs.items[cast(int, t)].ty == ft {
-                            vec.push(&edges, g.a, t)
-                            if t == f { self[cast(int, f)] = 1 }
-                        }
-                    }
-                }
-            }
-        }
-        eend[cast(int, f)] = edges.n
-    }
-    comp: vec.Vec(u32)
-    defer vec.free(&comp, g.a)
-    counter: u32 = 1
-    for i in 0..g.emit.n {
-        root := g.emit.items[i]
-        if index[cast(int, root)] != 0 { continue }
-        vec.push(&cf, g.a, root)
-        vec.push(&cc, g.a, estart[cast(int, root)])
-        index[cast(int, root)] = counter
-        low[cast(int, root)] = counter
-        counter += 1
-        vec.push(&st, g.a, root)
-        onst[cast(int, root)] = 1
-        while cf.n > 0 {
-            v := cf.items[cf.n - 1]
-            e := cc.items[cc.n - 1]
-            if e < eend[cast(int, v)] {
-                cc.items[cc.n - 1] = e + 1
-                w := edges.items[e]
-                if index[cast(int, w)] == 0 {
-                    index[cast(int, w)] = counter
-                    low[cast(int, w)] = counter
-                    counter += 1
-                    vec.push(&st, g.a, w)
-                    onst[cast(int, w)] = 1
-                    vec.push(&cf, g.a, w)
-                    vec.push(&cc, g.a, estart[cast(int, w)])
-                } else if onst[cast(int, w)] != 0 {
-                    if index[cast(int, w)] < low[cast(int, v)] { low[cast(int, v)] = index[cast(int, w)] }
-                }
-                continue
-            }
-            cf.n -= 1
-            cc.n -= 1
-            if cf.n > 0 {
-                p := cf.items[cf.n - 1]
-                if low[cast(int, v)] < low[cast(int, p)] { low[cast(int, p)] = low[cast(int, v)] }
-            }
-            if low[cast(int, v)] == index[cast(int, v)] {
-                c0 := comp.n
-                while true {
-                    w := vec.pop(&st)
-                    onst[cast(int, w)] = 0
-                    vec.push(&comp, g.a, w)
-                    if w == v { break }
-                }
-                if comp.n - c0 > 1 || self[cast(int, v)] != 0 {
-                    for j in c0..comp.n { g.frec.items[cast(int, comp.items[j])] = 1 }
-                }
-                comp.n = c0
-            }
-        }
-    }
-}
-
-// ---- sites ---------------------------------------------------------------------------------
-
-// The table index of IR site k (0 for none), allocated on first use.
-site :: fn(g: *Gen, k: u32) -> u32 {
-    if k == 0 { return 0 }
-    while g.smap.n < g.m.sites.n { vec.push(&g.smap, g.a, 0) }
-    if g.smap.items[cast(int, k)] == 0 {
-        g.smap.items[cast(int, k)] = cast(u32, g.slist.n)
-        vec.push(&g.slist, g.a, k)
-    }
-    return g.smap.items[cast(int, k)]
-}
 
 // ---- stubs written in machine code -----------------------------------------------------------
 
@@ -790,48 +551,14 @@ zero_off :: fn(g: *Gen, t: u32) -> i64 {
     at := g.ro.n
     sz := ir.size(g.tt, t)
     for i in 0..sz { vec.push(&g.ro, g.a, 0) }
-    zero_fill(g, at, t)
+    ones: vec.Vec(i64)
+    defer vec.free(&ones, g.a)
+    ir.zero_ones(g.tt, t, 0, &ones, g.a)
+    for o in vec.view(&ones) {
+        for i in 0..8 { g.ro.items[at + cast(int, o) + i] = 0xFF }
+    }
     g.zoff.items[cast(int, t)] = cast(i64, at) + 1
     return cast(i64, at)
-}
-
-zero_fill :: fn(g: *Gen, at: int, t: u32) {
-    tt := g.tt
-    bt := types.base(tt, t)
-    switch types.kind(tt, bt) {
-    case .opt:
-        if ir.opt_niche(tt, bt) == 2 {
-            for i in 16..24 { g.ro.items[at + i] = 0xFF }
-        }
-    case .struct_t:
-        for i in 0..types.count(tt, bt) {
-            fd := types.field(tt, bt, i).*
-            zero_fill(g, at + cast(int, fd.off), fd.ty)
-        }
-    case .array:
-        et := types.get(tt, bt).elem
-        es := ir.size(tt, et)
-        n := types.get(tt, bt).len
-        if n > 0 && needs_fill(g, et) {
-            for i in 0..n { zero_fill(g, at + cast(int, i * es), et) }
-        }
-    else:
-    }
-}
-
-needs_fill :: fn(g: *Gen, t: u32) -> bool {
-    tt := g.tt
-    bt := types.base(tt, t)
-    switch types.kind(tt, bt) {
-    case .opt: return ir.opt_niche(tt, bt) == 2
-    case .struct_t:
-        for i in 0..types.count(tt, bt) {
-            if needs_fill(g, types.field(tt, bt, i).ty) { return true }
-        }
-        return false
-    case .array: return types.get(tt, bt).len > 0 && needs_fill(g, types.get(tt, bt).elem)
-    else: return false
-    }
 }
 
 // The tables of the program info (read-only offsets of each), built after
@@ -860,7 +587,7 @@ build_tables :: fn(g: *Gen, main_f: u32, tests: []u32, errs: *[10]u32) -> Tables
     t_trace := text(g, tr)
     t_summary := text(g, sm)
     main_site: u32 = 0
-    if main_f != 0 { main_site = site(g, g.lw.main_site) }
+    if main_f != 0 { main_site = site(g, g.p.lw.main_site) }
     // tests
     ro_align(g, 16)
     test_at := g.ro.n
@@ -874,8 +601,7 @@ build_tables :: fn(g: *Gen, main_f: u32, tests: []u32, errs: *[10]u32) -> Tables
     // function table (for backtraces): entry word, name
     ro_align(g, 16)
     funcs_at := g.ro.n
-    for i in 0..g.emit.n {
-        f := g.emit.items[i]
+    for f in vec.view(&g.p.funcs) {
         nm := m.funcs.items[cast(int, f)].name
         ro_u32(g, cast(u32, g.fentry.items[cast(int, f)]))
         ro_u32(g, text(g, nm))
@@ -919,12 +645,12 @@ build_tables :: fn(g: *Gen, main_f: u32, tests: []u32, errs: *[10]u32) -> Tables
     for i in 0..N_INFO { ro_u64(g, 0) }
     info_addr(g, info, INFO_TEXT, TK_ST, 0, 96)
     info_addr(g, info, INFO_SITES, TK_RO, 0, cast(i64, sites_at))
-    info_field(g, info, INFO_NSITES, cast(u64, g.slist.n))
+    info_field(g, info, INFO_NSITES, cast(u64, g.p.slist.n))
     info_addr(g, info, INFO_CALLS, TK_RO, 0, cast(i64, calls_at))
     info_field(g, info, INFO_NCALLS, cast(u64, g.calls.n))
     info_addr(g, info, INFO_CODE, TK_CODE, 0, 0)
     info_addr(g, info, INFO_FUNCS, TK_RO, 0, cast(i64, funcs_at))
-    info_field(g, info, INFO_NFUNCS, cast(u64, g.emit.n))
+    info_field(g, info, INFO_NFUNCS, cast(u64, g.p.funcs.n))
     info_addr(g, info, INFO_TNAMES, TK_RO, 0, cast(i64, tn_at))
     info_field(g, info, INFO_NTNAMES, cast(u64, m.tname.n))
     info_addr(g, info, INFO_ERRN, TK_RO, 0, cast(i64, en_at))
@@ -951,57 +677,18 @@ build_tables :: fn(g: *Gen, main_f: u32, tests: []u32, errs: *[10]u32) -> Tables
 }
 
 site_table :: fn(g: *Gen) {
-    m := g.m
-    a := g.a
-    loc: Buf
-    defer vec.free(&loc, a)
     for i in 0..8 { ro_u32(g, 0) }
-    for i in 1..g.slist.n {
-        st := m.sites.items[cast(int, g.slist.items[i])]
-        kind := ir.site_name(st.kind)
-        if st.kind == .audit_ { kind = "assert" }
-        ro_u32(g, text(g, kind))
-        ro_u32(g, cast(u32, len(kind)))
-        if st.file >= 0 {
-            f := &g.prog.files.items[st.file]
-            loc.n = 0
-            for ch in sbytes(f.src.display) { vec.push(&loc, a, ch) }
-            line, col := source.line_col(&f.src, a, st.off)
-            vec.push(&loc, a, ':')
-            put_dec(&loc, a, cast(u64, line))
-            vec.push(&loc, a, ':')
-            put_dec(&loc, a, cast(u64, col))
-            ro_u32(g, textb(g, vec.view(&loc)))
-            ro_u32(g, cast(u32, loc.n))
-            nm := m.funcs.items[cast(int, st.func)].name
-            ro_u32(g, text(g, nm))
-            ro_u32(g, cast(u32, len(nm)))
-            if st.cond_end > st.cond && (st.kind == .assert_ || st.kind == .audit_ || st.kind == .requires_ || st.kind == .ensures_) {
-                t := ir.cond_text(a, f.src.bytes[st.cond..st.cond_end])
-                ro_u32(g, textb(g, t))
-                ro_u32(g, cast(u32, len(t)))
-                vec.free_slice(a, t)
-            } else {
-                ro_u32(g, 0)
-                ro_u32(g, 0)
-            }
-        } else {
-            for j in 0..6 { ro_u32(g, 0) }
-        }
+    for i in 1..g.p.slist.n {
+        t := backend.site_text(g.p, i)
+        ro_u32(g, t.kind.off)
+        ro_u32(g, t.kind.len)
+        ro_u32(g, t.loc.off)
+        ro_u32(g, t.loc.len)
+        ro_u32(g, t.func.off)
+        ro_u32(g, t.func.len)
+        ro_u32(g, t.cond.off)
+        ro_u32(g, t.cond.len)
     }
-}
-
-put_dec :: fn(b: *Buf, a: *Allocator, x: u64) {
-    tmp: [20]u8
-    i := 20
-    y := x
-    while true {
-        i -= 1
-        tmp[i] = truncate(u8, y % 10) + '0'
-        y /= 10
-        if y == 0 { break }
-    }
-    for k in i..20 { vec.push(b, a, tmp[k]) }
 }
 
 // ---- linking -------------------------------------------------------------------------------

@@ -182,9 +182,10 @@ the first call, which ends the chain.
 entry stub maps: `0x4110000` bytes (64 MiB + 1 MiB + 64 KiB, with
 `MAP_NORESERVE`), the lowest 64 KiB made inaccessible (guard). The runtime
 state's first word is the stack limit, `base + 0x110000`. Functions in a
-recursive component of the call graph (Tarjan's algorithm over direct
-calls; a `calli` may reach every address-taken function of its type) and
-functions with frames over 16 KiB check at entry:
+recursive component of the call graph (`backend.recursive`: Tarjan's
+algorithm over direct calls; a `calli` may reach every address-taken
+function of its type) and functions with frames over 16 KiB check at
+entry:
 
 ```
 mrs  x16, tpidr_el0
@@ -366,6 +367,8 @@ register keeps its machine register for its whole interval, so blocks
 need no moves at their edges. The callee-saved registers used are saved in
 the prologue.
 
+The IR arrives cleaned (`ir.clean`, docs/ir.md §9.1): dead pure
+instructions and dominated generation and bounds checks are gone.
 Instructions are translated one at a time through the scratch registers,
 with these combinations:
 
@@ -374,9 +377,7 @@ with these combinations:
 - a `refidx`/`refoff` whose only uses are the `chkgen` and one `load` or
   `store` right after it is not materialised: the generation check is done
   on the base reference (same header, same generation) and the access
-  uses the address `base + index·size` (or `+ offset`) in `x16`;
-- a `chkbounds` with the same (unchanged) index and length registers as
-  an earlier one in the block is omitted.
+  uses the address `base + index·size` (or `+ offset`) in `x16`.
 
 The IR's semantics are those of `docs/ir.md` and the C target
 (`cgen/cfunc.w`), in particular:
@@ -396,10 +397,7 @@ The IR's semantics are those of `docs/ir.md` and the C target
 - float `min`/`max`: NaN operands first, then `fmin`/`fmax` (which order
   -0.0 below +0.0);
 - generation checks: `{addr, gen|hoff}` loaded as a pair, header at
-  `addr - hoff`, 32-bit compare of the generations; a check is omitted when
-  the same reference (by root and version, through `mov`, `refoff`,
-  `refidx`, `subslice`) was checked earlier in the block with no call, raw
-  store, `frame_exit` or `ctx_save` in between;
+  `addr - hoff`, 32-bit compare of the generations;
 - string `==`: lengths, then (if non-empty) both generation checks and
   `rt.streq`;
 - copies of more than 256 bytes and fills call the memmove/memset stubs,

@@ -79,6 +79,9 @@ pub Ins :: struct {
 // Ins.flags of call / calli (spec §10.5, docs/ir.md §4.7).
 pub IRI_DETAIL : u8 : 1    // the last dst register receives the detail result
 pub IRI_DFWD   : u8 : 2    // the callee gets this invocation's detail slot
+// Ins.flags of the intrinsics block_of and utf8_decode (ir.clean): the
+// generation check is dominated by an earlier one, so it is omitted.
+pub IRI_CHECKED : u8 : 4
 
 pub Block :: struct {
     pub first: int

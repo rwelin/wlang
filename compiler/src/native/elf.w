@@ -71,14 +71,14 @@ symbols :: fn(g: *Gen, b: *Buf, base: int, code_addr: u64) -> int {
     add_sym(g, &sym, &strtab, "_start", code_addr + cast(u64, g.w_start) * 4, cast(u64, g.w_memmove - g.w_start) * 4)
     add_sym(g, &sym, &strtab, "w_memmove", code_addr + cast(u64, g.w_memmove) * 4, cast(u64, g.w_memset - g.w_memmove) * 4)
     first := cast(i64, g.code.n)
-    if g.emit.n > 0 { first = g.fentry.items[cast(int, g.emit.items[0])] }
+    if g.p.funcs.n > 0 { first = g.fentry.items[cast(int, g.p.funcs.items[0])] }
     add_sym(g, &sym, &strtab, "w_memset", code_addr + cast(u64, g.w_memset) * 4, cast(u64, first - g.w_memset) * 4)
     nsym += 3
-    for i in 0..g.emit.n {
-        f := g.emit.items[i]
+    for i in 0..g.p.funcs.n {
+        f := g.p.funcs.items[i]
         e := g.fentry.items[cast(int, f)]
         next := cast(i64, g.code.n)
-        if i + 1 < g.emit.n { next = g.fentry.items[cast(int, g.emit.items[i + 1])] }
+        if i + 1 < g.p.funcs.n { next = g.fentry.items[cast(int, g.p.funcs.items[i + 1])] }
         add_sym(g, &sym, &strtab, m.funcs.items[cast(int, f)].name, code_addr + cast(u64, e) * 4, cast(u64, next - e) * 4)
         nsym += 1
     }
