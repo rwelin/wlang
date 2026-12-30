@@ -19,7 +19,7 @@ last := list.pop(&l)
 assert(sum == 285 && last == 81 && list.count(&l) == 9)
 ```
 
-Declarations: [`List`](#list) · [`init`](#init) · [`release`](#release) · [`count`](#count) · [`items`](#items) · [`push`](#push) · [`pop`](#pop) · [`get`](#get) · [`set`](#set) · [`insert`](#insert) · [`remove_at`](#remove_at) · [`clear`](#clear)
+Declarations: [`List`](#list) · [`init`](#init) · [`release`](#release) · [`count`](#count) · [`items`](#items) · [`push`](#push) · [`pop`](#pop) · [`get`](#get) · [`set`](#set) · [`insert`](#insert) · [`remove_at`](#remove_at) · [`clear`](#clear) · [`reserve`](#reserve) · [`push_slice`](#push_slice) · [`shrink`](#shrink) · [`swap_remove`](#swap_remove) · [`take`](#take)
 
 ## `List`
 
@@ -139,4 +139,71 @@ pub clear :: fn(l: *List($T))
 ```
 
 Removes every element of l and keeps its storage.
+
+## `reserve`
+
+```w
+pub reserve :: fn(l: *List($T), n: int) -> Error
+    requires n >= 0
+    requires is_zeroable(T)
+```
+
+Makes room for n more elements in l, so that the next n pushes do not
+allocate.
+
+Errors: `OutOfMemory` (l is unchanged).
+
+## `push_slice`
+
+```w
+pub push_slice :: fn(l: *List($T), xs: []T) -> Error
+```
+
+Appends the elements of xs to l, in order.
+
+Errors: `OutOfMemory` (l is unchanged). Cost: amortised O(len(xs)).
+
+## `shrink`
+
+```w
+pub shrink :: fn(l: *List($T), n: int)
+    requires n >= 0 && n <= l.count
+```
+
+Removes the elements from index n on and keeps the storage.
+
+## `swap_remove`
+
+```w
+pub swap_remove :: fn(l: *List($T), i: int) -> T
+    requires i >= 0 && i < l.count
+```
+
+Removes element i of l and returns it, moving the last element into its
+place.
+
+Cost: O(1).
+
+## `take`
+
+```w
+pub take :: fn(l: *List($T)) -> []T
+```
+
+Returns the elements of l as a slice that owns their storage, and leaves
+l empty.
+
+Free the slice with `mem.free_slice` and l's allocator.
+
+Example:
+
+```w
+l := list.init(int, sys.alloc)
+xs := [3]int.{ 1, 2, 3 }
+err := list.push_slice(&l, xs[..])
+assert(err == ok)
+s := list.take(&l)          // s owns the storage now; l is empty
+defer mem.free_slice(sys.alloc, s)
+assert(len(s) == 3 && list.count(&l) == 0)
+```
 

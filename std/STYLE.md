@@ -242,10 +242,13 @@ the first), and the module doc starts `std/<m>: `.
   internals). `make std-test` runs them, and the examples, on w1's
   interpreter, the `c` target and the native target (`make check` runs
   them on all three), and stage0 runs the Tier 0 ones too.
-- OOM paths, short reads and fakes: test with failing allocators and
-  readers and with fakes built from `unsupported`.
-- Known-answer vectors and corpora live in `tests/std/<m>/`, not in the
-  module, so ordinary builds do not parse them.
+- OOM paths, short reads and fakes: test with `std/testing`'s failing
+  allocator (an OOM sweep: `testing.failing(parent, n)` for every n until
+  the operation succeeds) and faulty reader, and with fakes built from
+  `unsupported`. Tests of Tier 0 modules may import `std/testing`.
+- Known-answer vectors of a few lines (a hash's published test vectors)
+  go in `<m>_test.w`; large vectors and corpora live in `tests/std/<m>/`,
+  not in the module, so ordinary builds do not parse them.
 
 ## 13. Tiers and stage0
 
@@ -266,9 +269,6 @@ reference page.
 
 ## Exceptions in today's std
 
-- `map.Map` takes a `$hash` function instead of an ops bundle and has no
-  seed (S1 changes this, with a spec §18.8 amendment).
-- `str.Utf8Detail` has no `show` yet (it comes with `NumDetail` in S1).
 - `std/c` names its C type aliases in C's lowercase (`c.int`, `c.size_t`).
 - `diag.Sink` is a capability-shaped struct defined in `std/diag`, not
   `std/core`: it is not part of `System`.
@@ -277,4 +277,4 @@ reference page.
 - Tier 0 records no instrumentation zones (it has no operation large
   enough to need one).
 - Allocators have no `unsupported`: an allocator that always fails is
-  `testing.failing(parent, 0)` (S2).
+  `testing.failing(parent, 0)`.

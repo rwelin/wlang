@@ -7,7 +7,7 @@ check :: fn(sys: *System, b: []u8) {
     s, err, d := str.from_bytes(sys.alloc, b)
     v := ""
     e2 := ok
-    d2 := str.Utf8Detail.{}
+    d2 := str.Detail.{}
     unsafe { v, e2, d2 = str.view_bytes(b) }
     _ = fmt.print(sys.stdout, "% % % %\n", err == str.InvalidUtf8, d.offset, e2 == err, d2.offset)
     if err == ok { str.free(sys.alloc, s) }

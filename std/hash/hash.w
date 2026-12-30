@@ -1,7 +1,7 @@
-// std/hash: non-cryptographic hashes and checksums, each a specified
-// function of its input (the same on every backend and run): FNV-1a,
-// xxHash64 and SipHash-2-4 for hashing, CRC-32, CRC-32C and Adler-32 as
-// checksums. They take any bytes-like input (`[]u8`, `string` or `bytes`,
+// std/hash: non-cryptographic hashes and checksums. Each is a specified
+// function of its input, the same on every backend and in every run:
+// FNV-1a, xxHash64 and SipHash-2-4 for hashing, CRC-32, CRC-32C and
+// Adler-32 as checksums. They take any bytes-like input (`[]u8`, `string` or `bytes`,
 // `bin.is_bytes`). The checksums can be computed in pieces: `_update`
 // continues from the value of the bytes before.
 //

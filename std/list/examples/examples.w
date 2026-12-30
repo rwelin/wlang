@@ -1,5 +1,6 @@
 // The examples of std/list, shown in its reference (std/STYLE.md §11).
 list :: import "std/list"
+mem  :: import "std/mem"
 
 test "example: list" (sys: *System) {
     l := list.init(int, sys.alloc)
@@ -12,4 +13,14 @@ test "example: list" (sys: *System) {
     for x in list.items(&l) { sum += x }
     last := list.pop(&l)
     assert(sum == 285 && last == 81 && list.count(&l) == 9)
+}
+
+test "example: list.take" (sys: *System) {
+    l := list.init(int, sys.alloc)
+    xs := [3]int.{ 1, 2, 3 }
+    err := list.push_slice(&l, xs[..])
+    assert(err == ok)
+    s := list.take(&l)          // s owns the storage now; l is empty
+    defer mem.free_slice(sys.alloc, s)
+    assert(len(s) == 3 && list.count(&l) == 0)
 }

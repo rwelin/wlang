@@ -1,5 +1,7 @@
 // The examples of std/io, shown in its reference (std/STYLE.md §11).
-io :: import "std/io"
+io   :: import "std/io"
+mem  :: import "std/mem"
+list :: import "std/list"
 
 test "example: io" (sys: *System) {
     err := io.write_str(sys.stdout, "hello\n")
@@ -22,4 +24,28 @@ test "example: io.unsupported_writer" {
     bytes := [2]u8.{ 1, 2 }
     err = io.write(&w, bytes[..])
     assert(err == io.Unsupported)
+}
+
+test "example: io.read_all" (sys: *System) {
+    data := [5]u8.{ 'h', 'e', 'l', 'l', 'o' }
+    src := io.BytesReader.{ b = data[..] }
+    r := io.bytes_reader(&src)
+    all, err := io.read_all(&r, sys.alloc, 1 << 20)
+    assert(err == ok && len(all) == 5)
+    mem.free_slice(sys.alloc, all)
+}
+
+test "example: io.list_writer" (sys: *System) {
+    l := list.init(u8, sys.alloc)
+    defer list.release(&l)
+    w := io.list_writer(&l)
+    err := io.write_str(&w, "abc")
+    assert(err == ok && list.count(&l) == 3)
+}
+
+test "example: io.discard" {
+    n := 0
+    w := io.discard(&n)
+    err := io.write_str(&w, "twelve bytes")
+    assert(err == ok && n == 12)
 }

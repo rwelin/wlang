@@ -9,7 +9,7 @@ pub BadLine :: error "malformed key=value line"
 // The detail of load: the step that failed, with that step's own detail.
 pub LoadDetail :: union {
     read:  fs.Detail
-    utf8:  str.Utf8Detail
+    utf8:  str.Detail
     parse: int              // the line
 }
 
@@ -41,7 +41,7 @@ pub load :: fn(sys: *System, path: string) -> (pairs: int, err: Error(LoadDetail
     if err != ok { return _, err, .read(rd) }
     defer mem.free_slice(sys.alloc, data)
     text := ""
-    ud := str.Utf8Detail.{}
+    ud := str.Detail.{}
     unsafe { text, err, ud = str.view_bytes(data) }
     if err != ok { return _, err, .utf8(ud) }
     n, perr, line := parse(text)
@@ -52,7 +52,7 @@ pub load :: fn(sys: *System, path: string) -> (pairs: int, err: Error(LoadDetail
 pub show :: fn(w: *io.Writer, err: Error, d: LoadDetail) -> Error {
     switch d {
     case .read(r): return fs.show(w, err, r)
-    case .utf8(u): return fmt.print(w, "byte %: %", u.offset, error_message(err))
+    case .utf8(u): return str.show(w, err, u)
     case .parse(line): return fmt.print(w, "line %: %", line, error_message(err))
     }
 }

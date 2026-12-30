@@ -17,8 +17,8 @@ mem :: import "std/mem"
 // `hash(s, a) == hash(s, b)`).
 pub KeyOps :: fn($K: type) -> type {
     return struct {
-        pub hash: fn(seed: u64, k: K) -> u64
-        pub eq:   fn(a: K, b: K) -> bool
+        pub hash: fn(seed: u64, k: K) -> u64    // the hash of k under seed
+        pub eq:   fn(a: K, b: K) -> bool        // whether a and b are the same key
     }
 }
 
@@ -278,7 +278,7 @@ pub iter :: fn(m: *Map($K, $V, $ops)) -> Iter(K, V, ops) {
 pub Entry :: fn($K: type, $V: type) -> type {
     return struct {
         pub key:   K
-        pub value: V
+        pub value: V    // the value of key
     }
 }
 

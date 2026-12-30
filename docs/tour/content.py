@@ -258,6 +258,12 @@ ex("config.w", [("sh", ["cat", "good.ini", "bad.ini"]),
 """<p>A detail can't be lost by accident. <code>return f(…)</code> forwards <code>f</code>'s detail, and only compiles when the detail
 types agree (or one of them is <code>NoDetail</code>):</p>""",
 ex("forward.w", [("w1", ["check", "--lib", "forward.w"])]),
+"""<p>std's parsers report details the same way. <code>str.parse_int</code> and <code>str.parse_float</code> say <em>where</em>
+the text went wrong, and <code>str.show</code> prints it. <code>parse_float</code> gives exactly the value the same
+literal has in a program. The <code>fmt</code> format string has no options: wrappers such as <code>fmt.pad</code>,
+<code>fmt.fixed</code> (exact, rounded half to even), <code>fmt.hex</code> and <code>fmt.quoted</code> say how a value is
+written, and <code>fmt.sprint</code> returns the text as a new string:</p>""",
+ex("numbers.w", [("w1", ["run", "numbers.w", "2.5", "1e-3", "0.125", "1,5", "1e400", "7"])]),
 """<p>For tools that report <em>many</em> problems per call (a compiler, a linter), <code>std/diag</code> still has the
 <code>diag.Sink</code> capability: <code>diag.writer_sink</code> prints reports as they come, and <code>diag.collector</code> keeps copies.</p>""",
 )

@@ -8,5 +8,5 @@ read_text :: fn(sys: *System, path: string) -> ([]u8, Error(fs.Detail)) {
 }
 
 check_utf8 :: fn(sys: *System, b: []u8) -> (string, Error(fs.Detail)) {
-    return str.from_bytes(sys.alloc, b)             // Utf8Detail is not fs.Detail
+    return str.from_bytes(sys.alloc, b)             // str.Detail is not fs.Detail
 }

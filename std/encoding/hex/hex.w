@@ -1,5 +1,5 @@
-// std/encoding/hex: hexadecimal text of bytes (RFC 4648 §8, base16): two
-// digits per byte, lowercase when encoding, either case when decoding.
+// std/encoding/hex: hexadecimal text of bytes (RFC 4648 §8, base16). Two
+// digits stand for a byte, lowercase when encoding, either case when decoding.
 // Each direction has an allocating form and an `_into` form that fills a
 // caller's buffer; the inputs may be any bytes-like value (`[]u8`,
 // `string` or `bytes`).

@@ -1,6 +1,6 @@
-// std/sort: sorting and binary search of slices, by a comparison given
-// as a compile-time parameter, `$less: fn(a: T, b: T) -> bool` (a strict
-// weak order: `less(a, b)` is "a goes before b"), so each comparison is a
+// std/sort: sorting and binary search of slices. The order is a
+// compile-time parameter, `$less: fn(a: T, b: T) -> bool` (a strict weak
+// order: `less(a, b)` is "a goes before b"), so each comparison is a
 // direct call. `less_int`, `less_string` and `less_f64` are ready-made
 // orders; a function literal makes any other:
 // `sort.sort(people, fn(a: Person, b: Person) -> bool { return a.age < b.age })`.
@@ -13,7 +13,7 @@
 // Introsort: quicksort with median-of-three pivots, insertion sort below
 // 16 elements, heapsort where the recursion gets deeper than 2 log2 n.
 // Cost: O(n log n) comparisons in the worst case, no allocation;
-// instantiates 5 functions per (T, less).
+// instantiates 6 small functions per (T, less).
 pub sort :: fn(xs: []$T, $less: fn(a: T, b: T) -> bool) {
     depth := 0
     n := len(xs)
@@ -118,8 +118,8 @@ sift :: fn(xs: []$T, lo: int, i: int, n: int, $less: fn(a: T, b: T) -> bool) {
 //
 // Insertion sort of blocks of 20, then in-place merges by rotation (the
 // SymMerge algorithm of Kim and Kutzner), so it needs no allocation.
-// Cost: O(n log n) comparisons and O(n log² n) moves; instantiates 5
-// functions per (T, less).
+// Cost: O(n log n) comparisons and O(n log² n) moves; instantiates 6
+// small functions per (T, less).
 pub sort_stable :: fn(xs: []$T, $less: fn(a: T, b: T) -> bool) {
     n := len(xs)
     block := 20

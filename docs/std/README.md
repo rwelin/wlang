@@ -15,7 +15,9 @@ module's tests named "example: …", run by `make std-test`, in which
 | module | |
 |---|---|
 | [`std/ast`](ast.md) | code as data, the syntax trees that macros read and build (spec §18.10, §24.3) |
+| [`std/bin`](bin.md) | binary data |
 | [`std/bits`](bits.md) | bit operations on unsigned integers |
+| [`std/bufio`](bufio.md) | buffered streams |
 | [`std/c`](c.md) | C interop helpers: the C types of the LP64 targets as aliases, and conversions for calling `#foreign` functions |
 | [`std/check`](check.md) | test assertions that show their operands |
 | [`std/core`](core.md) | the capabilities of `System` and the core errors |
@@ -23,8 +25,12 @@ module's tests named "example: …", run by `make std-test`, in which
 | [`std/diag`](diag.md) | diagnostic sinks, for tools that report several diagnostics per call, such as compilers and linters |
 | [`std/enums`](enums.md) | functions over an enum type, declared at module scope by macros |
 | [`std/flags`](flags.md) | bit sets over an enum type, declared at module scope by a macro |
+| [`std/encoding/base64`](encoding-base64.md) | base64 text of bytes (RFC 4648 §4, §5) |
+| [`std/encoding/hex`](encoding-hex.md) | hexadecimal text of bytes (RFC 4648 §8, base16) |
+| [`std/encoding/utf16`](encoding-utf16.md) | UTF-16 (RFC 2781) |
 | [`std/fmt`](fmt.md) | formatted output |
 | [`std/fs`](fs.md) | files and directories, through the `Fs` capability (`sys.fs`) |
+| [`std/hash`](hash.md) | non-cryptographic hashes and checksums |
 | [`std/io`](io.md) | byte streams |
 | [`std/lint`](lint.md) | lints, W functions that read the checked program and report diagnostics |
 | [`std/list`](list.md) | growable arrays |
@@ -32,10 +38,15 @@ module's tests named "example: …", run by `make std-test`, in which
 | [`std/math`](math.md) | exact f64 operations |
 | [`std/mem`](mem.md) | allocation |
 | [`std/meta`](meta.md) | type reflection over type_info |
+| [`std/path`](path.md) | slash-separated paths |
 | [`std/pool`](pool.md) | values addressed by generational handles, the recommended way to build linked structures |
+| [`std/pqueue`](pqueue.md) | priority queues |
 | [`std/proc`](proc.md) | the process's environment, through the `Process` capability (`sys.process`) |
 | [`std/raw`](raw.md) | memory access below the safe language, for allocators, runtimes and C interop |
 | [`std/soa`](soa.md) | the struct-of-arrays form of a struct type, declared at module scope by a macro |
+| [`std/sort`](sort.md) | sorting and binary search of slices |
 | [`std/str`](str.md) | strings |
+| [`std/testing`](testing.md) | fakes for tests |
 | [`std/thread`](thread.md) | [later] threads |
 | [`std/time`](time.md) | clocks, through the `Clock` capability (`sys.clock`) |
+| [`std/unicode`](unicode.md) | properties of code points |

@@ -9,3 +9,7 @@ enums
 flags
 soa
 lint
+bin
+hash
+encoding/hex
+encoding/base64

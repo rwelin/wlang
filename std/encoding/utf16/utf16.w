@@ -1,5 +1,5 @@
-// std/encoding/utf16: UTF-16, the encoding of text in 16-bit code units
-// (RFC 2781) that Windows, Java and JavaScript strings use: code points
+// std/encoding/utf16: UTF-16 (RFC 2781). It is the encoding of text in
+// 16-bit code units that Windows, Java and JavaScript strings use: code points
 // below U+10000 are one unit, the others a surrogate pair. Strings convert
 // to units and back; decoding rejects unpaired surrogates.
 //

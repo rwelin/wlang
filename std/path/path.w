@@ -1,5 +1,5 @@
-// std/path: slash-separated paths, as POSIX and the `Fs` capability spell
-// them. The functions are lexical: they look at the text only, never at a
+// std/path: slash-separated paths. They are spelled as POSIX and the `Fs`
+// capability spell them. The functions are lexical: they look at the text only, never at a
 // file system, so ".." after a symbolic link is not resolved. `base`,
 // `dir` and `ext` return views; `clean` and `join` allocate. `match`
 // matches shell-style patterns.

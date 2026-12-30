@@ -1937,22 +1937,56 @@ pub profiling           :: fn(parent: *Allocator) -> Profiling              // [
 pub profiling_allocator :: fn(p: *Profiling) -> Allocator                  // [later]
 
 // std/str
-pub InvalidUtf8  :: core.InvalidUtf8
-pub Utf8Detail   :: struct { pub offset: int }                          // where the input is not UTF-8
-pub from_bytes   :: fn(a: *Allocator, b: []u8) -> (string, Error(Utf8Detail))   // InvalidUtf8
-pub view_bytes   :: unsafe fn(b: []u8) -> (string, Error(Utf8Detail))  // no copy; caller must not mutate b while viewed
+pub InvalidUtf8   :: core.InvalidUtf8
+pub InvalidData   :: core.InvalidData
+pub LimitExceeded :: core.LimitExceeded
+pub Writer       :: core.Writer
+pub Detail       :: struct { pub offset: int }                          // where the input is wrong (std.str.detail)
+pub show         :: fn(w: *Writer, err: Error, d: Detail) -> Error      // "byte OFFSET: MSG" (std.str.show)
+pub from_bytes   :: fn(a: *Allocator, b: []u8) -> (string, Error(Detail))   // InvalidUtf8
+pub view_bytes   :: unsafe fn(b: []u8) -> (string, Error(Detail))      // no copy; caller must not mutate b while viewed
 pub to_bytes     :: fn(a: *Allocator, s: string) -> ([]u8, Error)
 pub clone        :: fn(a: *Allocator, s: string) -> (string, Error)
 pub free         :: fn(a: *Allocator, s: string)
 pub compare      :: fn(x: string, y: string) -> int                     // <0, 0, >0 (byte-wise)
 pub find         :: fn(s: string, sub: string) -> ?int                  // byte offset of the first occurrence
+pub find_last    :: fn(s: string, sub: string) -> ?int                  // byte offset of the last occurrence
+pub count        :: fn(s: string, sub: string) -> int   requires len(sub) > 0   // non-overlapping, from the start
 pub starts_with  :: fn(s: string, prefix: string) -> bool
+pub ends_with    :: fn(s: string, suffix: string) -> bool
+pub cut          :: fn(s: string, sep: string) -> (before: string, after: string, found: bool)  // around the first sep; s, "", false if none
+pub trim         :: fn(s: string) -> string                             // without leading and trailing ASCII white space
+pub trim_prefix  :: fn(s: string, prefix: string) -> string             // s if it does not start with prefix
+pub trim_suffix  :: fn(s: string, suffix: string) -> string
+pub Split        :: struct { … }                                        // iterators: internal fields (std.str.iter)
+pub split        :: fn(s: string, sep: string) -> Split   requires len(sep) > 0
+pub split_next   :: fn(it: *Split) -> ?string
+pub Fields       :: struct { … }
+pub fields       :: fn(s: string) -> Fields
+pub fields_next  :: fn(it: *Fields) -> ?string
+pub Lines        :: struct { … }
+pub lines        :: fn(s: string) -> Lines
+pub lines_next   :: fn(it: *Lines) -> ?string
+pub rune_count   :: fn(s: string) -> int
+pub valid_utf8   :: fn(b: []u8) -> bool                                 // as from_bytes checks
+pub encode_rune  :: fn(dst: []u8, r: rune) -> int      requires len(dst) >= 4   // UTF-8 of r; returns 1 to 4
+pub equal_fold_ascii :: fn(x: string, y: string) -> bool                // equal with A-Z and a-z identified
+pub to_lower_ascii   :: fn(a: *Allocator, s: string) -> (string, Error)
+pub to_upper_ascii   :: fn(a: *Allocator, s: string) -> (string, Error)
+pub join         :: fn(a: *Allocator, parts: []string, sep: string) -> (string, Error)
+pub replace      :: fn(a: *Allocator, s: string, old: string, new: string) -> (string, Error)  requires len(old) > 0
+pub parse_int    :: fn(s: string, base: int) -> (i64, Error(Detail))    requires base >= 2 && base <= 36
+pub parse_uint   :: fn(s: string, base: int) -> (u64, Error(Detail))    requires base >= 2 && base <= 36
+pub parse_float  :: fn(s: string) -> (f64, Error(Detail))
 pub decode       :: fn(s: string, i: int) -> (r: rune, size: int)       requires 0 <= i && i < len(s)
 pub Builder      :: struct { … }                                        // internal fields
 pub builder      :: fn(a: *Allocator) -> Builder
 pub append       :: fn(b: *Builder, s: string) -> Error
 pub append_rune  :: fn(b: *Builder, r: rune) -> Error
 pub append_int   :: fn(b: *Builder, x: i64) -> Error
+pub builder_writer :: fn(b: *Builder) -> Writer         // appends; write fails with InvalidUtf8 unless its bytes are UTF-8
+pub builder_len  :: fn(b: *Builder) -> int              // bytes appended so far
+pub builder_reset :: fn(b: *Builder)                    // empties b, keeps its buffer
 pub finish       :: fn(b: *Builder) -> string        // transfers the buffer; b becomes empty; free with str.free
 pub builder_release :: fn(b: *Builder)                 // frees the buffer; b becomes empty
 
@@ -1960,11 +1994,21 @@ pub builder_release :: fn(b: *Builder)                 // frees the buffer; b be
 pub Reader :: core.Reader
 pub Writer :: core.Writer
 pub Unsupported :: core.Unsupported
+pub End :: core.End
+pub UnexpectedEof :: core.UnexpectedEof
+pub LimitExceeded :: core.LimitExceeded
 pub read      :: fn(r: *Reader, buf: []u8) -> (n: int, err: Error)
 pub write     :: fn(w: *Writer, bytes: []u8) -> Error
 pub write_str :: fn(w: *Writer, s: string) -> Error
 pub unsupported_reader :: fn(data: any) -> Reader             // std.cap.unsupported
 pub unsupported_writer :: fn(data: any) -> Writer
+pub read_full :: fn(r: *Reader, buf: []u8) -> Error            // std.io.read_full
+pub read_all  :: fn(r: *Reader, a: *Allocator, limit: int) -> ([]u8, Error)  requires limit >= 0   // std.io.read_all
+pub copy      :: fn(dst: *Writer, src: *Reader, buf: []u8) -> (n: int, err: Error)  requires len(buf) > 0
+pub discard   :: fn(count: *int) -> Writer                     // keeps nothing; adds the bytes written to count.*
+pub BytesReader  :: struct { pub b: []u8; pub pos: int }       // reads b from pos on
+pub bytes_reader :: fn(br: *BytesReader) -> Reader
+pub list_writer  :: fn(l: *list.List(u8)) -> Writer            // appends to l
 
 // std/fs
 pub Fs :: core.Fs
@@ -1998,11 +2042,27 @@ pub print     :: fn(w: *Writer, format: string, args: ..any) -> Error
                      requires placeholders(format) == len(args)       // checked at compile time for literal formats
 pub append    :: fn(b: *str.Builder, format: string, args: ..any) -> Error
                      requires placeholders(format) == len(args)
+pub sprint    :: fn(a: *Allocator, format: string, args: ..any) -> (string, Error)
+                     requires placeholders(format) == len(args)       // a new string; free with str.free
 pub write_any :: fn(w: *Writer, a: any) -> Error                       // one value, as print formats it
 pub write_int   :: fn(w: *Writer, x: i64) -> Error
 pub write_uint  :: fn(w: *Writer, x: u64) -> Error
 pub write_float :: fn(w: *Writer, x: f64) -> Error
 pub write_rune  :: fn(w: *Writer, r: rune) -> Error
+// the wrappers (std.fmt.wrappers): values that write_any writes as stated
+pub Hex      :: struct { … }
+pub hex       :: fn(x: $T) -> Hex                                      // any integer type
+pub hex_width :: fn(x: $T, digits: int) -> Hex   requires digits >= 1 && digits <= 16
+pub HexBytes :: struct { … }
+pub hex_bytes :: fn(b: []u8) -> HexBytes
+pub Pad      :: struct { … }
+pub pad       :: fn(width: int, v: ..any) -> Pad   requires len(v) == 1
+pub Fixed    :: struct { … }
+pub fixed     :: fn(x: f64, digits: int) -> Fixed  requires digits >= 0 && digits <= 40
+pub Quoted   :: struct { … }
+pub quoted    :: fn(s: string) -> Quoted
+pub Custom   :: struct { … }
+pub custom    :: fn(v: any, write: fn(w: *Writer, v: any) -> Error) -> Custom
 
 // std/time
 pub monotonic_ns :: fn(c: *Clock) -> i64
@@ -2072,10 +2132,17 @@ pub is_c_compatible :: fn(t: type) -> bool                 // ffi.ctype.def
 ```
 
 - [std.math.exact] Each `std/math` function returns the IEEE 754 result of its operation (roundToIntegral for the rounding functions, `squareRoot`, `fusedMultiplyAdd`, `copySign`) in round-to-nearest-even: `sqrt` and `fma` are correctly rounded (`fma` rounds the exact `x * y + z` once, including into the subnormal range and to ±inf on overflow), the rounding functions are exact. The sign of a zero result is IEEE's: the rounding functions keep the sign of `x` (`floor(-0.0)` and `ceil(-0.5)` are `-0.0`), `sqrt(-0.0)` is `-0.0`, `fma` returns `-0.0` for an exact zero result only when `x * y` is a negative zero and `z` is `-0.0` (an exact cancellation gives `+0.0`). A NaN operand, `sqrt` of a number below zero, and `fma` of an infinity times zero give a NaN (its payload is unspecified, as for arithmetic, `type.float.ieee`); infinities propagate as in IEEE. The result is the same in compile-time evaluation, interpreters and every target. For `f32`, `cast(f32, math.sqrt(cast(f64, x)))` and the rounding functions through `f64` are exact `f32` operations (an `f64` square root rounded to `f32` is correctly rounded).
-- [std.fmt.write_any] `fmt.write_any` (and so `print` and `append`) formats: signed integers of every width in decimal (`write_int`), unsigned integers of every width in decimal (`write_uint`), `f64` with `trap.format.float` (`write_float`), `f32` by converting it to `f64` first, `string` verbatim, `rune` as its UTF-8 encoding, `bool` as `true`/`false`, `Error` as `error_name(e)`, and any other type as `<` + `any_type_name(a)` + `>`. Only the number of arguments is checked at compile time (by the `requires` clause); their types are not ([later] `@fmt.print` interpolation, §18.13, expands to typed `write_*` calls and so checks them).
+- [std.fmt.write_any] `fmt.write_any` (and so `print`, `append` and `sprint`) formats: signed integers of every width in decimal (`write_int`), unsigned integers of every width in decimal (`write_uint`), `f64` with `trap.format.float` (`write_float`), `f32` by converting it to `f64` first, `string` verbatim, `rune` as its UTF-8 encoding, `bool` as `true`/`false`, `Error` as `error_name(e)`, the wrappers as `std.fmt.wrappers` says, and any other type as `<` + `any_type_name(a)` + `>`. Only the number of arguments is checked at compile time (by the `requires` clause); their types are not ([later] `@fmt.print` interpolation, §18.13, expands to typed `write_*` calls and so checks them).
+- [std.fmt.wrappers] A wrapper is a value that `write_any` writes in a form its function chooses; the format string has no options. `hex(x)` writes the integer `x` (of any integer type) in lowercase hexadecimal without a prefix, with `-` before a negative value; `hex_width(x, n)` the same with zeros in front to at least `n` digits. `hex_bytes(b)` writes two lowercase hexadecimal digits per byte of `b`. `pad(width, v)` writes `v` as `write_any` writes it, preceded (`width > 0`) or followed (`width < 0`) by spaces to make at least `abs(width)` code points; it refers to the caller's copy of `v` (`fn.variadic.any`). `fixed(x, d)` writes `x` in decimal with exactly `d` digits after a `.` (none and no `.` for `d = 0`), the exact value of `x` rounded to the nearest such number, ties to even, with `-` if the sign bit of `x` is set (also when it rounds to zero); a NaN or infinity is written as `write_float` writes it. `quoted(s)` writes a string literal (§2.10) that denotes `s`: `"`, then each byte of `s` with LF, CR, HT, NUL, `\` and `"` as `\n`, `\r`, `\t`, `\0`, `\\`, `\"`, the other bytes below 0x20 and 0x7F as `\x` and two lowercase hexadecimal digits, and every other byte unchanged, then `"`. `custom(v, f)` is written by calling `f(w, v)`. `sprint(a, format, …)` returns, in a new allocation from `a`, the text `print` would write.
+- [std.io.read_full] `io.read_full(r, buf)` reads until `buf` is full and returns `ok`. If `r` reports its end first, it returns `End` when no byte was read and `UnexpectedEof` otherwise; a read error is returned as it is.
+- [std.io.read_all] `io.read_all(r, a, limit)` reads `r` until it reports its end and returns the bytes read, in a new allocation from `a`. If `r` holds more than `limit` bytes it returns `LimitExceeded` (having read at most `limit + 1`); a read error or `OutOfMemory` is returned as it is. On every error nothing it allocated remains allocated.
 - [std.fs.detail] `fs.open`, `close`, `read`, `write` and `list_dir` forward the capability's detail (`core.fs.detail`). When `fs.read_all` fails, `op` is the step that failed (`.open`, `.size` or `.read`; a failed allocation, and a file that ends early with `IoFailure`, report `.read`), `path` is its path argument, and `os` is that step's. `fs.write_all` is the same with the steps `.open`, `.write` and `.close`.
 - [std.fs.show] `fs.show(w, err, d)` writes `OP PATH: MSG` to `w`, where OP is the member name of `d.op` (`open`, `list_dir`, …), PATH is `d.path` and MSG is `error_message(err)`; when `d.path` is empty, PATH and the space before it are left out. It writes no newline and does not include `d.os` (which is implementation-defined); it returns the writer's error.
 - [std.str.utf8_detail] When `str.from_bytes` or `str.view_bytes` fails with `InvalidUtf8`, the detail's `offset` is the byte offset in `b` of the first byte of the first sequence that is not well-formed UTF-8.
+- [std.str.detail] `str.Detail` is the detail of every `std/str` error except `OutOfMemory`; `show(w, err, d)` writes `byte OFFSET: MSG` to `w`, where OFFSET is `d.offset` in decimal and MSG is `error_message(err)`, writes no newline, and returns the writer's error.
+- [std.str.parse] `str.parse_int(s, base)` accepts exactly an optional `+` or `-` followed by one or more digits of `base` (`0`–`9`, then `a`–`z` or `A`–`Z` for the values 10–35), and returns their value, negated for `-`; `parse_uint` accepts the digits alone. If the value is outside `i64` (`u64`), the error is `LimitExceeded` and `offset` is the index of the first digit at which the value of the digits up to it leaves the range. Otherwise, if `s` is not of that form, the error is `InvalidData` and `offset` is the index of the first byte that cannot continue a number of that form, or `len(s)` if `s` is a proper prefix of one.
+- [std.str.parse_float] `str.parse_float(s)` accepts exactly an optional sign followed by `inf`, by `nan`, or by a decimal number: digits with at most one `.`, at least one digit, then optionally `e` or `E`, an optional sign and one or more digits. For a decimal number the result is what the FLOAT literal with the same digits, `.` and exponent denotes as an `f64` (`lex.float.round`: the nearest value, ties to even), negated for `-` (so `-0` and `-1e-400` are `-0.0`), on every implementation; if that literal would round to an infinity, the error is `LimitExceeded` with `offset` 0. `inf` is +∞ (−∞ after `-`) and `nan` a NaN. Malformed text is `InvalidData` with `offset` as in `std.str.parse`. *(Every result of `fmt.write_float` reads back as the same value.)*
+- [std.str.iter] The iterators return views into `s` and then `none`. `split(s, sep)` yields the pieces between the non-overlapping occurrences of `sep`, found from the start: one more piece than occurrences, so `split("", ",")` yields one empty piece. `fields(s)` yields the maximal runs of bytes that are not ASCII white space (space, HT, LF, VT, FF, CR; the bytes `trim` removes). `lines(s)` yields the pieces between LFs, each without one final CR, except that the empty piece after a final LF (or of an empty `s`) is not a line.
 - [std.cap.unsupported] Each capability's module has a function that returns a capability whose members do nothing, with the given `data`: `fs.unsupported`'s members fail with `Unsupported` (their details have `op` set to the member, and `path` to the path argument where there is one), `io.unsupported_reader`'s `read` returns `0, Unsupported`, `io.unsupported_writer`'s members return `Unsupported`, `time.unsupported`'s members return 0, and `proc.unsupported`'s `env` returns `none`. A fake capability starts from one and replaces the members it implements, so a member added later (`core.cap.optional`) does not break it.
 - [std.diag.writer_sink] `diag.writer_sink(w)` reports by writing `FILE:LINE:COL: MSG` and LF to `w`.
 - [std.contracts.pure] Functions documented as pure above, and every function whose implementation is pure by §9.8 (`str.compare`, `str.find`, `str.starts_with`, `str.decode`, `pool.valid`, `list.count`, `list.get`, `map.get`, `map.has`, `map.count`, `map.hash_int`, `map.hash_string`, …), may be used in contracts.
@@ -2155,6 +2222,11 @@ pub set       :: fn(l: *List($T), i: int, v: T)        requires 0 <= i && i < co
 pub insert    :: fn(l: *List($T), i: int, v: T) -> Error  requires 0 <= i && i <= count(l)   // shifts i.. up
 pub remove_at :: fn(l: *List($T), i: int) -> T         requires 0 <= i && i < count(l)   // shifts i+1.. down
 pub clear     :: fn(l: *List($T))                                 // count becomes 0; keeps the storage
+pub reserve   :: fn(l: *List($T), n: int) -> Error  requires n >= 0 && is_zeroable(T)   // room for n more without allocating
+pub push_slice :: fn(l: *List($T), xs: []T) -> Error              // appends xs in order; OutOfMemory leaves l unchanged
+pub shrink    :: fn(l: *List($T), n: int)              requires 0 <= n && n <= count(l)   // count becomes n; keeps the storage
+pub swap_remove :: fn(l: *List($T), i: int) -> T       requires 0 <= i && i < count(l)   // the last element moves to i
+pub take      :: fn(l: *List($T)) -> []T                          // the elements, owning the storage (free with mem.free_slice); l becomes empty
 ```
 
 - [std.list.any_type] The element type `T` may be any type, zeroable or not: the list only stores values it is given (`push`, `insert`, `set`).
@@ -2163,28 +2235,41 @@ pub clear     :: fn(l: *List($T))                                 // count becom
 ### 18.8 Hash maps (`std/map`) [v0]
 
 ```
-pub Map         :: fn($K: type, $V: type, $hash: fn(k: K) -> u64) -> type   // internal fields
-pub init        :: fn($K: type, $V: type, $hash: fn(k: K) -> u64, a: *Allocator) -> Map(K, V, hash)
-pub release     :: fn(m: *Map($K, $V, $hash))
-pub count       :: fn(m: *Map($K, $V, $hash)) -> int                      // pure
-pub put         :: fn(m: *Map($K, $V, $hash), k: K, v: V) -> Error         // insert or replace
-pub get         :: fn(m: *Map($K, $V, $hash), k: K) -> ?V                  // pure
-pub has         :: fn(m: *Map($K, $V, $hash), k: K) -> bool                // pure
-pub remove      :: fn(m: *Map($K, $V, $hash), k: K) -> bool                // true iff k was present
-pub keys        :: fn(m: *Map($K, $V, $hash), a: *Allocator) -> ([]K, Error)  // new slice of count(m) keys
-pub hash_int    :: fn(k: int) -> u64                                       // pure
-pub hash_string :: fn(s: string) -> u64                                    // pure
+pub KeyOps      :: fn($K: type) -> type     // struct { pub hash: fn(seed: u64, k: K) -> u64; pub eq: fn(a: K, b: K) -> bool }
+pub Map         :: fn($K: type, $V: type, $ops: KeyOps(K)) -> type        // internal fields
+pub init        :: fn($K: type, $V: type, $ops: KeyOps(K), a: *Allocator) -> Map(K, V, ops)              // seed 0
+pub init_seeded :: fn($K: type, $V: type, $ops: KeyOps(K), a: *Allocator, seed: u64) -> Map(K, V, ops)
+pub release     :: fn(m: *Map($K, $V, $ops))
+pub count       :: fn(m: *Map($K, $V, $ops)) -> int                      // pure
+pub put         :: fn(m: *Map($K, $V, $ops), k: K, v: V) -> Error         // insert or replace
+pub reserve     :: fn(m: *Map($K, $V, $ops), n: int) -> Error  requires n >= 0 && is_zeroable(K) && is_zeroable(V)
+pub get         :: fn(m: *Map($K, $V, $ops), k: K) -> ?V                  // pure
+pub get_ptr     :: fn(m: *Map($K, $V, $ops), k: K) -> ?*V                 // stale once m grows or is released
+pub has         :: fn(m: *Map($K, $V, $ops), k: K) -> bool                // pure
+pub remove      :: fn(m: *Map($K, $V, $ops), k: K) -> bool                // true iff k was present
+pub clear       :: fn(m: *Map($K, $V, $ops))                              // count becomes 0; keeps the storage
+pub keys        :: fn(m: *Map($K, $V, $ops), a: *Allocator) -> ([]K, Error)  // new slice of count(m) keys
+pub Iter        :: fn($K: type, $V: type, $ops: KeyOps(K)) -> type       // internal fields
+pub Entry       :: fn($K: type, $V: type) -> type                        // struct { pub key: K; pub value: V }
+pub iter        :: fn(m: *Map($K, $V, $ops)) -> Iter(K, V, ops)
+pub next        :: fn(it: *Iter($K, $V, $ops)) -> ?Entry(K, V)
+pub hash_int    :: fn(seed: u64, k: int) -> u64                          // pure
+pub hash_u64    :: fn(seed: u64, k: u64) -> u64                          // pure
+pub hash_string :: fn(seed: u64, s: string) -> u64                       // pure
+pub INT    :: KeyOps(int).{ hash = hash_int, eq = … }                    // eq: ==
+pub U64    :: KeyOps(u64).{ hash = hash_u64, eq = … }
+pub STRING :: KeyOps(string).{ hash = hash_string, eq = … }
 ```
 
-- [std.map.keys] Keys are compared with `==` (so `K` must support it, §7.8). The hash function is a compile-time parameter, so lookups are direct calls and `get`/`has` stay pure.
-- [std.map.order] The order of the keys returned by `keys` is unspecified but deterministic for a given sequence of operations on a given program and implementation of `std/map`; programs must not depend on it beyond that.
-- [std.map.hashes] `hash_int` and `hash_string` are deterministic functions of their argument (`hash_string` is 64-bit FNV-1a over the bytes).
+- [std.map.keys] Keys are hashed and compared by the ops bundle, a compile-time parameter: two keys are the same key iff `ops.eq` says so, and `ops.hash(seed, k)` must be equal for keys that are the same under every seed (otherwise lookups are unspecified, but memory-safe). Since the bundle is a compile-time value, the map calls its functions directly, and `get`/`has` stay pure when they are. `INT`, `U64` and `STRING` compare with `==`. The map's seed (0 for `init`) is passed to every `hash` call; it lets a program make the slots of its keys unpredictable with a key-dependent hash such as SipHash.
+- [std.map.order] The order of the keys returned by `keys`, and of the entries `next` yields, is unspecified but deterministic for a given sequence of operations on a given program and implementation of `std/map`, and the two orders are the same; programs must not depend on it beyond that. `next` yields each key of the map once, with its value, and then `none`; the map must not change while an iterator is used.
+- [std.map.hashes] `hash_int`, `hash_u64` and `hash_string` are deterministic functions of their arguments; `hash_string(seed, s)` is 64-bit FNV-1a over the bytes of `s` started from the offset basis `0xcbf29ce484222325 ^ seed`.
 
 ### 18.9 [later] Other standard modules
 
 [std.thread.pool] The thread-pool capability is one type: `core.ThreadPool` (the type of `System.threads`, §18.2), re-exported as `thread.Pool :: core.ThreadPool`; §15 writes `*thread.Pool`.
 
-`std/thread` (`Pool`, `Scratch`), `std/atomic` (§15.6), `std/math`, `std/json`, `std/net`, `std/http`, `std/png`, `std/deflate`, `std/hash`, `std/font`, `std/ui` (`ui.begin(sys.ui, alloc)` … widgets … `ui.end()`, per-frame arena). See `design.md` §10 and §14.
+`std/thread` (`Pool`, `Scratch`), `std/atomic` (§15.6), `std/math`, `std/json`, `std/net`, `std/http`, `std/png`, `std/deflate`, `std/font`, `std/ui` (`ui.begin(sys.ui, alloc)` … widgets … `ui.end()`, per-frame arena). See `design.md` §10 and §14.
 
 ### 18.10 `std/ast` [v0]
 
@@ -3166,7 +3251,7 @@ pub BadLine :: error "malformed key=value line"
 // The detail of load: the step that failed, with that step's own detail.
 pub LoadDetail :: union {
     read:  fs.Detail
-    utf8:  str.Utf8Detail
+    utf8:  str.Detail
     parse: int              // the line
 }
 
@@ -3198,7 +3283,7 @@ pub load :: fn(sys: *System, path: string) -> (pairs: int, err: Error(LoadDetail
     if err != ok { return _, err, .read(rd) }
     defer mem.free_slice(sys.alloc, data)
     text := ""
-    ud := str.Utf8Detail.{}
+    ud := str.Detail.{}
     unsafe { text, err, ud = str.view_bytes(data) }
     if err != ok { return _, err, .utf8(ud) }
     n, perr, line := parse(text)

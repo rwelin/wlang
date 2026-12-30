@@ -1,0 +1,6 @@
+ok ok std/core.UnexpectedEof std/core.End 106
+ok std/core.Unsupported
+limit 9: std/core.LimitExceeded 0
+limit 10: ok 10
+limit 11: ok 10
+std/core.Unsupported ok 0
