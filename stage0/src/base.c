@@ -89,7 +89,8 @@ void buf_putn(Buf *b, const char *s, U32 n)
 {
     if (b->n + n + 1 > b->cap)
         b->p = (char *)grow_array(b->p, &b->cap, b->n + n + 1, 1);
-    memcpy(b->p + b->n, s, n);
+    if (n > 0)                          /* s may be null when n is 0 */
+        memcpy(b->p + b->n, s, n);
     b->n += n;
     b->p[b->n] = 0;
 }
