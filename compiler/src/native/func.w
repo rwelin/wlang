@@ -2512,21 +2512,6 @@ intrinsic :: fn(g: *Gen, x: ir.Ins) {
         if d != 0 { gset(g, d, 0) }
         d2 := res_(g, x, 1)
         if d2 != 0 { gset(g, d2, 1) }
-    case .fmt_f64:
-        bv := arg_(g, x, 0)
-        bs := slot(g, bv)
-        ls(g, LDRX, 9, SP, bs + 16)
-        j := pos(g)
-        emit(g, cbz(1, 9, 0))
-        chkgen(g, bv, x.site)
-        g.code.items[j] = patch_branch(g.code.items[j], cast(i64, pos(g) - j))
-        fload(g, arg_(g, x, 1), 0)
-        ls(g, LDRX, 0, SP, bs)
-        ls(g, LDRX, 1, SP, bs + 16)
-        mov_imm(g, 2, cast(u64, site(g, x.site)))
-        call_rt(g, RT_FMT_F64)
-        g.epoch += 1
-        if d != 0 { gset(g, d, 0) }
     else:
         emit(g, brk(4))
     }

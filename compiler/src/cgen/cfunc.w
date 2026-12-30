@@ -2841,19 +2841,6 @@ intrinsic :: fn(g: *Gen, x: ir.Ins) {
         s(g, ", &")
         reg(g, res_(g, x, 1))
         s(g, ");\n")
-    case .fmt_f64:
-        ind(g)
-        if needed(g, d) {
-            reg(g, d)
-            s(g, " = ")
-        }
-        s(g, "w_fmt_f64(")
-        op(g, arg_(g, x, 0))
-        s(g, ", ")
-        op(g, arg_(g, x, 1))
-        s(g, ", ")
-        u(g, cast(u64, kk))
-        s(g, ");\n")
     else:
         s(g, "    w_unreachable(")
         u(g, cast(u64, kk))

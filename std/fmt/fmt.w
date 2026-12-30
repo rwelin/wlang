@@ -3,6 +3,7 @@
 io  :: import "std/io"
 str :: import "std/str"
 raw :: import "std/raw"
+flt :: import "std/rt/flt"
 
 pub Writer :: io.Writer
 
@@ -145,13 +146,11 @@ pub write_uint :: fn(w: *Writer, x: u64) -> Error {
     return write_digits(w, &buf, i)
 }
 
-// Shortest decimal form that reads back as x (compiler intrinsic):
-// "1.5", "100.0", "1.0e+20", "nan", "inf", "-inf".
-fmt_f64 :: fn(buf: []u8, x: f64) -> int { panic("fmt_f64 is a compiler intrinsic") }
-
+// The shortest decimal form that reads back as x: "1.5", "100.0",
+// "1.0e+20", "nan", "inf", "-inf".
 pub write_float :: fn(w: *Writer, x: f64) -> Error {
     buf: [32]u8
-    n := fmt_f64(buf[..], x)
+    n := flt.format(x, 64, buf[..])
     s := ""
     err := ok
     unsafe { s, err = str.view_bytes(buf[..n]) }

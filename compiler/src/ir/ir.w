@@ -172,13 +172,13 @@ pub Intrin :: enum u8 {
     offset; diff; load; store; copy; fill; init_header; header_gen; header_flags; header_size; bump_gen
     make_ptr; make_slice; make_string; block_of; slice_block; string_block
     // others
-    type_name; error_name; error_message; utf8_decode; fmt_f64
+    type_name; error_name; error_message; utf8_decode
 }
 
-pub INTRIN_NAMES :: [23]string.{
+pub INTRIN_NAMES :: [22]string.{
     "", "offset", "diff", "load", "store", "copy", "fill", "init_header", "header_gen", "header_flags",
     "header_size", "bump_gen", "make_ptr", "make_slice", "make_string", "block_of", "slice_block",
-    "string_block", "type_name", "error_name", "error_message", "utf8_decode", "fmt_f64",
+    "string_block", "type_name", "error_name", "error_message", "utf8_decode",
 }
 
 // The std/raw intrinsic named s (none_ if not one).

@@ -1002,9 +1002,6 @@ call_m :: fn(l: *Lowerer, n: u32, mode: int) -> u32 {
         cf := l.c.fns.items[direct]
         mp := modpath(l, cf.module)
         if mp == "std/raw" && cf.sym != 0 { return raw_call(l, n, nd, ir.raw_intrin(sym_name(l, cf.sym))) }
-        if mp == "std/fmt" && cf.sym != 0 && sym_name(l, cf.sym) == "fmt_f64" {
-            return intrin_call(l, n, nd, ct, .fmt_f64, 0)
-        }
         if cf.flags & check.F_FOREIGN != 0 { return foreign_call(l, n, nd, ct, cf) }
     } else {
         fnreg = expr(l, nd.a)
@@ -1162,18 +1159,6 @@ raw_call :: fn(l: *Lowerer, n: u32, nd: ast.Node, k: ir.Intrin) -> u32 {
     if rt != 0 && !types.is_absorbing(l.tt, rt) && k != .store && k != .copy && k != .fill && k != .init_header {
         rl = one(l, new_reg(l, rt))
     }
-    emit(l, Ins.{ op = .intrin, ty = targ, dst = rl, a = cast(u32, k), b = args, site = site(l, .call, first_tok(l, n), 0) })
-    return rl
-}
-
-// A call that is an intrinsic with ordinary arguments of function type ft.
-intrin_call :: fn(l: *Lowerer, n: u32, nd: ast.Node, ft: u32, k: ir.Intrin, targ: u32) -> u32 {
-    args := call_args(l, nd, ft)
-    nr := types.nresults(l.tt, ft)
-    start := l.scratch.n
-    for i in 0..nr { vec.push(&l.scratch, l.a, new_reg(l, types.result(l.tt, ft, i))) }
-    rl := ir.list(l.m, l.scratch.items[start..l.scratch.n])
-    l.scratch.n = start
     emit(l, Ins.{ op = .intrin, ty = targ, dst = rl, a = cast(u32, k), b = args, site = site(l, .call, first_tok(l, n), 0) })
     return rl
 }

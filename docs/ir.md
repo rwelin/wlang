@@ -219,8 +219,7 @@ Intrinsics: the 17 `std/raw` functions (spec §18.5; `make_ptr`/`make_slice`
 read the generation from the header; `block_of`/`slice_block` (non-empty)
 generation-check), `type_name(id)`, `error_name(e)`, `error_message(e)`,
 `utf8_decode(s, i) -> (rune, size)` (generation-checked; used by `for c in
-s`), `fmt_f64(buf, x) -> n` (shortest round-trip decimal, used by
-`fmt.write_float`). Arguments are evaluated left to right before the call.
+s`). Arguments are evaluated left to right before the call.
 
 Passing a register to a call is **by value**: the callee's parameter is a
 new register holding a copy of the argument (an aggregate register is
@@ -321,8 +320,8 @@ One pass over a checked function body, using the checker's annotations
   variable registers), then stores left to right (spec §8.1).
 - **Calls.** Arguments are lowered with conversions; variadic arguments
   are stored in a per-call-site box array and passed as a slice (`..s`
-  passes the slice itself). Calls to `std/raw` generics and to
-  `std/fmt.fmt_f64` become `intrin`. `#foreign` calls become `callf`.
+  passes the slice itself). Calls to `std/raw` functions become
+  `intrin`. `#foreign` calls become `callf`.
 - **Control flow.** `if`, `while`, `for` (ranges, slices, `*[N]T`, array
   places and array values, strings via `utf8_decode`, `&x` forms),
   labelled `break`/`continue`, `switch` (values, enum members, unions

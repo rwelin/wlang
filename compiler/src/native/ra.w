@@ -132,7 +132,7 @@ is_call :: fn(g: *Gen, x: ir.Ins) -> bool {
     case .calli, .callf, .zone_begin, .zone_end, .count, .frame_enter, .frame_exit: return true
     case .intrin:
         k := cast(ir.Intrin, truncate(u8, x.a))
-        return k == .type_name || k == .error_name || k == .error_message || k == .utf8_decode || k == .fmt_f64
+        return k == .type_name || k == .error_name || k == .error_message || k == .utf8_decode
     case .eq, .ne: return tkind(g, x.ty) == .string
     case .trap: return true     // its operands are read between runtime calls (ra_allocate)
     else: return false
