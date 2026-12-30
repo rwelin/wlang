@@ -1,273 +1,189 @@
-// driver: the back half of the driver commands (spec §20.2) on a checked
-// program: `w dump-ir`, `w run` and `w test` (ir.md §6, §7).
+// driver: the driver commands (spec §20.2) on parsed arguments (main.w
+// parses them): loading, checking and the back end of each command.
+//
+// driver.w  Options, the front end (load, parse, check) and the dispatch
+// run.w     w run, w test and w dump-ir (the interpreter, ir.md §6, §7)
+// build.w   w build (the C and native targets)
+// debug.w   w lex, w dump-ast and --stats
+//
+// The driver owns every capability; each phase receives only what it
+// needs (an allocator, the source bytes, a writer).  See compiler/README.md.
+fmt    :: import "std/fmt"
 str    :: import "std/str"
 io     :: import "std/io"
 mem    :: import "std/mem"
-vec    :: import "vec"
-source :: import "source"
-load   :: import "load"
-check  :: import "check"
-types  :: import "types"
-ir     :: import "ir"
-lower  :: import "lower"
-interp :: import "interp"
 fs     :: import "std/fs"
 time   :: import "std/time"
+proc   :: import "std/proc"
+report :: import "std/rt/report"
+vec    :: import "vec"
+intern :: import "intern"
+source :: import "source"
+diag   :: import "diag"
+lex    :: import "lex"
+ast    :: import "ast"
+parse  :: import "parse"
+load   :: import "load"
+check  :: import "check"
+ir     :: import "ir"
+lower  :: import "lower"
+ct     :: import "ct"
+interp :: import "interp"
 cgen   :: import "cgen"
 native :: import "native"
-report :: import "std/rt/report"
 
-
+// A command and its flags (build.driver.flags).
 pub Options :: struct {
-    pub audits:      bool
-    pub instrument:  bool
+    pub cmd:     string     // check, run, test, build, dump-ir, lex, parse, dump-ast
+    pub prog:    string     // the program path (build: the default output name)
+    pub args:    []string   // program arguments (w run: prog and what follows)
+    pub format:  diag.Format
+    pub lib:     bool       // --lib (w test: always)
+    pub stats:   bool       // --stats
+    pub release: bool
+    pub audit_mode: int     // --audit: 0 the mode's default, 1 on, 2 off
+    pub std:     string     // --std DIR
+    pub all:     bool       // --all (dump-ir, build --test)
+    pub instrument: bool    // --instrument=zones
     pub trace_out:   string
     pub summary_out: string
-    pub args:        []string
-    pub all:         bool
-    pub stats:       bool       // w run --stats: interpreter throughput on stderr
-    pub out:         string     // build -o
-    pub tests:       bool       // build --test
-    pub lib:         bool       // build --lib
-    pub prog:        string     // the program path (build: the default output name)
-    pub target:      string     // build: c or linux-aarch64
+    pub ct_steps: i64       // --ct-steps (0: the default)
+    pub target:  string     // build --target: c or linux-aarch64
+    pub out:     string     // build -o
+    pub test_build: bool    // build --test
 }
 
-// w build --target=c: the program as one C89 file (spec §14.13).
-pub build :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options) -> int {
+// Runs command o.cmd (a valid command with valid flags); the exit status.
+pub command :: fn(sys: *System, o: *Options) -> int {
+    if o.cmd == "lex" { return dump_tokens(sys, o.prog) }
+    if o.cmd == "dump-ast" { return dump_tree(sys, o.prog) }
+    if o.cmd == "test" || o.cmd == "build" && o.test_build { o.lib = true }
+    return front(sys, o, o.cmd != "parse")
+}
+
+// Whether audits are checked (--audit, else on unless --release).
+audits :: fn(o: *Options) -> bool { return o.audit_mode == 1 || o.audit_mode == 0 && !o.release }
+
+// build_option("target") (ct.build.target): the build's target, "" when
+// the program is interpreted (run, test, check, dump-ir).
+build_target :: fn(o: *Options) -> string {
+    if o.cmd == "build" { return o.target }
+    return ""
+}
+
+// Loads, lexes and parses the program (with `check`: every module reachable
+// through imports, and std/core; without: the root module only) and, with
+// `check`, checks it.  Returns the exit status.
+front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
     a := sys.alloc
-    if o.target == "linux-aarch64" { return build_native(sys, prog, c, o) }
-    co := cgen.Options.{ audits = o.audits, instrument = o.instrument, trace_out = o.trace_out,
-        summary_out = o.summary_out, tests = o.tests, lib = o.lib }
-    r := cgen.generate(prog, c, &co, a)
-    if r.msg != "" {
-        b := str.builder(a)
-        _ = str.append(&b, "w1: cannot build ")
-        _ = str.append(&b, o.prog)
-        _ = str.append(&b, ": ")
-        _ = str.append(&b, r.msg)
-        _ = str.append(&b, "\n")
-        m := str.finish(&b)
-        _ = io.write_str(sys.stderr, m)
-        str.free(a, m)
-        return 1
-    }
-    defer vec.free_slice(a, r.c)
-    path := o.out
-    if path == "" { path = default_output(a, o.prog) }
-    err := fs.write_all(sys.fs, path, r.c)
-    if err != ok {
-        b := str.builder(a)
-        _ = str.append(&b, "w1: cannot write ")
-        _ = str.append(&b, path)
-        _ = str.append(&b, ": ")
-        _ = str.append(&b, error_message(err))
-        _ = str.append(&b, "\n")
-        m := str.finish(&b)
-        _ = io.write_str(sys.stderr, m)
-        str.free(a, m)
-        return 1
-    }
-    return 0
-}
-
-// w build --target=linux-aarch64: a static executable (docs/native-aarch64.md).
-build_native :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options) -> int {
-    a := sys.alloc
-    no := native.Options.{ audits = o.audits, instrument = o.instrument, trace_out = o.trace_out,
-        summary_out = o.summary_out, tests = o.tests }
-    r := native.generate(prog, c, &no, a)
-    if r.msg != "" {
-        b := str.builder(a)
-        _ = str.append(&b, "w1: cannot build ")
-        _ = str.append(&b, o.prog)
-        _ = str.append(&b, ": ")
-        _ = str.append(&b, r.msg)
-        _ = str.append(&b, "\n")
-        m := str.finish(&b)
-        _ = io.write_str(sys.stderr, m)
-        str.free(a, m)
-        return 1
-    }
-    defer vec.free_slice(a, r.bin)
-    path := o.out
-    if path == "" { path = default_name(a, o.prog, "") }
-    err := write_executable(sys.fs, path, r.bin)
-    if err != ok {
-        b := str.builder(a)
-        _ = str.append(&b, "w1: cannot write ")
-        _ = str.append(&b, path)
-        _ = str.append(&b, ": ")
-        _ = str.append(&b, error_message(err))
-        _ = str.append(&b, "\n")
-        m := str.finish(&b)
-        _ = io.write_str(sys.stderr, m)
-        str.free(a, m)
-        return 1
-    }
-    return 0
-}
-
-// fs.write_all, but the file becomes executable (core.fs.executable).
-write_executable :: fn(f: *fs.Fs, path: string, bytes: []u8) -> Error {
-    file, err := fs.open(f, path, .write_executable)
-    if err != ok { return err }
-    err = fs.write(f, file, bytes)
-    cerr := fs.close(f, file)
-    if err != ok { return err }
-    return cerr
-}
-
-// NAME.c for the program path DIR/NAME or DIR/NAME.w.
-default_output :: fn(a: *Allocator, p: string) -> string { return default_name(a, p, ".c") }
-
-// NAME + ext for the program path DIR/NAME or DIR/NAME.w.
-default_name :: fn(a: *Allocator, p: string, ext: string) -> string {
-    e := len(p)
-    while e > 1 && p[e - 1] == '/' { e -= 1 }
-    st := e
-    while st > 0 && p[st - 1] != '/' { st -= 1 }
-    name := p[st..e]
-    if len(name) > 2 && name[len(name) - 2..] == ".w" { name = name[..len(name) - 2] }
-    b := str.builder(a)
-    _ = str.append(&b, name)
-    _ = str.append(&b, ext)
-    return str.finish(&b)
-}
-
-sources :: fn(prog: *load.Program, a: *Allocator) -> []source.Source {
-    srcs := vec.make(source.Source, a, prog.files.n)
-    for i in 0..prog.files.n { srcs[i] = prog.files.items[i].src }
-    return srcs
-}
-
-// w dump-ir: the root module's functions and tests (--all: every module's
-// functions and the selected tests, test.decl.selected).
-pub dump_ir :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options) -> int {
-    a := sys.alloc
-    m := ir.init(a, &c.tt)
-    defer ir.release(&m)
-    lw := lower.init(c, &m, o.audits, o.instrument, a)
-    defer lower.release(&lw)
-    srcs := sources(prog, a)
-    defer vec.free_slice(a, srcs)
     ar := mem.arena(a, 65536)
     ma := mem.arena_allocator(&ar)
     defer mem.arena_release(&ar)
-    for fi in 0..c.fns.n {
-        f := c.fns.items[fi]
-        if !o.all && f.module != 0 { continue }
-        if f.flags & (check.F_GENERIC | check.F_FOREIGN) != 0 || f.flags & check.F_DONE == 0 { continue }
-        if check.ct_only(c, fi) { continue }     // compile-time only (type functions)
-        g := lower.func_of(&lw, fi)
-        _ = lower.lower(&lw, g)
-        b := str.builder(&ma)
-        ir.dump_func(&m, g, srcs, &b)
-        _ = io.write_str(sys.stdout, str.finish(&b))
+    root, err := load.find_root(sys.fs, &ma, o.prog)
+    if err != ok {
+        _ = fmt.print(sys.stderr, "w1: cannot load %: %\n", o.prog, error_message(err))
+        return 1
     }
-    for i in 0..c.tests.n {
-        g := lower.test_func(&lw, i)
-        _ = lower.lower(&lw, g)
-        b := str.builder(&ma)
-        ir.dump_func(&m, g, srcs, &b)
-        _ = io.write_str(sys.stdout, str.finish(&b))
-    }
-    return 0
-}
+    root.runtime = o.cmd == "build" && o.target == "linux-aarch64"
 
-pub run :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options) -> int {
-    a := sys.alloc
-    m := ir.init(a, &c.tt)
-    defer ir.release(&m)
-    lw := lower.init(c, &m, o.audits, o.instrument, a)
-    defer lower.release(&lw)
-    mf := lower.main_func(&lw)
-    it := interp.init(a, &m, prog, c.names, sys, to_any(&lw), lower.lower_cb)
-    defer interp.release(&it)
-    it.instrument = o.instrument
-    if o.instrument { interp.rec_start(&it) }
+    names := intern.init(a)
+    defer intern.release(&names)
     t0 := time.monotonic_ns(sys.clock)
-    status, ok := interp.run_main(&it, mf, o.args, lw.main_site)
+    prog, lerr, ld := load.load(&root, std_root(sys, o, &ma), do_check, sys.fs, &names, sys.clock, a, &ma)
+    defer load.release(&prog, a)
+    if lerr != ok {
+        _ = fmt.print(sys.stderr, "w1: cannot read %: ", ld.file)
+        _ = fs.show(sys.stderr, lerr, ld.fs)
+        _ = io.write_str(sys.stderr, "\n")
+        return 1
+    }
     t1 := time.monotonic_ns(sys.clock)
-    if !ok { _ = io.write(sys.stderr, interp.trap_report(&it)) }
-    outputs(sys, &it, o)
-    if o.stats { run_stats(sys, it.icount, t1 - t0) }
-    return status
-}
-
-run_stats :: fn(sys: *System, n: u64, ns: i64) {
-    a := sys.alloc
-    b: vec.Vec(u8)
-    defer vec.free(&b, a)
-    interp.ap(&b, a, "interp: ")
-    interp.apu(&b, a, n)
-    interp.ap(&b, a, " instructions in ")
-    interp.api(&b, a, ns / 1000000)
-    interp.ap(&b, a, " ms")
-    if ns > 0 {
-        interp.ap(&b, a, ", ")
-        interp.apu(&b, a, n * 1000 / cast(u64, ns))
-        interp.ap(&b, a, " M instructions/s")
-    }
-    interp.ap(&b, a, "\n")
-    _ = io.write(sys.stderr, vec.view(&b))
-}
-
-// Instrumentation output (instr.out.when): after main returns, after a
-// trap (after the report) or after all tests.  Failures are ignored.
-outputs :: fn(sys: *System, it: *interp.Interp, o: *Options) {
-    if !o.instrument { return }
-    a := sys.alloc
-    trace := o.trace_out
-    if trace == "" && o.summary_out == "" { trace = "w-trace.json" }
-    b: vec.Vec(u8)
-    defer vec.free(&b, a)
-    vo := interp.VecOut.{ v = &b, a = a }
-    w := interp.writer(&vo)
-    if trace != "" {
-        interp.trace(it, &w)
-        _ = fs.write_all(sys.fs, trace, vec.view(&b))
-    }
-    if o.summary_out != "" {
-        b.n = 0
-        interp.summary(it, &w)
-        if o.summary_out == "-" {
-            _ = io.write(sys.stderr, vec.view(&b))
-        } else {
-            _ = fs.write_all(sys.fs, o.summary_out, vec.view(&b))
+    ds: diag.Diags
+    defer diag.release(&ds, a)
+    for fi in 0..prog.files.n {
+        f := &prog.files.items[fi]
+        if f.lexed.err_code != 0 {
+            diag.add(&ds, a, fi, f.lexed.err_off, f.lexed.err_code, f.lexed.err_msg)
+        } else if f.parsed.err_code != 0 {
+            diag.add(&ds, a, fi, f.parsed.err_off, f.parsed.err_code, f.parsed.err_msg)
         }
     }
-}
-
-// w test: every test of the root module (spec §19, ir.md §7.4).
-pub run_tests :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options) -> int {
-    a := sys.alloc
-    m := ir.init(a, &c.tt)
-    defer ir.release(&m)
-    lw := lower.init(c, &m, o.audits, o.instrument, a)
-    defer lower.release(&lw)
-    it := interp.init(a, &m, prog, c.names, sys, to_any(&lw), lower.lower_cb)
-    defer interp.release(&it)
-    it.instrument = o.instrument
-    if o.instrument { interp.rec_start(&it) }
-    passed := 0
-    failed := 0
-    // a test's report lines follow its result line
-    out: vec.Vec(u8)
-    defer vec.free(&out, a)
-    vo := interp.VecOut.{ v = &out, a = a }
-    ow := interp.writer(&vo)
-    for i in 0..c.tests.n {
-        g := lower.test_func(&lw, i)
-        report.test_start(sys.stdout, m.funcs.items[cast(int, g)].name)
-        out.n = 0
-        pass := interp.run_test(&it, g, &ow)
-        if pass { passed += 1 } else { failed += 1 }
-        report.test_result(sys.stdout, pass)
-        _ = io.write(sys.stdout, vec.view(&out))
+    // diag.report.syntax_first: with any lexical or syntax error, nothing else
+    t_check: i64 = 0
+    n_units := 0
+    n_bodies := 0
+    if do_check && diag.count(&ds) == 0 && !syntactic_laters(&prog, &ds, a, &ma) {
+        tc := time.monotonic_ns(sys.clock)
+        cte := ct.init(a, sys)
+        c := check.check(&prog, &names, &ds, check.Options.{ lib = o.lib, all_tests = o.all,
+            audits = audits(o), clock = sys.clock,
+            ct = ct.hooks(&cte), ct_steps = o.ct_steps, instrument = o.instrument,
+            target = build_target(o) }, a, &ma)
+        n_evals := cte.evals
+        ct.release(&cte)
+        t_check = time.monotonic_ns(sys.clock) - tc
+        n_units = c.n_units
+        n_bodies = c.n_bodies
+        if o.stats {
+            _ = fmt.print(sys.stdout, "check: declarations % ms, bodies % ms, purity/contracts/main % ms\n",
+                c.times.decls / 1000000, c.times.bodies / 1000000, c.times.rest / 1000000)
+            n_inst := 0
+            for i in 1..c.insts.n {
+                if c.insts.items[i].fn_ >= 0 { n_inst += 1 }
+            }
+            _ = fmt.print(sys.stdout, "check: % instantiations, % compile-time evaluations\n", n_inst, n_evals)
+        }
+        if diag.count(&ds) == 0 && o.cmd != "check" {
+            status := backend(sys, o, &prog, &c)
+            check.release(&c)
+            return status
+        }
+        check.release(&c)
     }
-    report.test_totals(sys.stdout, passed, failed)
-    outputs(sys, &it, o)
-    if failed > 0 { return 1 }
+    if o.stats { write_stats(sys, &prog, &names, t1 - t0, t_check, n_units, n_bodies) }
+    if diag.count(&ds) > 0 {
+        srcs := vec.make(source.Source, a, prog.files.n)
+        defer vec.free_slice(a, srcs)
+        for i in 0..prog.files.n { srcs[i] = prog.files.items[i].src }
+        _ = diag.write(&ds, srcs, a, sys.stderr, o.format)
+        return 1
+    }
     return 0
 }
+
+// The back end of a command on a checked program without errors.
+backend :: fn(sys: *System, o: *Options, prog: *load.Program, c: *check.Checker) -> int {
+    if o.cmd == "dump-ir" { return dump_ir(sys, prog, c, o) }
+    if o.cmd == "run" { return run(sys, prog, c, o) }
+    if o.cmd == "build" { return build(sys, prog, c, o) }
+    return run_tests(sys, prog, c, o)
+}
+
+// The std root (§20.2): --std DIR, else $W_STD, else <dir of argv0>/../../std
+// (the compiler's build directory is compiler/build).
+std_root :: fn(sys: *System, o: *Options, ma: *Allocator) -> string {
+    if len(o.std) > 0 { return o.std }
+    if e := proc.env(sys.process, "W_STD") {
+        if len(e) > 0 { return e }
+    }
+    d, _ := load.split_path(sys.args[0])
+    return load.join(ma, d, "../../std")
+}
+
+// v0.later.report: if some file contains a [later] construct recognised
+// from the syntax alone, E0001 at the first one of each such file and
+// nothing else.  Returns whether there was one.
+syntactic_laters :: fn(p: *load.Program, ds: *diag.Diags, a: *Allocator, ma: *Allocator) -> bool {
+    any_ := false
+    for fi in 0..p.files.n {
+        f := &p.files.items[fi]
+        if f.parsed.later == 0 { continue }
+        any_ = true
+        b := str.builder(ma)
+        _ = str.append(&b, f.parsed.later_what)
+        _ = str.append(&b, " by this v0 implementation")
+        diag.add(ds, a, fi, cast(int, f.lexed.toks.items[f.parsed.later].pos), 1, str.finish(&b))
+    }
+    return any_
+}
+
