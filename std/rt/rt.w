@@ -1,5 +1,5 @@
 // std/rt — the runtime of the compiled targets: linux-aarch64
-// (docs/native-aarch64.md) and c (design.md §13.1).
+// (docs/native-aarch64.md) and c (compiler/README.md, the C target).
 //
 // Internal: not part of the std API (spec §18).  The code generators
 // compile this module with every program and call its entry points
@@ -152,7 +152,7 @@ state :: fn() -> *State {
     }
 }
 
-// The program info table (compiler/src/native/native.w INFO_*).
+// The program info table (compiler/src/backend backend.INFO_*).
 INFO_TEXT      :: 0
 INFO_SITES     :: 1
 INFO_NSITES    :: 2

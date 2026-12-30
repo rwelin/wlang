@@ -558,73 +558,54 @@ then did B1 step 3 and the single sources that remained in w1's W code:
   - `RT_NAMES` is not a list of intrinsics but of the runtime's entry
     points that generated code calls (as cgen calls `w_*`).
 
-## What remains for CL5 (B1 step 4)
+## Outcomes of CL5
 
-After CL4 the C runtime (`compiler/rt/body.c`, 1,797 lines, plus
-`head.h`, 361) is the last copy of the runtime's behaviour in w1. Its
-sections and where each would come from:
+The C target runs the W runtime: `std/rt` is compiled with every C
+program as with every native one, and `compiler/rt` is a platform shim.
 
-| `body.c` section | lines | replaced by |
-|---|---|---|
-| 64-bit emulation | 22–231 | stays (platform shim; `-DW_EMULATE_I64`) |
-| byte buffers | 232–272 | `std/rt/buf.w` |
-| floats | 273–483 | `std/rt/flt` (already W) |
-| static strings | 484–526 | the program info table (as native) |
-| instrumentation | 527–682 | `std/rt/instr.w` + `std/rt/report` |
-| traps | 683–888 | `std/rt/trap.w` + `std/rt/report` |
-| intrinsics | 889–912 | `std/rt/trap.w` helpers (`streq`, names, `utf8_decode`) |
-| heap | 913–1049 | `std/rt/heap.w`, carving `malloc`ed chunks instead of `mmap` |
-| frame region | 1050–1095 | `std/rt/frame.w` |
-| host objects, `System` | 1096–1539 | `std/rt/sys.w`'s capability plumbing; stdio/`opendir`/`getenv` in the shim |
-| Fs error details | 1540–1655 | `std/rt/sys.w` |
-| startup | 1656–1796 | `std/rt/rt.w start`; `main`, the stack-limit hook and `setjmp` in the shim |
-
-The steps, in order:
-
-1. **Split `std/rt` into a portable part and a platform layer.** The
-   portable part (heap, frame region, traps, tests, instrumentation,
-   capability plumbing, buffers) calls a small platform interface instead
-   of system calls: `map`/`remap`/`unmap`, `write_fd`, the file
-   operations (`open`, `read`, `write`, `size`, `remove`, `list_dir` with
-   their errno), `clock_ns`, `env`, `exit`, `abort`, the arguments. The
-   linux layer keeps today's syscalls; a C layer calls `#foreign`
-   functions of the shim. Select the layer with
-   `build_option("target")` (`ct.build.target`), as std's OS layers do.
-2. **Call-site recovery without frame pointers.** `std/rt/trap.w`
-   `caller_site`/`user_site` walk the frame-pointer chain through the call
-   table. The C target has `w_cs` (the current call site, set before
-   calls that need it) and `w_us` (leak sites) instead: make "the call
-   site of the trapping call" and "the innermost user call" platform
-   functions (native: the walk; C: the globals).
-3. **The program info table for C.** cgen emits the same `INFO_*` table
-   as native (sites as 8 × u32, type and error names, tests, flags, trace
-   and summary paths) instead of its own `w_*` arrays. This is best done
-   with B2 (the shared program closure): one table builder for both
-   backends.
-4. **cgen compiles `std/rt`.** Load `std/rt` for the C target too
-   (`load.Root.runtime`), and make generated code call the runtime's entry
-   points by name (`RT_NAMES`, moved to a shared place) instead of
-   `w_trap_*`, `w_mb_*`, `w_frame_*`, `w_zone_*`. The intrinsics: `tp`
-   becomes a C global, `ctx_save`/`ctx_restore` become an inline
-   `setjmp`/`longjmp` (a wrapped `setjmp` is undefined behaviour), `fp`
-   goes with step 2, `info` is the table's address. This is where they
-   move into `ir.Intrin` (see above).
-5. **Shrink `compiler/rt`** to the shim: `head.h`'s 64-bit macro layer,
-   stdio and file I/O, `opendir`, clocks, `getenv`, `malloc`, the
-   stack-limit hook, `main`. Regenerate `cgen/rt.w` (`rt/embed.sh`); it
-   shrinks by about 1,500 lines. `lower.core_errors`, cgen's `w_errs` and
-   `W_E_*` go away (the runtime names the errors).
-6. **Verify:** `test-c`, `test-c-emul` (`-DW_EMULATE_I64 -DW_NO_POSIX`),
-   `test-c-asan` (ASan loses per-block granularity on the W heap; W's own
-   checks cover it), `bootstrap-check` (`bootstrap/w1.c` then contains the
-   W runtime), byte-identical leak reports and bad-free traps, and
-   `bench` for the heap on C.
-
-Risks: the generated runtime must be strict C89 (as `bootstrap/w1.c`
-already is); the trap path must not use boxed locals where the frame
-region may be exhausted (`std/rt/report` already obeys this); compile
-time of every C program grows by the runtime's W functions that are
-reachable (the closure keeps it to what is used).
+- **The platform layer.** `std/rt/os.w` is the only part of the runtime
+  that differs between the targets (`build_option("target")`,
+  `stmt.if.static`): memory (`map`/`remap`/`unmap`), file descriptors
+  (`write_fd`, `read_fd`, `open_fd`, `close_fd`, `size_fd`,
+  `remove_path`, `dir_names`), `clock_ns`, `env_value`, `exit`, `abort`,
+  the call sites (`entry_site`, `call_site`, `user_site`: the
+  frame-pointer walk on native, the globals `w_cs`/`w_us` on C), the
+  trap path's stack budget, and the test context (`ctx_save` on native,
+  the shim's `setjmp` on C: a wrapped `setjmp` would be undefined
+  behaviour). Failures are negative Linux errno values on both targets;
+  `sys.w errno_err` maps them. The rest of `std/rt` (heap, frame region,
+  traps, tests, instrumentation, `System`) is portable; the heap tells
+  its blocks from foreign memory by a hash set of the headers it made.
+- **The shim** (`compiler/rt/body.c`) is the 64-bit emulation, the float
+  helpers of generated code, blob relocations and the `w_os_*` functions
+  over C stdio (POSIX `fstat`/`fchmod`/`opendir`/`clock_gettime`/
+  `getrlimit` unless `W_NO_POSIX`), `setjmp`/`longjmp` around tests and
+  `main`. `head.h` lost the runtime's prototypes; the reference macros
+  call the runtime's `trap_stale`.
+- **cgen** names the runtime's entry points `wr_` + `backend.RT_NAMES`
+  and calls them with W's ABI; traps are `W_NORET W_COLD`. It fills the
+  program info table (`backend.INFO_*`, shared with native) in
+  `w_init_consts` instead of emitting its own tables; string equality
+  is inline (`memcmp` after the generation checks). Gone: `w_errs`,
+  `W_E_*`, `lower.core_errors`, `W_TEST`/`W_INSTR`, the `w_Block`/
+  `w_File` special C types, and the C copies of the traps, heap, frame
+  region, `System`, test runner, instrumentation and float formatting.
+- **Intrinsics.** The platform primitives are an `ir.Intrin` group
+  (`syscall`, `tp`, `set_tp`, `fp`, `ctx_save`, `ctx_restore`, `info`),
+  lowered only for a code generator (`Lowerer.platform`); `native.w`'s
+  `INTR_NAMES`, `RT_*` and `INFO_*` moved to `ir` and `backend`.
+- **Lines** (before → after): `compiler/rt` 2,176 → 972 (`body.c` 1,797
+  → 626, `head.h` 361 → 328); `cgen/rt.w` 2,163 → 961; `std/rt` 2,836 →
+  3,139 (`os.w` is new, 417 lines, and holds the linux system calls that
+  were spread over `rt.w` and `sys.w`).
+- **Costs.** Every C program now contains the reachable runtime: a
+  `fmt.print` hello world grows from 6,436 to 14,697 lines of C, and
+  `gcc -O2` takes 1.6–2 times as long on it, which the C test suites
+  feel (their compiler cache helps on reruns). Generated code is
+  not slower (`make bench`, below). The runtime's entry points are all
+  roots (as on native); rooting only those the generated code calls would
+  drop little, since `std/fmt` reaches the float code (`std/rt/flt`, a
+  quarter of a small program's runtime) anyway.
 
 ## Appendix: nits and smaller observations
 

@@ -1,8 +1,9 @@
 // std/rt/report: the text of every report a W program's runtime writes,
 // the one implementation used by the interpreter (compiler/src/interp)
-// and the native runtime (std/rt): trap reports (spec §17.2, the values
-// of trap.format.values), the output of the test runner and its leak
-// reports (§19), and the instrumentation trace and profile summary (§23).
+// and the runtime of the compiled targets (std/rt): trap reports (spec
+// §17.2, the values of trap.format.values), the output of the test
+// runner and its leak reports (§19), and the instrumentation trace and
+// profile summary (§23).
 // Internal: not part of the std API (spec §18).
 //
 // Everything is written to a Writer, whose errors are ignored; the
