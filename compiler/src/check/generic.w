@@ -423,6 +423,8 @@ generic_call :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int) -> Opnd {
         vec.push(&c.preqs, c.a, PureReq.{ unit = c.unit, file = c.file, tok = first_tok(c, n), fn_ = nf })
     }
     const_call_record(c, n, nd, nf)
+    ct_use(c, nf, first_tok(c, n))
+    if !ct_call_result(c, n, ft) { return err_opnd() }
     nr := types.nresults(&c.tt, ft)
     if nr == 0 { return Opnd.{ mode = .novalue, flags = O_CALL } }
     if nr == 1 { return Opnd.{ mode = .value, ty = types.result(&c.tt, ft, 0), flags = O_CALL } }
@@ -470,7 +472,10 @@ infer :: fn(c: *Checker, n: u32, nd: ast.Node, g: *GenCtx) -> bool {
             continue
         }
         if i < fixed && pn.flags & ast.DOLLAR != 0 {
-            if !dollar_arg(c, g, pn, arg) { return false }
+            c.ct_ctx += 1           // a compile-time position (ct.where.positions)
+            okd := dollar_arg(c, g, pn, arg)
+            c.ct_ctx -= 1
+            if !okd { return false }
             continue
         }
         if i >= fixed { listed += 1 }
@@ -541,9 +546,18 @@ dollar_arg :: fn(c: *Checker, g: *GenCtx, pn: ast.Node, arg: u32) -> bool {
         o := expr(c, arg, 0)
         if o.mode == .err { return false }
         if o.mode != .type_ {
-            if absorbing(c, o.ty) {
+            if absorbing(c, o.ty) || o.val == V_DEFER {
                 gen_bind(c, g, i, V_DEFER)
                 return true
+            }
+            if o.ty == T_TYPE {
+                // a type value of compile-time-only code (ct.only.body)
+                if known(o.val) {
+                    gen_bind(c, g, i, o.val)
+                    return true
+                }
+                err_at(c, 486, arg, "an argument for a $ parameter must be known at compile time")
+                return false
             }
             err_at(c, 450, arg, "a type is expected for this $ parameter")
             return false
@@ -712,18 +726,13 @@ inst_signature :: fn(c: *Checker, fi: int) -> (u32, u32) {
 // false.
 ct_requires :: fn(c: *Checker, fi: int) -> bool {
     fe := node(c, c.fns.items[fi].node)
-    rt: vec.Vec(u32)
-    defer vec.free(&rt, c.a)
-    for prm in ast.list_items(c.t, fe.a) {
-        pn := node(c, prm)
-        if pn.flags & ast.DOLLAR == 0 { vec.push(&rt, c.a, tok_name(c, pn.tok)) }
-    }
     for k in ast.list_items(c.t, c.t.extra.items[fe.c]) {
         kn := node(c, k)
-        if kn.flags & (ast.ENSURES | ast.AUDIT) != 0 { continue }   // fn.requires.ct_audit
-        if uses_names(c, kn.a, vec.view(&rt)) { continue }
+        if !ct_clause(c, fe, kn) { continue }
         c.fc.pure_mode += 1
+        c.ct_ctx += 1               // a compile-time position (ct.where.positions)
         o := rvalue(c, expr(c, kn.a, T_BOOL), kn.a)
+        c.ct_ctx -= 1
         c.fc.pure_mode -= 1
         if o.mode == .err || absorbing(c, o.ty) || o.ty != T_BOOL { continue }
         v, okv := ct_value(c, o, kn.a, "a compile-time requires clause must be known at compile time")
@@ -731,6 +740,20 @@ ct_requires :: fn(c: *Checker, fi: int) -> bool {
         if c.vals.items[v].bits == 0 { return false }
     }
     return true
+}
+
+// Is contract kn of generic fn_expr fe a compile-time clause: a requires
+// clause, not audit (fn.requires.ct_audit), that mentions no runtime
+// parameter (fn.requires.ct_params)?
+ct_clause :: fn(c: *Checker, fe: ast.Node, kn: ast.Node) -> bool {
+    if kn.flags & (ast.ENSURES | ast.AUDIT) != 0 { return false }
+    rt: vec.Vec(u32)
+    defer vec.free(&rt, c.a)
+    for prm in ast.list_items(c.t, fe.a) {
+        pn := node(c, prm)
+        if pn.flags & ast.DOLLAR == 0 { vec.push(&rt, c.a, tok_name(c, pn.tok)) }
+    }
+    return !uses_names(c, kn.a, vec.view(&rt))
 }
 
 // Does expression n refer to one of the names (identifiers only)?
@@ -1028,21 +1051,7 @@ inst_chain :: fn(c: *Checker, msg: string) -> string {
     return str.finish(&b)
 }
 
-// Is checker function fi usable only at compile time (spec ct.materialise.refs:
-// `type` values exist only at compile time): a type function, or a
-// function with a `type` parameter or result?  Such functions are lowered
-// only into the compile-time module.
-pub ct_only :: fn(c: *Checker, fi: int) -> bool {
-    f := c.fns.items[fi]
-    if f.flags & F_TYPEFN != 0 { return true }
-    t := f.ty
-    if f.flags & F_INST != 0 { t = f.rty }
-    if t == 0 || types.is_absorbing(&c.tt, t) || types.kind(&c.tt, t) != .func { return false }
-    for i in 0..types.nparams(&c.tt, t) {
-        if types.param(&c.tt, t, i) == T_TYPE { return true }
-    }
-    for i in 0..types.nresults(&c.tt, t) {
-        if types.result(&c.tt, t, i) == T_TYPE { return true }
-    }
-    return false
-}
+// Is checker function fi compile-time-only (ct.only.fn, known after
+// checking)?  Such functions are lowered only into the compile-time
+// module (ct.only.lowered).
+pub ct_only :: fn(c: *Checker, fi: int) -> bool { return c.fns.items[fi].flags & F_CTONLY != 0 }

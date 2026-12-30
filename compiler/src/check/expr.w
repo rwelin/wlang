@@ -65,6 +65,7 @@ both_known :: fn(a: u32, b: u32) -> u32 {
 // (they are valid only as callees or selection bases, see expr1).
 expr :: fn(c: *Checker, n: u32, expected: u32) -> Opnd {
     o := expr1(c, n, expected)
+    if o.flags & O_DIRECT != 0 && o.mode == .value { ct_use(c, cast(int, o.y), first_tok(c, n)) }   // a function value
     switch o.mode {
     case .module:
         err(c, 311, first_tok(c, n), "a module can only be used as the left operand of '.'")
@@ -100,6 +101,12 @@ generic_name_tok :: fn(c: *Checker, n: u32) -> u32 {
 // expr with annotation of the node.
 expr1 :: fn(c: *Checker, n: u32, expected: u32) -> Opnd {
     o := expr2(c, n, expected)
+    if o.val == 0 && (o.mode == .value || o.mode == .place) && !ct_ok(c) && ct_only_type(c, o.ty) {
+        // a compile-time-only value that is not comptime-known, outside
+        // compile-time code (type.type.no_runtime)
+        err_at(c, 485, n, msg_type(c, "a value of the compile-time-only type", o.ty, " cannot exist at run time"))
+        o = err_opnd()
+    }
     c.a_ty[n] = o.ty
     c.a_val[n] = o.val
     if o.mode == .type_ && o.val == 0 && !absorbing(c, o.x) { c.a_val[n] = type_val(c, o.x) }   // for lowering
@@ -169,6 +176,8 @@ expr2 :: fn(c: *Checker, n: u32, expected: u32) -> Opnd {
             return err_opnd()
         }
         o.mode = .value
+        o.flags = 0
+        if known(o.val) { mat_use(c, o.val, first_tok(c, nd.a)) }
         if known(o.val) || absorbing(c, o.ty) { return o }
         if ct_scan(c, nd.a) == 2 {
             err_at(c, 486, nd.a, "the operand of #run must not refer to runtime values")
@@ -177,6 +186,7 @@ expr2 :: fn(c: *Checker, n: u32, expected: u32) -> Opnd {
         v, okv := ct_eval_expr(c, nd.a, o.ty, first_tok(c, nd.a))
         if !okv { return err_opnd() }
         o.val = v
+        mat_use(c, v, first_tok(c, nd.a))
         return o
     case .foreign:
         return foreign(c, n, nd)
@@ -610,6 +620,9 @@ convert :: fn(c: *Checker, o: Opnd, n: u32, t: u32) -> Opnd {
             r := value_opnd(T_TYPE, type_val(c, o.x))
             return r
         }
+        if tkind(c, t) == .opt && elem_of(c, t) == T_TYPE {
+            return value_opnd(t, new_val(c, Val.{ kind = .opt_some, ty = t, a = type_val(c, o.x) }))
+        }
         err_at(c, 450, n, msg_types(c, "a value of type", T_TYPE, " is not assignable to ", t))
         return err_opnd()
     else:
@@ -647,6 +660,7 @@ rvalue :: fn(c: *Checker, o: Opnd, n: u32) -> Opnd {
         err(c, 462, first_tok(c, n), "the call has several results")
         return err_opnd()
     case .type_:
+        if ct_ok(c) { return value_opnd(T_TYPE, type_val(c, o.x)) }     // ct.only.body
         err_at(c, 485, n, "a type cannot be used as a runtime value")
         return err_opnd()
     else:

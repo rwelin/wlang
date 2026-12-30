@@ -12,5 +12,5 @@ main.main.Local
 std/list.List(i64)
 main.P(i64, 3, "q")
 main.Q(true, main.Color.red)
-TypeKind
+TypeInfo
 std/core.System

@@ -547,7 +547,7 @@ Variant     = Name [ ":" TypeExpr ] | Unquote .
 
 ### 5.10 Optionals `?T` [v0]
 
-- [type.opt.form] `?T` holds either a `T` or nothing (`none`). [type.opt.nested] `??T` is an error (E0403). [type.opt.type] `?type` is an error (E0404). [later] Except where compile-time-only values are permitted (`ct.only.opt`).
+- [type.opt.form] `?T` holds either a `T` or nothing (`none`). [type.opt.nested] `??T` is an error (E0403). [type.opt.type] *Retired* (`?type` is a compile-time-only type, `ct.only.opt`; E0404 is no longer reported).
 - [type.opt.niche] **Niche layout:** if `T` is `*U`, `any`, a function type, `[]U` or `string` (or a `distinct` of one), `?T` has the same size and layout as `T`, and `none` is represented by the niche value in the table in §5.1 (address 0 for pointers and functions; `len = 0xFFFF_FFFF_FFFF_FFFF` for slices and strings, with the other fields zero).
 - [type.opt.flag] **Flag layout:** otherwise `?T` is the payload at offset 0 followed by a `bool` *present* flag at offset `size(T)`, total size rounded up to `align(T)`. `none` has the flag 0 and the payload bytes zero.
 - [type.opt.zero] `?T` is always zeroable; its zero value is `none`.
@@ -586,7 +586,7 @@ Variant     = Name [ ":" TypeExpr ] | Unquote .
 - [type.fn.identity] `fn(a: A, b: B) -> (R1, R2)`, optionally `unsafe fn(…)`. Parameter names are required but are not part of the type. Two function types are identical iff their parameter types (including variadic-ness, §9.7), result types (including the detail type of an error function, `err.detail.identity`) and `unsafe`-ness are identical.
 - [type.fn.value] A function value is a code address. Function values are not zeroable (no null functions); use `?fn(…)`. `==` compares addresses.
 - [type.fn.no_dollar] Function types may not contain `$` parameters (E0422).
-- [type.fn.no_type_result] A function type may not have a result of type `type` (E0423); only type-function literals return `type` (§12.3).
+- [type.fn.no_type_result] *Retired* (a function with a `type` result is a type function, §12.3, or a compile-time-only function, §13.9; E0423 is no longer reported).
 - [type.fn.generic_value] Generic functions are not values [v0] (E0807).
 - [type.fn.no_closures] There are no closures: a function literal may not refer to the runtime locals or parameters of an enclosing function (§9.6).
 
@@ -604,7 +604,7 @@ Variant     = Name [ ":" TypeExpr ] | Unquote .
 ### 5.17 `type` [v0]
 
 - [type.type.ct_only] The type of types. Values of type `type` exist only at compile time (§13). `type` values support `==`, `!=` and the type builtins (Appendix A).
-- [type.type.no_runtime] A runtime variable, field, element, non-`$` parameter or non-type-function result of type `type`, and any other use of a `type` value at run time, is an error (E0485: for a variable, field, element or result whose type is written, at that type expression; for a variable whose type is inferred, `t := int`, at its initialiser value; otherwise at the expression). [type.type.mismatch] A `type` value where a value of another type is required is not assignable (E0450, `expr.assignable`), not E0485: `return int` in a function returning `int`. (A non-`$` parameter of type `type` is E0424, `generic.param.type_needs_dollar`.) [later] Compile-time-only functions and types (§13.9) may hold `type` values: `ct.only.body` and `ct.only.types` say where this rule does not apply.
+- [type.type.no_runtime] `type` and the other compile-time-only types (§13.9: `?type`, `TypeInfo`, a struct with a `type` field, …) have values only at compile time. Outside compile-time positions (§13.1), in a function that is neither a type function nor has a compile-time-only signature (`ct.only.body`), a variable or binding of a compile-time-only type, a call whose result has one, and any other use of a value of one that is not comptime-known is an error (E0485: for a variable whose type is written, at that type expression; for a variable whose type is inferred, `t := int`, at its initialiser value; for a binding, at its name; for a call, at the call; otherwise at the expression). Comptime-known values may be used, for what can be read from them (`size_of(T)`, `field_info(S, 0).name`). [type.type.mismatch] A `type` value where a value of another type is required is not assignable (E0450, `expr.assignable`), not E0485: `return int` in a function returning `int`.
 
 ### 5.18 `distinct T` [v0]
 
@@ -653,7 +653,7 @@ Variant     = Name [ ":" TypeExpr ] | Unquote .
 
 ### 5.22 `bytes` [later]
 
-- [type.bytes.form] `bytes` is a predeclared type: an immutable view of a sequence of bytes, with no UTF-8 invariant. Its representation is that of `string` (§5.1, §14.2), but it is a different type from `string` and from `[]u8`: no value of either is assignable to `bytes` (E0450), and conversions are explicit (`expr.conv.bytes`). `type_kind(bytes)` is `.bytes_value` (`ct.typekind.def`). *(It serves binary data that must not be copied or written: embedded tables, fonts and test vectors, and decoder input that may come from a string.)*
+- [type.bytes.form] `bytes` is a predeclared type: an immutable view of a sequence of bytes, with no UTF-8 invariant. Its representation is that of `string` (§5.1, §14.2), but it is a different type from `string` and from `[]u8`: no value of either is assignable to `bytes` (E0450), and conversions are explicit (`expr.conv.bytes`). `type_info(bytes)` is `.bytes_value` (`ct.typeinfo.def`). *(It serves binary data that must not be copied or written: embedded tables, fonts and test vectors, and decoder input that may come from a string.)*
 - [type.bytes.ops] `len(b)` is the byte length (`int`). `b[i]` is the byte at `i` (`u8`, bounds-checked); like a string's bytes it is not a place, so it cannot be assigned (E0477) or addressed (E0478). The bytes behind a `bytes` value are never written through any safe-code reference.
 - [type.bytes.slice] `b[lo..hi]` is a `bytes` view of the same bytes; it traps (`bounds`) unless `0 ≤ lo ≤ hi ≤ len(b)`. There is no boundary check.
 - [type.bytes.iter] `for x in b` iterates the bytes (`u8`); `for x, i in b` also binds the index (§8.6). `for &x` is an error (E0522).
@@ -1192,7 +1192,7 @@ lex :: import "front/lexer"
 
 - [generic.param.explicit] `$T: type` is an explicit compile-time parameter, passed positionally like any argument: `mem.make(int, a, 10)`. `$N: int` (any permitted type) is an explicit compile-time value parameter.
 - [generic.param.ct_type] The type of a `$` value parameter must be `type` or a type whose values can be materialised (§13.3) (E0813 at the type).
-- [generic.param.type_needs_dollar] A parameter of type `type` must be a `$` parameter (E0424 at the parameter name). [later] Retired by compile-time-only functions (§13.9): a non-`$` parameter of a compile-time-only type makes the function compile-time-only (`ct.only.fn`), and E0424 is no longer reported.
+- [generic.param.type_needs_dollar] A parameter of type `type` need not be a `$` parameter: a non-`$` parameter of a compile-time-only type makes the function compile-time-only (`ct.only.fn`, §13.9) instead of generic. (E0424 is retired.)
 - [generic.param.inferred] `x: P` where the type `P` contains `$T` (e.g. `x: $T`, `xs: []$T`, `l: *List($T)`) — `T` is an **inferred** compile-time parameter: it is not passed; it is bound by matching the argument's type against `P`. Each `$T` occurrence in a parameter type declares `T` once; later parameters and the result types refer to it as `T`.
 - [generic.dollar.where] `$` may appear only in a parameter declaration (`$x: T`) or inside the type of a parameter of a function literal in expression context (E0801 at the `$`).
 - [generic.arg.comptime] Arguments for `$` parameters must be comptime-known (§13.2) (E0486).
@@ -1217,7 +1217,7 @@ lex :: import "front/lexer"
 
 ### 12.3 Type functions
 
-A function whose result type is `type` (and therefore runs only at compile time) is a **type function**:
+A function literal whose single result type is `type` and all of whose parameters are `$` parameters (it therefore runs only at compile time) is a **type function**. (With a non-`$` parameter it is a compile-time-only function, §13.9: not memoized, and it cannot use its parameters in type expressions, `ct.only.body`.)
 
 ```
 pub List :: fn($T: type) -> type {
@@ -1228,7 +1228,7 @@ pub List :: fn($T: type) -> type {
 }
 ```
 
-- [generic.typefn.result] A type function has the single result `type` (E0810 at the result list); every one of its parameters is a `$` parameter.
+- [generic.typefn.result] A generic function with a result `type` has no other result (E0810 at the result list); with all its parameters `$` parameters it is a type function.
 - [generic.typefn.memo] Type-function calls are memoized like instantiations (§5.20), so `List(int)` denotes one type. The created struct's fields are visible according to the type function's module.
 - [generic.typefn.created] The result of an instantiation `F(A1, …, Ak)` is **created by** it if it is a nominal type (`struct`, `enum`, `union`, `distinct`) whose type expression was evaluated by the execution of that instantiation's own body (not by another type function it calls). Only such a result is named after the instantiation (`type.name.canonical`) and matched by a pattern `F(P1, …, Pk)` (`generic.infer.order`); any other result — a structural or predeclared type, or a nominal type created elsewhere (a module-scope type, or `C(T)` returned by `D :: fn($T: type) -> type { return C(T) }`) — keeps its own canonical name and is matched only as that type (`D(int)` is `main.C(i64)` and matches `C($T)`, not `D($T)`; `fn($T: type) -> type { return [2]T }` gives `[2]i64`).
 
@@ -1238,13 +1238,13 @@ There are no traits, interfaces or concept declarations. Requirements on compile
 
 ```
 sum :: fn(xs: []$T) -> T
-    requires type_kind(T) == .integer || type_kind(T) == .float
+    requires type_info(T).integer != none || type_info(T).float != none
 { … }
 ```
 
 - [generic.req.inst] Such clauses are evaluated once per instantiation, before its body is checked; a violation is a compile error at the call (E0607).
 - [generic.body.per_inst] The body of a generic function is checked **per instantiation**, with the `$` names bound to the instantiation's arguments. Errors in the body are reported at their location in the generic's body (with the instantiation chain in human-readable output).
-- Type predicates available in v0: `type_kind`, `is_zeroable`, `size_of`, `align_of`, `type_name`, `is_c_compatible` (Appendix A); `type_info` and its accessors [later] (§13.7).
+- Type predicates: `type_info` and its accessors, `is_zeroable`, `size_of`, `align_of`, `type_name` (§13.7), and functions over them such as `std/meta.is_c_compatible` (§18.4).
 
 ### 12.5 Runtime polymorphism: capability structs and `any`
 
@@ -1293,9 +1293,9 @@ pub Writer :: struct {
 
 - [ct.known.def] An expression is **comptime-known** if it is:
   - a literal, `true`, `false`, `none`, `ok`, a constant (including function, error and type constants), a `$` parameter, an enum member `E.m` or implicit selector with an expected enum type, a type expression, or `#run e`;
-  - a builtin type query (`size_of`, `align_of`, `type_name`, `type_kind`, `is_zeroable`, `is_c_compatible`, `type_of`; not `type_id`, §12.5), or `len` of an array, of a `*[N]T` or of a comptime-known string;
+  - a builtin type query with comptime-known arguments (`size_of`, `align_of`, `type_name`, `is_zeroable`, `type_of`, `type_info` and its accessors, §13.7; not `type_id`, §12.5), or `len` of an array, of a `*[N]T` or of a comptime-known string;
   - an operator, `cast`, `truncate`, `bitcast`, `min`, `max`, `abs`, `unwrap`, `error_name` or `error_message` applied to comptime-known operands;
-  - an index `a[i]` of a comptime-known array or string with a comptime-known index, or a field selection `a.f` of a comptime-known struct;
+  - an index `a[i]` of a comptime-known array or string with a comptime-known index, a field selection `a.f` of a comptime-known struct, or an inspection `u.v` of a comptime-known union (`type.union.inspect`);
   - a composite literal or variant constructor all of whose elements are comptime-known.
 - [ct.known.fold] Every comptime-known expression is evaluated at compile time with runtime semantics, wherever it occurs — even in code that is never executed. If its evaluation traps, it is an error located where the runtime trap would be reported (§17.3): E0441 (overflow, division, shift), E0442 (bounds, string boundary), E0443 (cast), E0444 (any other trap, e.g. `unwrap(none)`).
 - [ct.known.not_asserts] `assert`, `audit`, `panic` and contracts other than those of §9.5 are statements or checks, not comptime-known expressions: `assert(false)` and `panic("unreachable")` are valid and trap only when executed.
@@ -1326,26 +1326,26 @@ pub Writer :: struct {
 
 - [ct.target.view] Compile-time code observes the **target**: `size_of`, `align_of`, layouts and integer behaviour are those of the target (§14.11). [later] `build.target()` describes the target architecture and OS. [later] Compile-time FFI is available only in the native compiler (`design.md` §13).
 
-### 13.7 Type introspection
+### 13.7 Type introspection [v0]
 
-- [ct.introspect.v0] [v0] `size_of(T)`, `align_of(T)`, `type_name(T) -> string` (the canonical name), `type_id(T) -> u32`, `type_kind(T) -> TypeKind`, `is_zeroable(T) -> bool`, `is_c_compatible(T) -> bool`, `type_of(e) -> type` (`e` is checked but not evaluated).
-- [ct.typekind.def] `TypeKind :: enum { boolean; integer; float; rune; string; array; slice; pointer; optional; record; enumeration; tagged; function; error_value; any_value; raw_pointer; type_value; bytes_value }` (`record` = struct, `tagged` = union; `bytes_value` [later] is the kind of `bytes`, §5.22). For a `distinct` type, `type_kind` reports the kind of its base. [later] With §24, `TypeKind` gains a member `code_value` after `bytes_value`, the kind of `code`; `StaticId` (§13.11) has kind `record`.
-- [ct.typeinfo] [later] **Type information.** `type_info(T)` describes the type `T` in full, with these universe types:
+- [ct.introspect.v0] `size_of(T)`, `align_of(T)`, `type_name(T) -> string` (the canonical name), `type_id(T) -> u32`, `is_zeroable(T) -> bool`, `type_of(e) -> type` (`e` is checked but not evaluated), and `type_info(T)` with its accessors (below).
+- [ct.typekind.def] *Retired* (`TypeKind` and `type_kind` are replaced by `type_info`: `type_info(T).integer != none` tests for an integer type, a `switch` on `type_info(T)` dispatches on the kind).
+- [ct.typeinfo] **Type information.** `type_info(T)` describes the type `T` in full, with these universe types:
 
   ```
   TypeInfo :: union {
-      boolean; rune; string; error_value; any_value; raw_pointer; type_value; code_value
-      integer:     IntInfo        // signed: bool, bits: int
-      float:       int            // 32 or 64
-      array:       ArrayInfo      // len: int, elem: type
-      slice:       type           // element type
-      pointer:     type           // target type
-      optional:    type           // payload type
-      record:      int            // number of fields
-      enumeration: EnumInfo       // backing: type, members: int
-      tagged:      int            // number of variants
-      function:    FnInfo         // params: int, results: int, detail: type, is_unsafe: bool, variadic: bool
-      distinct:    type           // base type
+      boolean; rune; string; error_value; any_value; raw_pointer; type_value; bytes_value; code_value
+      integer:       IntInfo        // signed: bool, bits: int
+      float:         int            // 32 or 64
+      array:         ArrayInfo      // len: int, elem: type
+      slice:         type           // element type
+      pointer:       type           // target type
+      optional:      type           // payload type
+      record:        int            // number of fields
+      enumeration:   EnumInfo       // backing: type, members: int
+      tagged:        int            // number of variants
+      function:      FnInfo         // params: int, results: int, detail: type, is_unsafe: bool, variadic: bool
+      distinct_type: type           // base type
   }
   IntInfo     :: struct { signed: bool; bits: int }
   ArrayInfo   :: struct { len: int; elem: type }
@@ -1356,32 +1356,32 @@ pub Writer :: struct {
   VariantInfo :: struct { name: string; has_payload: bool; payload: type }
   ```
 
-  (All fields of these types are visible everywhere; they are compile-time-only types, `ct.only.types`, except `IntInfo` and `MemberInfo`.)
-  - [ct.typeinfo.def] [later] `type_info(T) -> TypeInfo` gives the variant for T's kind. For a `distinct` type the result is `.distinct(base)`; for `int` and `uint` it is that of `i64` and `u64`. Aggregates are described by counts, and their parts are read with `field_info(T, i) -> FieldInfo` (structs, in declaration order), `member_info(T, i) -> MemberInfo` (enums, in declaration order; `pattern` is the member's value, zero- or sign-extended from the backing type to 64 bits), `variant_info(T, i) -> VariantInfo` (unions, in declaration order; `payload` is `NoDetail` when `has_payload` is false), `param_info(T, i) -> type` and `result_info(T, i) -> type` (function types; for a variadic last parameter `..E`, the slice type `[]E`; the results exclude the detail, which is `FnInfo.detail`, `NoDetail` for a plain `Error` and for functions that are not error functions). Each accessor `requires 0 <= i && i < N` for the corresponding count N, and `requires` the kind it reads (a violation is a trap, E0901 or E0444 when evaluated at compile time).
-  - [ct.typeinfo.offset] [later] `offset_of(T, "f") -> int`, for a struct type T, is the offset of the field named `f` (`field_info(T, i).offset`); a name that is not a field of T is an error (E0453 at the string). Offsets are those of the target layout (§14.11).
-  - [ct.typeinfo.complete] [later] These builtins need T's definition complete (and its layout, for `offset`). Needing them during the evaluation on which T's completion depends is an error (E0907, `ct.cycle`; for example `S :: struct { a: [type_info(S).record]int }`).
-  - [ct.typeinfo.known] [later] With comptime-known arguments the builtins are comptime-known (`ct.known.def`). In compile-time-only functions (§13.9) they also accept arguments that are not comptime-known, such as a `type` parameter that is not a `$` parameter.
-  - [ct.typeinfo.runtime] [later] Their results are compile-time-only values except for `offset_of` and the integer and string fields read from them: `field_info(T, i).name` is a materialisable `string`, `type_info(T).record` an `int`.
+  (All fields of these types are visible everywhere; they are compile-time-only types, `ct.only.types`, except `IntInfo` and `MemberInfo`. `record` is a struct, `tagged` a union; `bytes_value` [later] is the kind of `bytes`, §5.22, and `code_value` [later] that of `code`, §24.1. `StaticId`, §13.11, is described as a `record`.)
+  - [ct.typeinfo.def] `type_info(T) -> TypeInfo` gives the variant for T's kind. For a `distinct` type the result is `.distinct_type(base)`; for `int` and `uint` it is that of `i64` and `u64`. Aggregates are described by counts, and their parts are read with `field_info(T, i) -> FieldInfo` (structs, in declaration order), `member_info(T, i) -> MemberInfo` (enums, in declaration order; `pattern` is the member's value, zero- or sign-extended from the backing type to 64 bits), `variant_info(T, i) -> VariantInfo` (unions, in declaration order; `payload` is `NoDetail` when `has_payload` is false), `param_info(T, i) -> type` and `result_info(T, i) -> type` (function types; for a variadic last parameter `..E`, the slice type `[]E`; the results include a last `Error` result and exclude the detail, which is `FnInfo.detail`, `NoDetail` for a plain `Error` and for functions that are not error functions). Each accessor `requires 0 <= i && i < N` for the corresponding count N, and `requires` the kind it reads: with comptime-known arguments a violation is an error at the call (E0444, `ct.known.fold`), otherwise a trap (`requires`; E0901 when evaluated at compile time).
+  - [ct.typeinfo.offset] *Retired* (`offset_of` is the library function `std/meta.offset_of`, §18.4).
+  - [ct.typeinfo.complete] These builtins need T's definition complete (and its layout, for `size_of`, `align_of`, `is_zeroable` and `field_info`). Needing them during the evaluation on which T's completion depends is an error (E0907, `ct.cycle`; for example `S :: struct { a: [type_info(S).record]int }`).
+  - [ct.typeinfo.known] With comptime-known arguments the builtins are comptime-known (`ct.known.def`); outside compile-time-only functions their arguments must be comptime-known (E0486 at the argument). In compile-time-only functions (§13.9) they also accept arguments that are not comptime-known, such as a `type` parameter that is not a `$` parameter; the result is then computed when the function is evaluated.
+  - [ct.typeinfo.runtime] Their results are compile-time-only values except for the integers, booleans and strings read from them and `MemberInfo`: `field_info(T, i).name` is a materialisable `string`, `type_info(T).record` an `int`.
 
 ### 13.8 `#insert` [later]
 
 - [ct.insert.splice] [later] *Retired* (replaced by §24.4, `macro.insert.operand`). `#insert` no longer takes a string; `ast.parse_expr` and `ast.parse_list` (§24.3) turn a string into code where that is really wanted.
 
-### 13.9 Compile-time-only functions [later]
+### 13.9 Compile-time-only functions [v0]
 
 *Note:* compile-time code needs to hold `type` and `code` values in variables, fields and parameters (to loop over the fields of a type, or to build syntax). A function that does so cannot run in the program; this section says which functions those are and where they may be used.
 
-- [ct.only.types] The **compile-time-only types** are `type`, `code` (§24.1), `lint.View` (§24.8), and every struct, array, slice, pointer, optional or union type that has a field, element, target, payload or variant of a compile-time-only type (`TypeInfo`, `[]code`, `*lint.View`). A struct, array or union type may have fields, elements or variants of compile-time-only types (`type.type.no_runtime` does not apply to them); it is then compile-time-only itself. Function types are not compile-time-only.
-- [ct.only.opt] `?T` for a compile-time-only `T` (including `?type`, which `type.opt.type` forbids elsewhere) is permitted where compile-time-only values are permitted: in compile-time positions (§13.1) and in compile-time-only functions. It is compile-time-only.
+- [ct.only.types] The **compile-time-only types** are `type`, `code` (§24.1), `lint.View` (§24.8), and every struct, array, slice, pointer, optional or union type that has a field, element, target, payload or variant of a compile-time-only type (`TypeInfo`, `[]code`, `*lint.View`). A struct, array or union type may have fields, elements or variants of compile-time-only types (`type.type.no_runtime` does not apply to them); it is then compile-time-only itself. Function types are not compile-time-only. The size and alignment of a compile-time-only type are implementation-defined (its values exist only at compile time), and it is not zeroable.
+- [ct.only.opt] `?T` for a compile-time-only `T` (including `?type`) is a compile-time-only type, permitted where compile-time-only values are permitted: in compile-time positions (§13.1) and in compile-time-only functions.
 - [ct.only.fn] A function is **compile-time-only** if:
   - it is a type function;
   - any of its non-`$` parameters or its results has a compile-time-only type (its *signature* is compile-time-only);
-  - it is a function of `std/ast` or `std/lint`;
+  - it is a function of `std/ast` or `std/lint` [later];
   - or its body, outside compile-time positions (§13.1), calls a compile-time-only function or uses one as a function value.
 
   Compile-time-onlyness through calls is the least fixed point over the call graph; it is computed together with purity (§9.8), after all bodies are checked.
-- [ct.only.body] In a function whose signature is compile-time-only, and in a type function, variables, parameters (including non-`$` parameters of type `type`; `generic.param.type_needs_dollar` does not apply), fields, elements and results of compile-time-only types are permitted (`type.type.no_runtime` does not apply to them). A `type` value that is not comptime-known may be compared, stored, passed, quoted (`code.quote.convert`) and given to the type builtins, but not used in a type position (E0486 at the expression, `type.expr.position`).
-- [ct.only.runtime] A compile-time-only function cannot be needed at run time. It is an error (E0485 at the call or at the name) if `main`, a test body or an `#export` function calls a compile-time-only function, or uses one as a function value, outside a compile-time position; so is any other use of a value of a compile-time-only type outside a compile-time position in a function that is neither a type function nor has a compile-time-only signature (`type.type.no_runtime`; such a function may still be compile-time-only through its calls, but its locals are checked while its body is, before the fixpoint is known). A materialised value (§13.3) that contains a compile-time-only function value is an error (E0906). In other functions a call of a compile-time-only function makes the caller compile-time-only (`ct.only.fn`); it is not an error by itself.
+- [ct.only.body] In a function whose signature is compile-time-only, and in a type function, variables, parameters (including non-`$` parameters of type `type`), fields, elements and results of compile-time-only types are permitted (`type.type.no_runtime` does not apply to them). A `type` value that is not comptime-known may be compared, stored, passed, quoted (`code.quote.convert`) and given to the type builtins, but not used in a type position (E0486 at the expression, `type.expr.position`).
+- [ct.only.runtime] A compile-time-only function cannot be needed at run time. It is an error (E0485 at the call or at the name) if `main`, a test body or an `#export` function [later] calls a compile-time-only function, or uses one as a function value, outside a compile-time position; so is any other use of a value of a compile-time-only type outside a compile-time position in a function that is neither a type function nor has a compile-time-only signature (`type.type.no_runtime`; such a function may still be compile-time-only through its calls, but its locals are checked while its body is, before the fixpoint is known). A materialised value (§13.3) that contains a compile-time-only function value is an error (E0906). In other functions a call of a compile-time-only function makes the caller compile-time-only (`ct.only.fn`); it is not an error by itself.
 - [ct.only.lowered] Compile-time-only functions are evaluated only at compile time. They are not part of the program's executable code (an implementation lowers them only for compile-time execution).
 
 ### 13.10 Build options [later]
@@ -1539,7 +1539,7 @@ fputs :: #foreign "fputs" unsafe fn(s: rawptr, f: rawptr) -> c.int
 
 - [ffi.foreign.decl] `#foreign NAME T` is a constant expression whose value is the external C function `NAME` with W type `T`. [ffi.foreign.unsafe] `T` must be an `unsafe fn` type (E0704 at `T`). [ffi.foreign.ctypes] Its parameter and result types must be **C-compatible** (E0705 at the offending type) and it has at most one result (E0706 at the second result). [ffi.foreign.name] `NAME` is a non-empty (E0707) `"symbol"` or `"library:symbol"`; the library part is ignored by the `c` target and selects the shared object for a dynamic import on native targets [later].
 - [ffi.foreign.abi] Calls use the platform C ABI. Because the type is `unsafe fn`, calls happen only in unsafe contexts. C variadic functions (`printf`) cannot be declared [later] (E0001 in v0).
-- [ffi.ctype.def] **C-compatible types:** integer and float types, `bool` (one byte holding 0 or 1, as C99 `_Bool` on the targets), `rawptr` (C `void *`), function values of `unsafe fn` types with C-compatible signatures (they must have been obtained from `#foreign` or `#export`), enums (their backing type), arrays of C-compatible types, and structs all of whose fields are C-compatible. Checked references, slices, strings, optionals, unions and `any` are not C-compatible. A C-compatible struct's layout is exactly the C layout of the same fields in the same order; `is_c_compatible(T)` tests it.
+- [ffi.ctype.def] **C-compatible types:** integer and float types, `bool` (one byte holding 0 or 1, as C99 `_Bool` on the targets), `rawptr` (C `void *`), function values of `unsafe fn` types with C-compatible signatures (they must have been obtained from `#foreign` or `#export`), enums (their backing type), arrays of C-compatible types, and structs all of whose fields are C-compatible. Checked references, slices, strings, optionals, unions and `any` are not C-compatible. A C-compatible struct's layout is exactly the C layout of the same fields in the same order; `std/meta.is_c_compatible(T)` (§18.4) tests it.
 - [ffi.std_c] `std/c` provides target-dependent aliases: `c.char` (`i8` or `u8`), `c.int` (`i32`), `c.uint` (`u32`), `c.long`/`c.ulong` (`i64`/`u64` on LP64), `c.longlong` (`i64`), `c.size_t` (`u64`), `c.double` (`f64`), `c.float` (`f32`), and helpers `c.cstring(a: *Allocator, s: string) -> ([]u8, Error)` (NUL-terminated copy) and `c.addr(b: []u8) -> rawptr` (unsafe; address of element 0).
 - [ffi.memory.c] Memory obtained from C has no allocation header, so no checked reference to it can be made; access it with `raw.load`/`raw.store`/`raw.copy` on `rawptr`, or copy it into W-allocated memory.
 
@@ -2034,6 +2034,15 @@ pub sqrt       :: fn(x: f64) -> f64                    // correctly rounded
 pub fma        :: fn(x: f64, y: f64, z: f64) -> f64    // x * y + z with one rounding
 ```
 
+[std.meta.api] `std/meta`: functions over `type_info` (§13.7). They are compile-time-only (`ct.only.fn`): they are called where code runs at compile time.
+
+```
+pub field_index     :: fn(t: type, name: string) -> int    // the index of t's field name; -1 if none or t is not a struct
+pub offset_of       :: fn(t: type, name: string) -> int    // field_info(t, field_index(t, name)).offset
+                           requires field_index(t, name) >= 0
+pub is_c_compatible :: fn(t: type) -> bool                 // ffi.ctype.def
+```
+
 - [std.math.exact] Each `std/math` function returns the IEEE 754 result of its operation (roundToIntegral for the rounding functions, `squareRoot`, `fusedMultiplyAdd`, `copySign`) in round-to-nearest-even: `sqrt` and `fma` are correctly rounded (`fma` rounds the exact `x * y + z` once, including into the subnormal range and to ±inf on overflow), the rounding functions are exact. The sign of a zero result is IEEE's: the rounding functions keep the sign of `x` (`floor(-0.0)` and `ceil(-0.5)` are `-0.0`), `sqrt(-0.0)` is `-0.0`, `fma` returns `-0.0` for an exact zero result only when `x * y` is a negative zero and `z` is `-0.0` (an exact cancellation gives `+0.0`). A NaN operand, `sqrt` of a number below zero, and `fma` of an infinity times zero give a NaN (its payload is unspecified, as for arithmetic, `type.float.ieee`); infinities propagate as in IEEE. The result is the same in compile-time evaluation, interpreters and every target. For `f32`, `cast(f32, math.sqrt(cast(f64, x)))` and the rounding functions through `f64` are exact `f32` operations (an `f64` square root rounded to `f32` is correctly rounded).
 - [std.fmt.write_any] `fmt.write_any` (and so `print` and `append`) formats: signed integers of every width in decimal (`write_int`), unsigned integers of every width in decimal (`write_uint`), `f64` with `trap.format.float` (`write_float`), `f32` by converting it to `f64` first, `string` verbatim, `rune` as its UTF-8 encoding, `bool` as `true`/`false`, `Error` as `error_name(e)`, and any other type as `<` + `any_type_name(a)` + `>`. Only the number of arguments is checked at compile time (by the `requires` clause); their types are not ([later] `@fmt.print` interpolation, §18.13, expands to typed `write_*` calls and so checks them).
 - [std.fs.detail] `fs.open`, `close`, `read`, `write` and `list_dir` forward the capability's detail (`core.fs.detail`). When `fs.read_all` fails, `op` is the step that failed (`.open`, `.size` or `.read`; a failed allocation, and a file that ends early with `IoFailure`, report `.read`), `path` is its path argument, and `os` is that step's. `fs.write_all` is the same with the steps `.open`, `.write` and `.close`.
@@ -2512,7 +2521,7 @@ v0 is what every conforming v0 implementation — first the C89 prototype compil
 - [v0.parse.full] A v0 implementation parses the **whole** grammar of §3, including the [later] productions and their shape checks, and reports its lexical and syntax errors (`diag.report.syntax_first`).
 - [v0.later.report] A [later] construct that the implementation does not implement is reported with E0001 at its first token (`conf.impl.later`):
   - The constructs recognised from the syntax alone — `parallel` statements (loops and task blocks), `#unchecked`, `#insert` (in any position), `#system`, `#export`, macro invocations (with or without a trailing block), `#quote`, `#tag` and `#lint` — are reported before checking: if no file of the program has a lexical or syntax error but some file contains one of them, the implementation reports, for each such file, E0001 at the first of them in the file, and nothing else.
-  - The others — `switch` on strings, C variadic `#foreign` declarations, `type_info`, `offset_of` (and the other type-information builtins, `build_option` and the static-registry builtins of §13.7–§13.11; a v0 implementation reports the uses of compile-time-only types that §13.9 permits with E0424 and E0485 as before) — can only be recognised by the checker. For them E0001 is an ordinary error of the unit containing the construct (`diag.report.per_unit`).
+  - The others — `switch` on strings, C variadic `#foreign` declarations (and `build_option` and the static-registry builtins of §13.10–§13.11) — can only be recognised by the checker. For them E0001 is an ordinary error of the unit containing the construct (`diag.report.per_unit`).
   - An unsupported driver flag (`--instrument=functions`, `--profile=sample`, `--profile-compiler`) is E0001 before the program is read.
 - [v0.later.syntactic] *Retired* (replaced by `v0.later.report`, which reports only the first construct of each file).
 - [v0.later.checked] *Retired* (part of `v0.later.report`).
@@ -2530,14 +2539,14 @@ v0 is what every conforming v0 implementation — first the C89 prototype compil
 - Errors (§10): declarations, deterministic ids, `error_name`/`error_message`, error details (§10.5). (No traces.)
 - Modules (§11): directory and single-file root modules, imports, packages `std` and project, `pub`, field visibility.
 - Generics (§12): explicit and inferred `$` parameters, pattern inference, type functions and memoization, constraints as `requires`, local generics.
-- Compile-time execution (§13.1–13.3, 13.5–13.7): constants, type positions, `$` arguments, `#run`, folding of comptime-known expressions; fully checked evaluation with step/heap limits; materialisation rules; the v0 introspection builtins.
+- Compile-time execution (§13.1–13.3, 13.5–13.7, 13.9): constants, type positions, `$` arguments, `#run`, folding of comptime-known expressions; fully checked evaluation with step/heap limits; materialisation rules; type introspection with `type_info`; compile-time-only functions.
 - Memory and safety (§14 except §14.10): reference and header layouts, all access checks, static and poison headers, boxed locals and the frame region, no interior variant references, allocator contract, `unsafe` and `std/raw`, LP64 layout, `#foreign` functions and C-compatible types, the `c` target.
 - Asserts (§16), traps (§17), test blocks (§19), build modes and driver (§20; release may differ from debug only in audits).
 - Diagnostics (§0.4) including `--diag-format=codes`.
 - Instrumentation (§23): `#zone` and `#count` (parsing, checking, purity), `--instrument=off|zones`, `--trace-out`, `--profile-summary`.
-- Library (§18): `std/core`, `std/mem` (runtime heap, arena, tracking), `std/str`, `std/io`, `std/fs`, `std/fmt`, `std/time`, `std/proc`, `std/diag`, `std/raw`, `std/c`, `std/pool`, `std/list`, `std/map`.
+- Library (§18): `std/core`, `std/mem` (runtime heap, arena, tracking), `std/str`, `std/io`, `std/fs`, `std/fmt`, `std/time`, `std/proc`, `std/diag`, `std/raw`, `std/c`, `std/pool`, `std/list`, `std/map`, `std/meta`.
 
-**[later]:** parallel loops, task blocks, worker contexts, atomics and threads (§15); `#unchecked`; `#insert` and code as data: `code`, quotes, macros, tags, lints, `std/ast`, `std/lint` and the standard macros (§6.6, §24, §18.10–§18.13); compile-time-only functions, build options and static registries (§13.9–§13.11); instrumentation as library macros, `std/prof` (§23.9); `#system` and the compile-time System; `type_info`, `offset_of`; error-return traces; `switch` on strings; flow-sensitive definite assignment; untagged unions, `#export`, C variadic functions, dynamic imports on native targets, threads in the `c` target; `raw.syscall`; the native aarch64/x86-64 backends; generic function values; property-based tests; cross-build caching; build programs; `random`/`threads`/`net`/`ui` capabilities and their libraries; function instrumentation, the sampling profiler, compiler profiling and the profiling allocator (§23.4–§23.8).
+**[later]:** parallel loops, task blocks, worker contexts, atomics and threads (§15); `#unchecked`; `#insert` and code as data: `code`, quotes, macros, tags, lints, `std/ast`, `std/lint` and the standard macros (§6.6, §24, §18.10–§18.13); build options and static registries (§13.10–§13.11); instrumentation as library macros, `std/prof` (§23.9); `#system` and the compile-time System; error-return traces; `switch` on strings; flow-sensitive definite assignment; untagged unions, `#export`, C variadic functions, dynamic imports on native targets, threads in the `c` target; `raw.syscall`; the native aarch64/x86-64 backends; generic function values; property-based tests; cross-build caching; build programs; `random`/`threads`/`net`/`ui` capabilities and their libraries; function instrumentation, the sampling profiler, compiler profiling and the profiling allocator (§23.4–§23.8).
 ## 22. Examples
 
 This section is informative. Every example is valid W (the [later] ones once their features exist). Each code block is preceded by a comment `<!-- example: NAME -->`; `tools/extract_examples.sh` extracts the blocks to `tests/conformance/22-examples/spec/NAME`, and the conformance tests that name the example (`example:` key) begin with it verbatim.
@@ -3406,7 +3415,7 @@ hash :: fn(s: string) -> u64 { … }
 
 ## Appendix A. Universe scope
 
-**Types:** `bool` `i8` `i16` `i32` `i64` `int` `u8` `u16` `u32` `u64` `uint` `f32` `f64` `rune` `string` `Error` `rawptr` `any` `type` `TypeKind`, `bytes` [later] (§5.22); aliases `System`, `Allocator`, `NoDetail` (from `std/core`). [later] `code` (§24.1); `TypeInfo`, `IntInfo`, `ArrayInfo`, `EnumInfo`, `FnInfo`, `FieldInfo`, `MemberInfo`, `VariantInfo` (§13.7); `StaticId` (§13.11).
+**Types:** `bool` `i8` `i16` `i32` `i64` `int` `u8` `u16` `u32` `u64` `uint` `f32` `f64` `rune` `string` `Error` `rawptr` `any` `type` `TypeInfo` `IntInfo` `ArrayInfo` `EnumInfo` `FnInfo` `FieldInfo` `MemberInfo` `VariantInfo` (§13.7), `bytes` [later] (§5.22); aliases `System`, `Allocator`, `NoDetail` (from `std/core`). [later] `code` (§24.1); `StaticId` (§13.11).
 
 **Constants:** `ok` (keywords `true`, `false`, `none` are literals).
 
@@ -3417,18 +3426,16 @@ hash :: fn(s: string) -> u64 { … }
 | `len(x)` | `int`: arrays, `*[N]T`, slices, strings; `bytes` [later] | v0 |
 | `cast(T, x)`, `truncate(T, x)`, `bitcast(T, x)` | §7.9 | v0 |
 | `to_any(p)`, `from_any(T, a)`, `any_is(a, T)`, `any_id(a)`, `any_type_name(a)` | §5.16, §12.5 | v0 |
-| `is_c_compatible(T)` | `bool`, §14.12 | v0 |
 | `unwrap(o)` | `?T -> T`, traps (`unwrap`) on `none` | v0 |
 | `min(a, b)`, `max(a, b)` | same integer, float or `rune` type | v0 |
 | `abs(a)` | signed integer (traps `overflow` on MIN) or float | v0 |
 | `add_checked`, `sub_checked`, `mul_checked` | `(a: T, b: T) -> (T, bool)` | v0 |
 | `size_of(T)`, `align_of(T)` | `int`, comptime-known | v0 |
-| `type_of(e)`, `type_name(T)`, `type_id(T)`, `type_kind(T)`, `is_zeroable(T)` | §13.7 | v0 |
+| `type_of(e)`, `type_name(T)`, `type_id(T)`, `is_zeroable(T)` | §13.7 | v0 |
 | `error_name(e)`, `error_message(e)` | `string` | v0 |
 | `panic(fmt, args…)` | traps (`panic`); a terminating statement; `fmt` is a string literal formatted as §16 | v0 |
 | `old(e)` | only in `ensures` | v0 |
-| `type_info(T)`, `offset_of(T, "field")` | §13.7 | later |
-| `field_info(T, i)`, `member_info(T, i)`, `variant_info(T, i)`, `param_info(T, i)`, `result_info(T, i)` | §13.7 | later |
+| `type_info(T)`, `field_info(T, i)`, `member_info(T, i)`, `variant_info(T, i)`, `param_info(T, i)`, `result_info(T, i)` | §13.7 | v0 |
 | `build_option(name)` | `string`, comptime-known, §13.10 | later |
 | `static_id(R, key)`, `static_key(id)`, `static_count(R)`, `static_at(R, i)` | §13.11 | later |
 
@@ -3559,7 +3566,7 @@ The code and primary location are normative (§0.4); the condition column summar
 |---|---|---|---|
 | E0401 | type position holds a value that is not a type | the expression | `type.expr.position` |
 | E0403 | `??T` | the outer `?` | `type.opt.nested` |
-| E0404 | `?type` | the `?` | `type.opt.type` |
+| E0404 | `?type` (retired with §13.9) | the `?` | `type.opt.type` |
 | E0405 | `[_]` outside a composite literal's type | the `[` | `type.array.infer_len` |
 | E0406 | array length not of an integer type | the length expression | `type.array.len` |
 | E0408 | negative array length | the length expression | `type.array.len` |
@@ -3575,7 +3582,7 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0420 | type size 2⁶² bytes or more | the type expression | `type.size.max` |
 | E0421 | `distinct type` | `distinct` | `type.distinct.not_type` |
 | E0422 | `$` parameter in a function type | the `$` | `type.fn.no_dollar` |
-| E0423 | function type with a `type` result; `type` result other than the single result of a type function | the result type | `type.fn.no_type_result` |
+| E0423 | function type with a `type` result (retired with §13.9) | the result type | `type.fn.no_type_result` |
 | E0424 | parameter of type `type` that is not `$` (retired with §13.9) | the parameter name | `generic.param.type_needs_dollar` |
 | E0425 | `Error(…)` other than as the last result of a function type or literal, or with other than one argument | `Error` | `err.detail.where` |
 | E0426 | detail type not zeroable | the detail type expression | `err.detail.type` |
@@ -3583,7 +3590,7 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0441 | comptime-known expression traps: overflow, division, shift | the runtime trap location (§17.3) | `ct.known.fold`, `expr.untyped.binary` |
 | E0442 | comptime-known expression traps: bounds, string boundary | the runtime trap location | `ct.known.fold`, `type.array.index_ct` |
 | E0443 | comptime-known expression traps: cast | the runtime trap location | `ct.known.fold` |
-| E0444 | comptime-known expression traps otherwise (e.g. `unwrap(none)`) | the runtime trap location | `ct.known.fold` |
+| E0444 | comptime-known expression traps otherwise (e.g. `unwrap(none)`, a type-information accessor whose requirement is violated) | the runtime trap location | `ct.known.fold`, `ct.typeinfo.def` |
 | E0445 | operands of different types | the binary expression; for `expr.untyped.mixed`, the untyped literal expression | `expr.op.mismatch`, `type.int.same`, `expr.untyped.mixed` |
 | E0446 | operator not defined on the operand type | the operator expression (prefix: the operator) | `expr.op.undefined` |
 | E0450 | value not assignable to the required type (including a detail operand, and function types that differ in their detail types) | the value | `expr.assignable`, `err.detail.return`, `err.detail.identity` |
@@ -3612,8 +3619,8 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0477 | assignment to something that is not a place | the target | `expr.place.assign`, `fn.param.immutable` |
 | E0478 | `&` of something that is not an addressable place | the operand | `expr.addr.forbidden`, `expr.lit.value`, `mem.variant.no_ref` |
 | E0481 | invalid spread | the `..` | `fn.variadic.spread_rules` |
-| E0485 | a `type` value or `type`-typed entity used at run time (with §13.9 and §24: also a value of another compile-time-only type, such as `code`, and a compile-time-only function needed at run time) | the written type of a variable, field, element or result; the initialiser of a variable whose type is inferred; for a compile-time-only function, the call or name; otherwise the expression | `type.type.no_runtime`, `ct.materialise.refs`, `fn.variadic.any`, `code.type.ct_only`, `ct.only.runtime` |
-| E0486 | expression must be comptime-known but is not | the expression | `type.array.len`, `type.enum.values`, `generic.arg.comptime`, `stmt.switch.values`, `type.expr.position` |
+| E0485 | a value of a compile-time-only type (`type`, `TypeInfo`, `code`, …) used at run time; a compile-time-only function needed at run time | the written type of a variable; the initialiser of a variable whose type is inferred; a binding's name; a call with a compile-time-only result; for a compile-time-only function, the call or name; otherwise the expression | `type.type.no_runtime`, `ct.materialise.refs`, `fn.variadic.any`, `code.type.ct_only`, `ct.only.runtime` |
+| E0486 | expression must be comptime-known but is not | the expression | `type.array.len`, `type.enum.values`, `generic.arg.comptime`, `stmt.switch.values`, `type.expr.position`, `ct.only.body`, `ct.typeinfo.known` |
 | E0490 | type nesting limit exceeded | the innermost type expression | `limit.nest.type` |
 
 ### E05xx — statements and instrumentation
@@ -3703,7 +3710,7 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0807 | generic function used as a value | the name | `generic.not_value`, `type.fn.generic_value` |
 | E0808 | generic literal not the entire value of a constant declaration | `fn` | `generic.decl.form`, `fn.literal.generic` |
 | E0809 | generic function or type function with a declared type | the name | `generic.decl.form` |
-| E0810 | type function whose results are not exactly `type` | the result list | `generic.typefn.result` |
+| E0810 | generic function with a `type` result and other results | the result list | `generic.typefn.result` |
 | E0811 | local generic refers to a block-scope name of its enclosing function | the identifier | `generic.local.scope` |
 | E0812 | instantiation needed while evaluating its own signature | the call | `generic.inst.cycle` |
 | E0813 | `$` value parameter of a type that cannot be materialised | the parameter type | `generic.param.ct_type` |
@@ -3719,7 +3726,7 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0904 | `#foreign` function called at compile time | the call | `ct.foreign` |
 | E0905 | `type_id` evaluated at compile time (with §13.11: also `static_count`, `static_at`) | the call | `ct.type_id`, `ct.registry.ct` |
 | E0906 | compile-time value cannot be materialised | the compile-time expression | `ct.materialise.refs` |
-| E0907 | compile-time evaluation depends on its own result | the compile-time expression | `ct.cycle` |
+| E0907 | compile-time evaluation depends on its own result | the compile-time expression | `ct.cycle`, `ct.typeinfo.complete` |
 | E0910 | [later] `#system` outside a `#run` operand or a non-`code` macro argument | `#system` | `ct.system.where` |
 | E0911 | [later] `#insert` operand not of type `code` (nor a call returning `(code, Error(D))`) | the operand | `macro.insert.operand` |
 | E0912 | [later] tag value of a type that is not materialisable or is compile-time-only | the tag expression | `decl.tag.value` |

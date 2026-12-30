@@ -56,3 +56,11 @@ core.stream.error      a statement about the shape of the core stream types (alr
 v0.later.syntactic     retired (replaced by v0.later.report)
 v0.later.checked       retired (part of v0.later.report)
 v0.later.order         retired (part of v0.later.report)
+type.opt.type          retired (?type is a compile-time-only type, ct.only.opt)
+type.fn.no_type_result retired (type results make a function compile-time-only, ct.only.fn)
+ct.typekind.def        retired (replaced by type_info, ct.typeinfo.def)
+ct.typeinfo.offset     retired (offset_of is std/meta.offset_of, std.meta.api)
+ct.only.lowered        how compile-time-only functions are compiled is not observable: they are never executed at run time
+E0404 type.opt.type: retired with §13.9
+E0423 type.fn.no_type_result: retired with §13.9
+E0424 generic.param.type_needs_dollar: retired with §13.9

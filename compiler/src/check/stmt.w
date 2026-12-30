@@ -7,8 +7,16 @@ fn_body :: fn(c: *Checker, fi: int) {
     fe := node(c, f.node)
     if f.ty == T_ERR || f.ty == 0 { return }
     outer := c.fc
+    outer_ct := c.ct_ctx
+    c.ct_ctx = 0                // a body is run-time code (or compile-time-only code, c.fc.ct)
     c.fc = FnCtx.{ fn_ = fi, ty = f.ty, locals = c.locals.n, loops = c.loops.n, module = c.module }
     c.n_bodies += 1
+    rty := f.ty
+    if f.flags & F_INST != 0 { rty = f.rty }
+    if f.flags & F_TYPEFN != 0 || sig_ct_only(c, rty) {
+        c.fc.ct = true
+        c.fns.items[fi].flags |= F_CTSIG
+    }
     if fe.flags & ast.UNSAFE != 0 {
         c.fc.unsafe_lvl = 1
         c.fns.items[fi].flags |= F_IMPURE_L
@@ -66,11 +74,19 @@ fn_body :: fn(c: *Checker, fi: int) {
         if ens {
             for s in rstart..rend { vec.push(&c.locals, c.a, Local.{ name = c.syms.items[s].name, sym = cast(u32, s) }) }
         }
+        // the compile-time clauses of an instantiation held when it was
+        // made (fn.requires.ct_params): compile-time positions, true
+        ctc := f.flags & F_INST != 0 && ct_clause(c, fe, kn)
+        if ctc { c.ct_ctx += 1 }
         c.fc.pure_mode += 1
         c.fc.in_ensures = ens
         o := rvalue(c, expr(c, kn.a, T_BOOL), kn.a)
         c.fc.in_ensures = false
         c.fc.pure_mode -= 1
+        if ctc {
+            c.ct_ctx -= 1
+            if o.mode != .err && o.val == 0 { c.a_val[kn.a] = c.v_true }
+        }
         c.locals.n = mark
         if o.mode != .err && !absorbing(c, o.ty) && o.ty != T_BOOL {
             err_at(c, 601, kn.a, "a contract must be a bool")
@@ -85,6 +101,7 @@ fn_body :: fn(c: *Checker, fi: int) {
     pop_block(c)
     c.fns.items[fi].flags |= F_DONE
     c.fc = outer
+    c.ct_ctx = outer_ct
 }
 
 // A block statement; returns whether it terminates (stmt.term.def).
@@ -197,10 +214,7 @@ new_var :: fn(c: *Checker, n: u32, tok: u32, t: u32) -> u32 {
 
 var_decl :: fn(c: *Checker, s: u32, nd: ast.Node) {
     t := type_expr(c, nd.a)
-    if t == T_TYPE {
-        err_at(c, 485, nd.a, "a variable cannot have type 'type'")   // at the written type
-        t = T_ERR
-    }
+    if t != T_ERR && !runtime_ok(c, t, nd.a, false) { t = T_ERR }    // at the written type
     if t != T_ERR {
         if nd.b != 0 {
             o := expr_to(c, nd.b, t)
@@ -282,11 +296,12 @@ rhs_values :: fn(c: *Checker, rl: u32, want: int, exp: []u32, first_left: u32) -
             vec.push(&c.scratch, c.a, exp[i])
             continue
         }
-        if o.mode == .type_ {
+        if o.mode == .type_ && !ct_ok(c) {
             err_at(c, 485, v, "a type cannot be the value of a variable")
             return false
         }
         o = rvalue(c, o, v)
+        if o.mode != .err && !absorbing(c, o.ty) && !runtime_ok(c, o.ty, v, false) { return false }
         if o.mode == .err { return false }
         vec.push(&c.scratch, c.a, o.ty)
     }
@@ -349,10 +364,7 @@ define :: fn(c: *Checker, s: u32, nd: ast.Node) {
         if name == c.n_blank || existing[i] != 0 { continue }
         t := T_ERR
         if ok_ { t = c.scratch.items[start + i] }
-        if t == T_TYPE {
-            err(c, 485, ln.tok, "a variable cannot have type 'type'")
-            t = T_ERR
-        }
+        if t != T_ERR && !runtime_ok(c, t, ln.tok, true) { t = T_ERR }
         v := new_var(c, ast.list_at(c.t, nd.a, i), ln.tok, t)
         c.a_sym[ast.list_at(c.t, nd.a, i)] = v
         vec.push(&c.locals, c.a, Local.{ name = name, sym = v })
@@ -809,6 +821,7 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
     o := rvalue(c, expr(c, nd.a, 0), nd.a)
     t := T_ERR
     if o.mode != .err { t = o.ty }
+    if t != T_ERR && !absorbing(c, t) && !runtime_ok(c, t, nd.a, false) { t = T_ERR }    // a run-time use
     if t != T_ERR && !absorbing(c, t) && tkind(c, t) == .ptr && bkind(c, elem_of(c, t)) == .union_t { t = elem_of(c, t) }
     k := types.Kind.err
     if t != T_ERR { k = bkind(c, t) }

@@ -5,26 +5,37 @@
 // The type denoted by the type expression at n (E0401 if it is not one).
 type_expr :: fn(c: *Checker, n: u32) -> u32 {
     if n == 0 { return T_ERR }
+    c.ct_ctx += 1               // a compile-time position (ct.where.positions)
     o := expr(c, n, 0)
+    c.ct_ctx -= 1
     switch o.mode {
     case .type_: return o.x
     case .err: return T_ERR
     else:
     }
     if o.ty == T_UNKNOWN { return T_UNKNOWN }
+    if o.ty == T_TYPE && value_mode(o) {
+        // a type value of compile-time-only code (ct.only.body)
+        if o.val == V_DEFER { return T_UNKNOWN }
+        if known(o.val) && c.vals.items[o.val].kind == .type_ { return cast(u32, c.vals.items[o.val].bits) }
+        err_at(c, 486, n, "a type in a type position must be known at compile time")
+        return T_ERR
+    }
     err_at(c, 401, n, "a type is expected here")
     return T_ERR
 }
 
-// A type for a runtime entity (variable, field, element, result): `type`
-// is not one (type.type.no_runtime, E0485 at the type expression).
-runtime_type :: fn(c: *Checker, n: u32) -> u32 {
-    t := type_expr(c, n)
-    if t == T_TYPE {
-        err_at(c, 485, n, "values of type 'type' exist only at compile time")
-        return T_ERR
+// A variable, binding or other run-time use of a value of type t: a
+// compile-time-only type is permitted only in compile-time code
+// (type.type.no_runtime, ct.only.body; E0485 at n, a token if tok).
+runtime_ok :: fn(c: *Checker, t: u32, n: u32, tok: bool) -> bool {
+    if ct_ok(c) || !ct_only_type(c, t) { return true }
+    if tok {
+        err(c, 485, n, msg_type(c, "a value of the compile-time-only type", t, " cannot exist at run time"))
+    } else {
+        err_at(c, 485, n, msg_type(c, "a value of the compile-time-only type", t, " cannot exist at run time"))
     }
-    return t
+    return false
 }
 
 // ---- type constructors in expressions ------------------------------------------
@@ -44,10 +55,6 @@ type_op :: fn(c: *Checker, n: u32, nd: ast.Node) -> Opnd {
         if types.is_absorbing(&c.tt, e) { return type_opnd(e) }
         if types.kind(&c.tt, e) == .opt {
             err(c, 403, nd.tok, "an optional of an optional (??T) is not a type")
-            return type_opnd(T_ERR)
-        }
-        if e == T_TYPE {
-            err(c, 404, nd.tok, "?type is not a type")
             return type_opnd(T_ERR)
         }
         return type_opnd(types.opt(&c.tt, e))
@@ -159,10 +166,6 @@ signature :: fn(c: *Checker, n: u32, fi: int) -> u32 {
             }
             variadic = true
             if !types.is_absorbing(&c.tt, t) { t = types.slice(&c.tt, t) }
-        } else if t == T_TYPE {
-            err(c, 424, pn.tok, "a parameter of type 'type' must be a $ parameter")
-            bad = true
-            continue
         }
         if t == T_ERR { bad = true }
         sig[1 + i] = t
@@ -191,10 +194,6 @@ signature :: fn(c: *Checker, n: u32, fi: int) -> u32 {
             t, d = last_result(c, tn)
         } else {
             t = type_expr(c, tn)
-        }
-        if t == T_TYPE {
-            err_at(c, 423, tn, "only a type function (with $ parameters) can return 'type'")
-            bad = true
         }
         if t == T_ERR { bad = true }
         sig[np + 2 + i] = t
@@ -404,7 +403,7 @@ define_struct :: fn(c: *Checker, t: u32, nd: ast.Node) {
                 bad = true
             }
         }
-        ft := runtime_type(c, fnode.a)
+        ft := type_expr(c, fnode.a)
         if ft == T_ERR { bad = true }
         vec.push(&fs, c.a, types.Field.{ name = name, ty = ft, is_pub = fnode.flags & ast.PUB != 0, tok = fnode.tok })
     }
@@ -530,7 +529,7 @@ define_union :: fn(c: *Checker, t: u32, nd: ast.Node) {
         }
         vt: u32 = 0
         if vn.a != 0 {
-            vt = runtime_type(c, vn.a)
+            vt = type_expr(c, vn.a)
             if vt == T_ERR { bad = true }
         }
         vec.push(&vs, c.a, types.Variant.{ name = name, ty = vt, tok = vn.tok })

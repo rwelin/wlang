@@ -773,12 +773,16 @@ tok_end :: fn(l: *Lowerer, t: u32) -> int {
 // ---- lowering a function ----------------------------------------------------------------------
 
 // Lowers IR function f if it is not lowered yet; false if it cannot be
-// (a #foreign function, or a function whose body is not checked).
+// (a #foreign function, or a function whose body is not checked or has
+// errors).
 pub lower :: fn(l: *Lowerer, f: u32) -> bool {
     fu := l.m.funcs.items[cast(int, f)]
     if fu.flags & ir.IRF_LOWERED != 0 { return true }
     if fu.flags & (ir.IRF_FOREIGN | ir.IRF_BUSY) != 0 || f == 0 { return false }
-    if fu.cfn >= 0 && l.c.fns.items[fu.cfn].flags & check.F_DONE == 0 { return false }
+    if fu.cfn >= 0 {
+        cf := l.c.fns.items[fu.cfn]
+        if cf.flags & check.F_DONE == 0 || l.c.units.items[cf.unit].err { return false }
+    }
     l.m.funcs.items[cast(int, f)].flags |= ir.IRF_BUSY
     ii: u32 = 0
     if fu.cfn >= 0 { ii = l.c.fns.items[fu.cfn].ictx }

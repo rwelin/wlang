@@ -140,6 +140,9 @@ ct_run :: fn(c: *Checker, q: *CtQuery, at: u32, clause: bool) -> (u32, bool) {
             if !clause { err_pos(c, 904, q.efile, q.eoff, "a #foreign function cannot be called at compile time") }
         case .refs:
             if !clause { err(c, 906, at, "a compile-time value containing references cannot be used at run time") }
+        case .incomplete:
+            // ct.typeinfo.complete
+            if !clause { err(c, 907, at, "the compile-time evaluation needs a type whose definition depends on its result") }
         else:
             // the interpreter could not run a function the evaluation
             // calls: a w1 bug (or after an error already reported)

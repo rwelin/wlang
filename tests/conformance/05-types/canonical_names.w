@@ -1,4 +1,4 @@
-// rules: type.name.canonical ct.introspect.v0
+// rules: type.name.canonical ct.introspect.v0 ct.typeinfo.def
 // kind: run
 fmt :: import "std/fmt"
 list :: import "std/list"
@@ -16,6 +16,6 @@ main :: fn(sys: *System) -> int {
     Local :: struct { a: u8 }
     _ = fmt.print(w, "%\n%\n", type_name(Local), type_name(list.List(int)))
     _ = fmt.print(w, "%\n%\n", type_name(P(int, 3, "q")), type_name(Q(true, .red)))
-    _ = fmt.print(w, "%\n%\n", type_name(TypeKind), type_name(System))
+    _ = fmt.print(w, "%\n%\n", type_name(TypeInfo), type_name(System))
     return 0
 }

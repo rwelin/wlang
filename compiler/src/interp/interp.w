@@ -145,6 +145,8 @@ pub Interp :: struct {
     pub trap_site: u32          // the site of the last trap (0: none)
     pub need: u32               // the IR function an `unsupported` trap could not lower (0: none)
     pub ct: bool                // compile-time execution: reports list the compile-time call stack
+    pub incomplete: u32         // ct: the type a type query found incomplete (0: none)
+    pub nodetail: u32           // ct: the type NoDetail (type queries)
     trapped: bool
     // host
     host:   HostState

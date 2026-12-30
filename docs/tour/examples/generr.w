@@ -1,5 +1,5 @@
 sum :: fn(xs: []$T) -> T
-    requires type_kind(T) == .integer || type_kind(T) == .float
+    requires type_info(T).integer != none || type_info(T).float != none
 {
     total : T = 0
     for x in xs { total += x }

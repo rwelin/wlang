@@ -1,0 +1,4 @@
+2 2 std/core.NoDetail false true
+i64 []string Error
+0 2 main.Det bool
+1 0 std/core.NoDetail true false

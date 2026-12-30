@@ -112,6 +112,9 @@ write_val :: fn(l: *Lowerer, at: int, v: u32, t: u32) {
         reloc(l, at - 0, ir.RELOC_STR, ir.data_str(l.m, b), len(b))
     case .fn_:
         reloc(l, at, ir.RELOC_FN, func_of(l, cast(int, x.bits)), 0)
+    case .type_:
+        if !l.ct { panic("lower: internal error (write_val)") }
+        put(l, at, x.bits, 4)
     case .opt_none:
         write_zero(l, at, t)
     case .opt_some:
@@ -1249,6 +1252,32 @@ builtin :: fn(l: *Lowerer, n: u32, nd: ast.Node, b: check.B) -> u32 {
         set_fmt(l, s, msg)
         emit(l, Ins.{ op = .trap, a = ir.list(l.m, vec.view(&regs)), site = s })
         return 0
+    case .size_of, .align_of, .is_zeroable, .type_name, .type_info, .field_info, .member_info, .variant_info,
+         .param_info, .result_info:
+        // a type value of compile-time-only code, which is lowered only
+        // into the compile-time module (ct.only.lowered)
+        if !l.ct { panic("lower: internal error (builtin)") }
+        k := ir.Intrin.type_info
+        switch b {
+        case .size_of: k = .type_size
+        case .align_of: k = .type_align
+        case .is_zeroable: k = .type_zeroable
+        case .type_name: k = .type_name
+        case .field_info: k = .field_info
+        case .member_info: k = .member_info
+        case .variant_info: k = .variant_info
+        case .param_info: k = .param_info
+        case .result_info: k = .result_info
+        else:
+        }
+        regs: vec.Vec(u32)
+        defer vec.free(&regs, l.a)
+        vec.push(&regs, l.a, expr_to(l, arg(l, nd, 0), types.T_TYPE))
+        if list_len(l, nd.b) == 2 { vec.push(&regs, l.a, expr_to(l, arg(l, nd, 1), T_INT)) }
+        d := new_reg(l, rt)
+        emit(l, Ins.{ op = .intrin, dst = one(l, d), a = cast(u32, k), b = ir.list(l.m, vec.view(&regs)),
+            site = site(l, .call, tok, 0) })
+        return one(l, d)
     case .old:
         for i in 0..l.olds.n / 2 {
             if l.olds.items[2 * i] == n { return one(l, l.olds.items[2 * i + 1]) }

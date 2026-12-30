@@ -1,0 +1,9 @@
+array 3 u16
+slice f32
+pointer main.S
+optional *main.S
+record 2
+enumeration u8 3
+tagged 3
+distinct main.S
+true

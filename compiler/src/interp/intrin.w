@@ -80,11 +80,20 @@ intrinsic :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
         raw.store(d, addr)
         raw.store(raw.offset(d, 8), addr -% cast(u64, raw.load(u32, raw.offset(q, 12))))
         raw.store(raw.offset(d, 16), size)
+    case .type_size, .type_align, .type_zeroable, .type_info, .field_info, .member_info, .variant_info, .param_info,
+         .result_info:
+        return type_query(it, k, x, fp)
     case .type_name:
         tid := truncate(u32, r64(fp, lo(it, b, 0)))
         off: u32 = 0
         n: u32 = 0
-        if tid == ir.HOST_TID {
+        if it.ct {
+            // compile time: a type id is the type index (ir.md §8)
+            nm := types.name(it.tt, tid, it.a)
+            off = ir.data_string(it.m, nm)
+            n = cast(u32, len(nm))
+            str.free(it.a, nm)
+        } else if tid == ir.HOST_TID {
             off = ir.data_string(it.m, "host")
             n = 4
         } else if cast(int, tid) < it.m.tname.n {

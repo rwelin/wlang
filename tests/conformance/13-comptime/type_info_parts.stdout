@@ -1,0 +1,9 @@
+a u8 0 false
+b i64 8 true
+c [3]i16 16 false
+lo -2 18446744073709551615
+hi 100 18446744073709551615
+mid 18446744073709551615
+n true i64
+none_ false std/core.NoDetail
+*main.S

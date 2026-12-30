@@ -104,16 +104,18 @@ pub Sym :: struct {
 // Builtin function ids (Appendix A).
 pub B :: enum u8 {
     none_; len; cast; truncate; bitcast; to_any; from_any; any_is; any_id; any_type_name
-    is_c_compatible; unwrap; min; max; abs; add_checked; sub_checked; mul_checked
-    size_of; align_of; type_of; type_name; type_id; type_kind; is_zeroable
-    error_name; error_message; panic; old; type_info; offset_of; build_option
+    unwrap; min; max; abs; add_checked; sub_checked; mul_checked
+    size_of; align_of; type_of; type_name; type_id; is_zeroable
+    error_name; error_message; panic; old; build_option
+    type_info; field_info; member_info; variant_info; param_info; result_info
 }
 
-BUILTIN_NAMES :: [32]string.{
+BUILTIN_NAMES :: [34]string.{
     "", "len", "cast", "truncate", "bitcast", "to_any", "from_any", "any_is", "any_id", "any_type_name",
-    "is_c_compatible", "unwrap", "min", "max", "abs", "add_checked", "sub_checked", "mul_checked",
-    "size_of", "align_of", "type_of", "type_name", "type_id", "type_kind", "is_zeroable",
-    "error_name", "error_message", "panic", "old", "type_info", "offset_of", "build_option",
+    "unwrap", "min", "max", "abs", "add_checked", "sub_checked", "mul_checked",
+    "size_of", "align_of", "type_of", "type_name", "type_id", "is_zeroable",
+    "error_name", "error_message", "panic", "old", "build_option",
+    "type_info", "field_info", "member_info", "variant_info", "param_info", "result_info",
 }
 
 // ---- functions ------------------------------------------------------------
@@ -130,6 +132,8 @@ pub F_UNSAFE    : u16 : 256
 pub F_INST      : u16 : 512     // an instantiation of a generic function (inst = its Inst)
 pub F_BUSY      : u16 : 1024    // body being checked
 pub F_LOCALGEN  : u16 : 2048    // a block-scope generic (generic.local.scope)
+pub F_CTSIG     : u16 : 4096    // a type function, or its signature is compile-time-only (ct.only.fn)
+pub F_CTONLY    : u16 : 8192    // compile-time-only (ct.only.fn; set by the fixpoint after all bodies)
 
 pub Func :: struct {
     pub sym:    u32         // the constant naming it (0: an anonymous literal)
@@ -195,7 +199,7 @@ EvalFrame :: struct {
 // The compile-time evaluation interface (implemented by module ct, which
 // lowers and interprets; the checker cannot import lower).
 pub CtKind :: enum u8 { expr; call }
-pub CtStatus :: enum u8 { ok; trap; steps; need; foreign; type_id; refs; failed }
+pub CtStatus :: enum u8 { ok; trap; steps; need; foreign; type_id; refs; incomplete; failed }
 
 pub CtQuery :: struct {
     pub kind:  CtKind
@@ -224,6 +228,30 @@ Edge :: struct {
     to:   int
 }
 
+// A use outside compile-time positions of function `to` (a call or a
+// function value; -1: a call through a value of a function type whose
+// signature is compile-time-only) by function `from` (FROM_TEST: a test
+// body), for the compile-time-only fixpoint (ct.only.fn, ct.only.runtime).
+CtUse :: struct {
+    from: int
+    to:   int
+    unit: int
+    file: int
+    tok:  u32
+}
+
+FROM_TEST :: -2
+
+// A compile-time value containing function values used at run time by
+// function `from` (ct.only.runtime: E0906 if one is compile-time-only).
+MatUse :: struct {
+    from: int
+    val:  u32
+    unit: int
+    file: int
+    tok:  u32
+}
+
 // A call that must be pure (contracts, asserts, #count values).
 PureReq :: struct {
     unit: int
@@ -247,7 +275,7 @@ ConstCall :: struct {
 
 Unit :: struct {
     file:  int
-    err:   bool     // an error has been recorded
+    pub err: bool   // an error has been recorded
     std:   bool
 }
 
@@ -286,6 +314,8 @@ FnCtx :: struct {
     defers:     int     // defer nesting depth
     unsafe_lvl: int     // unsafe-context nesting depth
     pure_mode:  int     // > 0 in a contract, assert or #count value
+    ct:         bool    // a type function or one with a compile-time-only signature (ct.only.body)
+    in_test:    bool    // a test body
     in_ensures: bool
     in_old:     bool
     module:     int
@@ -312,6 +342,10 @@ pub Checker :: struct {
     test_units: vec.Vec(int)
     edges:  vec.Vec(Edge)
     preqs:  vec.Vec(PureReq)
+    ctuses: vec.Vec(CtUse)
+    matuses: vec.Vec(MatUse)
+    ctonly: vec.Vec(u32)        // per type: 0 not known, 1 not compile-time-only, 2 compile-time-only, 3 + d being computed at depth d
+    pub info: InfoTypes         // the universe types of type_info (ct.typeinfo)
     ccalls: vec.Vec(ConstCall)
     cargs:  vec.Vec(u32)
     imports: []int              // per file: first index into prog.imports (-1: none) — see import_of
@@ -434,6 +468,7 @@ run :: fn(c: *Checker) {
     purity(c)
     const_calls(c)
     k = run_jobs(c, k)
+    ct_only_fixpoint(c)
     check_main(c)
     clear_generic_ranges(c)
     c.times = Times.{ decls = t1 - t0, bodies = t2 - t1, rest = now(c) - t2 }
@@ -472,6 +507,9 @@ pub release :: fn(c: *Checker) {
     vec.free(&c.test_files, a)
     vec.free(&c.test_units, a)
     vec.free(&c.edges, a)
+    vec.free(&c.ctuses, a)
+    vec.free(&c.matuses, a)
+    vec.free(&c.ctonly, a)
     vec.free(&c.preqs, a)
     vec.free(&c.ccalls, a)
     vec.free(&c.cargs, a)
@@ -617,32 +655,9 @@ UNIVERSE_TYPES :: [20]string.{
 }
 UNIVERSE_TYPE_IDS :: [20]u32.{ 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 7, 11, 24 }
 
-TYPEKIND_MEMBERS :: [18]string.{
-    "boolean", "integer", "float", "rune", "string", "array", "slice", "pointer", "optional",
-    "record", "enumeration", "tagged", "function", "error_value", "any_value", "raw_pointer", "type_value",
-    "bytes_value",
-}
-
 declare_universe :: fn(c: *Checker) {
-    for i in 0..len(UNIVERSE_TYPES) {
-        id := intern.intern_string(c.names, UNIVERSE_TYPES[i])
-        t := UNIVERSE_TYPE_IDS[i]
-        s := new_sym(c, Sym.{ kind = .type_, state = 2, name = id, file = -1, module = -1, ty = T_TYPE,
-            val = type_val(c, t) })
-        scope_add(c, s)
-    }
-    // TypeKind (ct.typekind.def)
-    tk := types.nominal(&c.tt, .enum_t, -1, "TypeKind")
-    ms: vec.Vec(types.Member)
-    for i in 0..len(TYPEKIND_MEMBERS) {
-        vec.push(&ms, c.a, types.Member.{ name = intern.intern_string(c.names, TYPEKIND_MEMBERS[i]), value = cast(u64, i) })
-    }
-    types.define_enum(&c.tt, tk, types.T_U32, vec.view(&ms))
-    vec.free(&ms, c.a)
-    c.tt.typekind = tk
-    s1 := new_sym(c, Sym.{ kind = .type_, state = 2, name = intern.intern_string(c.names, "TypeKind"), file = -1,
-        module = -1, ty = T_TYPE, val = type_val(c, tk) })
-    scope_add(c, s1)
+    for i in 0..len(UNIVERSE_TYPES) { universe_type(c, UNIVERSE_TYPES[i], UNIVERSE_TYPE_IDS[i]) }
+    declare_info(c)
     s2 := new_sym(c, Sym.{ kind = .ok_, state = 2, name = intern.intern_string(c.names, "ok"), file = -1,
         module = -1, ty = T_ERROR, val = new_val(c, Val.{ kind = .err_, ty = T_ERROR }) })
     scope_add(c, s2)
@@ -652,6 +667,80 @@ declare_universe :: fn(c: *Checker) {
         scope_add(c, s)
     }
     c.universe_n = c.syms.n - 1
+}
+
+universe_type :: fn(c: *Checker, name: string, t: u32) {
+    s := new_sym(c, Sym.{ kind = .type_, state = 2, name = intern.intern_string(c.names, name), file = -1, module = -1,
+        ty = T_TYPE, val = type_val(c, t) })
+    scope_add(c, s)
+}
+
+// The universe types of type introspection (ct.typeinfo); all their
+// fields are pub.
+pub InfoTypes :: struct {
+    pub type_info: u32      // TypeInfo
+    pub field:     u32      // FieldInfo
+    pub member:    u32      // MemberInfo
+    pub variant:   u32      // VariantInfo
+}
+
+declare_info :: fn(c: *Checker) {
+    n1 := [2]string.{ "signed", "bits" }
+    t1 := [2]u32.{ T_BOOL, T_INT }
+    ii := info_struct(c, "IntInfo", n1[..], t1[..])
+    n2 := [2]string.{ "len", "elem" }
+    t2 := [2]u32.{ T_INT, T_TYPE }
+    ai := info_struct(c, "ArrayInfo", n2[..], t2[..])
+    n3 := [2]string.{ "backing", "members" }
+    t3 := [2]u32.{ T_TYPE, T_INT }
+    ei := info_struct(c, "EnumInfo", n3[..], t3[..])
+    n4 := [5]string.{ "params", "results", "detail", "is_unsafe", "variadic" }
+    t4 := [5]u32.{ T_INT, T_INT, T_TYPE, T_BOOL, T_BOOL }
+    fi := info_struct(c, "FnInfo", n4[..], t4[..])
+    n5 := [4]string.{ "name", "type", "offset", "is_pub" }
+    t5 := [4]u32.{ T_STRING, T_TYPE, T_INT, T_BOOL }
+    c.info.field = info_struct(c, "FieldInfo", n5[..], t5[..])
+    n6 := [2]string.{ "name", "pattern" }
+    t6 := [2]u32.{ T_STRING, types.T_U64 }
+    c.info.member = info_struct(c, "MemberInfo", n6[..], t6[..])
+    n7 := [3]string.{ "name", "has_payload", "payload" }
+    t7 := [3]u32.{ T_STRING, T_BOOL, T_TYPE }
+    c.info.variant = info_struct(c, "VariantInfo", n7[..], t7[..])
+    // TypeInfo: payloads by variant (types.Info)
+    pl: [20]u32
+    pl[cast(int, types.Info.integer)] = ii
+    pl[cast(int, types.Info.float)] = T_INT
+    pl[cast(int, types.Info.array)] = ai
+    pl[cast(int, types.Info.enumeration)] = ei
+    pl[cast(int, types.Info.function)] = fi
+    pl[cast(int, types.Info.record)] = T_INT
+    pl[cast(int, types.Info.tagged)] = T_INT
+    for k in [4]types.Info.{ .slice, .pointer, .optional, .distinct_type } { pl[cast(int, k)] = T_TYPE }
+    t := types.nominal(&c.tt, .union_t, -1, "TypeInfo")
+    vs: vec.Vec(types.Variant)
+    defer vec.free(&vs, c.a)
+    for i in 0..len(types.INFO_VARIANTS) {
+        vec.push(&vs, c.a, types.Variant.{ name = intern.intern_string(c.names, types.INFO_VARIANTS[i]), ty = pl[i] })
+    }
+    types.define_union(&c.tt, t, vec.view(&vs))
+    culprit: u32 = 0
+    _ = types.layout(&c.tt, t, &culprit)
+    universe_type(c, "TypeInfo", t)
+    c.info.type_info = t
+}
+
+info_struct :: fn(c: *Checker, name: string, names: []string, tys: []u32) -> u32 {
+    t := types.nominal(&c.tt, .struct_t, -1, name)
+    fs: vec.Vec(types.Field)
+    defer vec.free(&fs, c.a)
+    for i in 0..len(names) {
+        vec.push(&fs, c.a, types.Field.{ name = intern.intern_string(c.names, names[i]), ty = tys[i], is_pub = true })
+    }
+    types.define_struct(&c.tt, t, vec.view(&fs))
+    culprit: u32 = 0
+    _ = types.layout(&c.tt, t, &culprit)
+    universe_type(c, name, t)
+    return t
 }
 
 // System and Allocator in the universe are std/core's declarations.
@@ -1150,6 +1239,9 @@ is_generic :: fn(c: *Checker, n: u32) -> bool {
 is_typefn :: fn(c: *Checker, n: u32) -> bool {
     fe := node(c, n)
     if ast.list_len(c.t, fe.b) != 1 { return false }
+    for prm in ast.list_items(c.t, fe.a) {
+        if node(c, prm).flags & ast.DOLLAR == 0 { return false }    // a compile-time-only function (ct.only.fn)
+    }
     r := ast.list_at(c.t, fe.b, 0)
     if node(c, r).kind == .result { r = node(c, r).a }
     rn := node(c, r)
@@ -1353,6 +1445,10 @@ pop_block :: fn(c: *Checker) {
 // E0304.
 declare_local :: fn(c: *Checker, s: u32) -> bool {
     sy := c.syms.items[s]
+    if sy.kind == .binding && sy.flags & S_ERR == 0 && !runtime_ok(c, sy.ty, sy.tok, true) {
+        c.syms.items[s].flags |= S_ERR
+        return false
+    }
     if sy.name == c.n_blank { return true }
     i := c.locals.n - 1
     while i >= c.fc.locals {
@@ -1406,6 +1502,7 @@ check_body :: fn(c: *Checker, fi: int) {
 
 check_test_body :: fn(c: *Checker, fi: int, d: u32) {
     sv := enter(c, fi, new_unit(c, fi), c.prog.files.items[fi].module)
+    c.fc.in_test = true
     td := node(c, d)
     c.n_bodies += 1
     push_block(c)
@@ -1468,6 +1565,205 @@ purity :: fn(c: *Checker) {
         } else {
             err(c, 602, r.tok, "a contract, assert or #count value can only call pure functions")
         }
+    }
+}
+
+// ---- compile-time-only types and functions (spec §13.9) -----------------------------------
+
+// Is t a compile-time-only type (ct.only.types): `type`, or a struct,
+// array, slice, pointer, optional, union or distinct type with a
+// component of a compile-time-only type?  Memoised per type.
+pub ct_only_type :: fn(c: *Checker, t: u32) -> bool {
+    if cast(int, t) < c.ctonly.n {
+        k := c.ctonly.items[cast(int, t)]
+        if k == 1 { return false }
+        if k == 2 { return true }
+    }
+    r, _ := ct_only_rec(c, t, 0)
+    return r
+}
+
+// (result, the smallest depth of a type being computed that the result
+// depends on: a negative result is final only when that is not above d).
+ct_only_rec :: fn(c: *Checker, t: u32, d: u32) -> (bool, u32) {
+    NONE : u32 : 0xFFFF_FFFF
+    if t == T_TYPE { return true, NONE }
+    ty := types.get(&c.tt, t).*
+    while c.ctonly.n <= cast(int, t) { vec.push(&c.ctonly, c.a, 0) }
+    switch ty.kind {
+    case .ptr, .slice, .array, .opt, .distinct_t, .struct_t, .union_t:
+    else:
+        c.ctonly.items[cast(int, t)] = 1
+        return false, NONE
+    }
+    k := c.ctonly.items[cast(int, t)]
+    if k == 1 { return false, NONE }
+    if k == 2 { return true, NONE }
+    if k >= 3 { return false, k - 3 }
+    if ty.kind == .struct_t || ty.kind == .union_t || ty.kind == .distinct_t {
+        if ty.flags & types.F_DEFINED == 0 { return false, 0 }     // not final
+    }
+    c.ctonly.items[cast(int, t)] = 3 + d
+    r := false
+    low := NONE
+    n := 1
+    if ty.kind == .struct_t || ty.kind == .union_t { n = cast(int, ty.count) }
+    for i in 0..n {
+        e := ty.elem
+        if ty.kind == .struct_t { e = types.field(&c.tt, t, i).ty }
+        if ty.kind == .union_t { e = types.variant(&c.tt, t, i).ty }
+        if e == 0 { continue }
+        x, l := ct_only_rec(c, e, d + 1)
+        if x {
+            r = true
+            break
+        }
+        if l < low { low = l }
+    }
+    c.ctonly.items[cast(int, t)] = 0
+    if r {
+        c.ctonly.items[cast(int, t)] = 2
+        return true, NONE
+    }
+    if low >= d {
+        c.ctonly.items[cast(int, t)] = 1
+        return false, NONE
+    }
+    return false, low
+}
+
+// Are compile-time-only values permitted here (ct.only.body): in a
+// compile-time position, or in a type function or a function with a
+// compile-time-only signature?
+ct_ok :: fn(c: *Checker) -> bool { return c.ct_ctx > 0 || c.fc.ct }
+
+// Does function type ft have a parameter or result of a compile-time-only
+// type?
+pub sig_ct_only :: fn(c: *Checker, ft: u32) -> bool {
+    if ft == 0 || types.is_absorbing(&c.tt, ft) || types.kind(&c.tt, ft) != .func { return false }
+    for i in 0..types.nparams(&c.tt, ft) {
+        if ct_only_type(c, types.param(&c.tt, ft, i)) { return true }
+    }
+    for i in 0..types.nresults(&c.tt, ft) {
+        if ct_only_type(c, types.result(&c.tt, ft, i)) { return true }
+    }
+    return false
+}
+
+// Records a use of function `to` (-1: through a function value of a type
+// with a compile-time-only signature) at token tok, unless in a
+// compile-time position.
+ct_use :: fn(c: *Checker, to: int, tok: u32) {
+    if c.ct_ctx > 0 { return }
+    from := c.fc.fn_
+    if c.fc.in_test { from = FROM_TEST }
+    if from < 0 && from != FROM_TEST { return }
+    vec.push(&c.ctuses, c.a, CtUse.{ from = from, to = to, unit = c.unit, file = c.file, tok = tok })
+}
+
+// Records that value v, computed at compile time, is used at run time at
+// token tok (E0906 if it contains a compile-time-only function value).
+mat_use :: fn(c: *Checker, v: u32, tok: u32) {
+    if c.ct_ctx > 0 || !val_has_fn(c, v) { return }
+    from := c.fc.fn_
+    if c.fc.in_test { from = FROM_TEST }
+    if from < 0 && from != FROM_TEST { return }
+    vec.push(&c.matuses, c.a, MatUse.{ from = from, val = v, unit = c.unit, file = c.file, tok = tok })
+}
+
+// ct.only.fn: the least fixpoint over the uses, from the functions with
+// compile-time-only signatures; then E0485 for every use by run-time code
+// (main and the tests) and E0906 for compile-time-only function values
+// that cross into the program (ct.only.runtime).
+ct_only_fixpoint :: fn(c: *Checker) {
+    n := c.fns.n
+    count := vec.make(int, c.a, n + 1)
+    defer vec.free_slice(c.a, count)
+    for e in vec.view(&c.ctuses) {
+        if e.from >= 0 && e.to >= 0 { count[e.to + 1] += 1 }
+    }
+    for i in 0..n { count[i + 1] += count[i] }
+    users := vec.make(int, c.a, c.ctuses.n + 1)
+    defer vec.free_slice(c.a, users)
+    fill := vec.make(int, c.a, n + 1)
+    defer vec.free_slice(c.a, fill)
+    for e in vec.view(&c.ctuses) {
+        if e.from < 0 || e.to < 0 { continue }
+        users[count[e.to] + fill[e.to]] = e.from
+        fill[e.to] += 1
+    }
+    work: vec.Vec(int)
+    defer vec.free(&work, c.a)
+    for i in 0..n {
+        if c.fns.items[i].flags & F_CTSIG != 0 { vec.push(&work, c.a, i) }
+    }
+    for e in vec.view(&c.ctuses) {
+        if e.to < 0 && e.from >= 0 { vec.push(&work, c.a, e.from) }
+    }
+    for f in vec.view(&work) { c.fns.items[f].flags |= F_CTONLY }
+    while work.n > 0 {
+        g := vec.pop(&work)
+        for k in count[g]..count[g + 1] {
+            f := users[k]
+            if c.fns.items[f].flags & F_CTONLY == 0 {
+                c.fns.items[f].flags |= F_CTONLY
+                vec.push(&work, c.a, f)
+            }
+        }
+    }
+    main_fn := -1
+    s := scope_find(c, 0, c.n_main)
+    if s != 0 {
+        sy := c.syms.items[s]
+        if sy.kind == .const_ && known(sy.val) && c.vals.items[sy.val].kind == .fn_ { main_fn = cast(int, c.vals.items[sy.val].bits) }
+    }
+    sv := save(c)
+    for e in vec.view(&c.ctuses) {
+        if e.from != FROM_TEST && (e.from != main_fn || e.from < 0) { continue }
+        if e.to >= 0 && c.fns.items[e.to].flags & F_CTONLY == 0 { continue }
+        set_file(c, e.file)
+        c.unit = e.unit
+        err(c, 485, e.tok, "a compile-time-only function cannot be used at run time")
+    }
+    for m in vec.view(&c.matuses) {
+        if m.from >= 0 && c.fns.items[m.from].flags & F_CTONLY != 0 { continue }
+        if !val_has_ct_fn(c, m.val) { continue }
+        set_file(c, m.file)
+        c.unit = m.unit
+        err(c, 906, m.tok, "a compile-time-only function cannot be used at run time")
+    }
+    restore(c, sv)
+}
+
+// Does value v contain a value of a compile-time-only function?
+val_has_ct_fn :: fn(c: *Checker, v: u32) -> bool {
+    if v <= V_DEFER { return false }
+    x := c.vals.items[v]
+    switch x.kind {
+    case .fn_: return c.fns.items[cast(int, x.bits)].flags & F_CTONLY != 0
+    case .opt_some, .union_: return val_has_ct_fn(c, x.a)
+    case .agg:
+        for i in 0..cast(int, x.b) {
+            if val_has_ct_fn(c, c.velems.items[cast(int, x.a) + i]) { return true }
+        }
+        return false
+    else: return false
+    }
+}
+
+// Does value v contain a function value (that could be compile-time-only)?
+val_has_fn :: fn(c: *Checker, v: u32) -> bool {
+    if v <= V_DEFER { return false }
+    x := c.vals.items[v]
+    switch x.kind {
+    case .fn_: return true
+    case .opt_some, .union_: return val_has_fn(c, x.a)
+    case .agg:
+        for i in 0..cast(int, x.b) {
+            if val_has_fn(c, c.velems.items[cast(int, x.a) + i]) { return true }
+        }
+        return false
+    else: return false
     }
 }
 

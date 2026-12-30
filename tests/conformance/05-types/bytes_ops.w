@@ -4,6 +4,12 @@
 // invariant; from strings (a view), from comptime-known [N]u8 (static
 // data) and, in unsafe code, from []u8
 fmt :: import "std/fmt"
+is_bytes :: fn(t: type) -> bool {
+    switch type_info(t) {
+    case .bytes_value: return true
+    else: return false
+    }
+}
 MAGIC :: cast(bytes, [4]u8.{ 0x89, 0x50, 0x4E, 0x47 })
 table :: fn() -> [8]u8 {
     t: [8]u8
@@ -39,7 +45,7 @@ main :: fn(sys: *System) -> int {
     unsafe { back = cast([]u8, MAGIC) }
     _ = fmt.print(w, "% %\n", len(back), back[1])
     z: bytes
-    _ = fmt.print(w, "% % % %\n", len(z), type_name(bytes), type_kind(bytes) == .bytes_value, size_of(bytes))
+    _ = fmt.print(w, "% % % %\n", len(z), type_name(bytes), #run is_bytes(bytes), size_of(bytes))
     o: ?bytes = none
     _ = fmt.print(w, "% %\n", o == none, size_of(?bytes))
     return 0

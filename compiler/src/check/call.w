@@ -40,7 +40,7 @@ call :: fn(c: *Checker, n: u32, nd: ast.Node, expected: u32) -> Opnd {
                 return err_opnd()
             }
             a := ast.list_at(c.t, nd.b, 0)
-            d := runtime_type(c, a)
+            d := type_expr(c, a)
             if d == T_ERR { return err_opnd() }
             if !absorbing(c, d) && !lit_zeroable(c, d) {
                 err_at(c, 426, a, msg_type(c, "the detail type", d, " is not zeroable"))
@@ -94,13 +94,31 @@ call :: fn(c: *Checker, n: u32, nd: ast.Node, expected: u32) -> Opnd {
             vec.push(&c.preqs, c.a, PureReq.{ unit = c.unit, file = c.file, tok = first_tok(c, n), fn_ = callee })
         }
         const_call_record(c, n, nd, callee)
+        ct_use(c, callee, first_tok(c, n))
     } else {
         impure(c)
+        if sig_ct_only(c, ft) { ct_use(c, -1, first_tok(c, n)) }
     }
+    if !ct_call_result(c, n, ft) { return err_opnd() }
     nr := types.nresults(&c.tt, ft)
     if nr == 0 { return Opnd.{ mode = .novalue, flags = O_CALL } }
     if nr == 1 { return Opnd.{ mode = .value, ty = types.result(&c.tt, ft, 0), x = ft, flags = O_CALL } }
     return Opnd.{ mode = .multi, x = ft, flags = O_CALL }
+}
+
+// The results of a call (of function type ft) outside compile-time code
+// must not be of compile-time-only types (type.type.no_runtime, E0485 at
+// the call): the callee is compile-time-only and its results cannot exist
+// at run time.
+ct_call_result :: fn(c: *Checker, n: u32, ft: u32) -> bool {
+    if ct_ok(c) { return true }
+    for i in 0..types.nresults(&c.tt, ft) {
+        if ct_only_type(c, types.result(&c.tt, ft, i)) {
+            err_at(c, 485, n, "the result of a compile-time-only function cannot be used at run time")
+            return false
+        }
+    }
+    return true
 }
 
 // Is n `T.v` or `.v` (a variant selection)?
@@ -173,7 +191,9 @@ any_arg :: fn(c: *Checker, arg: u32) -> bool {
         err_at(c, 485, arg, "a type cannot be passed as an any argument")
         return false
     }
-    return rvalue(c, o, arg).mode != .err
+    r := rvalue(c, o, arg)
+    if r.mode == .err { return false }
+    return absorbing(c, r.ty) || runtime_ok(c, r.ty, arg, false)
 }
 
 // Checks the arguments of a call whose callee type is unknown.
@@ -802,11 +822,22 @@ builtin_call :: fn(c: *Checker, n: u32, nd: ast.Node, id: u32, expected: u32) ->
         if !absorbing(c, o.ty) && o.ty != T_ANY { return bad_arg(c, a, "the argument must be an any") }
         if b == .any_id { return value_opnd(types.T_U32, 0) }
         return value_opnd(T_STRING, 0)
-    case .is_c_compatible, .is_zeroable, .size_of, .align_of, .type_name, .type_id, .type_kind:
+    case .is_zeroable, .size_of, .align_of, .type_name, .type_id:
         if !nargs(c, nd, 1) { return err_opnd() }
-        t := type_arg(c, arg_n(c, nd, 0))
+        t, dyn := type_query_arg(c, arg_n(c, nd, 0))
         if t == T_ERR { return err_opnd() }
+        if dyn {
+            // a type value of compile-time-only code: computed when executed
+            switch b {
+            case .size_of, .align_of: return value_opnd(T_INT, 0)
+            case .type_name: return value_opnd(T_STRING, 0)
+            case .type_id: return value_opnd(types.T_U32, 0)
+            else: return value_opnd(T_BOOL, 0)
+            }
+        }
         return type_query(c, n, b, t)
+    case .type_info, .field_info, .member_info, .variant_info, .param_info, .result_info:
+        return info_call(c, n, nd, b)
     case .type_of:
         if !nargs(c, nd, 1) { return err_opnd() }
         a := arg_n(c, nd, 0)
@@ -978,10 +1009,105 @@ builtin_call :: fn(c: *Checker, n: u32, nd: ast.Node, id: u32, expected: u32) ->
         }
         return value_opnd(T_STRING, str_val(c, v))
     else:
-        // type_info, offset_of
-        err(c, 1, first_tok(c, n), "type_info and offset_of are not supported by v0")
         return err_opnd()
     }
+}
+
+// The type argument of a type builtin: a type, or in compile-time-only
+// code a `type` value that is not comptime-known (ct.typeinfo.known; then
+// dyn is set and the result is computed when the code is executed).
+type_query_arg :: fn(c: *Checker, n: u32) -> (u32, bool) {
+    o := expr(c, n, 0)
+    if o.mode == .err { return T_ERR, false }
+    if o.mode == .type_ { return o.x, false }
+    if absorbing(c, o.ty) || o.val == V_DEFER { return T_UNKNOWN, false }
+    if o.ty == T_TYPE && value_mode(o) {
+        if known(o.val) { return cast(u32, c.vals.items[o.val].bits), false }
+        if ct_ok(c) { return 0, true }
+    }
+    err_at(c, 467, n, "a type is expected here")
+    return T_ERR, false
+}
+
+// type_info(T) and its accessors (ct.typeinfo.def).  With comptime-known
+// arguments the result is comptime-known: computed by compile-time
+// execution of the call, after checking the accessor's requirements
+// (E0444) and that T is complete (E0907, ct.typeinfo.complete).
+info_call :: fn(c: *Checker, n: u32, nd: ast.Node, b: B) -> Opnd {
+    k := 2
+    if b == .type_info { k = 1 }
+    if !nargs(c, nd, k) { return err_opnd() }
+    t, dyn := type_query_arg(c, arg_n(c, nd, 0))
+    if t == T_ERR { return err_opnd() }
+    iv: u32 = 0
+    if k == 2 {
+        o := expr_to(c, arg_n(c, nd, 1), T_INT)
+        if o.mode == .err { return o }
+        iv = o.val
+        if iv == 0 && !ct_ok(c) {
+            v, okv := ct_value(c, o, arg_n(c, nd, 1), "the index must be known at compile time outside compile-time code")
+            if !okv { return err_opnd() }
+            iv = v
+        }
+    }
+    rt := T_TYPE
+    switch b {
+    case .type_info: rt = c.info.type_info
+    case .field_info: rt = c.info.field
+    case .member_info: rt = c.info.member
+    case .variant_info: rt = c.info.variant
+    else:
+    }
+    if absorbing(c, t) || iv == V_DEFER { return value_opnd(rt, V_DEFER) }
+    if dyn || (k == 2 && !known(iv)) { return value_opnd(rt, 0) }
+    i: i64 = 0
+    if k == 2 { i = bitcast(i64, c.vals.items[iv].bits) }
+    if !info_ready(c, n, b, t, i) { return err_opnd() }
+    c.a_ty[n] = rt
+    v, okv := ct_eval_expr(c, n, rt, first_tok(c, n))
+    if !okv { return err_opnd() }
+    return value_opnd(rt, v)
+}
+
+// Can accessor b read part i of type t: t is complete (E0907) and of the
+// kind b reads, and i is in range (the builtin's requires, E0444)?
+info_ready :: fn(c: *Checker, n: u32, b: B, t: u32, i: i64) -> bool {
+    ty := types.get(&c.tt, t).*
+    k := ty.kind
+    if (k == .struct_t || k == .enum_t || k == .union_t || k == .distinct_t) && ty.flags & types.F_DEFINED == 0 {
+        err(c, 907, first_tok(c, n), "the type's definition is not complete: it depends on this evaluation")
+        return false
+    }
+    if ty.flags & types.F_BAD != 0 { return false }
+    count := -1
+    switch b {
+    case .field_info:
+        if k == .struct_t {
+            count = cast(int, ty.count)
+            culprit: u32 = 0
+            st := types.layout(&c.tt, t, &culprit)
+            if st == .incomplete || st == .cycle {
+                err(c, 907, first_tok(c, n), "the type's layout is not complete: it depends on this evaluation")
+                return false
+            }
+            if st != .ok_ { return false }
+        }
+    case .member_info:
+        if k == .enum_t { count = cast(int, ty.count) }
+    case .variant_info:
+        if k == .union_t { count = cast(int, ty.count) }
+    case .param_info:
+        if k == .func { count = types.nparams(&c.tt, t) }
+    case .result_info:
+        if k == .func { count = types.nresults(&c.tt, t) }
+    else:
+        return true
+    }
+    if i < 0 || i >= cast(i64, count) {
+        _ = trap_at(c, n, .other)
+        return false
+    }
+    return true
 }
 
 // ct.build.option: the value of build option name, "?" if there is none.
@@ -1044,7 +1170,6 @@ type_query :: fn(c: *Checker, n: u32, b: B, t: u32) -> Opnd {
         case .size_of, .align_of: return value_opnd(T_INT, V_DEFER)
         case .type_name: return value_opnd(T_STRING, V_DEFER)
         case .type_id: return value_opnd(types.T_U32, 0)
-        case .type_kind: return value_opnd(c.tt.typekind, V_DEFER)
         else: return value_opnd(T_BOOL, V_DEFER)
         }
     }
@@ -1057,8 +1182,6 @@ type_query :: fn(c: *Checker, n: u32, b: B, t: u32) -> Opnd {
             return err_opnd()
         }
         return value_opnd(types.T_U32, 0)
-    case .type_kind:
-        return value_opnd(c.tt.typekind, int_val(c, c.tt.typekind, cast(u64, kind_index(c, t))))
     else:
     }
     culprit: u32 = 0
@@ -1071,8 +1194,7 @@ type_query :: fn(c: *Checker, n: u32, b: B, t: u32) -> Opnd {
     switch b {
     case .size_of: return value_opnd(T_INT, int_val(c, T_INT, cast(u64, types.tsize(&c.tt, t))))
     case .align_of: return value_opnd(T_INT, int_val(c, T_INT, cast(u64, types.talign(&c.tt, t))))
-    case .is_zeroable: return value_opnd(T_BOOL, bool_val(c, types.zeroable(&c.tt, t)))
-    else: return value_opnd(T_BOOL, bool_val(c, types.c_compatible(&c.tt, t)))
+    else: return value_opnd(T_BOOL, bool_val(c, types.zeroable(&c.tt, t)))
     }
 }
 
@@ -1085,30 +1207,6 @@ type_cycle :: fn(c: *Checker, t: u32) {
     }
     c.syms.items[s].flags |= S_ERR
     err(c, 309, c.syms.items[s].tok, "the type's definition needs its own size or layout")
-}
-
-// The TypeKind member index of t (ct.typekind.def).
-kind_index :: fn(c: *Checker, t: u32) -> int {
-    if types.base(&c.tt, t) == types.T_BYTES { return 17 }
-    switch bkind(c, t) {
-    case .boolean: return 0
-    case .i8, .i16, .i32, .i64, .u8, .u16, .u32, .u64: return 1
-    case .f32, .f64: return 2
-    case .rune: return 3
-    case .string: return 4
-    case .array: return 5
-    case .slice: return 6
-    case .ptr: return 7
-    case .opt: return 8
-    case .struct_t: return 9
-    case .enum_t: return 10
-    case .union_t: return 11
-    case .func: return 12
-    case .error_val: return 13
-    case .any: return 14
-    case .rawptr: return 15
-    else: return 16
-    }
 }
 
 // cast(T, x) (expr.conv.table) and its folding.

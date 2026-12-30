@@ -75,6 +75,20 @@ pub F_BUSY     : u8 : 16     // layout being computed (cycle detection)
 pub F_ZEROABLE : u8 : 32     // (valid with F_LAYOUT)
 pub F_BAD      : u8 : 64     // definition erroneous, or layout failed
 
+// The variants of the universe union TypeInfo (spec ct.typeinfo), in
+// declaration order: the checker declares TypeInfo from INFO_VARIANTS, the
+// compile-time interpreter writes its values by these indices.
+pub Info :: enum u8 {
+    boolean; rune; string; error_value; any_value; raw_pointer; type_value; bytes_value; code_value
+    integer; float; array; slice; pointer; optional; record; enumeration; tagged; function; distinct_type
+}
+
+pub INFO_VARIANTS :: [20]string.{
+    "boolean", "rune", "string", "error_value", "any_value", "raw_pointer", "type_value", "bytes_value",
+    "code_value", "integer", "float", "array", "slice", "pointer", "optional", "record", "enumeration",
+    "tagged", "function", "distinct_type",
+}
+
 // The largest permitted type size (type.size.max): 2^62 bytes, exclusive.
 pub MAX_SIZE : i64 : 0x4000_0000_0000_0000
 
@@ -123,7 +137,6 @@ pub Table :: struct {
     tab:   []u32                    // hash-consing table of structural types (0: empty)
     used:  int
     a:     *Allocator
-    pub typekind: u32               // the predeclared enum TypeKind
 }
 
 // bytes has the representation and the kind of string: only the checks
@@ -175,6 +188,7 @@ prim_layout :: fn(k: Kind) -> (i64, i64) {
     case .boolean, .i8, .u8: return 1, 1
     case .i16, .u16: return 2, 2
     case .i32, .u32, .f32, .rune, .error_val: return 4, 4
+    case .type_val: return 4, 4         // a type index (compile time only, ct.only.types)
     case .i64, .u64, .f64, .rawptr: return 8, 8
     case .string: return SLICE_SIZE, 8
     case .any: return ANY_SIZE, 8

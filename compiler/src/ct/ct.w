@@ -68,6 +68,7 @@ start :: fn(x: *Ct, c: *check.Checker) {
     it, e3 := mem.new(x.a, interp.init(x.a, m, c.prog, c.names, x.sys, to_any(lw), lower.lower_cb))
     if e3 != ok { panic("out of memory") }
     it.ct = true
+    it.nodetail = check.nodetail_type(c)
     x.m = m
     x.lw = lw
     x.it = it
@@ -95,6 +96,12 @@ eval_cb :: fn(ctx: any, c: *check.Checker, q: *check.CtQuery) -> check.CtStatus 
         return .ok
     }
     q.report = interp.trap_report(it)
+    if it.incomplete != 0 {
+        // a type query needs a type whose definition depends on this evaluation
+        it.incomplete = 0
+        interp.reset(it)
+        return .incomplete
+    }
     if st == .step_limit {
         interp.reset(it)
         return .steps

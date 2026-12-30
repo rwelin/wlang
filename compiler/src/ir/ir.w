@@ -173,12 +173,18 @@ pub Intrin :: enum u8 {
     make_ptr; make_slice; make_string; block_of; slice_block; string_block
     // others
     type_name; error_name; error_message; utf8_decode
+    // compile time only: the type builtins on a type value that is not
+    // comptime-known (spec ct.typeinfo.known; the result type is the
+    // destination register's)
+    type_size; type_align; type_zeroable; type_info; field_info; member_info; variant_info; param_info; result_info
 }
 
-pub INTRIN_NAMES :: [22]string.{
+pub INTRIN_NAMES :: [31]string.{
     "", "offset", "diff", "load", "store", "copy", "fill", "init_header", "header_gen", "header_flags",
     "header_size", "bump_gen", "make_ptr", "make_slice", "make_string", "block_of", "slice_block",
     "string_block", "type_name", "error_name", "error_message", "utf8_decode",
+    "type_size", "type_align", "type_zeroable", "type_info", "field_info", "member_info", "variant_info",
+    "param_info", "result_info",
 }
 
 // The std/raw intrinsic named s (none_ if not one).
