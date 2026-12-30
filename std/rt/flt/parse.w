@@ -1,293 +1,16 @@
-// std/rt/flt.w: exact float formatting (trap.format.float, fmt.write_float),
-// copied from compiler/src/flt (format.w and parse.w, without their tests).
-
-// flt/format.w: the shortest round-trip decimal form of a float (spec
-// trap.format.float; also fmt.write_float through the fmt_f64 intrinsic).
+// parse.w: the value of a float literal, correctly rounded to its
+// type (spec lex.float.round, expr.untyped.float_value).
 //
-// The exact decimal expansion of the value is computed with base-10^9
-// limbs (a binary float has a finite one: m * 2^e = m * 5^-e / 10^-e);
-// for n = 1, 2, … 17 it is rounded to n significant digits (ties to even)
-// and the first candidate that reads back (`float_literal`) as the same
-// value is used.
-
-Dec :: struct {
-    n:  int             // limbs in use
-    l:  [130]u64        // little-endian base-10^9 limbs (up to 1170 digits)
-}
-
-dec_mul :: fn(d: *Dec, k: u64) {
-    carry: u64 = 0
-    for i in 0..d.n {
-        t := d.l[i] * k + carry
-        d.l[i] = t % 1_000_000_000
-        carry = t / 1_000_000_000
-    }
-    while carry > 0 {
-        d.l[d.n] = carry % 1_000_000_000
-        carry /= 1_000_000_000
-        d.n += 1
-    }
-}
-
-// The decimal digits of d (most significant first) into out; returns the count.
-dec_digits :: fn(d: *Dec, out: []u8) -> int {
-    if d.n == 0 {
-        out[0] = '0'
-        return 1
-    }
-    k := 0
-    i := d.n - 1
-    top := d.l[i]
-    tmp: [9]u8
-    t := 0
-    while top > 0 {
-        tmp[t] = truncate(u8, top % 10) + '0'
-        top /= 10
-        t += 1
-    }
-    while t > 0 {
-        t -= 1
-        out[k] = tmp[t]
-        k += 1
-    }
-    i -= 1
-    while i >= 0 {
-        x := d.l[i]
-        j := 8
-        while j >= 0 {
-            out[k + j] = truncate(u8, x % 10) + '0'
-            x /= 10
-            j -= 1
-        }
-        k += 9
-        i -= 1
-    }
-    return k
-}
-
-// Writes x per trap.format.float (bits 32 or 64: the float's width; an
-// f32 value is passed as the f64 of the same value) into out (at least 32
-// bytes); returns the length.
-format_float :: fn(x: f64, bits: int, out: []u8) -> int {
-    if x != x { return put_str(out, 0, "nan") }
-    u := bitcast(u64, x)
-    neg := u >> 63 != 0
-    k := 0
-    if neg {
-        out[0] = '-'
-        k = 1
-    }
-    ax := x
-    if neg { ax = -x }
-    if ax == 1.0 / 0.0 { return put_str(out, k, "inf") }
-    if ax == 0.0 {
-        return put_str(out, k, "0.0")
-    }
-    // exact decimal digits: value = D * 10^-s
-    au := bitcast(u64, ax)
-    ex := cast(int, (au >> 52) & 0x7FF)
-    m := au & 0xF_FFFF_FFFF_FFFF
-    e := 0
-    if ex == 0 {
-        e = -1074
-    } else {
-        m |= 0x10_0000_0000_0000
-        e = ex - 1075
-    }
-    d: Dec
-    d.n = 0
-    // m < 2^53
-    d.l[0] = m % 1_000_000_000
-    d.l[1] = (m / 1_000_000_000) % 1_000_000_000
-    d.l[2] = m / 1_000_000_000_000_000_000
-    d.n = 3
-    while d.n > 0 && d.l[d.n - 1] == 0 { d.n -= 1 }
-    s := 0          // decimal scale: value = D / 10^s
-    if e >= 0 {
-        i := 0
-        while i < e {
-            step := e - i
-            if step > 29 { step = 29 }
-            dec_mul(&d, cast(u64, 1) << cast(u64, step))
-            i += step
-        }
-    } else {
-        i := 0
-        while i < -e {
-            step := -e - i
-            if step > 12 { step = 12 }
-            p: u64 = 1
-            for j in 0..step { p *= 5 }
-            dec_mul(&d, p)
-            i += step
-        }
-        s = -e
-    }
-    digs: [1200]u8
-    nd := dec_digits(&d, digs[..])
-    // the value is 0.d1d2… * 10^(nd - s); the scientific exponent is nd - s - 1
-    exp10 := nd - s - 1
-    cand: [24]u8
-    txt: [40]u8
-    for n in 1..18 {
-        // round to n digits, ties to even
-        cnt := n
-        if cnt > nd { cnt = nd }
-        for i in 0..cnt { cand[i] = digs[i] }
-        e10 := exp10
-        if nd > n {
-            up := false
-            if digs[n] > '5' {
-                up = true
-            } else if digs[n] == '5' {
-                rest := false
-                for i in n + 1..nd {
-                    if digs[i] != '0' {
-                        rest = true
-                        break
-                    }
-                }
-                up = rest || (cand[n - 1] - '0') % 2 == 1
-            }
-            if up {
-                i := n - 1
-                while i >= 0 && cand[i] == '9' {
-                    cand[i] = '0'
-                    i -= 1
-                }
-                if i < 0 {
-                    // 99… rounds to 100…
-                    cand[0] = '1'
-                    for j in 1..n { cand[j] = '0' }
-                    e10 += 1
-                } else {
-                    cand[i] += 1
-                }
-            }
-        }
-        // read back: "d.ddd e E"
-        t := 0
-        txt[t] = cand[0]
-        t += 1
-        txt[t] = '.'
-        t += 1
-        if cnt == 1 {
-            txt[t] = '0'
-            t += 1
-        }
-        for i in 1..cnt {
-            txt[t] = cand[i]
-            t += 1
-        }
-        txt[t] = 'e'
-        t += 1
-        t = put_int(txt[..], t, e10)
-        y, fits := float_literal(txt[..t], bits)
-        if fits && y == ax {
-            // trailing zeros removed
-            nn := cnt
-            while nn > 1 && cand[nn - 1] == '0' { nn -= 1 }
-            return layout(out, k, cand[..nn], e10)
-        }
-    }
-    return put_str(out, k, "?")
-}
-
-// d1.d2…dn × 10^e in positional or exponent notation.
-layout :: fn(out: []u8, k0: int, dg: []u8, e: int) -> int {
-    k := k0
-    n := len(dg)
-    if e >= -5 && e < 17 {
-        if e < 0 {
-            out[k] = '0'
-            out[k + 1] = '.'
-            k += 2
-            for i in 0..-e - 1 {
-                out[k] = '0'
-                k += 1
-            }
-            for i in 0..n {
-                out[k] = dg[i]
-                k += 1
-            }
-            return k
-        }
-        // e+1 digits before the point
-        for i in 0..e + 1 {
-            if i < n { out[k] = dg[i] } else { out[k] = '0' }
-            k += 1
-        }
-        out[k] = '.'
-        k += 1
-        if n > e + 1 {
-            for i in e + 1..n {
-                out[k] = dg[i]
-                k += 1
-            }
-        } else {
-            out[k] = '0'
-            k += 1
-        }
-        return k
-    }
-    out[k] = dg[0]
-    out[k + 1] = '.'
-    k += 2
-    if n == 1 {
-        out[k] = '0'
-        k += 1
-    }
-    for i in 1..n {
-        out[k] = dg[i]
-        k += 1
-    }
-    out[k] = 'e'
-    k += 1
-    ee := e
-    if ee < 0 {
-        out[k] = '-'
-        ee = -ee
-    } else {
-        out[k] = '+'
-    }
-    k += 1
-    if ee < 10 {
-        out[k] = '0'
-        k += 1
-    }
-    return put_int(out, k, ee)
-}
-
-put_str :: fn(out: []u8, k: int, s: string) -> int {
-    for i in 0..len(s) { out[k + i] = s[i] }
-    return k + len(s)
-}
-
-put_int :: fn(out: []u8, k0: int, v: int) -> int {
-    k := k0
-    x := v
-    if x < 0 {
-        out[k] = '-'
-        k += 1
-        x = -x
-    }
-    tmp: [20]u8
-    t := 0
-    while true {
-        tmp[t] = truncate(u8, x % 10) + '0'
-        x /= 10
-        t += 1
-        if x == 0 { break }
-    }
-    while t > 0 {
-        t -= 1
-        out[k] = tmp[t]
-        k += 1
-    }
-    return k
-}
-
-
+// The literal is M * 10^E exactly.  Digits beyond the 800th significant one
+// are replaced by one sticky digit 1 if any of them is nonzero (no midpoint
+// between two f64 values needs more than 768 significant digits).  Values
+// below 10^-324 round to 0 and values of at least 10^309 to infinity in
+// both float types.  The value is the fraction N / D (N = M * 10^E, D = 1
+// for E >= 0; N = M, D = 10^-E otherwise); for the binary exponent e of the
+// result's last bit, q = floor(N / (D * 2^e)) is found by binary long
+// division with e chosen so that q has exactly p bits (p = 53 or 24), or
+// e = emin for subnormals; twice the remainder against the divisor decides
+// the rounding (ties to even).  All arithmetic is exact, on 32-bit limbs.
 
 // An unsigned integer of up to 160 32-bit limbs (5120 bits; at most about
 // 3900 are needed).
@@ -433,7 +156,7 @@ scale2 :: fn(q: u64, e: int) -> f64 {
 // spec §2.9) correctly rounded to the float type with `bits` 32 or 64:
 // (value, true), or (0.0, false) if it rounds to an infinity.  An f32 value
 // is returned as the f64 with the same value.
-float_literal :: fn(s: []u8, bits: int) -> (f64, bool) {
+pub float_literal :: fn(s: []u8, bits: int) -> (f64, bool) {
     p := 53
     emin := -1074
     emax := 1024
@@ -592,3 +315,36 @@ float_literal :: fn(s: []u8, bits: int) -> (f64, bool) {
     return 0.0, true
 }
 
+// Panics (failing the test) unless float_literal(s, bits) has the bits
+// want (all ones: it overflows).
+check_lit :: fn(s: string, bits: int, want: u64) {
+    b: [64]u8
+    for i in 0..len(s) { b[i] = s[i] }
+    x, fits := float_literal(b[..len(s)], bits)
+    got: u64 = 0xFFFF_FFFF_FFFF_FFFF
+    if fits { got = bitcast(u64, x) }
+    if got != want { panic("float_literal(%, %): got bits %, want %", s, bits, got, want) }
+}
+
+test "float literals are correctly rounded" {
+    check_lit("0.0", 64, 0)
+    check_lit("0_0.0_0e1_0", 64, 0)
+    check_lit("1_000.5", 64, bitcast(u64, 1000.5))
+    check_lit("0.1", 64, 0x3FB9_9999_9999_999A)
+    check_lit("1.7976931348623158e308", 64, 0x7FEF_FFFF_FFFF_FFFF)
+    check_lit("1.7976931348623159e308", 64, 0xFFFF_FFFF_FFFF_FFFF)
+    check_lit("1e309", 64, 0xFFFF_FFFF_FFFF_FFFF)
+    check_lit("4.9406564584124654e-324", 64, 1)
+    check_lit("2.4703282292062328e-324", 64, 1)
+    check_lit("2.4703282292062327e-324", 64, 0)
+    check_lit("1e-400", 64, 0)
+    check_lit("2.2250738585072014e-308", 64, 0x0010_0000_0000_0000)
+    // f32 values as f64 bits
+    check_lit("3.4028235677973366e38", 32, 0x47EF_FFFF_E000_0000)
+    check_lit("3.4028235677973367e38", 32, 0xFFFF_FFFF_FFFF_FFFF)
+    check_lit("1.000000059604644775390625", 32, bitcast(u64, 1.0))
+    check_lit("1.0000000596046447753906250000001", 32, 0x3FF0_0000_2000_0000)
+    check_lit("1.4012984643248171e-45", 32, 0x36A0_0000_0000_0000)
+    check_lit("7.006492321624085e-46", 32, 0)
+    check_lit("0.1", 32, 0x3FB9_9999_A000_0000)
+}

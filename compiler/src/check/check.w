@@ -40,7 +40,7 @@ ast    :: import "ast"
 load   :: import "load"
 diag   :: import "diag"
 types  :: import "types"
-flt    :: import "flt"
+flt    :: import "std/rt/flt"
 source :: import "source"
 
 Tok  :: lex.Tok

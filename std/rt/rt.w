@@ -14,10 +14,11 @@
 // Files: rt.w (state, program info, system calls, start-up and exit),
 // trap.w (reports and the panic path), heap.w (the runtime allocator),
 // frame.w (the frame region), sys.w (the System), test.w (the test
-// runner), instr.w (instrumentation), buf.w (byte buffers), flt.w (float
-// formatting).
+// runner), instr.w (instrumentation), buf.w (byte buffers). Float
+// formatting is std/rt/flt.
 core :: import "std/core"
 raw  :: import "std/raw"
+flt  :: import "std/rt/flt"
 
 // ---- intrinsics ---------------------------------------------------------------------------
 

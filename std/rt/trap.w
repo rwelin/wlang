@@ -429,7 +429,7 @@ utf8_decode :: fn(s: uint, n: uint, i: uint) -> (u32, int) {
 fmt_f64 :: fn(buf: uint, n: uint, k: u32, x: f64) -> int {
     st := state()
     t: [48]u8
-    m := format_float(x, 64, t[..])
+    m := flt.format(x, 64, t[..])
     if n < cast(uint, m) { trap_invalid(st, k) }
     for i in 0..m { st8(buf + cast(uint, i), t[i]) }
     return m
@@ -437,6 +437,6 @@ fmt_f64 :: fn(buf: uint, n: uint, k: u32, x: f64) -> int {
 
 buf_float :: fn(b: *Buf, x: f64, bits: int) {
     t: [48]u8
-    m := format_float(x, bits, t[..])
+    m := flt.format(x, bits, t[..])
     buf_bytes(b, t[..m])
 }

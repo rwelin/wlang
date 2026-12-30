@@ -34,7 +34,7 @@ ir     :: import "ir"
 load   :: import "load"
 source :: import "source"
 intern :: import "intern"
-flt    :: import "flt"
+flt    :: import "std/rt/flt"
 
 // Segments.
 SEG_CODE   : u64 : 1

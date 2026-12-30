@@ -30,7 +30,7 @@ types  :: import "types"
 ir     :: import "ir"
 lower  :: import "lower"
 lex    :: import "lex"
-flt    :: import "flt"
+flt    :: import "std/rt/flt"
 
 Op :: ir.Op
 
