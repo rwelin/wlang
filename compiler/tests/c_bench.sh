@@ -1,9 +1,9 @@
 #!/bin/sh
 # The C target's code: tests/bench/*.w built with w1 and with stage0 (gcc
-# -O2), and w1 built by w1 (build/stage2-O2) against w1 built by stage0
-# (build/w1) on the compiler's own workloads.  Best of 3 wall times.
+# -O2), and w1 built from its own C (build/w1) against w1 built by stage0
+# (build/w1-stage0) on the compiler's own workloads.  Best of 3 wall times.
 #
-#   compiler/tests/c_bench.sh <w1> <stage2> <stage0 w>
+#   compiler/tests/c_bench.sh <w1> <w1 built by stage0> <stage0 w>
 set -u
 W1=$1; W2=$2; W0=$3
 HERE=$(cd "$(dirname "$0")/.." && pwd)
