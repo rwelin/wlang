@@ -362,7 +362,7 @@ Make macros-decision.md explicitly the rationale archive, keep the spec normativ
 
 ### (D) Spec simplifications that change semantics (need the user's approval)
 
-**D1. Specify how `Fs` failures map to `std/core` errors.**
+**D1. Specify how `Fs` failures map to `std/core` errors.** *Done (design.md decision 66, `core.fs.errors`).*
 
 - *What:* spec §18.3 lists the core errors, but no rule says which one a failed `open` returns. This is why stage0 and w1 disagree (A6). Add `core.fs.errors`:
   - a missing path → `NotFound`, in every mode;
@@ -457,7 +457,7 @@ This removes about 9 codes and their location rules. Tests are relabelled. Risk 
 - *Effort:* M, with test relabelling.
 - *Recommendation:* low priority, because the conformance note already avoids multi-error units. Revisit when the next ordering gap appears.
 
-**D8. Let `Fs.open` create executables (small).**
+**D8. Let `Fs.open` create executables (small).** *Done (design.md decision 66, `OpenMode.write_executable`, `core.fs.executable`).*
 
 - *What:* native builds must be `chmod +x`'d by hand, because "the v0 `Fs` cannot set permissions" (compiler/README, native target). Every native test script chmods its output. Add an `OpenMode.write_executable`, or a `mode` field.
 - *Visible change:* additive.
