@@ -1102,8 +1102,12 @@ select :: fn(c: *Checker, n: u32, nd: ast.Node) -> Opnd {
     switch b.mode {
     case .err: return b
     case .module:
-        s := scope_find(c, cast(int, b.x), name)
+        s := scope_get(c, cast(int, b.x), name)
         if s == 0 {
+            if module_silent(c, cast(int, b.x)) {
+                c.units.items[c.unit].err = true
+                return err_opnd()
+            }
             err(c, 312, nd.tok, msg_name(c, "the module has no declaration", name, ""))
             return err_opnd()
         }

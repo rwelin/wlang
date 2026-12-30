@@ -97,20 +97,77 @@ depth_of :: fn(c: *Checker, n: u32) -> int {
 // ---- names (macro.hyg.resolve) -------------------------------------------------------------------
 
 // The module-scope symbol of name (an alias or a plain name) for the
-// current module, then the universe; 0 if none.  An alias with quote
-// context (M, k) falls back to M's module scope; a fresh one to nothing.
+// current module, then the universe; 0 if none.  An alias is first a
+// hidden declaration of the current module (macro.hyg.hidden); one with
+// quote context (M, k) then falls back to M's module scope, a fresh one
+// to nothing.
 module_scope :: fn(c: *Checker, name: u32) -> u32 {
-    if !intern.is_alias(c.names, name) {
-        s := scope_find(c, c.module, name)
-        if s != 0 { return s }
-        return scope_find(c, -1, name)
-    }
+    if !intern.is_alias(c.names, name) { return scope_or_universe(c, c.module, name) }
+    h := scope_find(c, c.module, name)
+    if h != 0 { return h }
     m := syn.alias_module(store(c), c.names, name)
     if m < 0 { return 0 }
-    b := intern.base(c.names, name)
-    s := scope_find(c, m, b)
+    return scope_or_universe(c, m, intern.base(c.names, name))
+}
+
+// The module module m's scope or the universe declares as name; a miss
+// waits for m's pending invocations (macro.phase.lookup).
+scope_or_universe :: fn(c: *Checker, m: int, name: u32) -> u32 {
+    s := scope_find(c, m, name)
     if s != 0 { return s }
-    return scope_find(c, -1, b)
+    s = scope_find(c, -1, name)
+    if s != 0 || c.npend == 0 || c.pend[m] == 0 { return s }
+    return wait(c, m, name)
+}
+
+// The declaration name of module m (a selection m.name), after waiting
+// for m's pending invocations on a miss.
+scope_get :: fn(c: *Checker, m: int, name: u32) -> u32 {
+    s := scope_find(c, m, name)
+    if s != 0 || c.npend == 0 || c.pend[m] == 0 { return s }
+    return wait(c, m, name)
+}
+
+// After a miss of name in module m's scope: expands m's pending
+// module-scope invocations in order and looks again (macro.phase.lookup).
+// If it still misses while some are being expanded, the name cannot be
+// decided: a cycle (E0907, macro.phase.cycle).
+wait :: fn(c: *Checker, m: int, name: u32) -> u32 {
+    md := c.prog.modules.items[m]
+    for pass in 0..2 {
+        for fi in md.first..md.first + md.count {
+            t := &c.prog.files.items[fi].parsed.tree
+            i := 0
+            while c.pend[m] > 0 && i < ast.list_len(t, t.nodes.items[t.root].a) {
+                s := c.ann.items[fi].sym[ast.list_at(t, t.nodes.items[t.root].a, i)]
+                if s != 0 && c.syms.items[s].kind == .expand && c.syms.items[s].state == cast(u8, pass) {
+                    resolve(c, s)       // state 1: being expanded, a cycle
+                    if pass == 1 { return 0 }
+                }
+                i += 1
+            }
+        }
+        x := scope_find(c, m, name)
+        if x != 0 || c.pend[m] == 0 { return x }
+    }
+    return 0
+}
+
+// Is a miss in the scope of the module of name (the current one, or an
+// alias's quote module) undecidable because one of its invocations failed
+// or is being expanded?  Then the use reports nothing (diag.report.cascade;
+// the invocation's unit has the error).
+miss_silent :: fn(c: *Checker, name: u32) -> bool {
+    m := c.module
+    if intern.is_alias(c.names, name) {
+        m = syn.alias_module(store(c), c.names, name)
+        if m < 0 { return false }
+    }
+    return module_silent(c, m)
+}
+
+module_silent :: fn(c: *Checker, m: int) -> bool {
+    return m >= 0 && (c.pbad[m] || c.pend[m] > 0)
 }
 
 // ---- the store and the file's arrays ---------------------------------------------------------------
@@ -268,6 +325,15 @@ invoke :: fn(c: *Checker, n: u32, nd: ast.Node, stmt_pos: bool) -> (u32, bool) {
     ft := o.ty
     fi := -1
     if o.mode == .value && o.flags & O_DIRECT != 0 { fi = cast(int, o.y) }
+    dollar: vec.Vec(bool)
+    defer vec.free(&dollar, c.a)
+    if o.mode == .generic {
+        // a generic macro: its instantiation for the `$` arguments
+        nf, okg := generic_macro(c, n, nd, cast(int, o.x), &dollar)
+        if !okg { return 0, false }
+        fi = nf
+        ft = c.fns.items[nf].ty
+    }
     if absorbing(c, ft) { return 0, false }
     if fi < 0 || tkind(c, ft) != .func || !macro_results(c, ft) {
         err(c, 920, last, "a macro must be a module-scope function whose results are code or (code, Error(D))")
@@ -299,6 +365,7 @@ invoke :: fn(c: *Checker, n: u32, nd: ast.Node, stmt_pos: bool) -> (u32, bool) {
             }
             return 0, false
         }
+        if i < dollar.n && dollar.items[i] { continue }      // bound by generic_macro
         pt := types.T_CODE
         if i < fixed { pt = types.param(&c.tt, ft, i) } else { pt = elem_of(c, types.param(&c.tt, ft, np - 1)) }
         if pt == types.T_CODE {
@@ -328,6 +395,38 @@ invoke :: fn(c: *Checker, n: u32, nd: ast.Node, stmt_pos: bool) -> (u32, bool) {
     v, okv := ct_run(c, &q, nd.tok, false)
     if !okv { return 0, false }
     return failed(c, v, nd.tok)
+}
+
+// The instantiation of generic macro gi for the `$` arguments of
+// invocation n (generic.arg.comptime); dollar is set per parameter.
+generic_macro :: fn(c: *Checker, n: u32, nd: ast.Node, gi: int, dollar: *vec.Vec(bool)) -> (int, bool) {
+    gf := c.fns.items[gi]
+    if gf.ty == 0 || gf.ty == T_ERR { return -1, false }
+    g := gen_init(c, gi)
+    defer gen_free(c, &g)
+    gt := &c.prog.files.items[gf.file].parsed.tree
+    fe := gt.nodes.items[gf.node]
+    na := ast.list_len(c.t, nd.b)
+    for i in 0..ast.list_len(gt, fe.a) {
+        pn := gt.nodes.items[ast.list_at(gt, fe.a, i)]
+        d := pn.flags & ast.DOLLAR != 0
+        vec.push(dollar, c.a, d)
+        if !d || i >= na { continue }
+        c.ct_ctx += 1
+        okd := dollar_arg(c, &g, pn, ast.list_at(c.t, nd.b, i))
+        c.ct_ctx -= 1
+        if !okd { return -1, false }
+    }
+    for i in 0..g.names.n {
+        if g.vals.items[i] == V_DEFER { return -1, false }
+        if g.vals.items[i] == 0 {
+            err(c, 806, nd.tok, msg_name(c, "the generic name", g.names.items[i], " of the macro must be bound by a $ argument"))
+            return -1, false
+        }
+    }
+    ii := instantiate(c, gi, &g, n)
+    if ii == 0 { return -1, false }
+    return c.insts.items[ii].fn_, true
 }
 
 // The value of a `..code` parameter: an array of the codes (lowering makes
@@ -360,39 +459,56 @@ path_first :: fn(c: *Checker, p: u32) -> u32 {
     return node(c, q).tok
 }
 
-// Expands invocation n (in the current file) and splices the result:
-// the root of the spliced code (0: absent), or false after an error.
-expand :: fn(c: *Checker, n: u32, stmt_pos: bool) -> (u32, bool) {
-    inst := cur_inst(c)
-    i := exp_find(c, c.file, n, inst)
-    if i >= 0 { return c.exps.items[i].root, true }
+// The positions of an invocation (macro.splice.category).
+P_EXPR :: 0
+P_STMT :: 1
+P_DECL :: 2
+
+// Evaluates invocation n (in the current file) in position pos and
+// splices the result into the file: the spliced node or list (0: absent),
+// the first new node of the file, or false after an error.
+splice :: fn(c: *Checker, n: u32, pos: int) -> (syn.Spliced, u32, bool) {
     nd := node(c, n)
     at := nd.tok
-    depth := depth_of(c, n) + 1
-    if depth > MAX_DEPTH {
+    if depth_of(c, n) + 1 > MAX_DEPTH {
         err(c, 990, at, "the macro expansions are nested too deeply (limit.macro.depth)")
-        return 0, false
+        return syn.Spliced.{}, 0, false
     }
-    h, ok_ := evaluate(c, n, nd, stmt_pos)
-    if !ok_ { return 0, false }
+    h, ok_ := evaluate(c, n, nd, pos == P_STMT)
+    if !ok_ { return syn.Spliced.{}, 0, false }
     s := store(c)
     if syn.size(s, h, MAX_NODES) > MAX_NODES {
         err(c, 991, at, "the expansion's result is too large (limit.macro.nodes)")
-        return 0, false
+        return syn.Spliced.{}, 0, false
     }
-    if !suits(c, h, stmt_pos) {
-        if stmt_pos {
-            err(c, 922, at, "the expansion in statement position must be absent, an expression, a statement or a list of statements")
-        } else {
-            err(c, 922, at, "the expansion in an expression position must be an expression")
+    if !suits(c, h, pos) {
+        switch pos {
+        case P_STMT: err(c, 922, at, "the expansion in statement position must be absent, an expression, a statement or a list of statements")
+        case P_DECL: err(c, 922, at, "the expansion at module scope must be absent, a declaration or a list of declarations")
+        else: err(c, 922, at, "the expansion in an expression position must be an expression")
         }
-        return 0, false
+        return syn.Spliced.{}, 0, false
     }
     callee: u32 = 0
     if nd.kind == .macro_call { callee = path_first(c, nd.a) }
     lo := cast(u32, c.t.nodes.n)
     sp := syn.splice(s, h, c.file, at, callee)
     grown(c)
+    return sp, lo, true
+}
+
+// Expands invocation n (in the current file) and splices the result:
+// the root of the spliced code (0: absent), or false after an error.
+expand :: fn(c: *Checker, n: u32, stmt_pos: bool) -> (u32, bool) {
+    inst := cur_inst(c)
+    i := exp_find(c, c.file, n, inst)
+    if i >= 0 { return c.exps.items[i].root, true }
+    at := node(c, n).tok
+    depth := depth_of(c, n) + 1
+    pos := P_EXPR
+    if stmt_pos { pos = P_STMT }
+    sp, lo, ok_ := splice(c, n, pos)
+    if !ok_ { return 0, false }
     root := sp.root
     if sp.list {
         // a list of statements: their own statements, without a scope
@@ -407,10 +523,18 @@ expand :: fn(c: *Checker, n: u32, stmt_pos: bool) -> (u32, bool) {
 }
 
 // macro.splice.category
-suits :: fn(c: *Checker, h: u32, stmt_pos: bool) -> bool {
+suits :: fn(c: *Checker, h: u32, pos: int) -> bool {
     s := store(c)
     k := syn.category(s, h)
-    if !stmt_pos { return k == .expr }
+    if pos == P_EXPR { return k == .expr }
+    if pos == P_DECL {
+        if k == .absent || top_item(s, h) { return true }
+        if k != .list { return false }
+        for i in 0..syn.count(s, h) {
+            if !top_item(s, syn.at(s, h, i)) { return false }
+        }
+        return true
+    }
     switch k {
     case .absent, .expr, .stmt: return true
     case .decl: return syn.kind_of(s, h) == .const_decl
@@ -423,6 +547,13 @@ suits :: fn(c: *Checker, h: u32, stmt_pos: bool) -> bool {
         return true
     else: return false
     }
+}
+
+// Can code h be a module-scope item (a declaration, an invocation or an
+// #insert)?
+top_item :: fn(s: *syn.Store, h: u32) -> bool {
+    k := syn.kind_of(s, h)
+    return k == .const_decl || k == .test_decl || k == .macro_call || k == .insert
 }
 
 // An invocation or #insert in an expression position.
@@ -450,4 +581,228 @@ expand_stmt :: fn(c: *Checker, n: u32) -> bool {
 simple_call :: fn(c: *Checker, e: u32) -> bool {
     k := node(c, e).kind
     return k == .call || k == .macro_call || k == .insert
+}
+
+// ---- module-scope invocations (macro.phase.module) ---------------------------------------------
+
+// Expands module-scope invocation symbol s (being resolved: its file and
+// unit are current).  The declarations of the result follow the
+// invocation in the file's list, in order, and are declared as units of
+// their own, located at the invocation.
+expand_decl :: fn(c: *Checker, s: u32) {
+    sy := c.syms.items[s]
+    n := sy.node
+    m := sy.module
+    depth := depth_of(c, n) + 1
+    sp, lo, ok_ := splice(c, n, P_DECL)
+    c.pend[m] -= 1
+    c.npend -= 1
+    if !ok_ {
+        c.pbad[m] = true
+        c.syms.items[s].flags |= S_ERR
+        return
+    }
+    exp_add(c, Exp.{ file = c.file, node = n, inst = 0, root = sp.root, lo = lo, hi = cast(u32, c.t.nodes.n), depth = depth })
+    if sp.root == 0 { return }
+    items: vec.Vec(u32)
+    defer vec.free(&items, c.a)
+    if sp.list {
+        for x in ast.list_items(c.t, sp.root) { vec.push(&items, c.a, x) }
+    } else {
+        vec.push(&items, c.a, sp.root)
+    }
+    // the file's list with the items after the invocation
+    rl := c.t.nodes.items[c.t.root].a
+    i := 0
+    while i < ast.list_len(c.t, rl) && ast.list_at(c.t, rl, i) != n { i += 1 }
+    nl := syn.insert_items(store(c), c.file, rl, i, vec.view(&items))
+    c.t.nodes.items[c.t.root].a = nl
+    grown(c)
+    fi := c.file
+    at := tok_pos(c, sy.tok)
+    k: u32 = 0
+    for d in vec.view(&items) {
+        nd := node(c, d)
+        switch nd.kind {
+        case .const_decl:
+            declare_generated(c, fi, m, d, nd, sy.tok, &k)
+        case .test_decl:
+            if test_selected(c, m) { test_header(c, declare_test(c, fi, m, d, nd, at)) }
+        case .macro_call, .insert:
+            declare_invocation(c, fi, m, d, nd)
+        else:
+        }
+        set_file(c, fi)
+        c.unit = sy.unit
+    }
+}
+
+// Declares generated constant d of module m (decl.unique.module,
+// macro.hyg.hidden); inv is the invocation's token and *k its K (0: not
+// assigned yet).
+declare_generated :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node, inv: u32, k: *u32) {
+    name := tok_name(c, nd.tok)
+    u := new_unit(c, fi)
+    flags: u16 = 0
+    if nd.flags & ast.PUB != 0 { flags |= S_PUB }
+    s := new_sym(c, Sym.{ kind = .const_, name = name, file = fi, node = d, tok = nd.tok, module = m, unit = u, flags = flags })
+    c.ann.items[fi].sym[d] = s
+    if name == c.n_blank { return }
+    c.unit = u
+    if intern.is_alias(c.names, name) {
+        // a hidden declaration: its name has quote or fresh context
+        if nd.flags & ast.PUB != 0 {
+            err(c, 923, inv, msg_name(c, "the hidden declaration", name, " (its name comes from a quote or ast.fresh) cannot be pub"))
+            c.syms.items[s].flags |= S_ERR
+        }
+        if k.* == 0 {
+            c.nhidden[m] += 1
+            k.* = c.nhidden[m]
+        }
+        vec.push(&c.hidden, c.a, s)
+        vec.push(&c.hidden, c.a, k.*)
+    }
+    prev := scope_find(c, m, name)
+    if prev == 0 {
+        if scope_find(c, -1, name) != 0 {
+            err(c, 303, nd.tok, msg_name(c, "", name, " is a predeclared name"))
+            c.syms.items[s].flags |= S_ERR
+        }
+        scope_add(c, s)
+        return
+    }
+    // E0302 at the later of the two in (display path, location) order
+    p := c.syms.items[prev]
+    pf := c.prog.files.items[p.file]
+    later := p.file != fi && str.compare(pf.src.display, c.prog.files.items[fi].src.display) > 0 ||
+        p.file == fi && cast(int, pf.lexed.toks.items[p.tok].pos) > tok_pos(c, inv)
+    if !later {
+        err(c, 302, nd.tok, msg_name(c, "", name, " is already declared in this module"))
+        c.syms.items[s].flags |= S_ERR
+        return
+    }
+    sv := save(c)
+    set_file(c, p.file)
+    c.unit = p.unit
+    err(c, 302, p.tok, msg_name(c, "", name, " is already declared in this module"))
+    restore(c, sv)
+    c.syms.items[prev].flags |= S_ERR
+    scope_replace(c, prev, s)
+}
+
+// The K of hidden declaration s (macro.hyg.hidden), 0 if it is not one.
+pub hidden_k :: fn(c: *Checker, s: u32) -> u32 {
+    i := 0
+    while i < c.hidden.n {
+        if c.hidden.items[i] == s { return c.hidden.items[i + 1] }
+        i += 2
+    }
+    return 0
+}
+
+// The name of module-scope symbol s for display and canonical names:
+// NAME@K for a hidden declaration.
+pub sym_display :: fn(c: *Checker, s: u32) -> string {
+    sy := c.syms.items[s]
+    nm := name_str(c, sy.name)
+    if !intern.is_alias(c.names, sy.name) || sy.flags & S_LOCAL != 0 { return nm }
+    k := hidden_k(c, s)
+    if k == 0 { return nm }
+    b := str.builder(c.ma)
+    _ = str.append(&b, nm)
+    _ = str.append(&b, "@")
+    _ = str.append_int(&b, cast(i64, k))
+    return str.finish(&b)
+}
+
+// E0907 for a cycle (from c.resolving[start]) through a module-scope
+// invocation (macro.phase.cycle), at its first invocation in
+// (display path, position) order; true if there is one.
+expand_cycle :: fn(c: *Checker, start: int) -> bool {
+    best: u32 = 0
+    for i in start..c.resolving.n {
+        x := c.resolving.items[i]
+        if c.syms.items[x].kind != .expand { continue }
+        if best == 0 || before(c, x, best) { best = x }
+    }
+    if best == 0 { return false }
+    for i in start..c.resolving.n { c.syms.items[c.resolving.items[i]].flags |= S_ERR }
+    for e in 0..c.evals.n {
+        if c.evals.items[e].rdepth > start { c.evals.items[e].failed = true }
+    }
+    b := c.syms.items[best]
+    sv := save(c)
+    set_file(c, b.file)
+    c.unit = b.unit
+    err(c, 907, b.tok, "the expansion needs a declaration that depends on it, or a name that only an expansion not yet done can declare")
+    restore(c, sv)
+    return true
+}
+
+// ---- tags (decl.tag.value) and declarations (ast.decl_of) ----------------------------------------
+
+// Evaluates the tags of list l, of the item `which`/idx of key (a
+// declaration's symbol for which 0, else the nominal type).
+eval_tags :: fn(c: *Checker, l: u32, key: u32, which: u8, idx: int) {
+    for i in 0..ast.list_len(c.t, l) {
+        e := ast.list_at(c.t, l, i)
+        c.ct_ctx += 1
+        o := expr(c, e, 0)
+        c.ct_ctx -= 1
+        if o.mode == .err { continue }
+        if o.mode == .type_ {
+            err_at(c, 912, e, "a tag's value cannot be a type (it is compile-time-only)")
+            continue
+        }
+        o = rvalue(c, o, e)
+        if o.mode == .err || absorbing(c, o.ty) { continue }
+        if !materialisable(c, o.ty) {
+            err_at(c, 912, e, msg_type(c, "a tag's value must be materialisable and not compile-time-only, not of type", o.ty, ""))
+            continue
+        }
+        v, okv := ct_value(c, o, e, "a tag's value must be known at compile time")
+        if !okv || v <= V_DEFER { continue }
+        vec.push(&c.tags, c.a, Tag.{ ty = key, which = which, idx = idx, val = v })
+    }
+}
+
+// The declaring symbol of nominal type t: its constant's, or for a type
+// made by a type function, the type function's (0: none).
+decl_sym :: fn(c: *Checker, t: u32) -> u32 {
+    if t == 0 || absorbing(c, t) { return 0 }
+    s := types.get(&c.tt, t).decl
+    if s != 0 { return s }
+    if cast(int, t) < c.type_inst.n {
+        ii := c.type_inst.items[cast(int, t)]
+        if ii != 0 { return c.fns.items[c.insts.items[cast(int, ii)].gen].sym }
+    }
+    return 0
+}
+
+// ast.decl_of(t): the file and the const_decl node (0: none).
+pub decl_of :: fn(c: *Checker, t: u32) -> (int, u32) {
+    s := decl_sym(c, t)
+    if s == 0 || c.syms.items[s].file < 0 { return -1, 0 }
+    return c.syms.items[s].file, c.syms.items[s].node
+}
+
+// The number of fields (which 1), members (2) or variants (3) of t, -1
+// if t has none of that kind.
+pub item_count :: fn(c: *Checker, t: u32, which: int) -> int {
+    if t == 0 || absorbing(c, t) { return -1 }
+    k := tkind(c, t)
+    if which == 1 && k == .struct_t || which == 2 && k == .enum_t || which == 3 && k == .union_t { return types.count(&c.tt, t) }
+    return -1
+}
+
+// The value of the first tag of the item (decl.tag.inert) whose value has
+// type tt, or 0.
+pub tag_value :: fn(c: *Checker, t: u32, which: int, i: int, tt: u32) -> u32 {
+    key := t
+    if which == 0 { key = decl_sym(c, t) }
+    if key == 0 { return 0 }
+    for x in vec.view(&c.tags) {
+        if x.ty == key && cast(int, x.which) == which && x.idx == i && c.vals.items[x.val].ty == tt { return x.val }
+    }
+    return 0
 }

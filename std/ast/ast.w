@@ -468,3 +468,54 @@ pub with_pos :: fn(c: code, like: code) -> code {
 // The detail of a macro's failure: E0921 is reported at `at` (if
 // present) with the note (spec macro.fail.report).
 pub Failure :: struct { pub at: code; pub note: string }
+
+// ---- declarations, tags and doc comments ----------------------------------------------------------
+
+// Returns the code of the constant declaration whose value created the
+// nominal type t (for a type made by a type function, the type
+// function's declaration), or absent for other types (spec
+// code.ast.decl_of).
+//
+// Pure.
+pub decl_of :: fn(t: type) -> code {
+    return absent()
+}
+
+// Returns the doc comment (spec lex.comment.doc) of c, a declaration,
+// field, member or variant of program text, or none.
+//
+// Pure.
+pub doc :: fn(c: code) -> ?string {
+    return none
+}
+
+// Returns the value of the first tag of type t's declaration whose value
+// has type Tag (spec code.ast.tags), or none.
+//
+// Pure.
+pub type_tag :: fn(t: type, $Tag: type) -> ?Tag {
+    return none
+}
+
+// Returns the value of the first tag of field i of struct type t whose
+// value has type Tag, or none; i must be a field index, as for
+// `field_info`.
+//
+// Pure.
+pub field_tag :: fn(t: type, i: int, $Tag: type) -> ?Tag {
+    return none
+}
+
+// The same for member i of enum type t.
+//
+// Pure.
+pub member_tag :: fn(t: type, i: int, $Tag: type) -> ?Tag {
+    return none
+}
+
+// The same for variant i of union type t.
+//
+// Pure.
+pub variant_tag :: fn(t: type, i: int, $Tag: type) -> ?Tag {
+    return none
+}

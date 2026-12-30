@@ -1251,9 +1251,9 @@ pub parse_text :: fn(s: *Store, text: string, is_list: bool, ma: *Allocator) -> 
 
 // The std/ast functions implemented by the compiler, by name; the index is
 // the operation (ir.Intrin.code's sub-operation).  QUOTE evaluates a quote.
-pub OPS :: [21]string.{
+pub OPS :: [23]string.{
     "", "node", "make", "valid", "category", "equal", "children", "count", "at", "list", "push", "concat",
-    "is_name", "ident", "fresh", "value", "source", "format", "cat", "parse", "with_pos",
+    "is_name", "ident", "fresh", "value", "source", "format", "cat", "parse", "with_pos", "decl_of", "doc",
 }
 pub OP_NODE : u32 : 1
 pub OP_MAKE : u32 : 2
@@ -1275,8 +1275,11 @@ pub OP_FORMAT : u32 : 17
 pub OP_CAT : u32 : 18
 pub OP_PARSE : u32 : 19
 pub OP_WITH_POS : u32 : 20
-pub QUOTE : u32 : 21
-pub FAIL  : u32 : 22     // records a macro's failure (macro.fail.report)
+pub OP_DECL_OF : u32 : 21
+pub OP_DOC : u32 : 22
+pub QUOTE : u32 : 23
+pub FAIL  : u32 : 24     // records a macro's failure (macro.fail.report)
+pub OP_TAG : u32 : 25    // the tag queries (type_tag …: an operand says which), at their call sites
 
 // The operation of std/ast function name (0: not one).
 pub op_of :: fn(name: string) -> u32 {
@@ -1325,4 +1328,63 @@ pub value_code :: fn(s: *Store, v: UVal) -> u32 {
     else: return v.h
     }
     return new_ent(s, Ent.{ tree = -1, idx = snode(s, n) })
+}
+
+// ---- doc comments (lex.comment.doc) --------------------------------------------------------------
+
+// The doc comment of code h if it is a view of a module-scope constant
+// declaration, field, member or variant of program text (ast.doc).
+pub doc :: fn(s: *Store, h: u32) -> ?string {
+    if h == 0 { return none }
+    e := s.ents.items[h]
+    if e.list || e.tree < 0 { return none }
+    tr := tree(s, e.tree)
+    n := nd(tr, e.idx)
+    tags: u32 = 0
+    switch n.kind {
+    case .const_decl: tags = n.c
+    case .field, .member, .variant: tags = n.b
+    else: return none
+    }
+    // the item's first token, or the first `#tag` before it
+    t := ast.first_token(tr.t, e.idx)
+    if tags != 0 && ast.list_len(tr.t, tags) > 0 {
+        tt := ast.first_token(tr.t, ast.list_at(tr.t, tags, 0)) - 1
+        if tt < t { t = tt }
+    }
+    if tk(tr, t).flags & lex.SYNTH != 0 { return none }
+    src := tr.src
+    ls := cast(int, tk(tr, t).pos)
+    while ls > 0 && src[ls - 1] != '\n' { ls -= 1 }
+    // the comment lines above, bottom up: (start, end) of each text
+    spans: vec.Vec(int)
+    defer vec.free(&spans, s.a)
+    e2 := ls - 1
+    while e2 >= 0 {
+        b := e2
+        while b > 0 && src[b - 1] != '\n' { b -= 1 }
+        j := b
+        while j < e2 && (src[j] == ' ' || src[j] == '\t') { j += 1 }
+        if j + 1 >= e2 + 1 || src[j] != '/' || src[j + 1] != '/' { break }
+        k := j + 2
+        if k < e2 && src[k] == ' ' { k += 1 }
+        vec.push(&spans, s.a, k)
+        vec.push(&spans, s.a, e2)
+        e2 = b - 1
+    }
+    if spans.n == 0 { return none }
+    bd := str.builder(s.a)
+    i := spans.n - 2
+    while i >= 0 {
+        x, err := str.from_bytes(s.a, src[spans.items[i]..spans.items[i + 1]])
+        if err == ok {
+            _ = str.append(&bd, x)
+            str.free(s.a, x)
+        }
+        if i > 0 { _ = str.append(&bd, "\n") }
+        i -= 2
+    }
+    r := str.finish(&bd)
+    vec.push(&s.strs, s.a, r)
+    return r
 }

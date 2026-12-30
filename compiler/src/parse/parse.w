@@ -415,7 +415,6 @@ Tags :: struct {
 // TagItem = "#tag" Expr .
 tag_item :: fn(p: *Parser, tg: *Tags) {
     t := cur(p)
-    later(p, t, "'#tag' is not supported")
     if tg.first == 0 {
         tg.first = t
         tg.from = mark(p)
@@ -490,12 +489,10 @@ top_decl :: fn(p: *Parser) -> u32 {
         return test_decl(p)
     case .d_insert:
         // InsertDecl = "#insert" Expr .
-        later(p, t, "'#insert' is not supported")
         advance(p)
         e := expr(p, false)
         return node(p, .insert, t, e, 0, 0)
     case .at:
-        later(p, t, "macro invocations at module scope are not supported")
         return macro_call(p)
     case .d_lint:
         // LintDecl = "#lint" Expr .

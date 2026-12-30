@@ -85,7 +85,7 @@ pub Lowerer :: struct {
     pub platform: bool              // for a code generator: the platform intrinsics (ir.md §4.7)
     fn_ir:   vec.Vec(u32)       // checker function -> IR function (0: not yet)
     test_ir: vec.Vec(u32)       // test index -> IR function
-    err_id:  vec.Vec(u32)       // error symbol -> error id
+    pub err_id: vec.Vec(u32)    // error symbol -> error id
     pub err_sym: vec.Vec(u32)   // error id -> error symbol
     tids:    vec.Vec(u32)       // type -> type id (0: none)
     pub main_fn: u32            // IR function of the root module's main (0: none)
@@ -186,7 +186,7 @@ err_canonical :: fn(l: *Lowerer, s: u32) -> string {
     b := str.builder(l.a)
     _ = str.append(&b, modpath(l, sy.module))
     _ = str.append(&b, ".")
-    _ = str.append(&b, sym_name(l, s))
+    _ = str.append(&b, check.sym_display(l.c, s))
     return str.finish(&b)
 }
 
@@ -451,7 +451,7 @@ write_display :: fn(l: *Lowerer, fi: int, b: *str.Builder) {
             _ = str.append(b, modpath(l, f.module))
         }
         _ = str.append(b, ".")
-        _ = str.append(b, sym_name(l, f.sym))
+        _ = str.append(b, check.sym_display(c, f.sym))
         return
     }
     if f.outer >= 0 {

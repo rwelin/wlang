@@ -328,9 +328,19 @@ generic_sig :: fn(c: *Checker, n: u32) -> u32 {
 // for other generic functions.
 raw_generic :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int, o: *Opnd) -> bool {
     f := c.fns.items[fi]
-    if f.sym == 0 || c.prog.modules.items[f.module].path != "std/raw" { return false }
+    if f.sym == 0 { return false }
     nm := name_str(c, c.syms.items[f.sym].name)
     na := ast.list_len(c.t, nd.b)
+    if c.prog.modules.items[f.module].path == "std/ast" {
+        // the tag queries: ?Tag for their last argument Tag
+        if na == 0 || nm != "type_tag" && nm != "field_tag" && nm != "member_tag" && nm != "variant_tag" { return false }
+        al := ast.list_at(c.t, nd.b, na - 1)
+        v := c.a_val[al]
+        if c.a_ty[al] != T_TYPE || v <= V_DEFER || c.vals.items[v].kind != .type_ { return false }
+        o.ty = types.opt(&c.tt, cast(u32, c.vals.items[v].bits))
+        return true
+    }
+    if c.prog.modules.items[f.module].path != "std/raw" { return false }
     targ: u32 = 0
     if na > 0 {
         a0 := ast.list_at(c.t, nd.b, 0)

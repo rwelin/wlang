@@ -57,6 +57,25 @@ value_call :: fn(l: *Lowerer, n: u32, nd: ast.Node) -> u32 {
     return rl
 }
 
+// A call of a tag query ast.type_tag(t, Tag), field_tag(t, i, Tag) …
+// (which 0 … 3): the operation on (t, i, which) into a ?Tag.
+tag_call :: fn(l: *Lowerer, n: u32, nd: ast.Node, which: int) -> u32 {
+    if !l.ct { panic("lower: internal error (tag_call)") }
+    regs: vec.Vec(u32)
+    defer vec.free(&regs, l.a)
+    vec.push(&regs, l.a, expr(l, list_at(l, nd.b, 0)))
+    if which == 0 {
+        vec.push(&regs, l.a, kint(l, T_INT, 0))
+    } else {
+        vec.push(&regs, l.a, expr_to(l, list_at(l, nd.b, 1), T_INT))
+    }
+    vec.push(&regs, l.a, kint(l, T_INT, cast(u64, which)))
+    rl := one(l, new_reg(l, l.a_ty[n]))
+    emit(l, Ins.{ op = .intrin, dst = rl, a = cast(u32, ir.Intrin.code), b = ir.list(l.m, vec.view(&regs)),
+        c = syn.OP_TAG, site = site(l, .call, first_tok(l, n), 0) })
+    return rl
+}
+
 // The slice (type st) of the elements of array value v (a `..code`
 // argument of a macro).
 val_slice :: fn(l: *Lowerer, v: u32, st: u32) -> u32 {
@@ -103,6 +122,7 @@ pub macro_thunk :: fn(l: *Lowerer, fi: int, args: []u32) -> u32 {
     fe := node(l, cf.node)
     l.stmt_tok = fe.tok
     ft := cf.ty
+    if cf.flags & check.F_INST != 0 { ft = cf.rty }     // an instantiation: its runtime parameters
     np := types.nparams(l.tt, ft)
     regs: vec.Vec(u32)
     defer vec.free(&regs, l.a)

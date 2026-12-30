@@ -259,7 +259,7 @@ fn_display :: fn(c: *Checker, fi: int) -> string {
             _ = str.append(&b, module_path(c, f.module))
         }
         _ = str.append(&b, ".")
-        _ = str.append(&b, name_str(c, sy.name))
+        _ = str.append(&b, sym_display(c, f.sym))
     } else {
         if f.outer >= 0 {
             _ = str.append(&b, fn_display(c, f.outer))
@@ -292,7 +292,7 @@ nominal_name :: fn(c: *Checker, s: u32, kw: u32, kind_word: string) -> string {
             _ = str.append(&b, module_path(c, c.module))
         }
         _ = str.append(&b, ".")
-        _ = str.append(&b, name_str(c, sy.name))
+        _ = str.append(&b, sym_display(c, s))
         return str.finish(&b)
     }
     _ = str.append(&b, module_path(c, c.module))
@@ -409,6 +409,16 @@ define_struct :: fn(c: *Checker, t: u32, nd: ast.Node) {
     }
     types.define_struct(&c.tt, t, vec.view(&fs))
     if bad { types.mark_bad(&c.tt, t) }
+    item_tags(c, t, nd.a, 1)
+}
+
+// The tags of the fields, members or variants (which 1, 2, 3) of list l
+// of nominal type t.
+item_tags :: fn(c: *Checker, t: u32, l: u32, which: u8) {
+    for i in 0..ast.list_len(c.t, l) {
+        tl := node(c, ast.list_at(c.t, l, i)).b
+        if tl != 0 { eval_tags(c, tl, t, which, i) }
+    }
 }
 
 define_enum :: fn(c: *Checker, t: u32, nd: ast.Node) {
@@ -489,6 +499,7 @@ define_enum :: fn(c: *Checker, t: u32, nd: ast.Node) {
     }
     types.define_enum(&c.tt, t, backing, vec.view(&ms))
     if bad { types.mark_bad(&c.tt, t) }
+    item_tags(c, t, nd.b, 2)
 }
 
 define_union :: fn(c: *Checker, t: u32, nd: ast.Node) {
@@ -536,4 +547,5 @@ define_union :: fn(c: *Checker, t: u32, nd: ast.Node) {
     }
     types.define_union(&c.tt, t, vec.view(&vs))
     if bad { types.mark_bad(&c.tt, t) }
+    item_tags(c, t, nd.a, 3)
 }

@@ -976,7 +976,14 @@ call_m :: fn(l: *Lowerer, n: u32, mode: int) -> u32 {
         fi := cast(int, l.c.syms.items[cs].aux)
         cf := l.c.fns.items[fi]
         if modpath(l, cf.module) == "std/raw" { return raw_call(l, n, nd, ir.raw_intrin(sym_name(l, cf.sym))) }
-        if modpath(l, cf.module) == "std/ast" { return value_call(l, n, nd) }
+        if modpath(l, cf.module) == "std/ast" {
+            nm := sym_name(l, cf.sym)
+            if nm == "type_tag" { return tag_call(l, n, nd, 0) }
+            if nm == "field_tag" { return tag_call(l, n, nd, 1) }
+            if nm == "member_tag" { return tag_call(l, n, nd, 2) }
+            if nm == "variant_tag" { return tag_call(l, n, nd, 3) }
+            return value_call(l, n, nd)
+        }
         // an instantiation: the checker put its function value on the callee
         iv := l.a_val[nd.a]
         if !known(iv) || l.c.vals.items[iv].kind != .fn_ { panic("lower: internal error (call_m)") }

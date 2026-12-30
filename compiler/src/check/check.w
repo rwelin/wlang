@@ -77,7 +77,7 @@ pub Times :: struct {
 
 // ---- symbols --------------------------------------------------------------
 
-pub SymKind :: enum u8 { none_; const_; var_; param; binding; module_; builtin; type_; ok_; result_ }
+pub SymKind :: enum u8 { none_; const_; var_; param; binding; module_; builtin; type_; ok_; result_; expand }
 
 // Symbol flags.
 pub S_PUB     : u16 : 1
@@ -102,6 +102,9 @@ pub Sym :: struct {
     pub unit:   int         // module scope: the declaration's unit
     pub aux:    u32         // builtin: id; module_: module index; const fn: function index
 }
+
+// A module-scope invocation or InsertDecl (macro.phase.module) is a symbol
+// of kind `expand` without a name: resolving it expands it (state 2: done).
 
 // Builtin function ids (Appendix A).
 pub B :: enum u8 {
@@ -273,6 +276,16 @@ ConstCall :: struct {
     nvar:  int          // number of listed variadic arguments (-1: spread / not variadic)
 }
 
+// The value of a tag (decl.tag.value) of type ty's declaration (which 0)
+// or of its idx-th field, member or variant (which 1, 2, 3); in source
+// order.
+pub Tag :: struct {
+    pub ty:    u32
+    pub which: u8
+    pub idx:   int
+    pub val:   u32
+}
+
 // ---- units ----------------------------------------------------------------
 
 Unit :: struct {
@@ -342,6 +355,7 @@ pub Checker :: struct {
     pub tests:  vec.Vec(u32)        // the selected test declarations (test.decl.selected), with files below
     pub test_files: vec.Vec(int)
     test_units: vec.Vec(int)
+    test_at: vec.Vec(int)       // per test: its location (byte offset; a generated one's is its invocation's)
     edges:  vec.Vec(Edge)
     preqs:  vec.Vec(PureReq)
     ctuses: vec.Vec(CtUse)
@@ -409,6 +423,12 @@ pub Checker :: struct {
     code:   ?*syn.Store         // created on first use
     pub exps: vec.Vec(Exp)      // expansions (macro.w)
     exp_tab: []u32
+    pend:   []int               // per module: its module-scope invocations not yet expanded (macro.phase.lookup)
+    pbad:   []bool              // per module: one of them failed (misses are silent, diag.report.cascade)
+    npend:  int                 // the sum of pend
+    hidden: vec.Vec(u32)        // hidden declarations (macro.hyg.hidden): (symbol, K) pairs
+    nhidden: []u32              // per module: the expansions that declared hidden declarations
+    pub tags: vec.Vec(Tag)      // tag values (decl.tag.value)
 }
 
 // The store of code values.
@@ -469,6 +489,9 @@ run :: fn(c: *Checker) {
         fi := p.imports.items[i].file
         if c.imports[fi] < 0 { c.imports[fi] = i }
     }
+    c.pend = vec.make(int, a, p.modules.n)
+    c.pbad = vec.make(bool, a, p.modules.n)
+    c.nhidden = vec.make(u32, a, p.modules.n)
     declare_universe(c)
     for m in 0..p.modules.n { declare_module(c, m) }
     // the universe aliases System and Allocator (core.system.def)
@@ -511,6 +534,12 @@ pub release :: fn(c: *Checker) {
     a := c.a
     vec.free(&c.exps, a)
     vec.free_slice(a, c.exp_tab)
+    vec.free_slice(a, c.pend)
+    vec.free_slice(a, c.pbad)
+    vec.free_slice(a, c.nhidden)
+    vec.free(&c.hidden, a)
+    vec.free(&c.tags, a)
+    vec.free(&c.test_at, a)
     if s := c.code {
         syn.release(s)
         mem.free(a, s)
@@ -674,6 +703,13 @@ scope_add :: fn(c: *Checker, s: u32) {
     }
 }
 
+// Replaces symbol old by new in the module-scope table.
+scope_replace :: fn(c: *Checker, old: u32, new: u32) {
+    for i in 0..len(c.scope) {
+        if c.scope[i] == old { c.scope[i] = new }
+    }
+}
+
 UNIVERSE_TYPES :: [21]string.{
     "bool", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "rune", "string",
     "Error", "rawptr", "any", "type", "int", "uint", "bytes", "code",
@@ -792,10 +828,21 @@ declare_module :: fn(c: *Checker, m: int) {
             if nd.kind == .const_decl {
                 declare_top(c, fi, m, d, nd)
             } else if nd.kind == .test_decl && test_selected(c, m) {
-                declare_test(c, fi, m, d, nd)
+                declare_test(c, fi, m, d, nd, tok_pos(c, nd.tok))
+            } else if nd.kind == .macro_call || nd.kind == .insert {
+                declare_invocation(c, fi, m, d, nd)
             }
         }
     }
+}
+
+// A module-scope invocation or InsertDecl: a unit of the declaration phase.
+declare_invocation :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node) {
+    u := new_unit(c, fi)
+    s := new_sym(c, Sym.{ kind = .expand, file = fi, node = d, tok = nd.tok, module = m, unit = u })
+    c.ann.items[fi].sym[d] = s
+    c.pend[m] += 1
+    c.npend += 1
 }
 
 declare_top :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node) {
@@ -829,7 +876,10 @@ test_selected :: fn(c: *Checker, m: int) -> bool {
     return m == 0 || c.opt.all_tests && !c.prog.modules.items[m].std
 }
 
-declare_test :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node) {
+// Declares test d located at byte offset at (test.run.select: the tests
+// are kept in (file, location) order; a generated test is located at its
+// invocation, macro.phase.module).  Returns its index.
+declare_test :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node, at: int) -> int {
     u := new_unit(c, fi)
     c.unit = u
     name := lex.string_value(c.lx, nd.tok)
@@ -841,24 +891,42 @@ declare_test :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node) {
             err(c, 4, nd.tok, "a test with this name already exists in the module")
         }
     }
+    j := c.tests.n
+    while j > 0 && (c.test_files.items[j - 1] > fi || c.test_files.items[j - 1] == fi && c.test_at.items[j - 1] > at) { j -= 1 }
     vec.push(&c.tests, c.a, d)
     vec.push(&c.test_files, c.a, fi)
     vec.push(&c.test_units, c.a, u)
+    vec.push(&c.test_at, c.a, at)
+    k := c.tests.n - 1
+    while k > j {
+        c.tests.items[k] = c.tests.items[k - 1]
+        c.test_files.items[k] = c.test_files.items[k - 1]
+        c.test_units.items[k] = c.test_units.items[k - 1]
+        c.test_at.items[k] = c.test_at.items[k - 1]
+        k -= 1
+    }
+    c.tests.items[j] = d
+    c.test_files.items[j] = fi
+    c.test_units.items[j] = u
+    c.test_at.items[j] = at
+    return j
 }
 
 // test.decl.param: the parameter must be *System (after the universe
 // aliases of std/core exist).
 test_headers :: fn(c: *Checker) {
-    for i in 0..c.tests.n {
-        set_file(c, c.test_files.items[i])
-        c.unit = c.test_units.items[i]
-        nd := node(c, c.tests.items[i])
-        if nd.a == 0 { continue }
-        pn := node(c, nd.a)
-        t := type_expr(c, pn.a)
-        if !types.is_absorbing(&c.tt, t) && !is_system_ptr(c, t) {
-            err(c, 5, pn.tok, "a test's parameter must have type *System")
-        }
+    for i in 0..c.tests.n { test_header(c, i) }
+}
+
+test_header :: fn(c: *Checker, i: int) {
+    set_file(c, c.test_files.items[i])
+    c.unit = c.test_units.items[i]
+    nd := node(c, c.tests.items[i])
+    if nd.a == 0 { return }
+    pn := node(c, nd.a)
+    t := type_expr(c, pn.a)
+    if !types.is_absorbing(&c.tt, t) && !is_system_ptr(c, t) {
+        err(c, 5, pn.tok, "a test's parameter must have type *System")
     }
 }
 
@@ -964,15 +1032,20 @@ enter :: fn(c: *Checker, f: int, u: int, m: int) -> Saved {
 
 // ---- module-scope declarations --------------------------------------------------------
 
+// Resolves the module-scope declarations of file fi in order, and
+// expands its invocations (whose declarations follow them in the file's
+// list, macro.phase.module).
 resolve_file :: fn(c: *Checker, fi: int) {
     set_file(c, fi)
-    root := c.t.nodes.items[c.t.root]
-    for d in ast.list_items(c.t, root.a) {
+    i := 0
+    while i < ast.list_len(c.t, c.t.nodes.items[c.t.root].a) {
+        d := ast.list_at(c.t, c.t.nodes.items[c.t.root].a, i)
         s := c.ann.items[fi].sym[d]
         if s != 0 {
             resolve(c, s)
             set_file(c, fi)
         }
+        i += 1
     }
 }
 
@@ -999,7 +1072,13 @@ resolve :: fn(c: *Checker, s: u32) {
     sv := enter(c, sy.file, sy.unit, sy.module)
     c.syms.items[s].state = 1
     vec.push(&c.resolving, c.a, s)
-    const_decl(c, s, false)
+    if sy.kind == .expand {
+        expand_decl(c, s)
+    } else {
+        const_decl(c, s, false)
+        tl := node(c, sy.node).c
+        if tl != 0 { eval_tags(c, tl, s, 0, 0) }
+    }
     c.resolving.n -= 1
     c.syms.items[s].state = 2
     restore(c, sv)
@@ -1011,6 +1090,7 @@ resolve :: fn(c: *Checker, s: u32) {
 cycle :: fn(c: *Checker, s: u32) {
     start := c.resolving.n - 1
     while start > 0 && c.resolving.items[start] != s { start -= 1 }
+    if expand_cycle(c, start) { return }
     if ct_cycle(c, start) { return }
     best: u32 = 0
     for i in start..c.resolving.n {
@@ -1035,6 +1115,8 @@ before :: fn(c: *Checker, x: u32, y: u32) -> bool {
     if sx.file != sy.file {
         return str.compare(c.prog.files.items[sx.file].src.display, c.prog.files.items[sy.file].src.display) < 0
     }
+    toks := c.prog.files.items[sx.file].lexed.toks.items
+    if toks[sx.tok].pos != toks[sy.tok].pos { return toks[sx.tok].pos < toks[sy.tok].pos }
     return sx.tok < sy.tok
 }
 
@@ -1444,6 +1526,10 @@ lookup :: fn(c: *Checker, t: u32) -> u32 {
     }
     s := module_scope(c, name)
     if s == 0 {
+        if miss_silent(c, name) {
+            c.units.items[c.unit].err = true
+            return 0
+        }
         err(c, 301, t, msg_name(c, "undefined name", name, ""))
         return 0
     }

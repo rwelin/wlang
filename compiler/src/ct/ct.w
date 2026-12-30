@@ -24,6 +24,7 @@ lower  :: import "lower"
 interp :: import "interp"
 
 mem    :: import "std/mem"
+syn    :: import "syn"
 
 pub Ct :: struct {
     a:      *Allocator
@@ -70,7 +71,7 @@ start :: fn(x: *Ct, c: *check.Checker) {
     if e3 != ok { panic("out of memory") }
     it.ct = true
     it.nodetail = check.nodetail_type(c)
-    it.value = interp.ValueHook.{ ctx = to_any(x), f = value_cb }
+    it.value = interp.ValueHook.{ ctx = to_any(x), f = value_cb, decl = decl_cb, tag = tag_cb }
     x.m = m
     x.lw = lw
     x.it = it
@@ -247,4 +248,87 @@ value_cb :: fn(ctx: any, b: []u8, t: u32) -> (u32, string) {
     v, ok_ := to_val(x, c, b, 0, t)
     if !ok_ { return 0, "" }
     return v, check.ct_text(c, v)
+}
+
+// ---- declarations and tags (ast.decl_of, ast.type_tag …) ------------------------------------------
+
+decl_cb :: fn(ctx: any, t: u32) -> u32 {
+    x := from_any(Ct, ctx)
+    c := unwrap(x.chk)
+    f, n := check.decl_of(c, t)
+    if n == 0 { return 0 }
+    return syn.view(check.store(c), f, n)
+}
+
+tag_cb :: fn(ctx: any, t: u32, which: int, i: i64, ot: u32, out: []u8) -> bool {
+    x := from_any(Ct, ctx)
+    c := unwrap(x.chk)
+    tt := &c.tt
+    if which > 0 {
+        n := check.item_count(c, t, which)
+        if i < 0 || i >= cast(i64, n) { return false }
+    }
+    et := types.get(tt, ot).elem
+    v := check.tag_value(c, t, which, cast(int, i), et)
+    if v == 0 { return true }       // none: zero bytes (the niches of ?T are zero too)
+    put_val(x, c, v, et, out, 0)
+    if ir.opt_niche(tt, ot) == 0 { out[cast(int, ir.size(tt, et))] = 1 }
+    return true
+}
+
+put :: fn(b: []u8, at: int, v: u64, n: int) {
+    for i in 0..n { b[at + i] = truncate(u8, v >> cast(u64, 8 * i)) }
+}
+
+// Writes checker value v of type t at b[at] in the layout of the
+// compile-time module (the inverse of to_val).
+put_val :: fn(x: *Ct, c: *check.Checker, v: u32, t: u32, b: []u8, at: int) {
+    if v == 0 { return }
+    tt := &c.tt
+    m := unwrap(x.m)
+    val := c.vals.items[v]
+    bt := types.base(tt, t)
+    switch val.kind {
+    case .int_:
+        put(b, at, val.bits, ir.int_bits(tt, t) / 8)
+    case .float_:
+        if types.kind(tt, bt) == .f32 {
+            put(b, at, cast(u64, bitcast(u32, cast(f32, bitcast(f64, val.bits)))), 4)
+        } else {
+            put(b, at, val.bits, 8)
+        }
+    case .err_:
+        lw := unwrap(x.lw)
+        e: u64 = 0
+        if cast(int, val.bits) < lw.err_id.n { e = cast(u64, lw.err_id.items[cast(int, val.bits)]) }
+        put(b, at, e, 4)
+    case .str_:
+        bs := c.vbytes.items[cast(int, val.a)..cast(int, val.a + val.b)]
+        interp.str_ref(ir.data_str(m, bs), cast(u32, len(bs)), b[at..at + 24])
+    case .fn_:
+        put(b, at, cast(u64, 1) << 32 | cast(u64, lower.func_of(unwrap(x.lw), cast(int, val.bits))), 8)
+    case .type_:
+        put(b, at, val.bits, 4)
+    case .opt_some:
+        et := types.get(tt, bt).elem
+        put_val(x, c, val.a, et, b, at)
+        if ir.opt_niche(tt, bt) == 0 { b[at + cast(int, ir.size(tt, et))] = 1 }
+    case .agg:
+        if val.b == 0 { return }
+        if types.kind(tt, bt) == .struct_t {
+            for i in 0..types.count(tt, bt) {
+                fd := types.field(tt, bt, i).*
+                put_val(x, c, c.velems.items[cast(int, val.a) + i], fd.ty, b, at + cast(int, fd.off))
+            }
+        } else if types.kind(tt, bt) == .array {
+            et := types.get(tt, bt).elem
+            es := cast(int, ir.size(tt, et))
+            for i in 0..cast(int, types.get(tt, bt).len) { put_val(x, c, c.velems.items[cast(int, val.a) + i], et, b, at + i * es) }
+        }
+    case .union_:
+        put(b, at, val.bits, ir.union_tag_size(tt, bt))
+        vt := types.variant(tt, bt, cast(int, val.bits)).ty
+        if vt != 0 { put_val(x, c, val.a, vt, b, at + cast(int, ir.union_payload_off(tt, bt))) }
+    else:
+    }
 }

@@ -11,6 +11,12 @@
 pub ValueHook :: struct {
     pub ctx: any
     pub f:   fn(ctx: any, b: []u8, t: u32) -> (u32, string)
+    // ast.decl_of(t): the code of t's declaration (0: absent)
+    pub decl: fn(ctx: any, t: u32) -> u32
+    // a tag query (which: 0 type_tag, 1 field_tag, 2 member_tag, 3
+    // variant_tag): writes the ?Tag value (type ot) into out; false if i
+    // is not an index of t's fields, members or variants
+    pub tag: fn(ctx: any, t: u32, which: int, i: i64, ot: u32, out: []u8) -> bool
 }
 
 // The type of operand i of typed list l.
@@ -127,6 +133,29 @@ code_op :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
         set_str(it, fp, lo(it, c, 2), msg)
     case syn.OP_WITH_POS:
         w64(fp, lo(it, c, 0), cast(u64, syn.with_pos(s, r32(fp, lo(it, b, 0)), r32(fp, lo(it, b, 1)))))
+    case syn.OP_DECL_OF:
+        hook := unwrap(it.value)
+        w64(fp, lo(it, c, 0), cast(u64, hook.decl(hook.ctx, r32(fp, lo(it, b, 0)))))
+    case syn.OP_DOC:
+        d := at(fp, lo(it, c, 0))
+        ot := lt(it, c, 0)
+        raw.fill(d, 0, cast(int, ir.size(tt, ot)))
+        if t := syn.doc(s, r32(fp, lo(it, b, 0))) {
+            str_at(it, d, t)
+        } else {
+            opt_none(it, d, ot)
+        }
+    case syn.OP_TAG:
+        hook := unwrap(it.value)
+        ot := lt(it, c, 0)
+        out := vec.make(u8, it.a, cast(int, ir.size(tt, ot)))
+        defer vec.free_slice(it.a, out)
+        if !hook.tag(hook.ctx, r32(fp, lo(it, b, 0)), cast(int, r64(fp, lo(it, b, 2))), bitcast(i64, r64(fp, lo(it, b, 1))), ot, out) {
+            return code_trap(it, x, "the index is not one of a field, member or variant of the type")
+        }
+        sync_data(it)
+        d := at(fp, lo(it, c, 0))
+        for k in 0..len(out) { raw.store(raw.offset(d, k), out[k]) }
     case syn.QUOTE:
         return quote(it, x, fp, s)
     case syn.FAIL:

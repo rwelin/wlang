@@ -602,6 +602,23 @@ pub splice :: fn(s: *Store, h: u32, f: int, at: u32, callee: u32) -> Spliced {
     return out
 }
 
+// List l of file f with items inserted after its i-th item: a new list
+// of the file (the old one, and views of it, stay valid).
+pub insert_items :: fn(s: *Store, f: int, l: u32, i: int, items: []u32) -> u32 {
+    start(s)
+    dst := tree(s, f)
+    n := ast.list_len(dst.t, l)
+    keep_reserve(&dst.t.extra, s.a, dst.t.extra.n + n + len(items) + 1, &s.old_extra)
+    from := s.stack.n
+    for j in 0..n {
+        vec.push(&s.stack, s.a, ast.list_at(dst.t, l, j))
+        if j == i {
+            for x in items { vec.push(&s.stack, s.a, x) }
+        }
+    }
+    return ast.make_list(dst.t, s.a, &s.stack, from)
+}
+
 // Reserves room for need items in v; an array it replaces is kept (in
 // grave) until the store is released, so that views of it stay valid.
 keep_reserve :: fn(v: *vec.Vec($T), a: *Allocator, need: int, grave: *vec.Vec([]T)) {
