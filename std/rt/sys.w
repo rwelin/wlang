@@ -210,15 +210,20 @@ rt_open :: fn(data: any, path: string, mode: core.OpenMode) -> (core.File, Error
     flags := 0x80000
     switch mode {
     case .read: flags |= 0
-    case .write_create: flags |= 1 | 0x40 | 0x200
+    case .write_create, .write_executable: flags |= 1 | 0x40 | 0x200
     case .append: flags |= 1 | 0x40 | 0x400
     }
     fd := sys4(SYS_OPENAT, AT_FDCWD, cast(int, p), flags, 438)
     if fd < 0 { return core.File.{}, errno_err(-fd), fsd(.open, path, -fd) }
     sb := scratch(st)
-    if sys2(SYS_FSTAT, fd, cast(int, sb)) == 0 && ld32(sb + 16) & 61440 == 16384 {
-        _ = sys1(SYS_CLOSE, fd)
-        return core.File.{}, core.IsDirectory, fsd(.open, path, 21)
+    if sys2(SYS_FSTAT, fd, cast(int, sb)) == 0 {
+        m := ld32(sb + 16)
+        if m & 61440 == 16384 {
+            _ = sys1(SYS_CLOSE, fd)
+            return core.File.{}, core.IsDirectory, fsd(.open, path, 21)
+        }
+        // core.fs.executable: executable by everyone who may read it
+        if mode == .write_executable { _ = sys2(SYS_FCHMOD, fd, cast(int, m & 4095 | (m & 292) >> 2)) }
     }
     n := st.files.n / 8
     i := 0

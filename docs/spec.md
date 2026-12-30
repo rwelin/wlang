@@ -1798,7 +1798,7 @@ pub Writer :: struct {
 }
 
 pub File     :: struct { pub handle: u64 }
-pub OpenMode :: enum { read; write_create; append }
+pub OpenMode :: enum { read; write_create; append; write_executable }
 
 // The detail type of a plain Error result (§10.5).
 pub NoDetail :: struct {}
@@ -1847,6 +1847,21 @@ pub Unsupported      :: error "operation not supported"
 
 - [core.writer.str] Writers have separate byte and string entry points so that writing a `string` never requires viewing its bytes as a mutable `[]u8`.
 - [core.fs.detail] When a member of the runtime's `Fs` fails, its detail has `op` set to the member (`.open` for `open`, …) and `path` set to the path argument for `open`, `remove` and `list_dir` (`""` for the others). `os` is implementation-defined (an OS error number, or 0 where the implementation has none); programs and conformance tests must not depend on it.
+- [core.fs.modes] `open` with `.read` opens an existing file for reading; `.write_create` creates the file, or truncates an existing one, for writing; `.append` creates it if needed and writes at its end; `.write_executable` is `.write_create`, and the file is executable afterwards (`core.fs.executable`).
+- [core.fs.executable] After a successful `open` with `.write_executable`, the file may be executed by everyone who may read it (on POSIX systems: an execute bit is added for each read bit of the file's mode; the read bits of a new file follow the system's defaults, e.g. the umask). On a system without execute permissions the mode is `.write_create`.
+- [core.fs.errors] When a member of the runtime's `Fs` fails, its error is the first that applies of:
+
+  | condition | error |
+  |---|---|
+  | the path contains a NUL byte, or the `File` is not open (never returned by `open`, or closed) | `InvalidArgument` |
+  | the path, or a directory on it, does not exist — in every `OpenMode`, and for `remove` and `list_dir` | `NotFound` |
+  | a component of the path before the last is not a directory, or `list_dir`'s path names a file that is not a directory | `NotDirectory` |
+  | `open`'s path names a directory (in every mode) | `IsDirectory` |
+  | the system denies the access | `PermissionDenied` |
+  | `list_dir`'s allocator fails, or the system is out of memory | `OutOfMemory` |
+  | any other failure | `IoFailure` |
+
+  The mapping is the same in every implementation and backend (on POSIX systems: `ENOENT` → `NotFound`, `ENOTDIR` → `NotDirectory`, `EISDIR` → `IsDirectory`, `EACCES` and `EPERM` → `PermissionDenied`, `ENOMEM` → `OutOfMemory`, `EINVAL` → `InvalidArgument`, anything else → `IoFailure`). `remove` removes a file or an empty directory.
 - [core.alloc.runtime] The runtime's `alloc` honours the allocator contract (§14.8) and traps `bad free` (`mem.free.checks`) on double, interior, static and frame frees and on blocks it did not allocate.
 
 ### 18.4 Core library signatures [v0]

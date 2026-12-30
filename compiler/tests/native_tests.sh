@@ -21,13 +21,13 @@ W_BACKEND=native XFAIL=/dev/null XFAIL_NATIVE=$HERE/conformance-known-failures-n
 
 for m in list map mem pool; do
     if "$W1" build --target=linux-aarch64 --test -o "$WORK/std_$m" "$HERE/../std/$m" &&
-       chmod +x "$WORK/std_$m" && "$WORK/std_$m" > "$WORK/std_$m.out" 2>&1; then :; else
+       "$WORK/std_$m" > "$WORK/std_$m.out" 2>&1; then :; else
         echo "FAIL std test $m (native target)"; cat "$WORK/std_$m.out" 2>/dev/null; status=1
     fi
 done
 echo "std tests (native target): done"
 if (cd "$HERE/src" && "$W1" build --target=linux-aarch64 --test --all -o "$WORK/unit" .) &&
-   chmod +x "$WORK/unit" && (cd "$HERE/src" && "$WORK/unit") > "$WORK/unit.out" 2>&1; then
+   (cd "$HERE/src" && "$WORK/unit") > "$WORK/unit.out" 2>&1; then
     echo "compiler unit tests (native target): $(tail -1 "$WORK/unit.out")"
 else
     echo "FAIL compiler unit tests (native target)"; tail -20 "$WORK/unit.out" 2>/dev/null; status=1

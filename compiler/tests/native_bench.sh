@@ -29,7 +29,7 @@ echo "== programs: native vs C target (gcc -O2), ms"
 for p in "$HERE"/tests/bench/*.w "$HERE"/../stage0/bench/c/*.w "$HERE"/../stage0/bench/ptrsize/*.w; do
     n=$(basename "$p" .w)
     "$W1" build --target=c -o "$B/$n.c" "$p" && $CC -std=c89 -O2 -o "$B/$n.cbin" "$B/$n.c" -lm
-    "$W1" build --target=linux-aarch64 -o "$B/$n.nbin" "$p" && chmod +x "$B/$n.nbin"
+    "$W1" build --target=linux-aarch64 -o "$B/$n.nbin" "$p"
     if [ "$("$B/$n.cbin" 2>&1)" != "$("$B/$n.nbin" 2>&1)" ]; then echo "$n: OUTPUT DIFFERS"; continue; fi
     echo "$n: native $(best "$B/$n.nbin") ms, C -O2 $(best "$B/$n.cbin") ms"
 done

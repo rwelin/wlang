@@ -39,6 +39,7 @@ info :: fn() -> uint { return 0 }
 // ---- system calls -------------------------------------------------------------------------
 
 SYS_UNLINKAT    :: 35
+SYS_FCHMOD      :: 52
 SYS_OPENAT      :: 56
 SYS_CLOSE       :: 57
 SYS_GETDENTS64  :: 61

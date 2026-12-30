@@ -415,10 +415,9 @@ section("native", "The native target",
 executable: no assembler, no linker, no libc. The runtime (allocator, traps, files, the trap reports) is itself written in W
 (<code>std/rt</code>), on raw Linux system calls. The checks are the same as on the other backends, and so are the trap reports.</p>""",
 ex("native.w", [("w1", ["build", "--target=linux-aarch64", "-o", "fib", "native.w"]),
-                ("sh", ["chmod", "+x", "fib"]),
                 ("sh", ["file", "fib"]),
                 ("exe", ["./fib"])]),
-"""<p>(The <code>chmod</code> is needed because the <code>Fs</code> capability has no way to set file modes yet.)
+"""<p>The output is executable straight away: the driver opens it with <code>OpenMode.write_executable</code>.
 Code generation is deliberately simple for now (linear-scan register allocation and a few local combinations).
 <code>#foreign</code> is not available on this target yet: it needs dynamic linking and the C ABI at the boundary.
 An x86-64 backend is """ + LATER + """.</p>""",

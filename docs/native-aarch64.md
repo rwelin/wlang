@@ -46,9 +46,9 @@ value of a foreign function, in reachable code) is not built
 `w1: cannot build PROG: #foreign functions are not supported on the
 linux-aarch64 target (mem.target.native_foreign)` and exits with status 1.
 
-The output file is written with `fs.write_all` (mode 0666 minus the umask):
-it must be made executable (`chmod +x`) before running, because the
-v0 `Fs` capability cannot set permissions.
+The output file is opened with `OpenMode.write_executable`
+(`core.fs.executable`): mode 0666 minus the umask, plus an execute bit for
+each read bit, so it can be run directly.
 
 ## 2. The executable
 

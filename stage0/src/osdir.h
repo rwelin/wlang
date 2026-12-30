@@ -1,7 +1,8 @@
 /* osdir.h - the one platform hook of stage0: listing a directory.
  *
  * Standard C89 has no way to enumerate a directory, but modules are
- * directories (spec 11.1).  By default this uses POSIX opendir/readdir (the
+ * directories (spec 11.1).  (It also sets the execute permission of a file.)
+ * By default this uses POSIX opendir/readdir (the
  * same choice as the C target's runtime, spec 14.13); compile with
  * -DW_NO_POSIX to use a fallback that runs "ls" through system() and reads
  * its output from a temporary file (C89 library only).
@@ -28,5 +29,9 @@ U64 os_wall_ns(void);
 
 /* 1 if path names a directory. */
 int os_is_dir(const char *path);
+
+/* Makes the file path executable by everyone who may read it (the
+ * OpenMode write_executable, core.fs.executable); W_NO_POSIX: nothing. */
+void os_make_executable(const char *path);
 
 #endif

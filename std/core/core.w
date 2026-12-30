@@ -36,7 +36,9 @@ pub Writer :: struct {
 }
 
 pub File     :: struct { pub handle: u64 }
-pub OpenMode :: enum { read; write_create; append }
+// write_executable is write_create, and the file becomes executable
+// (spec core.fs.executable).
+pub OpenMode :: enum { read; write_create; append; write_executable }
 
 // The detail of every fallible Fs member (spec §10.5, core.fs.detail).
 pub FsOp     :: enum { open; close; read; write; size; remove; list_dir }

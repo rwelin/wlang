@@ -91,7 +91,7 @@ build_native :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Opt
     defer vec.free_slice(a, r.bin)
     path := o.out
     if path == "" { path = default_name(a, o.prog, "") }
-    err := fs.write_all(sys.fs, path, r.bin)
+    err := write_executable(sys.fs, path, r.bin)
     if err != ok {
         b := str.builder(a)
         _ = str.append(&b, "w1: cannot write ")
@@ -105,6 +105,16 @@ build_native :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Opt
         return 1
     }
     return 0
+}
+
+// fs.write_all, but the file becomes executable (core.fs.executable).
+write_executable :: fn(f: *fs.Fs, path: string, bytes: []u8) -> Error {
+    file, err := fs.open(f, path, .write_executable)
+    if err != ok { return err }
+    err = fs.write(f, file, bytes)
+    cerr := fs.close(f, file)
+    if err != ok { return err }
+    return cerr
 }
 
 // NAME.c for the program path DIR/NAME or DIR/NAME.w.

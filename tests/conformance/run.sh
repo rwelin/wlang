@@ -24,8 +24,8 @@
 #                   results are the same.  Known failures of this backend
 #                   are listed in XFAIL_C (default: known-failures-c.txt).
 #   W_BACKEND=native  the same through the native target: w build
-#                   --target=linux-aarch64 -o PROG FLAGS [--test] PROG (then
-#                   chmod +x), then the executable.  Known failures:
+#                   --target=linux-aarch64 -o PROG FLAGS [--test] PROG, then
+#                   the executable.  Known failures:
 #                   XFAIL_NATIVE (default: known-failures-native.txt).
 #   JOBS=N          W_BACKEND=c/native: build N programs in parallel
 #                   (default 4; needs xargs -P, else serial)
@@ -122,7 +122,7 @@ cbuild() {
     esac
     if [ "$BACKEND" = native ] && [ "$kind" != c-run ]; then
         if (cd "$d/work" && $TO "$W" build --target=linux-aarch64 -o "$d/bin/$prog" $bflags $flags "$prog" \
-                < /dev/null > "$d/out" 2> "$d/err" && chmod +x "$d/bin/$prog"); then
+                < /dev/null > "$d/out" 2> "$d/err"); then
             echo 0 > "$d/status"
         else
             echo $? > "$d/status"

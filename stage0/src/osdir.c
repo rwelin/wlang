@@ -56,6 +56,13 @@ int os_is_dir(const char *path)
     return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
 }
 
+void os_make_executable(const char *path)
+{
+    struct stat st;
+    if (stat(path, &st) == 0)
+        chmod(path, st.st_mode | (st.st_mode & 0444) >> 2);
+}
+
 int os_list_w_files(const char *dir, char ***names, U32 *n)
 {
     DIR *d = opendir(dir);
@@ -124,6 +131,11 @@ U64 os_wall_ns(void)
 }
 
 #else /* W_NO_POSIX: C89 library only */
+
+void os_make_executable(const char *path)
+{
+    (void)path;
+}
 
 static int run_ls(const char *opts, const char *dir, char ***names, U32 *n)
 {

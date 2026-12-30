@@ -1,0 +1,9 @@
+open missing: NotFound
+open mode 0: NotFound IsDirectory NotDirectory InvalidArgument
+open mode 1: NotFound IsDirectory NotDirectory InvalidArgument
+open mode 2: NotFound IsDirectory NotDirectory InvalidArgument
+open mode 3: NotFound IsDirectory NotDirectory InvalidArgument
+remove: NotFound NotFound NotDirectory
+list_dir: NotFound NotDirectory NotDirectory
+handle: InvalidArgument InvalidArgument InvalidArgument InvalidArgument
+closed: InvalidArgument

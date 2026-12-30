@@ -1656,9 +1656,9 @@ w_File w_rt_open(w_any data, w_slice path, w_u32 mode, w_u32 *err) {
     size_t i;
     (void)data;
     r.handle = W_IU(0);
-    if (!p || mode > 2) { free(p); *err = w_err(W_E_INVAL); return r; }
+    if (!p || mode > 3) { free(p); *err = w_err(W_E_INVAL); return r; }
     errno = 0;
-    f = fopen(p, mode == 0 ? "rb" : mode == 1 ? "wb" : "ab");
+    f = fopen(p, mode == 0 ? "rb" : mode == 2 ? "ab" : "wb");
     if (!f) { *err = w_errno_err(errno); free(p); return r; }
 #ifndef W_NO_POSIX
     {
@@ -1669,6 +1669,9 @@ w_File w_rt_open(w_any data, w_slice path, w_u32 mode, w_u32 *err) {
             *err = w_err(W_E_ISDIR);
             return r;
         }
+        /* core.fs.executable: executable by everyone who may read it */
+        if (mode == 3 && fstat(fileno(f), &st) == 0)
+            (void)fchmod(fileno(f), st.st_mode | (st.st_mode & 0444) >> 2);
     }
 #endif
     free(p);

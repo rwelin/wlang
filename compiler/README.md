@@ -62,8 +62,8 @@ of `check` and the instrumentation flags (`--instrument=zones`,
 `--target=linux-aarch64` (milestone 7a, [docs/native-aarch64.md](../docs/native-aarch64.md))
 writes a static ELF executable (default name: the program's name) with
 w1's own code generator, encoder and ELF writer, and the runtime in W
-(`std/rt`) — no C compiler, assembler, linker or libc. `chmod +x` it
-before running (the v0 `Fs` cannot set permissions). `#foreign` is
+(`std/rt`) — no C compiler, assembler, linker or libc. The file is
+executable (`OpenMode.write_executable`, `core.fs.executable`). `#foreign` is
 rejected on this target (`mem.target.native_foreign`); `--lib` is not
 supported.
 
