@@ -175,32 +175,33 @@ pub zero_ones :: fn(tt: *types.Table, t: u32, at: i64, o: *vec.Vec(i64), a: *All
 
 // ---- the cleanup pass ---------------------------------------------------------------------
 
+// What `clean` knows of one register.
+Reg :: struct {
+    need:  bool     // read by a live instruction
+    cst:   bool     // a block-0 integer constant defined once
+    ndef:  u32      // definitions
+    dead:  u32      // the pass in which its pure definition was found dead
+    ver:   u32      // definition version
+    rootr: u32      // the register whose header it shares (0: itself)
+    rootv: u32      // and that register's version
+    chkv:  u32      // version + 1 checked in epoch chke
+    chke:  u32
+    cbits: u64      // the constant's value (norm_bits)
+}
+
 // Scratch of `clean`, reused across functions.
 pub Cleaner :: struct {
-    need:  vec.Vec(u8)      // per register: read by a live instruction
-    ndef:  vec.Vec(u32)     // per register: definitions
-    cst:   vec.Vec(u8)      // per register: a block-0 integer constant defined once
-    cbits: vec.Vec(u64)     // its value (norm_bits)
-    ver:   vec.Vec(u32)     // per register: definition version
-    rootr: vec.Vec(u32)     // per register: the register whose header it shares (0: itself)
-    rootv: vec.Vec(u32)     // and that register's version
-    chkv:  vec.Vec(u32)     // per register: version + 1 checked in epoch chke
-    chke:  vec.Vec(u32)
-    epoch: u32
+    r:     vec.Vec(Reg)     // per register
+    keep:  vec.Vec(bool)    // per instruction of the function: live in the last pass
     bchk:  vec.Vec(u64)     // bounds checks of this block: (a << 32 | version) pairs
     ops:   vec.Vec(u32)
+    epoch: u32
+    pass:  u32
 }
 
 pub cleaner_release :: fn(c: *Cleaner, a: *Allocator) {
-    vec.free(&c.need, a)
-    vec.free(&c.ndef, a)
-    vec.free(&c.cst, a)
-    vec.free(&c.cbits, a)
-    vec.free(&c.ver, a)
-    vec.free(&c.rootr, a)
-    vec.free(&c.rootv, a)
-    vec.free(&c.chkv, a)
-    vec.free(&c.chke, a)
+    vec.free(&c.r, a)
+    vec.free(&c.keep, a)
     vec.free(&c.bchk, a)
     vec.free(&c.ops, a)
 }
@@ -219,45 +220,27 @@ pub cleaner_release :: fn(c: *Cleaner, a: *Allocator) {
 pub clean :: fn(c: *Cleaner, m: *Module, f: u32) {
     a := m.a
     fu := m.funcs.items[cast(int, f)]
-    nr := fu.nregs + 1
-    vec.clear(&c.need)
-    vec.clear(&c.ndef)
-    vec.clear(&c.cst)
-    vec.clear(&c.cbits)
-    vec.clear(&c.ver)
-    vec.clear(&c.rootr)
-    vec.clear(&c.rootv)
-    vec.clear(&c.chkv)
-    vec.clear(&c.chke)
-    for i in 0..nr {
-        vec.push(&c.need, a, 0)
-        vec.push(&c.ndef, a, 0)
-        vec.push(&c.cst, a, 0)
-        vec.push(&c.cbits, a, 0)
-        vec.push(&c.ver, a, 0)
-        vec.push(&c.rootr, a, 0)
-        vec.push(&c.rootv, a, 0)
-        vec.push(&c.chkv, a, 0)
-        vec.push(&c.chke, a, 0)
-    }
+    vec.clear(&c.r)
+    for i in 0..fu.nregs + 1 { vec.push(&c.r, a, Reg.{}) }
+    rs := c.r.items
+    first := m.blocks.items[fu.block0].first
+    last := m.blocks.items[fu.block0 + fu.nblocks - 1]
+    end := last.first + last.n
     // block-0 integer constants defined once
-    for k in 0..fu.nblocks {
-        bl := m.blocks.items[fu.block0 + k]
-        for j in bl.first..bl.first + bl.n {
-            defs(m, m.ins.items[j], &c.ops)
-            for r in vec.view(&c.ops) { c.ndef.items[cast(int, r)] += 1 }
-        }
+    for j in first..end {
+        defs(m, m.ins.items[j], &c.ops)
+        for r in vec.view(&c.ops) { rs[cast(int, r)].ndef += 1 }
     }
     b0 := m.blocks.items[fu.block0]
     for j in b0.first..b0.first + b0.n {
         x := m.ins.items[j]
         if x.op != .const_ && x.op != .zero { continue }
         r := cast(int, x.dst)
-        if r == 0 || r <= fu.nparams || c.ndef.items[r] != 1 { continue }
+        if r == 0 || r <= fu.nparams || rs[r].ndef != 1 { continue }
         t := reg_type(m, f, x.dst)
         if class(m.tt, t) != .int_ { continue }
-        c.cst.items[r] = 1
-        if x.op == .const_ { c.cbits.items[r] = norm_bits(m.tt, t, m.consts.items[cast(int, x.a)]) }
+        rs[r].cst = true
+        if x.op == .const_ { rs[r].cbits = norm_bits(m.tt, t, m.consts.items[cast(int, x.a)]) }
     }
     // 1. dominated checks
     for k in 0..fu.nblocks {
@@ -269,23 +252,22 @@ pub clean :: fn(c: *Cleaner, m: *Module, f: u32) {
             derived := x.op == .refoff || x.op == .refidx || x.op == .subslice || x.op == .mov
             rr: u32 = 0
             rv: u32 = 0
-            if derived { rr, rv = root(c, x.a) }
+            if derived { rr, rv = root(rs, x.a) }
             switch x.op {
             case .chkgen:
-                if checked(c, x.a) { x.* = Ins.{} }
+                if checked(c, rs, x.a) { x.* = Ins.{} }
             case .chkbounds:
-                if c.cst.items[cast(int, x.a)] != 0 && c.cst.items[cast(int, x.b)] != 0 &&
-                   c.cbits.items[cast(int, x.a)] < c.cbits.items[cast(int, x.b)] || bounds_seen(c, a, x.*) {
-                    x.* = Ins.{}
-                }
+                ra := rs[cast(int, x.a)]
+                rb := rs[cast(int, x.b)]
+                if ra.cst && rb.cst && ra.cbits < rb.cbits || bounds_seen(c, rs, a, x.*) { x.* = Ins.{} }
             case .call, .calli, .callf, .frame_exit:
                 c.epoch += 1
             case .intrin:
                 switch cast(Intrin, truncate(u8, x.a)) {
                 case .block_of:
-                    if checked(c, list_at(m, x.b, 0)) { x.flags |= IRI_CHECKED }
+                    if checked(c, rs, list_at(m, x.b, 0)) { x.flags |= IRI_CHECKED }
                 case .utf8_decode:
-                    if checked(c, list_at(m, x.b, 0)) { x.flags |= IRI_CHECKED }
+                    if checked(c, rs, list_at(m, x.b, 0)) { x.flags |= IRI_CHECKED }
                     c.epoch += 1
                 case .store, .copy, .fill, .init_header, .bump_gen, .type_name, .error_name, .error_message:
                     c.epoch += 1
@@ -295,93 +277,92 @@ pub clean :: fn(c: *Cleaner, m: *Module, f: u32) {
             }
             defs(m, x.*, &c.ops)
             for r in vec.view(&c.ops) {
-                c.ver.items[cast(int, r)] += 1
-                c.rootr.items[cast(int, r)] = 0
+                rs[cast(int, r)].ver += 1
+                rs[cast(int, r)].rootr = 0
             }
             // derived references share their root's header
             if derived && x.dst != 0 {
-                c.rootr.items[cast(int, x.dst)] = rr
-                c.rootv.items[cast(int, x.dst)] = rv
+                rs[cast(int, x.dst)].rootr = rr
+                rs[cast(int, x.dst)].rootv = rv
             }
         }
     }
-    // 2. registers read by live instructions, to a fixed point (backwards)
+    // 2. registers read by live instructions, backwards to a fixed point:
+    // another pass is needed only when a register becomes needed after
+    // its pure definition was passed over as dead in this pass
+    vec.clear(&c.keep)
+    for j in first..end { vec.push(&c.keep, a, false) }
     changed := true
     while changed {
         changed = false
-        k := fu.nblocks - 1
-        while k >= 0 {
-            bl := m.blocks.items[fu.block0 + k]
-            j := bl.first + bl.n - 1
-            while j >= bl.first {
-                x := m.ins.items[j]
-                if live(c, m, f, x) {
-                    uses(m, x, &c.ops)
-                    for r in vec.view(&c.ops) {
-                        if r != 0 && c.need.items[cast(int, r)] == 0 {
-                            c.need.items[cast(int, r)] = 1
-                            changed = true
-                        }
+        c.pass += 1
+        j := end - 1
+        while j >= first {
+            x := m.ins.items[j]
+            keep := x.op != .nop
+            if keep && pure(m, f, x) {
+                d := result(m, x)
+                keep = d != 0 && rs[cast(int, d)].need
+                if !keep && d != 0 { rs[cast(int, d)].dead = c.pass }
+            }
+            c.keep.items[j - first] = keep
+            if keep {
+                uses(m, x, &c.ops)
+                for r in vec.view(&c.ops) {
+                    if r != 0 && !rs[cast(int, r)].need {
+                        rs[cast(int, r)].need = true
+                        if rs[cast(int, r)].dead == c.pass { changed = true }
                     }
                 }
-                j -= 1
             }
-            k -= 1
+            j -= 1
         }
     }
     // 3. compaction
-    w := m.blocks.items[fu.block0].first
-    end := w
+    w := first
     for k in 0..fu.nblocks {
         bl := &m.blocks.items[fu.block0 + k]
-        first := w
+        bf := w
         for j in bl.first..bl.first + bl.n {
-            x := m.ins.items[j]
-            if !live(c, m, f, x) { continue }
-            m.ins.items[w] = x
+            if !c.keep.items[j - first] { continue }
+            m.ins.items[w] = m.ins.items[j]
             w += 1
         }
-        end = bl.first + bl.n
-        bl.first = first
-        bl.n = w - first
+        bl.first = bf
+        bl.n = w - bf
     }
     for j in w..end { m.ins.items[j] = Ins.{} }
 }
 
-// Is x kept (it has an effect, can trap, or a live instruction reads its
-// result)?
-live :: fn(c: *Cleaner, m: *Module, f: u32, x: Ins) -> bool {
-    if x.op == .nop { return false }
-    if !pure(m, f, x) { return true }
-    d := x.dst
-    if x.op == .intrin {
-        if list_len(m, x.dst) == 0 { return false }
-        d = list_at(m, x.dst, 0)
-    }
-    return d != 0 && c.need.items[cast(int, d)] != 0
+// The result of pure instruction x (0: none).
+result :: fn(m: *Module, x: Ins) -> u32 {
+    if x.op != .intrin { return x.dst }
+    if list_len(m, x.dst) == 0 { return 0 }
+    return list_at(m, x.dst, 0)
 }
 
-root :: fn(c: *Cleaner, r: u32) -> (u32, u32) {
-    if c.rootr.items[cast(int, r)] == 0 { return r, c.ver.items[cast(int, r)] }
-    return c.rootr.items[cast(int, r)], c.rootv.items[cast(int, r)]
+root :: fn(rs: []Reg, r: u32) -> (u32, u32) {
+    g := rs[cast(int, r)]
+    if g.rootr == 0 { return r, g.ver }
+    return g.rootr, g.rootv
 }
 
 // Has the header of reference register r been checked in this block (no
 // call or raw write since)?  Marks it checked.
-checked :: fn(c: *Cleaner, r: u32) -> bool {
-    rr, rv := root(c, r)
-    ri := cast(int, rr)
-    if c.chke.items[ri] == c.epoch && c.chkv.items[ri] == rv + 1 { return true }
-    c.chke.items[ri] = c.epoch
-    c.chkv.items[ri] = rv + 1
+checked :: fn(c: *Cleaner, rs: []Reg, r: u32) -> bool {
+    rr, rv := root(rs, r)
+    g := &rs[cast(int, rr)]
+    if g.chke == c.epoch && g.chkv == rv + 1 { return true }
+    g.chke = c.epoch
+    g.chkv = rv + 1
     return false
 }
 
 // Was the same bounds check (same index and length registers, unchanged)
 // done earlier in this block?  Records it (at most 16 per block).
-bounds_seen :: fn(c: *Cleaner, a: *Allocator, x: Ins) -> bool {
-    ka := cast(u64, x.a) << 32 | cast(u64, c.ver.items[cast(int, x.a)])
-    kb := cast(u64, x.b) << 32 | cast(u64, c.ver.items[cast(int, x.b)])
+bounds_seen :: fn(c: *Cleaner, rs: []Reg, a: *Allocator, x: Ins) -> bool {
+    ka := cast(u64, x.a) << 32 | cast(u64, rs[cast(int, x.a)].ver)
+    kb := cast(u64, x.b) << 32 | cast(u64, rs[cast(int, x.b)].ver)
     for i in 0..c.bchk.n / 2 {
         if c.bchk.items[2 * i] == ka && c.bchk.items[2 * i + 1] == kb { return true }
     }
