@@ -2257,14 +2257,6 @@ trap_op :: fn(g: *Gen, x: ir.Ins) {
     m := g.m
     st := m.sites.items[cast(int, x.site)]
     k := site(g, x.site)
-    if st.kind == .unsupported {
-        s(g, "    w_trap(")
-        u(g, cast(u64, k))
-        s(g, ", ")
-        text_args(g, "w1 could not lower this function (a w1 bug)")
-        s(g, ");\n")
-        return
-    }
     if !st.has_fmt {
         msg := ""
         if st.kind == .assert_ { msg = "assertion failed" } else if st.kind == .audit_ { msg = "audit failed" }

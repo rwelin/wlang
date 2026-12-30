@@ -12,8 +12,8 @@
 // The predeclared types have fixed ids (T_BOOL …).  Three internal kinds
 // never denote a type of the program: `err` (the type of an erroneous
 // expression; it is compatible with everything so that one error does not
-// cascade), `unknown` (a type the checker of milestone 6b cannot compute:
-// results of generic calls and type functions, see compiler/README.md) and
+// cascade), `unknown` (a type that is not known: in a generic's approximate
+// signature, a parameter or result type that mentions a generic name) and
 // the untyped literal kinds used while typing literals (§7.1).
 //
 // Layout (size, alignment, zeroability) is computed on demand by `layout`

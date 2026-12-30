@@ -20,7 +20,7 @@
 // sign- or zero-extended to 64 bits, an f32 in the low 4 bytes), aggregates
 // their size rounded up to 8.
 //
-// Entry points for the driver and for compile-time evaluation (6c-2):
+// Entry points for the driver and for compile-time evaluation:
 // `init`, `call_func` (call one IR function with argument bytes, with an
 // optional step budget, returning its result bytes or a trap), `run_main`
 // and the test runner in host.w.

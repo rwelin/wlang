@@ -49,14 +49,10 @@ val_reg :: fn(l: *Lowerer, v: u32, t: u32) -> u32 {
         return blob_val(l, v, t)
     case .type_:
         // only at compile time: a type is its index (ir.md §8)
-        if !l.ct {
-            unsupported(l, 0)
-            return dummy(l)
-        }
+        if !l.ct { panic("lower: internal error (val_reg)") }
         return kint(l, types.T_TYPE, x.bits)
     else:
-        unsupported(l, 0)
-        return dummy(l)
+        panic("lower: internal error (val_reg)")
     }
 }
 
@@ -145,7 +141,7 @@ write_val :: fn(l: *Lowerer, at: int, v: u32, t: u32) {
         vt := types.variant(l.tt, bt, cast(int, x.bits)).ty
         if vt != 0 && x.a != 0 { write_val(l, at + cast(int, ir.union_payload_off(l.tt, bt)), x.a, vt) }
     else:
-        unsupported(l, 0)
+        panic("lower: internal error (write_val)")
     }
 }
 
@@ -269,20 +265,15 @@ wrap :: fn(l: *Lowerer, r: u32, ot: u32) -> u32 {
 
 // The implicit conversion of r (type from) to type to (expr.assignable).
 conv :: fn(l: *Lowerer, r: u32, from: u32, to: u32) -> u32 {
-    if from == to || l.bad { return r }
-    if types.is_absorbing(l.tt, to) || to == 0 {
-        unsupported(l, 0)
-        return r
-    }
+    if from == to { return r }
+    if types.is_absorbing(l.tt, to) || to == 0 { panic("lower: internal error (conv)") }
     if bkind(l, to) == .opt && elem(l, to) == from { return wrap(l, r, to) }
     if types.base(l.tt, to) == types.base(l.tt, from) { return retype(l, r, to) }
-    unsupported(l, 0)
-    return r
+    panic("lower: internal error (conv)")
 }
 
 // The value of n converted to type t.
 expr_to :: fn(l: *Lowerer, n: u32, t: u32) -> u32 {
-    if l.bad { return dummy(l) }
     v := l.a_val[n]
     if known(v) && t != 0 && !types.is_absorbing(l.tt, t) && (l.ct || l.c.vals.items[v].kind != .type_) {
         x := l.c.vals.items[v]
@@ -334,22 +325,15 @@ opt_payload :: fn(l: *Lowerer, r: u32, ot: u32) -> u32 {
 
 // The value of expression n, in its annotated type.
 expr :: fn(l: *Lowerer, n: u32) -> u32 {
-    if l.bad { return dummy(l) }
     v := l.a_val[n]
     t := l.a_ty[n]
     if known(v) {
-        if !l.ct && (t == types.T_TYPE || l.c.vals.items[v].kind == .type_) {
-            unsupported(l, first_tok(l, n))
-            return dummy(l)
-        }
+        if !l.ct && (t == types.T_TYPE || l.c.vals.items[v].kind == .type_) { panic("lower: internal error (expr)") }
         if l.c.vals.items[v].kind == .type_ { return val_reg(l, v, types.T_TYPE) }
         return val_reg(l, v, t)
     }
     nd := node(l, n)
-    if v == check.V_DEFER || t == 0 || types.is_absorbing(l.tt, t) {
-        unsupported(l, first_tok(l, n))
-        return dummy(l)
-    }
+    if v == check.V_DEFER || t == 0 || types.is_absorbing(l.tt, t) { panic("lower: internal error (expr)") }
     switch nd.kind {
     case .paren:
         return expr(l, nd.a)
@@ -361,7 +345,7 @@ expr :: fn(l: *Lowerer, n: u32) -> u32 {
         return binary(l, n, nd)
     case .call:
         rl := call(l, n)
-        if rl == 0 || l.bad { return dummy(l) }
+        if rl == 0 { return dummy(l) }
         return ir.list_at(l.m, rl, 0)
     case .index:
         bt := l.a_ty[nd.a]
@@ -382,8 +366,7 @@ expr :: fn(l: *Lowerer, n: u32) -> u32 {
     case .composite:
         return composite(l, n, nd)
     else:
-        unsupported(l, first_tok(l, n))
-        return dummy(l)
+        panic("lower: internal error (expr)")
     }
 }
 
@@ -391,10 +374,7 @@ expr :: fn(l: *Lowerer, n: u32) -> u32 {
 // named result).
 ident :: fn(l: *Lowerer, n: u32) -> u32 {
     s := l.a_sym[n]
-    if s == 0 {
-        unsupported(l, first_tok(l, n))
-        return dummy(l)
-    }
+    if s == 0 { panic("lower: internal error (ident)") }
     sy := l.c.syms.items[s]
     switch sy.kind {
     case .var_:
@@ -406,18 +386,14 @@ ident :: fn(l: *Lowerer, n: u32) -> u32 {
             return d
         }
         r := l.symreg.items[cast(int, s)]
-        if r == 0 { unsupported(l, first_tok(l, n)) }
+        if r == 0 { panic("lower: internal error (ident)") }
         return r
     case .param, .binding, .result_:
         r := l.symreg.items[cast(int, s)]
-        if r == 0 {
-            unsupported(l, first_tok(l, n))
-            return dummy(l)
-        }
+        if r == 0 { panic("lower: internal error (ident)") }
         return r
     else:
-        unsupported(l, first_tok(l, n))
-        return dummy(l)
+        panic("lower: internal error (ident)")
     }
 }
 
@@ -451,7 +427,6 @@ pub Place :: struct {
 // The place denoted by expression n (any expression: values become P_VAL).
 place :: fn(l: *Lowerer, n: u32) -> Place {
     t := l.a_ty[n]
-    if l.bad { return Place.{ kind = P_VAL, reg = dummy(l), ty = T_INT } }
     nd := node(l, n)
     if known(l.a_val[n]) {
         return Place.{ kind = P_VAL, reg = expr(l, n), ty = t, tok = first_tok(l, n) }
@@ -542,8 +517,7 @@ index_place :: fn(l: *Lowerer, n: u32, nd: ast.Node) -> Place {
         add_step(l, &p, Step.{ idx = idx, len = types.get(l.tt, at).len, ety = t, tok = tok })
         return p
     else:
-        unsupported(l, tok)
-        return Place.{ kind = P_VAL, reg = dummy(l), ty = T_INT }
+        panic("lower: internal error (index_place)")
     }
 }
 
@@ -590,7 +564,6 @@ resolve :: fn(l: *Lowerer, p: *Place) -> u32 {
 
 load_place :: fn(l: *Lowerer, p0: Place) -> u32 {
     p := p0
-    if l.bad { return dummy(l) }
     if p.kind == P_REG || p.kind == P_VAL { return extract(l, p.reg, p.off, p.ty) }
     ref := resolve(l, &p)
     if !p.frame { emit(l, Ins.{ op = .chkgen, ty = reg_ty(l, ref), a = ref, site = site(l, .stale, p.tok, 0) }) }
@@ -601,7 +574,6 @@ load_place :: fn(l: *Lowerer, p0: Place) -> u32 {
 
 store_place :: fn(l: *Lowerer, p0: Place, v: u32) {
     p := p0
-    if l.bad { return }
     switch p.kind {
     case P_BLANK:
     case P_REG:
@@ -615,7 +587,7 @@ store_place :: fn(l: *Lowerer, p0: Place, v: u32) {
         if !p.frame { emit(l, Ins.{ op = .chkgen, ty = reg_ty(l, ref), a = ref, site = site(l, .stale, p.tok, 0) }) }
         emit(l, Ins.{ op = .store, ty = p.ty, a = ref, b = cast(u32, p.off), c = v })
     else:
-        unsupported(l, p.tok)
+        panic("lower: internal error (store_place)")
     }
 }
 
@@ -623,10 +595,7 @@ store_place :: fn(l: *Lowerer, p0: Place, v: u32) {
 // (mem.check.derive).
 addr_place :: fn(l: *Lowerer, p0: Place) -> u32 {
     p := p0
-    if p.kind != P_MEM {
-        unsupported(l, p.tok)
-        return dummy(l)
-    }
+    if p.kind != P_MEM { panic("lower: internal error (addr_place)") }
     ref := resolve(l, &p)
     pt := ptr_to(l, p.ty)
     if p.off == 0 && reg_ty(l, ref) == pt { return ref }
@@ -742,7 +711,7 @@ composite :: fn(l: *Lowerer, n: u32, nd: ast.Node) -> u32 {
             i += 1
         }
     } else if list_len(l, nd.b) != 0 {
-        unsupported(l, first_tok(l, n))
+        panic("lower: internal error (composite)")
     }
     if lt != t { return wrap(l, d, t) }
     return d
@@ -877,14 +846,12 @@ arith :: fn(l: *Lowerer, op: lex.Tok, t: u32, x: u32, y: u32, tok: u32) -> u32 {
     case .shl, .shl_assign: return op2(l, .shl, t, t, x, y, site(l, .shift, tok, 0))
     case .shr, .shr_assign: return op2(l, .shr, t, t, x, y, site(l, .shift, tok, 0))
     else:
-        unsupported(l, tok)
-        return x
+        panic("lower: internal error (arith)")
     }
 }
 
 // Branches on boolean expression n: to tb if true, else fb.
 cond :: fn(l: *Lowerer, n: u32, tb: u32, fb: u32) {
-    if l.bad { return }
     v := l.a_val[n]
     if known(v) {
         if l.c.vals.items[v].bits != 0 { jmp(l, tb) } else { jmp(l, fb) }
@@ -964,7 +931,6 @@ call_ftype :: fn(l: *Lowerer, n: u32) -> u32 {
 }
 
 call_m :: fn(l: *Lowerer, n: u32, mode: int) -> u32 {
-    if l.bad { return 0 }
     nd := node(l, n)
     cn := node(l, nd.a)
     tok := first_tok(l, n)
@@ -984,15 +950,9 @@ call_m :: fn(l: *Lowerer, n: u32, mode: int) -> u32 {
         if modpath(l, cf.module) == "std/raw" { return raw_call(l, n, nd, ir.raw_intrin(sym_name(l, cf.sym))) }
         // an instantiation: the checker put its function value on the callee
         iv := l.a_val[nd.a]
-        if !known(iv) || l.c.vals.items[iv].kind != .fn_ {
-            unsupported(l, tok)
-            return 0
-        }
+        if !known(iv) || l.c.vals.items[iv].kind != .fn_ { panic("lower: internal error (call_m)") }
     }
-    if ct == 0 || types.is_absorbing(l.tt, ct) || types.kind(l.tt, ct) != .func {
-        unsupported(l, tok)
-        return 0
-    }
+    if ct == 0 || types.is_absorbing(l.tt, ct) || types.kind(l.tt, ct) != .func { panic("lower: internal error (call_m)") }
     // a direct call: the callee's value is a known function
     cv := l.a_val[nd.a]
     direct := -1
@@ -1120,7 +1080,6 @@ any_arg :: fn(l: *Lowerer, arg: u32) -> u32 {
     t := l.a_ty[arg]
     if t == T_ANY { return expr(l, arg) }
     v := expr(l, arg)
-    if l.bad { return dummy(l) }
     bo := alloc_box(l, tsize(l, t), ir.align(l.tt, t))
     p := kframe(l, ptr_to(l, t), bo)
     emit(l, Ins.{ op = .store, ty = t, a = p, b = 0, c = v })
@@ -1132,10 +1091,7 @@ any_arg :: fn(l: *Lowerer, arg: u32) -> u32 {
 // A call of a std/raw function: an intrinsic; $T is the type argument or
 // the type of the generic value argument.
 raw_call :: fn(l: *Lowerer, n: u32, nd: ast.Node, k: ir.Intrin) -> u32 {
-    if k == .none_ {
-        unsupported(l, first_tok(l, n))
-        return 0
-    }
+    if k == .none_ { panic("lower: internal error (raw_call)") }
     targ: u32 = 0
     first := 0
     switch k {
@@ -1292,11 +1248,9 @@ builtin :: fn(l: *Lowerer, n: u32, nd: ast.Node, b: check.B) -> u32 {
         for i in 0..l.olds.n / 2 {
             if l.olds.items[2 * i] == n { return one(l, l.olds.items[2 * i + 1]) }
         }
-        unsupported(l, tok)
-        return 0
+        panic("lower: internal error (builtin)")
     else:
-        unsupported(l, tok)
-        return 0
+        panic("lower: internal error (builtin)")
     }
 }
 
@@ -1312,7 +1266,7 @@ set_fmt :: fn(l: *Lowerer, s: u32, msg: string) {
 
 // The old(e) values of an ensures clause, computed at entry.
 collect_olds :: fn(l: *Lowerer, n: u32) {
-    if n == 0 || l.bad { return }
+    if n == 0 { return }
     nd := node(l, n)
     if nd.kind == .call {
         cs := l.a_sym[nd.a]

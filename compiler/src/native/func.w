@@ -2083,9 +2083,8 @@ trap_op :: fn(g: *Gen, x: ir.Ins) {
     m := g.m
     st := m.sites.items[cast(int, x.site)]
     k := site(g, x.site)
-    if st.kind == .unsupported || !st.has_fmt {
+    if !st.has_fmt {
         msg := ""
-        if st.kind == .unsupported { msg = "w1 could not lower this function (a w1 bug)" }
         if st.kind == .assert_ { msg = "assertion failed" } else if st.kind == .audit_ { msg = "audit failed" }
         mov_imm(g, 0, cast(u64, k))
         if msg == "" {

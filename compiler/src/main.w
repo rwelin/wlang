@@ -161,7 +161,7 @@ main :: fn(sys: *System) -> int {
         } else if name == "--test" {
             o.test_build = true
         } else if takes_value(name) {
-            // accepted; not used by the commands of this milestone
+            // accepted and ignored (--profile, --profile-compiler, --cc)
         } else {
             _ = fmt.print(sys.stderr, "w1: unknown flag %\n", a)
             return 2
