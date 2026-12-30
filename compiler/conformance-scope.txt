@@ -950,6 +950,8 @@
 18-library/fn_main_not_function.w
 18-library/fn_main_wrong_signature.w
 18-library/fs_detail_open_missing.w
+18-library/fs_errors.w
+18-library/fs_open_modes.w
 18-library/fs_read_all_detail.w
 18-library/fs_show_format.w
 18-library/hello.w
@@ -967,6 +969,10 @@
 19-tests/leak_site_module/
 19-tests/ok_fn_test_blocks.w
 19-tests/output.w
+19-tests/test_all_runs/
+19-tests/test_selected_all/
+19-tests/test_unselected_syntax/
+19-tests/test_unselected_unchecked/
 20-driver/audit_off.w
 20-driver/audit_release.w
 20-driver/diag_before_run.w

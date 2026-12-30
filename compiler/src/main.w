@@ -238,7 +238,7 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
     if do_check && diag.count(&ds) == 0 && !syntactic_laters(&prog, &ds, a, &ma) {
         tc := time.monotonic_ns(sys.clock)
         cte := ct.init(a, sys)
-        c := check.check(&prog, &names, &ds, check.Options.{ lib = o.lib,
+        c := check.check(&prog, &names, &ds, check.Options.{ lib = o.lib, all_tests = o.all,
             audits = o.audit_mode == 1 || o.audit_mode == 0 && !o.release, clock = sys.clock,
             ct = ct.hooks(&cte), ct_steps = o.ct_steps }, a, &ma)
         n_evals := cte.evals

@@ -1,0 +1,4 @@
+rules: test.decl.selected test.run.select
+kind: compile-error
+cmd: test
+flags: --all

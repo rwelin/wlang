@@ -39,7 +39,6 @@ pub Options :: struct {
     pub trace_out:   string
     pub summary_out: string
     pub tests:       bool       // the test runner instead of main
-    pub all:         bool       // --test --all: the tests of every non-std module
 }
 
 pub Result :: struct {
@@ -373,12 +372,6 @@ pub generate :: fn(prog: *load.Program, c: *check.Checker, o: *Options, a: *Allo
     defer vec.free(&tests, a)
     if o.tests {
         for i in 0..c.tests.n {
-            md := prog.files.items[c.test_files.items[i]].module
-            if o.all {
-                if prog.modules.items[md].std { continue }
-            } else if md != 0 {
-                continue
-            }
             t := lower.test_func(&lw, i)
             vec.push(&tests, a, t)
             queue(&g, t)

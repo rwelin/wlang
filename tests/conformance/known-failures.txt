@@ -1,1 +1,2 @@
 # Tests that stage0 is known to fail: PATH REASON (see README.md).
+19-tests/test_unselected_unchecked/ test.decl.selected (std-plan L5) is implemented in w1 only: stage0 is frozen and checks every test declaration

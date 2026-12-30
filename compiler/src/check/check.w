@@ -58,6 +58,7 @@ T_RAWPTR  :: types.T_RAWPTR
 
 pub Options :: struct {
     pub lib:     bool       // no main required (w check --lib, w test)
+    pub all_tests: bool     // --all: the tests of every project module are selected (test.decl.selected)
     pub audits:  bool       // audits enabled (for constant-argument requires audit clauses)
     pub clock:   ?*core.Clock   // for the phase times of --stats
     pub ct:      ?CtHooks   // compile-time execution (none: every evaluation fails)
@@ -305,7 +306,7 @@ pub Checker :: struct {
     pub units:  vec.Vec(Unit)
     pub fns:    vec.Vec(Func)
     jobs:   vec.Vec(int)        // functions whose bodies are to be checked
-    pub tests:  vec.Vec(u32)        // (file << 32 | node) of test declarations, as pairs below
+    pub tests:  vec.Vec(u32)        // the selected test declarations (test.decl.selected), with files below
     pub test_files: vec.Vec(int)
     test_units: vec.Vec(int)
     edges:  vec.Vec(Edge)
@@ -674,7 +675,7 @@ declare_module :: fn(c: *Checker, m: int) {
             nd := node(c, d)
             if nd.kind == .const_decl {
                 declare_top(c, fi, m, d, nd)
-            } else if nd.kind == .test_decl {
+            } else if nd.kind == .test_decl && test_selected(c, m) {
                 declare_test(c, fi, m, d, nd)
             }
         }
@@ -704,6 +705,12 @@ declare_top :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node) {
         c.syms.items[s].flags |= S_ERR
     }
     scope_add(c, s)
+}
+
+// test.decl.selected: the tests of the root module, and with --all those
+// of every project module; the others are parsed only (not units).
+test_selected :: fn(c: *Checker, m: int) -> bool {
+    return m == 0 || c.opt.all_tests && !c.prog.modules.items[m].std
 }
 
 declare_test :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node) {

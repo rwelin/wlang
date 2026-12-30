@@ -37,7 +37,7 @@ pub build :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Option
     a := sys.alloc
     if o.target == "linux-aarch64" { return build_native(sys, prog, c, o) }
     co := cgen.Options.{ audits = o.audits, instrument = o.instrument, trace_out = o.trace_out,
-        summary_out = o.summary_out, tests = o.tests, all = o.all, lib = o.lib }
+        summary_out = o.summary_out, tests = o.tests, lib = o.lib }
     r := cgen.generate(prog, c, &co, a)
     if r.msg != "" {
         b := str.builder(a)
@@ -74,7 +74,7 @@ pub build :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Option
 build_native :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options) -> int {
     a := sys.alloc
     no := native.Options.{ audits = o.audits, instrument = o.instrument, trace_out = o.trace_out,
-        summary_out = o.summary_out, tests = o.tests, all = o.all }
+        summary_out = o.summary_out, tests = o.tests }
     r := native.generate(prog, c, &no, a)
     if r.msg != "" {
         b := str.builder(a)
@@ -140,7 +140,8 @@ sources :: fn(prog: *load.Program, a: *Allocator) -> []source.Source {
     return srcs
 }
 
-// w dump-ir: the root module's functions and tests (--all: every module's).
+// w dump-ir: the root module's functions and tests (--all: every module's
+// functions and the selected tests, test.decl.selected).
 pub dump_ir :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options) -> int {
     a := sys.alloc
     m := ir.init(a, &c.tt)
@@ -164,7 +165,6 @@ pub dump_ir :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Opti
         _ = io.write_str(sys.stdout, str.finish(&b))
     }
     for i in 0..c.tests.n {
-        if !o.all && prog.files.items[c.test_files.items[i]].module != 0 { continue }
         g := lower.test_func(&lw, i)
         _ = lower.lower(&lw, g)
         b := str.builder(&ma)
@@ -255,7 +255,6 @@ pub run_tests :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Op
     out: vec.Vec(u8)
     defer vec.free(&out, a)
     for i in 0..c.tests.n {
-        if prog.files.items[c.test_files.items[i]].module != 0 { continue }
         g := lower.test_func(&lw, i)
         out.n = 0
         interp.ap(&out, a, m.funcs.items[cast(int, g)].name)

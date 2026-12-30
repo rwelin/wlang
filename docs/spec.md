@@ -2375,6 +2375,7 @@ test "divmod" {
 ```
 
 - [test.decl.form] `test STRING [ "(" [ name: *System ] ")" ] Block` at module scope. [test.decl.param] The parameter, if present, must have type `*System` (E0005 at the parameter). [test.decl.unique] Test names are unique within a module (E0004 at the second test's name). Tests are not callable and not exported.
+- [test.decl.selected] The **selected** tests of a build are those of the root module and, with `--all` (`w test`, `w build --test`), those of every project module (`mod.package`). Only the declarations of selected tests are checked (their headers and bodies are units, §0.4, with E0004 and E0005 among their rules); the test declarations of every other module, in particular of `std`, are parsed (their lexical and syntax errors are reported, §0.4) but not checked, and contribute nothing to the program. So importing a module never costs the checking of its tests.
 - [test.run.select] `w test <dir|file.w>` builds the program with tests enabled (test build mode, §20) and runs every test of the root module in source order (files in sorted order); with `--all`, of every project module, modules in canonical-path order.
 - [test.run.isolated] A trapping test fails without stopping the run; the next test runs with a fresh frame region and call stack. (An implementation may run each test in a child process.)
 - [test.run.pass] A test **passes** if it returns without trapping and, when it took `sys`, without leaking.

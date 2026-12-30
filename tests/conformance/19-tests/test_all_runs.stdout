@@ -1,0 +1,4 @@
+test "root" ... ok
+test "sub one" ... ok
+test "sub two" ... ok
+3 passed, 0 failed
