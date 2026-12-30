@@ -1579,12 +1579,13 @@ pub ct_only_type :: fn(c: *Checker, t: u32) -> bool {
         if k == 1 { return false }
         if k == 2 { return true }
     }
-    r, _ := ct_only_rec(c, t, 0)
+    r, _ := ct_only_rec(c, t, 1)
     return r
 }
 
-// (result, the smallest depth of a type being computed that the result
-// depends on: a negative result is final only when that is not above d).
+// (result, the smallest depth (from 1) of a type being computed that the
+// result depends on, 0 for a type not defined yet: a negative result is
+// final only when that is not above d).
 ct_only_rec :: fn(c: *Checker, t: u32, d: u32) -> (bool, u32) {
     NONE : u32 : 0xFFFF_FFFF
     if t == T_TYPE { return true, NONE }
