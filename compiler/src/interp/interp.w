@@ -3,7 +3,7 @@
 // interp.w   state, the memory model (segments, headers), entry points
 // prep.w     prepared code (XIns) from IR functions
 // exec.w     the main loop
-// trap.w     trap reports (spec §17.2, §17.3) and message formatting
+// trap.w     trap reports (spec §17.2, §17.3; the text: std/rt/report)
 // host.w     the host System (§7.4) and the #foreign table
 // instr.w    the instrumentation recorder and its outputs (spec §23)
 //
@@ -34,7 +34,7 @@ ir     :: import "ir"
 load   :: import "load"
 source :: import "source"
 intern :: import "intern"
-flt    :: import "std/rt/flt"
+report :: import "std/rt/report"
 
 // Segments.
 SEG_CODE   : u64 : 1
@@ -145,10 +145,8 @@ pub Interp :: struct {
     pub trap_site: u32          // the site of the last trap (0: none)
     pub need: u32               // the IR function an `unsupported` trap could not lower (0: none)
     pub ct: bool                // compile-time execution: reports list the compile-time call stack
-    msg:    vec.Vec(u8)
     trapped: bool
     // host
-    pub errs: [10]u32           // error ids of the std/core errors in declaration order
     host:   HostState
     // instrumentation
     pub instrument: bool
@@ -216,7 +214,6 @@ pub release :: fn(it: *Interp) {
     vec.free(&it.frames, a)
     vec.free(&it.res, a)
     vec.free(&it.report, a)
-    vec.free(&it.msg, a)
     host_release(it)
     rec_release(it)
 }

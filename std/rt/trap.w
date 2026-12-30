@@ -53,47 +53,33 @@ user_site :: fn(st: *State, f: uint) -> u32 {
     return 0
 }
 
-// ---- reports --------------------------------------------------------------------------------
+// ---- reports (std/rt/report) ------------------------------------------------------------------
 
-rep_begin :: fn(st: *State) {
+// The report's writer, emptied: the start of every trap.
+rep :: fn(st: *State) -> *core.Writer {
     // the rest of the trap path may use the stack reserve
     st.stack_lim = st.stack_base + 0x20000
     st.rep.n = 0
-    buf_str(&st.rep, "trap: ")
+    return &st.repw
 }
 
-rep_kinds :: fn(st: *State, kind: string) {
-    rep_begin(st)
-    buf_str(&st.rep, kind)
-    buf_str(&st.rep, ": ")
+// Field i of site k as text ("" for no site).
+site_text :: fn(st: *State, k: u32, i: int) -> string {
+    if k == 0 { return "" }
+    return text(st, site_field(st, k, i), site_field(st, k, i + 1))
 }
 
-rep_kind :: fn(st: *State, k: u32) {
-    rep_begin(st)
-    buf_text(&st.rep, st, site_field(st, k, 0), site_field(st, k, 1))
-    buf_str(&st.rep, ": ")
+// The report of a trap whose message is the static text of site k.
+rep_kind :: fn(st: *State, k: u32) -> *core.Writer {
+    w := rep(st)
+    report.head(w, site_text(st, k, 0))
+    return w
 }
 
+// Ends the report of a trap at site k (cs: the call site of a failed
+// precondition) and delivers it.
 rep_end :: fn(st: *State, k: u32, cs: u32) {
-    b := &st.rep
-    buf_byte(b, '\n')
-    if k != 0 && site_field(st, k, 3) > 0 {
-        buf_str(b, "  at ")
-        buf_text(b, st, site_field(st, k, 2), site_field(st, k, 3))
-        buf_str(b, " in ")
-        buf_text(b, st, site_field(st, k, 4), site_field(st, k, 5))
-        buf_byte(b, '\n')
-        if site_field(st, k, 7) > 0 {
-            buf_str(b, "  condition: ")
-            buf_text(b, st, site_field(st, k, 6), site_field(st, k, 7))
-            buf_byte(b, '\n')
-        }
-        if cs != 0 && site_field(st, cs, 3) > 0 {
-            buf_str(b, "  called from ")
-            buf_text(b, st, site_field(st, cs, 2), site_field(st, cs, 3))
-            buf_byte(b, '\n')
-        }
-    }
+    report.location(&st.repw, site_text(st, k, 2), site_text(st, k, 4), site_text(st, k, 6), site_text(st, cs, 2))
     deliver(st)
 }
 
@@ -120,140 +106,73 @@ ctx_addr :: fn(st: *State) -> uint {
 
 trap :: fn(k: u32, moff: u32, mlen: u32) {
     st := state()
-    rep_kind(st, k)
-    buf_text(&st.rep, st, cast(u64, moff), cast(u64, mlen))
+    report.put(rep_kind(st, k), text(st, cast(u64, moff), cast(u64, mlen)))
     rep_end(st, k, 0)
 }
 
 trap_requires :: fn(k: u32) {
     st := state()
     cs := caller_site(st, cast(uint, ld64(fp())))
-    rep_kind(st, k)
-    buf_str(&st.rep, "precondition failed")
+    report.put(rep_kind(st, k), "precondition failed")
     rep_end(st, k, cs)
 }
 
 trap_bounds :: fn(k: u32, i: u64, sgn: u64, n: u64) {
     st := state()
-    rep_kinds(st, "bounds")
-    buf_str(&st.rep, "index ")
-    buf_u64(&st.rep, i, sgn != 0)
-    buf_str(&st.rep, " out of range for length ")
-    buf_uint(&st.rep, n)
+    report.bounds(rep(st), i, sgn != 0, n)
     rep_end(st, k, 0)
 }
 
 trap_slice :: fn(k: u32, lo: u64, hi: u64, n: u64) {
     st := state()
-    rep_kinds(st, "bounds")
-    buf_str(&st.rep, "slice ")
-    buf_int(&st.rep, bitcast(i64, lo))
-    buf_str(&st.rep, "..")
-    buf_int(&st.rep, bitcast(i64, hi))
-    buf_str(&st.rep, " out of range for length ")
-    buf_uint(&st.rep, n)
+    report.slice(rep(st), bitcast(i64, lo), bitcast(i64, hi), n)
     rep_end(st, k, 0)
 }
 
 trap_strb :: fn(k: u32, i: u64) {
     st := state()
-    rep_kinds(st, "string boundary")
-    buf_str(&st.rep, "index ")
-    buf_uint(&st.rep, i)
-    buf_str(&st.rep, " is not on a code point boundary")
+    report.string_boundary(rep(st), i)
     rep_end(st, k, 0)
 }
 
 trap_stale :: fn(k: u32, h: uint, gen: u32) {
     st := state()
-    hg := ld32(h)
-    flags := ld32(h + 4)
-    if flags & raw.FLAG_POISON != 0 {
-        rep_kinds(st, "poison")
-        buf_str(&st.rep, "access through a poison reference")
-        rep_end(st, k, 0)
-    }
-    rep_kinds(st, "stale")
-    buf_str(&st.rep, "reference expects generation ")
-    buf_uint(&st.rep, cast(u64, gen))
-    if flags & raw.FLAG_STATIC != 0 {
-        buf_str(&st.rep, ", static header has generation ")
-    } else if flags & raw.FLAG_FRAME != 0 {
-        buf_str(&st.rep, ", frame header has generation ")
-    } else {
-        buf_str(&st.rep, ", heap header has generation ")
-    }
-    buf_uint(&st.rep, cast(u64, hg))
-    if flags & raw.FLAG_FRAME != 0 {
-        buf_str(&st.rep, " (the local's frame has ended)")
-    } else if hg == raw.GEN_RETIRED && flags & raw.FLAG_STATIC == 0 {
-        buf_str(&st.rep, " (retired)")
-    }
+    report.stale(rep(st), gen, ld32(h), ld32(h + 4))
     rep_end(st, k, 0)
 }
 
 trap_shift :: fn(k: u32, n: u64, sgn: u64, toff: u32, tlen: u32) {
     st := state()
-    rep_kinds(st, "shift")
-    buf_str(&st.rep, "shift count ")
-    buf_u64(&st.rep, n, sgn != 0)
-    buf_str(&st.rep, " is out of range for ")
-    buf_text(&st.rep, st, cast(u64, toff), cast(u64, tlen))
+    report.shift(rep(st), n, sgn != 0, text(st, cast(u64, toff), cast(u64, tlen)))
     rep_end(st, k, 0)
 }
 
 trap_cast :: fn(k: u32, v: u64, sgn: u64, why: u64, toff: u32, tlen: u32) {
     st := state()
-    rep_kinds(st, "cast")
-    buf_u64(&st.rep, v, sgn != 0)
-    if why == 0 {
-        buf_str(&st.rep, " does not fit in ")
-        buf_text(&st.rep, st, cast(u64, toff), cast(u64, tlen))
-    } else if why == 1 {
-        buf_str(&st.rep, " is not a value of enum ")
-        buf_text(&st.rep, st, cast(u64, toff), cast(u64, tlen))
-    } else {
-        buf_str(&st.rep, " is not a Unicode scalar value")
-    }
+    report.cast_int(rep(st), v, sgn != 0, cast(report.CastFail, why), text(st, cast(u64, toff), cast(u64, tlen)))
     rep_end(st, k, 0)
 }
 
 trap_fcast :: fn(k: u32, v: f64, bits: int, nan: int, toff: u32, tlen: u32) {
     st := state()
-    rep_kinds(st, "cast")
-    if nan != 0 {
-        buf_str(&st.rep, "NaN cannot be converted to ")
-    } else {
-        buf_float(&st.rep, v, bits)
-        buf_str(&st.rep, " is out of range for ")
-    }
-    buf_text(&st.rep, st, cast(u64, toff), cast(u64, tlen))
+    report.cast_float(rep(st), v, bits, nan != 0, text(st, cast(u64, toff), cast(u64, tlen)))
     rep_end(st, k, 0)
-}
-
-buf_tid :: fn(st: *State, b: *Buf, tid: u32) {
-    if tid == 0 || cast(u64, tid) >= info_at(st, INFO_NTNAMES) {
-        buf_str(b, "<unknown type>")
-        return
-    }
-    p := cast(uint, info_at(st, INFO_TNAMES)) + 8 * cast(uint, tid)
-    buf_text(b, st, cast(u64, ld32(p)), cast(u64, ld32(p + 4)))
 }
 
 trap_any :: fn(k: u32, have: u32, want: u32) {
     st := state()
-    rep_kinds(st, "any type")
-    buf_str(&st.rep, "any holds ")
-    buf_tid(st, &st.rep, have)
-    buf_str(&st.rep, ", not ")
-    buf_tid(st, &st.rep, want)
+    report.any_type(rep(st), any_type_text(have), any_type_text(want))
     rep_end(st, k, 0)
+}
+
+any_type_text :: fn(tid: u32) -> string {
+    if tid == 0 { return "<unknown type>" }
+    return rt_type_name(tid)
 }
 
 trap_msg :: fn(k: u32) {
     st := state()
-    rep_kind(st, k)
-    buf_put(&st.rep, st.msg.p, st.msg.n)
+    report.put_bytes(rep_kind(st, k), buf_view(&st.msg))
     st.msg.n = 0
     rep_end(st, k, 0)
 }
@@ -264,21 +183,22 @@ trap_stack :: fn(k: u32) {
     st := state()
     st.stack_lim = st.stack_base + 0x20000
     cs := caller_site(st, cast(uint, ld64(fp())))
-    rep_kinds(st, "stack overflow")
-    buf_str(&st.rep, "the call stack budget is exhausted")
+    w := rep(st)
+    report.head(w, "stack overflow")
+    report.put(w, "the call stack budget is exhausted")
     rep_end(st, cs, 0)
 }
 
 trap_frame :: fn(st: *State, k: u32) {
-    rep_kinds(st, "frame region")
-    buf_str(&st.rep, "the frame region (64 MiB of boxes) is exhausted")
+    report.frame_region(rep(st))
     rep_end(st, k, 0)
 }
 
 trap_unreachable :: fn(k: u32) {
     st := state()
-    rep_kinds(st, "internal error")
-    buf_str(&st.rep, "unreachable code was executed")
+    w := rep(st)
+    report.head(w, "internal error")
+    report.put(w, "unreachable code was executed")
     rep_end(st, k, 0)
 }
 
@@ -286,18 +206,12 @@ trap_unreachable :: fn(k: u32) {
 poison_fn :: fn() {
     st := state()
     cs := caller_site(st, fp())
-    rep_kinds(st, "poison")
-    buf_str(&st.rep, "call of a poison function")
+    report.poison_call(rep(st))
     rep_end(st, cs, 0)
 }
 
-trap_badfree :: fn(st: *State, k: u32, m: string, gen: bool, g: u32) {
-    rep_kinds(st, "bad free")
-    buf_str(&st.rep, m)
-    if gen {
-        buf_uint(&st.rep, cast(u64, g))
-        buf_str(&st.rep, " is no longer live)")
-    }
+trap_badfree :: fn(st: *State, k: u32, why: report.BadFree, g: u32) {
+    report.bad_free(rep(st), why, g)
     rep_end(st, k, 0)
 }
 
@@ -313,53 +227,17 @@ mb_str :: fn(s: string) {
     buf_str(&st.msg, s)
 }
 
-mb_int :: fn(x: i64) {
-    st := state()
-    buf_int(&st.msg, x)
-}
+mb_int :: fn(x: i64) { report.put_int(&state().msgw, x) }
 
-mb_uint :: fn(x: u64) {
-    st := state()
-    buf_uint(&st.msg, x)
-}
+mb_uint :: fn(x: u64) { report.put_uint(&state().msgw, x) }
 
-mb_float :: fn(bits: int, x: f64) {
-    st := state()
-    buf_float(&st.msg, x, bits)
-}
+mb_float :: fn(bits: int, x: f64) { report.put_float(&state().msgw, x, bits) }
 
-mb_bool :: fn(b: bool) {
-    st := state()
-    if b { buf_str(&st.msg, "true") } else { buf_str(&st.msg, "false") }
-}
+mb_bool :: fn(b: bool) { report.put_bool(&state().msgw, b) }
 
-mb_rune :: fn(r: rune) {
-    st := state()
-    buf_rune(&st.msg, cast(u32, r))
-}
+mb_rune :: fn(r: rune) { report.put_rune(&state().msgw, cast(u32, r)) }
 
-mb_error :: fn(e: u32) {
-    st := state()
-    buf_str(&st.msg, rt_error_name(e))
-}
-
-buf_rune :: fn(b: *Buf, c: u32) {
-    if c < 0x80 {
-        buf_byte(b, truncate(u8, c))
-    } else if c < 0x800 {
-        buf_byte(b, truncate(u8, 0xC0 | c >> 6))
-        buf_byte(b, truncate(u8, 0x80 | c & 0x3F))
-    } else if c < 0x10000 {
-        buf_byte(b, truncate(u8, 0xE0 | c >> 12))
-        buf_byte(b, truncate(u8, 0x80 | c >> 6 & 0x3F))
-        buf_byte(b, truncate(u8, 0x80 | c & 0x3F))
-    } else {
-        buf_byte(b, truncate(u8, 0xF0 | c >> 18))
-        buf_byte(b, truncate(u8, 0x80 | c >> 12 & 0x3F))
-        buf_byte(b, truncate(u8, 0x80 | c >> 6 & 0x3F))
-        buf_byte(b, truncate(u8, 0x80 | c & 0x3F))
-    }
-}
+mb_error :: fn(e: u32) { report.put(&state().msgw, rt_error_name(e)) }
 
 // ---- intrinsic helpers --------------------------------------------------------------------
 
@@ -418,10 +296,4 @@ utf8_decode :: fn(s: uint, n: uint, i: uint) -> (u32, int) {
         v = v << 6 | cast(u32, ld8(s + i + k)) & 0x3F
     }
     return v, cast(int, need + 1)
-}
-
-buf_float :: fn(b: *Buf, x: f64, bits: int) {
-    t: [48]u8
-    m := flt.format(x, bits, t[..])
-    buf_bytes(b, t[..m])
 }

@@ -224,9 +224,9 @@ foreign_call :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
         if v < 0 { v = 0 - v }
         res = bitcast(u64, v)
     else:
-        v := msg_start(it)
-        ap(v, it.a, "#foreign functions outside the interpreter's fixed table cannot be called")
-        return raise(it, x.e, "unsupported")
+        w := rep_kind(it, "unsupported")
+        report.put(&w, "#foreign functions outside the interpreter's fixed table cannot be called")
+        return raise(it, x.e)
     }
     if it.xl.items[cast(int, c)] > 0 {
         t := it.xl.items[cast(int, c) + 2]

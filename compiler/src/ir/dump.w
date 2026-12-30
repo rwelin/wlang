@@ -8,6 +8,19 @@ pub SITE_NAMES :: [19]string.{
 
 pub site_name :: fn(k: SiteKind) -> string { return SITE_NAMES[cast(int, k)] }
 
+// The message of a failed check of a site of kind k (spec §17.3).
+pub check_message :: fn(k: SiteKind) -> string {
+    switch k {
+    case .assert_: return "assertion failed"
+    case .audit_: return "audit failed"
+    case .requires_: return "precondition failed"
+    case .ensures_: return "postcondition failed"
+    case .unwrap: return "unwrap of none"
+    case .placeholder: return "return with _ and an ok error"
+    else: return "check failed"
+    }
+}
+
 // Appends the dump of function f to b.  srcs are the program's sources
 // (for site positions).
 pub dump_func :: fn(m: *Module, f: u32, srcs: []source.Source, b: *str.Builder) {

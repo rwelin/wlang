@@ -14,11 +14,12 @@
 // Files: rt.w (state, program info, system calls, start-up and exit),
 // trap.w (reports and the panic path), heap.w (the runtime allocator),
 // frame.w (the frame region), sys.w (the System), test.w (the test
-// runner), instr.w (instrumentation), buf.w (byte buffers). Float
-// formatting is std/rt/flt.
-core :: import "std/core"
-raw  :: import "std/raw"
-flt  :: import "std/rt/flt"
+// runner), instr.w (instrumentation), buf.w (byte buffers).  The text
+// of every report is written by std/rt/report, which the interpreter
+// shares.
+core   :: import "std/core"
+raw    :: import "std/raw"
+report :: import "std/rt/report"
 
 // ---- intrinsics ---------------------------------------------------------------------------
 
@@ -139,16 +140,6 @@ slice_addr :: fn(s: []u8) -> uint {
 // Size classes of the heap (heap.w).
 NCLS :: 152
 
-Event :: struct {
-    name:  uint         // text address
-    len:   int
-    zone:  bool
-    trap:  bool
-    ts:    i64
-    dur:   i64
-    value: i64
-}
-
 State :: struct {
     stack_lim: uint     // generated code: sp must stay at or above this (offset 0)
     stack_base: uint    // the lowest address of the stack mapping
@@ -166,11 +157,14 @@ State :: struct {
     envp:      uint
     testing:   bool
     instrument: bool
-    // reports
+    // reports, and the Writers of rep, msg, out and tout (start)
     rep:       Buf
     msg:       Buf
     out:       Buf      // stdout buffer
-    reporting: bool
+    repw:      core.Writer
+    msgw:      core.Writer
+    outw:      core.Writer
+    toutw:     core.Writer
     // heap
     freel:     [152]uint
     live_first: uint
@@ -203,9 +197,9 @@ State :: struct {
     capt:      Buf
     tseq0:     u64
     // instrumentation
-    events:    Buf      // Event records
-    zones:     Buf      // open zones: (name, len, t0) as 3 u64
-    totals:    Buf      // (name, len, zone, n) as 4 u64
+    events:    Buf      // report.Event records
+    zones:     Buf      // open zones: Zone records
+    totals:    Buf      // report.Total records
     t0:        i64
     t0set:     bool
     scratch:   [32]u64
@@ -273,6 +267,10 @@ start :: fn(sp0: uint, base: uint) {
     st64(m + 8, cast(u64, size_of(State)))
     set_tp(m + 16)
     st := state()
+    st.repw = buf_writer(&st.rep)
+    st.msgw = buf_writer(&st.msg)
+    st.outw = buf_writer(&st.out)
+    st.toutw = buf_writer(&st.tout)
     // generated code checks sp against stack_lim; 1 MiB of reserve below
     // it for the trap path, 64 KiB of guard at the bottom
     _ = sys3(SYS_MPROTECT, cast(int, base), 65536, 0)
@@ -306,10 +304,7 @@ start :: fn(sp0: uint, base: uint) {
     }
     st = state()
     if status < 0 || status > 255 {
-        rep_kinds(st, "exit code")
-        buf_str(&st.rep, "main returned ")
-        buf_int(&st.rep, status)
-        buf_str(&st.rep, ", outside 0...255")
+        report.exit_code(rep(st), cast(i64, status))
         rep_end(st, cast(u32, info_at(st, INFO_MAIN_SITE)), 0)
     }
     finish(st)

@@ -15,6 +15,7 @@ fs     :: import "std/fs"
 time   :: import "std/time"
 cgen   :: import "cgen"
 native :: import "native"
+report :: import "std/rt/report"
 
 
 pub Options :: struct {
@@ -183,7 +184,6 @@ pub run :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options)
     mf := lower.main_func(&lw)
     it := interp.init(a, &m, prog, c.names, sys, to_any(&lw), lower.lower_cb)
     defer interp.release(&it)
-    lower.core_errors(&lw, &it.errs)
     it.instrument = o.instrument
     if o.instrument { interp.rec_start(&it) }
     t0 := time.monotonic_ns(sys.clock)
@@ -220,16 +220,17 @@ outputs :: fn(sys: *System, it: *interp.Interp, o: *Options) {
     a := sys.alloc
     trace := o.trace_out
     if trace == "" && o.summary_out == "" { trace = "w-trace.json" }
+    b: vec.Vec(u8)
+    defer vec.free(&b, a)
+    vo := interp.VecOut.{ v = &b, a = a }
+    w := interp.writer(&vo)
     if trace != "" {
-        b: vec.Vec(u8)
-        defer vec.free(&b, a)
-        interp.trace(it, &b)
+        interp.trace(it, &w)
         _ = fs.write_all(sys.fs, trace, vec.view(&b))
     }
     if o.summary_out != "" {
-        b: vec.Vec(u8)
-        defer vec.free(&b, a)
-        interp.summary(it, &b)
+        b.n = 0
+        interp.summary(it, &w)
         if o.summary_out == "-" {
             _ = io.write(sys.stderr, vec.view(&b))
         } else {
@@ -247,35 +248,25 @@ pub run_tests :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Op
     defer lower.release(&lw)
     it := interp.init(a, &m, prog, c.names, sys, to_any(&lw), lower.lower_cb)
     defer interp.release(&it)
-    lower.core_errors(&lw, &it.errs)
     it.instrument = o.instrument
     if o.instrument { interp.rec_start(&it) }
     passed := 0
     failed := 0
+    // a test's report lines follow its result line
     out: vec.Vec(u8)
     defer vec.free(&out, a)
+    vo := interp.VecOut.{ v = &out, a = a }
+    ow := interp.writer(&vo)
     for i in 0..c.tests.n {
         g := lower.test_func(&lw, i)
+        report.test_start(sys.stdout, m.funcs.items[cast(int, g)].name)
         out.n = 0
-        interp.ap(&out, a, m.funcs.items[cast(int, g)].name)
-        interp.ap(&out, a, " ... ")
-        _ = io.write(sys.stdout, vec.view(&out))
-        out.n = 0
-        if interp.run_test(&it, g, &out) {
-            passed += 1
-            _ = io.write_str(sys.stdout, "ok\n")
-        } else {
-            failed += 1
-            _ = io.write_str(sys.stdout, "FAIL\n")
-        }
+        pass := interp.run_test(&it, g, &ow)
+        if pass { passed += 1 } else { failed += 1 }
+        report.test_result(sys.stdout, pass)
         _ = io.write(sys.stdout, vec.view(&out))
     }
-    out.n = 0
-    interp.api(&out, a, cast(i64, passed))
-    interp.ap(&out, a, " passed, ")
-    interp.api(&out, a, cast(i64, failed))
-    interp.ap(&out, a, " failed\n")
-    _ = io.write(sys.stdout, vec.view(&out))
+    report.test_totals(sys.stdout, passed, failed)
     outputs(sys, &it, o)
     if failed > 0 { return 1 }
     return 0

@@ -99,20 +99,16 @@ make_system :: fn(it: *Interp, args: []string, testing: bool) -> u64 {
 
 // ---- errors -----------------------------------------------------------------------------------
 
-// The program's id of the compiler-side error e (a std/core error).
+// The program's id of the compiler-side error e: the error of the same
+// canonical name (err.name.builtin; the host's errors are std/core's).
 map_err :: fn(it: *Interp, e: Error) -> u64 {
     if e == ok { return 0 }
-    k := 8      // IoFailure
-    if e == core.OutOfMemory { k = 0 }
-    if e == core.NotFound { k = 1 }
-    if e == core.AlreadyExists { k = 2 }
-    if e == core.PermissionDenied { k = 3 }
-    if e == core.IsDirectory { k = 4 }
-    if e == core.NotDirectory { k = 5 }
-    if e == core.InvalidArgument { k = 6 }
-    if e == core.InvalidUtf8 { k = 7 }
-    if e == core.Unsupported { k = 9 }
-    return cast(u64, it.errs[k])
+    name := error_name(e)
+    for i in 1..it.m.err_name.n {
+        sp := it.m.err_name.items[i]
+        if bstr(ir.data_bytes(it.m, sp.off, sp.len)) == name { return cast(u64, i) }
+    }
+    return 0
 }
 
 // ---- host calls -----------------------------------------------------------------------------------
@@ -128,9 +124,9 @@ slice_bytes :: unsafe fn(it: *Interp, q: rawptr, e: u32) -> ([]u8, bool) {
     if !check_gen(it, q, e) { return it.scratch[..0], false }
     b, ok := view(it, raw.load(u64, q), n)
     if !ok {
-        v := msg_start(it)
-        ap(v, it.a, "a slice passed to the host lies outside its allocation")
-        _ = raise(it, e, "invalid access")
+        w := rep_kind(it, "invalid access")
+        report.put(&w, "a slice passed to the host lies outside its allocation")
+        _ = raise(it, e)
     }
     return b, ok
 }
@@ -188,12 +184,12 @@ host_call0 :: unsafe fn(it: *Interp, k: u32, x: XIns, fp: rawptr) -> bool {
         d := at(fp, dst(it, x, 0))
         raw.fill(d, 0, 24)
         if al <= 0 || al > 4096 || al & (al - 1) != 0 || size < 0 {
-            w64(fp, dst(it, x, 1), cast(u64, it.errs[6]))
+            w64(fp, dst(it, x, 1), map_err(it, core.InvalidArgument))
             return true
         }
         h, p, ok := heap_alloc(it, size, al, truncate(u32, obj))
         if !ok {
-            w64(fp, dst(it, x, 1), cast(u64, it.errs[0]))
+            w64(fp, dst(it, x, 1), map_err(it, core.OutOfMemory))
             return true
         }
         if truncate(u32, obj) == it.host.test_alloc { alloc_site(it, h >> 32, x.e) }
@@ -215,7 +211,7 @@ host_call0 :: unsafe fn(it: *Interp, k: u32, x: XIns, fp: rawptr) -> bool {
         b, ok := slice_bytes(it, at(fp, arg(it, x, 1)), x.e)
         if !ok { return false }
         e: u64 = 0
-        if !host_out(it, obj, b) { e = cast(u64, it.errs[8]) }
+        if !host_out(it, obj, b) { e = map_err(it, core.IoFailure) }
         w64(fp, dst(it, x, 0), e)
     case H_OPEN:
         b, ok := slice_bytes(it, at(fp, arg(it, x, 1)), x.e)
@@ -276,35 +272,31 @@ host_call0 :: unsafe fn(it: *Interp, k: u32, x: XIns, fp: rawptr) -> bool {
 // The allocator's free (mem.free.checks, core.alloc.runtime) of block {addr, header}.
 host_free :: fn(it: *Interp, owner: u32, addr: u64, hdr: u64, e: u32) -> bool {
     s := hdr >> 32
-    v := msg_start(it)
+    why := report.BadFree.foreign
+    gen: u32 = 0
     if hdr & 0xFFFF_FFFF != 0 || s < SEG_HEAP0 || s >= cast(u64, it.segs.n) {
         flags := get_u32(it, hdr + 4)
         if flags & F_STATIC != 0 {
-            ap(v, it.a, "free of static data")
+            why = .static_data
         } else if flags & F_FRAME != 0 {
-            ap(v, it.a, "free of a reference to a local (frame header)")
-        } else {
-            ap(v, it.a, "free of a block this allocator did not allocate")
+            why = .local
         }
-        return raise(it, e, "bad free")
+    } else {
+        sg := it.segs.items[cast(int, s)]
+        if sg.kind == SK_FREED {
+            why = .double
+            gen = get_u32(it, hdr)
+        } else if sg.kind == SK_HEAP && sg.owner == owner {
+            if addr == (s << 32 | sg.poff) {
+                heap_free(it, s)
+                return true
+            }
+            why = .interior
+        }
     }
-    sg := it.segs.items[cast(int, s)]
-    if sg.kind == SK_FREED {
-        ap(v, it.a, "double free (header generation ")
-        apu(v, it.a, cast(u64, get_u32(it, hdr)))
-        ap(v, it.a, " is no longer live)")
-        return raise(it, e, "bad free")
-    }
-    if sg.kind != SK_HEAP || sg.owner != owner {
-        ap(v, it.a, "free of a block this allocator did not allocate")
-        return raise(it, e, "bad free")
-    }
-    if addr != (s << 32 | sg.poff) {
-        ap(v, it.a, "free of a reference that is not the start of its allocation")
-        return raise(it, e, "bad free")
-    }
-    heap_free(it, s)
-    return true
+    w := rep(it)
+    report.bad_free(&w, why, gen)
+    return raise(it, e)
 }
 
 // Records the allocation site of heap segment s: the current call site of
@@ -342,7 +334,7 @@ host_list_dir :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
     arr, ah, aok, st := call_alloc(it, aref[..], cast(i64, 24 * n), 8, x)
     if !st { return false }
     if !aok {
-        w64(fp, de, cast(u64, it.errs[0]))
+        w64(fp, de, map_err(it, core.OutOfMemory))
         return true
     }
     for i in 0..n {
@@ -350,7 +342,7 @@ host_list_dir :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
         p, h, ok2, st2 := call_alloc(it, aref[..], cast(i64, len(nb)), 1, x)
         if !st2 { return false }
         if !ok2 {
-            w64(fp, de, cast(u64, it.errs[0]))
+            w64(fp, de, map_err(it, core.OutOfMemory))
             return true
         }
         bs, _ := view(it, p, cast(u64, len(nb)))
@@ -438,8 +430,8 @@ Leak :: struct {
 }
 
 // Runs test function f; returns whether it passed.  The result lines
-// (trap report, leak report, captured output) are appended to out.
-pub run_test :: fn(it: *Interp, f: u32, out: *vec.Vec(u8)) -> bool {
+// (trap report, leak report, captured output) are written to w.
+pub run_test :: fn(it: *Interp, f: u32, w: *core.Writer) -> bool {
     if it.host.test_sys == 0 { it.host.test_sys = make_system(it, []string.{}, true) }
     it.host.capture.n = 0
     seq0 := it.alloc_seq
@@ -452,9 +444,10 @@ pub run_test :: fn(it: *Interp, f: u32, out: *vec.Vec(u8)) -> bool {
     if st != .ok {
         pass = false
         if st == .unsupported {
-            ap(out, it.a, "trap: unsupported: the interpreter cannot run this test\n")
+            report.head(w, "unsupported")
+            report.put(w, "the interpreter cannot run this test\n")
         } else {
-            apb(out, it.a, trap_report(it))
+            report.put_bytes(w, trap_report(it))
         }
         reset(it)
     }
@@ -471,33 +464,19 @@ pub run_test :: fn(it: *Interp, f: u32, out: *vec.Vec(u8)) -> bool {
         if leaks.n > 0 {
             pass = false
             sort_leaks(vec.view(&leaks))
-            ap(out, it.a, "leak: ")
-            apu(out, it.a, cast(u64, leaks.n))
-            if leaks.n == 1 { ap(out, it.a, " allocation was not freed\n") } else { ap(out, it.a, " allocations were not freed\n") }
+            report.leaks(w, leaks.n)
             for lk in vec.view(&leaks) {
                 sg := it.segs.items[cast(int, lk.seg)]
-                ap(out, it.a, "  ")
-                api(out, it.a, sg.req)
-                ap(out, it.a, " bytes allocated at ")
-                s := it.m.sites.items[cast(int, sg.site)]
-                if sg.site != 0 && s.file >= 0 {
-                    site_loc(it, out, s)
-                    ap(out, it.a, " in ")
-                    ap(out, it.a, it.m.funcs.items[cast(int, s.func)].name)
-                } else {
-                    ap(out, it.a, "?")
-                }
-                vec.push(out, it.a, '\n')
+                loc := site_text(it, sg.site)
+                func := ""
+                if len(loc) > 0 { func = it.m.funcs.items[cast(int, it.m.sites.items[cast(int, sg.site)].func)].name }
+                report.leak(w, cast(u64, sg.req), loc, func)
+                free_text(it, loc)
                 heap_free(it, lk.seg)
             }
         }
     }
-    if !pass && it.host.capture.n > 0 {
-        ap(out, it.a, "--- output\n")
-        apb(out, it.a, vec.view(&it.host.capture))
-        if it.host.capture.items[it.host.capture.n - 1] != '\n' { vec.push(out, it.a, '\n') }
-        ap(out, it.a, "---\n")
-    }
+    if !pass { report.test_output(w, vec.view(&it.host.capture)) }
     return pass
 }
 

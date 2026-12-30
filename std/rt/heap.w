@@ -152,14 +152,12 @@ rt_free :: unsafe fn(data: any, blk: raw.Block) {
     if flags & (raw.FLAG_STATIC | raw.FLAG_FRAME) != 0 || h & 15 != 0 || ld32(b + 60) != 1 ||
        ld32(b + 52) != host_arg(data) || cast(uint, blk.addr) != cast(uint, ld64(b + 16)) {
         k := caller_site(st, fp())
-        if flags & raw.FLAG_STATIC != 0 { trap_badfree(st, k, "free of static data", false, 0) }
-        if flags & raw.FLAG_FRAME != 0 { trap_badfree(st, k, "free of a reference to a local (frame header)", false, 0) }
-        if h & 15 != 0 || ld32(b + 60) > 1 {
-            trap_badfree(st, k, "free of a block this allocator did not allocate", false, 0)
-        }
-        if ld32(b + 60) == 0 { trap_badfree(st, k, "double free (header generation ", true, ld32(h)) }
-        if ld32(b + 52) != host_arg(data) { trap_badfree(st, k, "free of a block this allocator did not allocate", false, 0) }
-        trap_badfree(st, k, "free of a reference that is not the start of its allocation", false, 0)
+        if flags & raw.FLAG_STATIC != 0 { trap_badfree(st, k, .static_data, 0) }
+        if flags & raw.FLAG_FRAME != 0 { trap_badfree(st, k, .local, 0) }
+        if h & 15 != 0 || ld32(b + 60) > 1 { trap_badfree(st, k, .foreign, 0) }
+        if ld32(b + 60) == 0 { trap_badfree(st, k, .double, ld32(h)) }
+        if ld32(b + 52) != host_arg(data) { trap_badfree(st, k, .foreign, 0) }
+        trap_badfree(st, k, .interior, 0)
     }
     heap_free(st, b)
 }

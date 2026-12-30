@@ -205,7 +205,7 @@ rt_open :: fn(data: any, path: string, mode: core.OpenMode) -> (core.File, Error
     st := state()
     tmp: Buf
     p := cpath(st, &tmp, path)
-    defer unmap(tmp.p, tmp.cap)
+    defer buf_free(&tmp)
     if p == 0 { return core.File.{}, core.InvalidArgument, fsd(.open, path, 0) }
     flags := 0x80000
     switch mode {
@@ -290,7 +290,7 @@ rt_remove :: fn(data: any, path: string) -> Error(core.FsDetail) {
     st := state()
     tmp: Buf
     p := cpath(st, &tmp, path)
-    defer unmap(tmp.p, tmp.cap)
+    defer buf_free(&tmp)
     if p == 0 { return core.InvalidArgument, fsd(.remove, path, 0) }
     r := sys3(SYS_UNLINKAT, AT_FDCWD, cast(int, p), 0)
     if r == -21 { r = sys3(SYS_UNLINKAT, AT_FDCWD, cast(int, p), 0x200) }
@@ -302,17 +302,17 @@ rt_list :: fn(data: any, a: *Allocator, path: string) -> ([]string, Error(core.F
     st := state()
     tmp: Buf
     p := cpath(st, &tmp, path)
-    defer unmap(tmp.p, tmp.cap)
+    defer buf_free(&tmp)
     if p == 0 { return _, core.InvalidArgument, fsd(.list_dir, path, 0) }
     fd := sys4(SYS_OPENAT, AT_FDCWD, cast(int, p), 0x80000 | 0x4000, 0)
     if fd < 0 { return _, errno_err(-fd), fsd(.list_dir, path, -fd) }
     // names: NUL-separated in `names`, their offsets in `offs`
     names: Buf
-    defer unmap(names.p, names.cap)
+    defer buf_free(&names)
     offs: Buf
-    defer unmap(offs.p, offs.cap)
+    defer buf_free(&offs)
     d: Buf
-    defer unmap(d.p, d.cap)
+    defer buf_free(&d)
     buf_reserve(&d, 65536)
     while true {
         r := sys3(SYS_GETDENTS64, fd, cast(int, d.p), 65536)

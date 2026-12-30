@@ -778,16 +778,16 @@ cast_op :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
             fits = a <= ext(0xFFFF_FFFF_FFFF_FFFF, dk)
         }
         bk := types.kind(tt, types.base(tt, dt))
-        if !fits { return cast_trap(it, x, a, sk, 0) }
+        if !fits { return cast_trap(it, x, a, sk, .range) }
         if bk == .enum_t {
             b := types.base(tt, dt)
             member := false
             for i in 0..types.count(tt, b) {
                 if ext(types.member(tt, b, i).value, dk) == a { member = true }
             }
-            if !member { return cast_trap(it, x, a, sk, 1) }
+            if !member { return cast_trap(it, x, a, sk, .enum_value) }
         } else if bk == .rune {
-            if a > 0x10FFFF || (a >= 0xD800 && a <= 0xDFFF) { return cast_trap(it, x, a, sk, 2) }
+            if a > 0x10FFFF || (a >= 0xD800 && a <= 0xDFFF) { return cast_trap(it, x, a, sk, .scalar) }
         }
         w64(fp, x.a, a)
         return true
