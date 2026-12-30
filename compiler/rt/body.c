@@ -1306,6 +1306,20 @@ w_File w_rt_open(w_any data, w_slice path, w_u32 mode, w_u32 *err) {
         if (mode == 3 && fstat(fileno(f), &st) == 0)
             (void)fchmod(fileno(f), st.st_mode | (st.st_mode & 0444) >> 2);
     }
+#else
+    if (mode == 0) {
+        /* C89 library only: a directory opens for reading but cannot be read */
+        int c;
+        errno = 0;
+        c = getc(f);
+        if (c == EOF && ferror(f)) {
+            fclose(f);
+            free(p);
+            *err = errno ? w_errno_err(errno) : w_err(W_E_ISDIR);
+            return r;
+        }
+        if (c != EOF) ungetc(c, f); else clearerr(f);
+    }
 #endif
     free(p);
     for (i = 0; i < w_nfiles; i++) if (!w_files[i]) break;
@@ -1452,7 +1466,12 @@ static w_u32 w_read_dir(const char *p, char ***names, size_t *n) {
     }
     fclose(f);
     remove(tmp);
-    return rc == 0 ? 0 : w_err(W_E_NOTFOUND);
+    if (rc == 0) return 0;
+    /* core.fs.errors: an existing file is not a directory */
+    errno = 0;
+    f = fopen(p, "rb");
+    if (f) { fclose(f); return w_err(W_E_NOTDIR); }
+    return errno ? w_errno_err(errno) : w_err(W_E_NOTFOUND);
 #endif
 }
 w_slice w_rt_list(w_any data, w_ref a, w_slice path, w_u32 *err) {
