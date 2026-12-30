@@ -19,7 +19,8 @@ status=0
 W_BACKEND=native XFAIL=/dev/null XFAIL_NATIVE=$HERE/conformance-known-failures-native.txt JOBS=${JOBS:-4} \
     sh "$HERE/../tests/conformance/run.sh" "$W1" || status=1
 
-for m in list map mem pool; do
+# every std module with test blocks
+for m in $(grep -l '^test "' "$HERE"/../std/*/*.w | sed 's|.*/std/||; s|/.*||' | sort -u); do
     if "$W1" build --target=linux-aarch64 --test -o "$WORK/std_$m" "$HERE/../std/$m" &&
        "$WORK/std_$m" > "$WORK/std_$m.out" 2>&1; then :; else
         echo "FAIL std test $m (native target)"; cat "$WORK/std_$m.out" 2>/dev/null; status=1

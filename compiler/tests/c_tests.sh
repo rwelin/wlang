@@ -27,7 +27,8 @@ status=0
 W_BACKEND=c W_CC=$CC W_CFLAGS="$FLAGS" XFAIL=/dev/null XFAIL_C=$XF JOBS=${JOBS:-4} \
     sh "$HERE/../tests/conformance/run.sh" "$W1" || status=1
 
-for m in list map mem pool; do
+# every std module with test blocks
+for m in $(grep -l '^test "' "$HERE"/../std/*/*.w | sed 's|.*/std/||; s|/.*||' | sort -u); do
     if "$W1" build --target=c --test -o "$WORK/std_$m.c" "$HERE/../std/$m" &&
        $CC -std=c89 -pedantic-errors $FLAGS -o "$WORK/std_$m" "$WORK/std_$m.c" -lm &&
        "$WORK/std_$m" > "$WORK/std_$m.out" 2>&1; then :; else

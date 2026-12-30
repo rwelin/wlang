@@ -942,6 +942,7 @@
 17-traps/string_boundary_lo_first.w
 17-traps/union_variant_unwrap.w
 17-traps/unwrap.w
+18-library/bits_ops.w
 18-library/builder_arena.w
 18-library/containers.w
 18-library/contracts_pure.w
@@ -957,6 +958,7 @@
 18-library/hello.w
 18-library/list_non_zeroable.w
 18-library/main_exit_status.w
+18-library/math_exact.w
 18-library/missing_main/
 18-library/ok_fn_main.w
 18-library/ok_mod_system_alias.w

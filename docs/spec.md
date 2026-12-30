@@ -1978,6 +1978,35 @@ pub cstring :: fn(a: *Allocator, s: string) -> ([]u8, Error)
 pub addr :: unsafe fn(b: []u8) -> rawptr
 ```
 
+[std.bits.api] `std/bits`: bit operations on every unsigned integer type `T` (`u8`, `u16`, `u32`, `u64`, `uint`); W is the bit width of `T`. All are pure.
+
+```
+pub is_unsigned :: fn($T: type) -> bool           // the constraint of the functions below
+pub clz      :: fn(x: $T) -> int   requires is_unsigned(T)   // zero bits above the highest one bit; W for 0
+pub ctz      :: fn(x: $T) -> int   requires is_unsigned(T)   // zero bits below the lowest one bit; W for 0
+pub popcount :: fn(x: $T) -> int   requires is_unsigned(T)   // one bits
+pub rotl     :: fn(x: $T, k: int) -> T  requires is_unsigned(T)  // rotate left by k mod W (k may be negative)
+pub rotr     :: fn(x: $T, k: int) -> T  requires is_unsigned(T)  // rotl(x, -k)
+pub bswap    :: fn(x: $T) -> T     requires is_unsigned(T)   // the bytes in reverse order
+```
+
+[std.math.api] `std/math`: exact operations on `f64`. All are pure.
+
+```
+pub INF        :: 1.0 / 0.0                            // +infinity
+pub is_nan     :: fn(x: f64) -> bool
+pub is_inf     :: fn(x: f64) -> bool                   // +inf or -inf
+pub copysign   :: fn(x: f64, y: f64) -> f64            // |x| with the sign bit of y
+pub floor      :: fn(x: f64) -> f64                    // largest integer <= x
+pub ceil       :: fn(x: f64) -> f64                    // smallest integer >= x
+pub trunc      :: fn(x: f64) -> f64                    // toward zero
+pub round      :: fn(x: f64) -> f64                    // nearest; halfway cases away from zero
+pub round_even :: fn(x: f64) -> f64                    // nearest; halfway cases to even
+pub sqrt       :: fn(x: f64) -> f64                    // correctly rounded
+pub fma        :: fn(x: f64, y: f64, z: f64) -> f64    // x * y + z with one rounding
+```
+
+- [std.math.exact] Each `std/math` function returns the IEEE 754 result of its operation (roundToIntegral for the rounding functions, `squareRoot`, `fusedMultiplyAdd`, `copySign`) in round-to-nearest-even: `sqrt` and `fma` are correctly rounded (`fma` rounds the exact `x * y + z` once, including into the subnormal range and to ±inf on overflow), the rounding functions are exact. The sign of a zero result is IEEE's: the rounding functions keep the sign of `x` (`floor(-0.0)` and `ceil(-0.5)` are `-0.0`), `sqrt(-0.0)` is `-0.0`, `fma` returns `-0.0` for an exact zero result only when `x * y` is a negative zero and `z` is `-0.0` (an exact cancellation gives `+0.0`). A NaN operand, `sqrt` of a number below zero, and `fma` of an infinity times zero give a NaN (its payload is unspecified, as for arithmetic, `type.float.ieee`); infinities propagate as in IEEE. The result is the same in compile-time evaluation, interpreters and every target. For `f32`, `cast(f32, math.sqrt(cast(f64, x)))` and the rounding functions through `f64` are exact `f32` operations (an `f64` square root rounded to `f32` is correctly rounded).
 - [std.fmt.write_any] `fmt.write_any` (and so `print` and `append`) formats: signed integers of every width in decimal (`write_int`), unsigned integers of every width in decimal (`write_uint`), `f64` with `trap.format.float` (`write_float`), `f32` by converting it to `f64` first, `string` verbatim, `rune` as its UTF-8 encoding, `bool` as `true`/`false`, `Error` as `error_name(e)`, and any other type as `<` + `any_type_name(a)` + `>`.
 - [std.fs.detail] `fs.open`, `close`, `read`, `write` and `list_dir` forward the capability's detail (`core.fs.detail`). When `fs.read_all` fails, `op` is the step that failed (`.open`, `.size` or `.read`; a failed allocation, and a file that ends early with `IoFailure`, report `.read`), `path` is its path argument, and `os` is that step's. `fs.write_all` is the same with the steps `.open`, `.write` and `.close`.
 - [std.fs.show] `fs.show(w, err, d)` writes `OP PATH: MSG` to `w`, where OP is the member name of `d.op` (`open`, `list_dir`, …), PATH is `d.path` and MSG is `error_message(err)`; when `d.path` is empty, PATH and the space before it are left out. It writes no newline and does not include `d.os` (which is implementation-defined); it returns the writer's error.

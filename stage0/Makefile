@@ -112,7 +112,7 @@ define run_evalconsts
 	@mkdir -p $(WORK); for t in tests/evalconsts/*.w; do $(1) eval-consts $$t > $(WORK)/evalconsts.out 2>&1 && cmp -s $(WORK)/evalconsts.out $${t%.w}.stdout || { echo "FAIL eval-consts $$t"; diff $${t%.w}.stdout $(WORK)/evalconsts.out | head -20; exit 1; }; done; echo "eval-consts tests passed"
 endef
 # std modules with test blocks, run by `w test`
-STDTESTS = mem list map pool
+STDTESTS = $(shell grep -l '^test "' ../std/*/*.w | sed 's|.*/std/||; s|/.*||' | sort -u)
 define run_std_tests
 	@mkdir -p $(WORK); for m in $(STDTESTS); do $(1) test ../std/$$m > $(WORK)/std_$$m.out 2>&1 || { cat $(WORK)/std_$$m.out; exit 1; }; done; echo "std tests: $(STDTESTS) passed"
 endef
