@@ -43,7 +43,7 @@ main :: fn(sys: *System) -> int {
     for w in [_]string.{ "pear", "fig", "apple", "fig", "kiwi", "pear", "fig" } {
         _ = list.push(&words, w)
     }
-    counts := map.init(string, int, map.hash_string, &a)
+    counts := map.init(string, int, map.STRING, &a)
     for w in list.items(&words) {
         c := 0
         if n := map.get(&counts, w) { c = n }

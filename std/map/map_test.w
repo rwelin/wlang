@@ -1,9 +1,10 @@
 // The tests of std/map.
+testing :: import "std/testing"
 
 test "int keys" (sys: *System) {
     tr := mem.tracking(sys.alloc)
     a := mem.tracking_allocator(&tr)
-    m := init(int, int, hash_int, &a)
+    m := init(int, int, INT, &a)
     for i in 0..1000 {
         err := put(&m, i * 7, i)
         assert(err == ok)
@@ -24,11 +25,67 @@ test "int keys" (sys: *System) {
 }
 
 test "string keys" (sys: *System) {
-    m := init(string, f64, hash_string, sys.alloc)
+    m := init(string, f64, STRING, sys.alloc)
     defer release(&m)
     e1 := put(&m, "pi", 3.14)
     e2 := put(&m, "e", 2.72)
     e3 := put(&m, "pi", 3.14159)
     assert(e1 == ok && e2 == ok && e3 == ok)
     assert(count(&m) == 2 && unwrap(get(&m, "pi")) == 3.14159 && get(&m, "tau") == none)
+}
+
+test "the hashes with seed 0 are the plain ones" {
+    assert(hash_string(0, "") == 0xcbf29ce484222325 && hash_string(0, "a") == 0xaf63dc4c8601ec8c)
+    assert(hash_string(1, "a") != hash_string(0, "a") && hash_int(0, 5) == hash_u64(0, 5))
+}
+
+// Points compared by value: a key type without ==.
+Point :: struct { x: int; y: int }
+hash_point :: fn(seed: u64, p: Point) -> u64 { return hash_int(hash_int(seed, p.x), p.y) }
+eq_point :: fn(a: Point, b: Point) -> bool { return a.x == b.x && a.y == b.y }
+POINT :: KeyOps(Point).{ hash = hash_point, eq = eq_point }
+
+test "a struct key, a seed, iteration, get_ptr, reserve and clear" (sys: *System) {
+    m := init_seeded(Point, int, POINT, sys.alloc, 12345)
+    defer release(&m)
+    err := reserve(&m, 100)
+    n := len(m.keys)
+    for i in 0..100 {
+        if err == ok { err = put(&m, Point.{ x = i, y = -i }, i) }
+    }
+    assert(err == ok && len(m.keys) == n && count(&m) == 100)
+    if p := get_ptr(&m, Point.{ x = 3, y = -3 }) { p.* += 1000 }
+    missing := get_ptr(&m, Point.{ x = 3, y = 3 })
+    assert(unwrap(get(&m, Point.{ x = 3, y = -3 })) == 1003 && missing == none)
+    sum := 0
+    seen := 0
+    it := iter(&m)
+    while e := next(&it) {
+        assert(e.key.x == -e.key.y)
+        sum += e.value
+        seen += 1
+    }
+    assert(seen == 100 && sum == 4950 + 1000)
+    clear(&m)
+    assert(count(&m) == 0 && !has(&m, Point.{ x = 3, y = -3 }) && len(m.keys) == n)
+    it2 := iter(&m)
+    e := next(&it2)
+    assert(e == none)
+}
+
+test "put leaves the map unchanged when it runs out of memory" (sys: *System) {
+    for fail in 0..3 {
+        f := testing.failing(sys.alloc, 3 + fail)
+        a := testing.failing_allocator(&f)
+        m := init(int, int, INT, &a)
+        err := ok
+        i := 0
+        while err == ok {
+            err = put(&m, i, i)
+            i += 1
+        }
+        assert(err == testing.OutOfMemory && count(&m) == i - 1 && count(&m) == 6)
+        for k in 0..count(&m) { assert(unwrap(get(&m, k)) == k) }
+        release(&m)
+    }
 }

@@ -2,7 +2,7 @@
 map :: import "std/map"
 
 test "example: map" (sys: *System) {
-    ages := map.init(string, int, map.hash_string, sys.alloc)
+    ages := map.init(string, int, map.STRING, sys.alloc)
     defer map.release(&ages)
     err := map.put(&ages, "ada", 36)
     if err == ok { err = map.put(&ages, "alan", 41) }

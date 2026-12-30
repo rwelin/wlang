@@ -13,7 +13,7 @@ main :: fn(sys: *System) -> int {
             if str.append_rune(&b, ';') != ok { return 1 }
         }
         s := str.finish(&b)
-        h = h ^ map.hash_string(s)
+        h = h ^ map.hash_string(0, s)
         total += len(s)
         if str.starts_with(s, "item-0;") { total += 1 }
         f := str.find(s, "item-499")
