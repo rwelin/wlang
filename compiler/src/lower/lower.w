@@ -670,9 +670,10 @@ cached :: fn(l: *Lowerer, k: u8, t: u32, x: u64, y: u64) -> u32 {
 // A constant of scalar type t with bit pattern bits (floats: f64 bits).
 kint :: fn(l: *Lowerer, t: u32, bits: u64) -> u32 { return cached(l, K_CONST, t, bits, 0) }
 
-kstr :: fn(l: *Lowerer, b: []u8) -> u32 {
+// A string (t = T_STRING) or bytes (t = T_BYTES) constant in static data.
+kstr :: fn(l: *Lowerer, b: []u8, t: u32) -> u32 {
     off := ir.data_str(l.m, b)
-    return cached(l, K_STR, T_STRING, cast(u64, off), cast(u64, len(b)))
+    return cached(l, K_STR, t, cast(u64, off), cast(u64, len(b)))
 }
 
 kzero :: fn(l: *Lowerer, t: u32) -> u32 { return cached(l, K_ZERO, t, 0, 0) }

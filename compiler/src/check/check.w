@@ -63,6 +63,8 @@ pub Options :: struct {
     pub clock:   ?*core.Clock   // for the phase times of --stats
     pub ct:      ?CtHooks   // compile-time execution (none: every evaluation fails)
     pub ct_steps: i64       // limit.ct.steps (0: the default 10^9)
+    pub instrument: bool    // build_option("instrument") is "zones" (else "off")
+    pub target:  string     // build_option("target"): "c", "linux-aarch64" or "" (interpreted: "interp")
 }
 
 // Phase times in nanoseconds (with Options.clock).
@@ -105,14 +107,14 @@ pub B :: enum u8 {
     none_; len; cast; truncate; bitcast; to_any; from_any; any_is; any_id; any_type_name
     is_c_compatible; unwrap; min; max; abs; add_checked; sub_checked; mul_checked
     size_of; align_of; type_of; type_name; type_id; type_kind; is_zeroable
-    error_name; error_message; panic; old; type_info; offset_of
+    error_name; error_message; panic; old; type_info; offset_of; build_option
 }
 
-BUILTIN_NAMES :: [31]string.{
+BUILTIN_NAMES :: [32]string.{
     "", "len", "cast", "truncate", "bitcast", "to_any", "from_any", "any_is", "any_id", "any_type_name",
     "is_c_compatible", "unwrap", "min", "max", "abs", "add_checked", "sub_checked", "mul_checked",
     "size_of", "align_of", "type_of", "type_name", "type_id", "type_kind", "is_zeroable",
-    "error_name", "error_message", "panic", "old", "type_info", "offset_of",
+    "error_name", "error_message", "panic", "old", "type_info", "offset_of", "build_option",
 }
 
 // ---- functions ------------------------------------------------------------
@@ -610,19 +612,20 @@ scope_add :: fn(c: *Checker, s: u32) {
     }
 }
 
-UNIVERSE_TYPES :: [19]string.{
+UNIVERSE_TYPES :: [20]string.{
     "bool", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "rune", "string",
-    "Error", "rawptr", "any", "type", "int", "uint",
+    "Error", "rawptr", "any", "type", "int", "uint", "bytes",
 }
-UNIVERSE_TYPE_IDS :: [19]u32.{ 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 7, 11 }
+UNIVERSE_TYPE_IDS :: [20]u32.{ 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 7, 11, 24 }
 
-TYPEKIND_MEMBERS :: [17]string.{
+TYPEKIND_MEMBERS :: [18]string.{
     "boolean", "integer", "float", "rune", "string", "array", "slice", "pointer", "optional",
     "record", "enumeration", "tagged", "function", "error_value", "any_value", "raw_pointer", "type_value",
+    "bytes_value",
 }
 
 declare_universe :: fn(c: *Checker) {
-    for i in 0..19 {
+    for i in 0..len(UNIVERSE_TYPES) {
         id := intern.intern_string(c.names, UNIVERSE_TYPES[i])
         t := UNIVERSE_TYPE_IDS[i]
         s := new_sym(c, Sym.{ kind = .type_, state = 2, name = id, file = -1, module = -1, ty = T_TYPE,
@@ -632,7 +635,7 @@ declare_universe :: fn(c: *Checker) {
     // TypeKind (ct.typekind.def)
     tk := types.nominal(&c.tt, .enum_t, -1, "TypeKind")
     ms: vec.Vec(types.Member)
-    for i in 0..17 {
+    for i in 0..len(TYPEKIND_MEMBERS) {
         vec.push(&ms, c.a, types.Member.{ name = intern.intern_string(c.names, TYPEKIND_MEMBERS[i]), value = cast(u64, i) })
     }
     types.define_enum(&c.tt, tk, types.T_U32, vec.view(&ms))
@@ -644,7 +647,7 @@ declare_universe :: fn(c: *Checker) {
     s2 := new_sym(c, Sym.{ kind = .ok_, state = 2, name = intern.intern_string(c.names, "ok"), file = -1,
         module = -1, ty = T_ERROR, val = new_val(c, Val.{ kind = .err_, ty = T_ERROR }) })
     scope_add(c, s2)
-    for i in 1..31 {
+    for i in 1..len(BUILTIN_NAMES) {
         s := new_sym(c, Sym.{ kind = .builtin, state = 2, name = intern.intern_string(c.names, BUILTIN_NAMES[i]),
             file = -1, module = -1, aux = cast(u32, i) })
         scope_add(c, s)

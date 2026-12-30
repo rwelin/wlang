@@ -269,6 +269,11 @@
 05-types/bool_no_int_conversion.w
 05-types/bool_ops_only_bool.w
 05-types/bool_values.w
+05-types/bytes_cast_unsafe.w
+05-types/bytes_no_string.w
+05-types/bytes_not_assignable.w
+05-types/bytes_ops.w
+05-types/bytes_to_string.w
 05-types/canonical_anonymous.w
 05-types/canonical_names.w
 05-types/decl_array_infer_in_type.w
@@ -580,6 +585,7 @@
 08-statements/for_range_types.w
 08-statements/for_ref_nonplace_array.w
 08-statements/for_ref_string.w
+08-statements/if_static.w
 08-statements/if_unwrap_copy.w
 08-statements/label_repeat.w
 08-statements/label_sibling_ok.w
@@ -811,6 +817,8 @@
 12-generics/param_ct_type_ok.w
 12-generics/typefn_result.w
 12-generics/typefn_result_name.w
+13-comptime/build_option_unknown.w
+13-comptime/build_option_values.w
 13-comptime/call_order_foreign_args.w
 13-comptime/ct_checked_audit.w
 13-comptime/ct_consts.w

@@ -1,2 +1,10 @@
 # Tests that stage0 is known to fail: PATH REASON (see README.md).
 19-tests/test_unselected_unchecked/ test.decl.selected (std-plan L5) is implemented in w1 only: stage0 is frozen and checks every test declaration
+13-comptime/build_option_values.w ct.build.option ([later], implemented in w1 only): stage0 reports E0001
+13-comptime/build_option_unknown.w ct.build.option ([later], implemented in w1 only): stage0 reports E0001
+08-statements/if_static.w uses build_option ([later], implemented in w1 only): stage0 reports E0001
+05-types/bytes_ops.w type.bytes.form ([later], implemented in w1 only): stage0 has no bytes type
+05-types/bytes_not_assignable.w type.bytes.form ([later], implemented in w1 only): stage0 has no bytes type
+05-types/bytes_cast_unsafe.w type.bytes.form ([later], implemented in w1 only): stage0 has no bytes type
+05-types/bytes_no_string.w type.bytes.form ([later], implemented in w1 only): stage0 has no bytes type
+05-types/bytes_to_string.w type.bytes.form ([later], implemented in w1 only): stage0 has no bytes type

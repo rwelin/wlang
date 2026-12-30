@@ -338,6 +338,18 @@ condition :: fn(l: *Lowerer, n: u32, tb: u32, fb: u32) {
 }
 
 if_stmt :: fn(l: *Lowerer, nd: ast.Node) {
+    // stmt.if.static: with a comptime-known condition only the selected
+    // branch is part of the program
+    cv := l.a_val[nd.a]
+    if node(l, nd.a).kind != .cond_bind && known(cv) {
+        if l.c.vals.items[cv].bits != 0 {
+            lower_block(l, nd.b)
+        } else if nd.c != 0 {
+            en := node(l, nd.c)
+            if en.kind == .if_stmt { if_stmt(l, en) } else { lower_block(l, nd.c) }
+        }
+        return
+    }
     tb := new_block(l)
     fb := new_block(l)
     join := new_block(l)
@@ -415,6 +427,8 @@ for_stmt :: fn(l: *Lowerer, nd: ast.Node, label: u32) {
     }
     st := l.a_ty[hd.b]
     k := bkind(l, st)
+    is_bytes := types.base(l.tt, st) == types.T_BYTES   // iterated like a []u8 (type.bytes.iter)
+    if is_bytes { k = .slice }
     is_ref := hd.flags & ast.REF != 0
     idx := new_reg(l, T_INT)
     mark_var(l, idx)
@@ -433,6 +447,7 @@ for_stmt :: fn(l: *Lowerer, nd: ast.Node, label: u32) {
         ln = extract(l, seq, 16, T_INT)
         et = elem(l, st)
         if k == .string { et = T_RUNE }
+        if is_bytes { et = types.T_U8 }
     } else if k == .ptr {
         seq = expr(l, hd.b)
         at := types.base(l.tt, elem(l, st))

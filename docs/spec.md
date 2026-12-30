@@ -466,6 +466,7 @@ Variant     = Name [ ":" TypeExpr ] | Unquote .
 | `rune` | 4 | 4 | yes | U+0000 | — |
 | `Error` | 4 | 4 | yes | `ok` | — |
 | `string` | 24 | 8 | yes | `""` | `len` = all ones |
+| `bytes` [later] | 24 | 8 | yes | empty | `len` = all ones |
 | `[]T` | 24 | 8 | yes | empty | `len` = all ones |
 | `*T` | 16 | 8 | **no** | — | `addr` = 0 |
 | `any` | 24 | 8 | **no** | — | `addr` = 0 |
@@ -649,6 +650,15 @@ Variant     = Name [ ":" TypeExpr ] | Unquote .
   - for an enum with no zero member it is the first member;
   - for structs, arrays and unions it is built element-wise (unions: first variant with a poison payload).
 - Definite initialisation rules are in §6.5.
+
+### 5.22 `bytes` [later]
+
+- [type.bytes.form] `bytes` is a predeclared type: an immutable view of a sequence of bytes, with no UTF-8 invariant. Its representation is that of `string` (§5.1, §14.2), but it is a different type from `string` and from `[]u8`: no value of either is assignable to `bytes` (E0450), and conversions are explicit (`expr.conv.bytes`). `type_kind(bytes)` is `.bytes_value` (`ct.typekind.def`). *(It serves binary data that must not be copied or written: embedded tables, fonts and test vectors, and decoder input that may come from a string.)*
+- [type.bytes.ops] `len(b)` is the byte length (`int`). `b[i]` is the byte at `i` (`u8`, bounds-checked); like a string's bytes it is not a place, so it cannot be assigned (E0477) or addressed (E0478). The bytes behind a `bytes` value are never written through any safe-code reference.
+- [type.bytes.slice] `b[lo..hi]` is a `bytes` view of the same bytes; it traps (`bounds`) unless `0 ≤ lo ≤ hi ≤ len(b)`. There is no boundary check.
+- [type.bytes.iter] `for x in b` iterates the bytes (`u8`); `for x, i in b` also binds the index (§8.6). `for &x` is an error (E0522).
+- [type.bytes.eq] `==` and `!=` compare contents byte-wise. There are no other operators on `bytes` (E0446).
+- *Note:* the zero value is the empty view; `?bytes` has the niche of `?string`. A comptime-known `bytes` is materialised like a string (`ct.materialise.ok`), which is how binary data is embedded: `FONT :: cast(bytes, #run load_font())`, where `load_font` returns an `[N]u8`.
 
 ## 6. Declarations and scope [v0]
 
@@ -849,11 +859,15 @@ The primary location of E0471–E0475 is the first token of the literal (the typ
 | | `bool` → integer | `0` / `1` |
 | | `distinct T` ↔ `T` | no check |
 | | `rawptr` ↔ `uint` | **unsafe only** (E0702) |
+| | `string` → `bytes` [later] | a view of the same bytes; no check |
+| | `[N]u8` → `bytes` [later] | the array must be comptime-known (E0486); its bytes become static data (§14.4) |
+| | `bytes` ↔ `[]u8` [later] | a view of the same bytes; **unsafe only** (E0702) |
 | `truncate(T, x)` | integer → narrower or equal integer | keeps the low bits |
 | `bitcast(T, x)` | between `f32`/`i32`/`u32`, or between `f64`/`i64`/`u64` | reinterprets bits |
 | `to_any(p)` | `*T` → `any` | references `p.*`; records `type_id(T)` |
 | `from_any(T, a)` | `any` → `*T` | traps (`any type`) if the recorded type id is not `type_id(T)` |
 
+- [expr.conv.bytes] [later] The `bytes` rows: `cast(bytes, s)` of a string costs nothing and keeps `s`'s allocation alive like any view. A `bytes` made from a `[]u8` must not be written through the slice while the view is in use, and a `[]u8` made from a `bytes` must not be written through at all; both are therefore unsafe. There is no cast from `bytes` to `string`, since the bytes may not be valid UTF-8 (E0467); a validating view belongs in `std/str`.
 - [expr.conv.cast_identity] `cast(T, x)` where `x` already has type `T` is permitted and is the identity. *(It also covers the `distinct` row.)*
 
 ### 7.10 Evaluation order
@@ -916,6 +930,7 @@ Discard explicitly with `_` (`_ = io.write_str(w, s)`, `n, _ := f()`).
 
 - [stmt.if.bool] In `if c { … } else if d { … } else { … }`, `c` and `d` must be `bool` (E0503 at the condition).
 - [stmt.if.unwrap] In `if v := e { … } else { … }`, `e` must have type `?T` (E0504 at `e`); if it holds a value, `v: T` (a copy, immutable) is bound in the then-block. It is not visible in `else`.
+- [stmt.if.static] When the condition of an `if` (or of an `else if`) is comptime-known (§13.2), only the branch it selects is part of the program: the other branches are checked like any code, but nothing in them is **reachable** — they are never executed, and what they use does not count as used for `mem.target.native_foreign` and `std.raw.syscall`. This is how code is selected per target (`build_option("target")`, `ct.build.target`): `if build_option("target") == "linux-aarch64" { … } else { … }` checks both versions on every target and builds only one.
 - [stmt.while.loop] `while c { … }` repeats while `c` is true (`c` is `bool`, E0503). [stmt.while.unwrap] `while v := e { … }` evaluates `e` (type `?T`, E0504) before each iteration and runs the body with `v` bound while it holds a value. An infinite loop is `while true { … }`.
 
 ### 8.5 Labels, `break`, `continue`
@@ -938,7 +953,7 @@ Discard explicitly with `_` (`_ = io.write_str(w, s)`, `n, _ := f()`).
 
 - [stmt.for.range_types] Range bounds must be integers of the same type after literal typing (E0524 at the offending bound). A range loop has only one binding (E0523 at the second).
 - [stmt.for.seq_types] Any other sequence type is an error (E0521 at the sequence expression).
-- [stmt.for.ref] `for &x` requires a slice, `*[N]T` or array place (E0522 at the sequence expression); it is an error on ranges and strings.
+- [stmt.for.ref] `for &x` requires a slice, `*[N]T` or array place (E0522 at the sequence expression); it is an error on ranges, strings and `bytes`.
 - [stmt.for.once] The range bounds, the slice or string header, or the address of the array place, are evaluated **once** before the first iteration; assignments to the source variable inside the loop do not change the iteration. An array that is not a place (a constant, a call result) is evaluated once into a hidden temporary.
 - [stmt.for.bindings] Bindings are immutable and are fresh in each iteration. `_` may be used for either binding.
 - [stmt.for.checks] Element access performs the usual checks at each iteration (generation; bounds are implied by the loop); a trap there is located at the first token of the sequence expression.
@@ -1287,7 +1302,7 @@ pub Writer :: struct {
 
 ### 13.3 Results that cross into the program [v0]
 
-- [ct.materialise.ok] A compile-time value used at runtime is **materialised** into the program's read-only static data. Permitted: numbers, `bool`, `rune`, enums, `Error`, `string` (the bytes are placed in static data, §14.4), function values, and arrays/structs/optionals/unions of these.
+- [ct.materialise.ok] A compile-time value used at runtime is **materialised** into the program's read-only static data. Permitted: numbers, `bool`, `rune`, enums, `Error`, `string` and `bytes` [later] (the bytes are placed in static data, §14.4), function values, and arrays/structs/optionals/unions of these.
 - [ct.materialise.refs] Values containing `*T`, `[]T`, `any` or `rawptr` cannot be materialised (E0906 at the first token of the compile-time expression), and `type` values exist only at compile time (E0485).
 - [ct.materialise.no_memory] Memory allocated during a compile-time evaluation is not reachable from the program.
 
@@ -1314,7 +1329,7 @@ pub Writer :: struct {
 ### 13.7 Type introspection
 
 - [ct.introspect.v0] [v0] `size_of(T)`, `align_of(T)`, `type_name(T) -> string` (the canonical name), `type_id(T) -> u32`, `type_kind(T) -> TypeKind`, `is_zeroable(T) -> bool`, `is_c_compatible(T) -> bool`, `type_of(e) -> type` (`e` is checked but not evaluated).
-- [ct.typekind.def] `TypeKind :: enum { boolean; integer; float; rune; string; array; slice; pointer; optional; record; enumeration; tagged; function; error_value; any_value; raw_pointer; type_value }` (`record` = struct, `tagged` = union). For a `distinct` type, `type_kind` reports the kind of its base. [later] With §24, `TypeKind` gains a last member `code_value`, the kind of `code`; `StaticId` (§13.11) has kind `record`.
+- [ct.typekind.def] `TypeKind :: enum { boolean; integer; float; rune; string; array; slice; pointer; optional; record; enumeration; tagged; function; error_value; any_value; raw_pointer; type_value; bytes_value }` (`record` = struct, `tagged` = union; `bytes_value` [later] is the kind of `bytes`, §5.22). For a `distinct` type, `type_kind` reports the kind of its base. [later] With §24, `TypeKind` gains a member `code_value` after `bytes_value`, the kind of `code`; `StaticId` (§13.11) has kind `record`.
 - [ct.typeinfo] [later] **Type information.** `type_info(T)` describes the type `T` in full, with these universe types:
 
   ```
@@ -1377,9 +1392,12 @@ pub Writer :: struct {
   |---|---|---|
   | `"instrument"` | `"off"`, `"zones"`, `"functions"` | `--instrument` (§23.4); `"off"` for `w check` |
   | `"audit"` | `"on"`, `"off"` | the build mode and `--audit` (§20.1) |
+  | `"target"` | `"c"`, `"linux-aarch64"`, `"interp"` | `--target` for `w build` (§20.2); `"interp"` when the program is not built for a target (`w run`, `w test` and `w check` of an implementation that interprets) |
+
+- [ct.build.target] A program may select code per target with `build_option("target")` and a comptime-known `if` (`stmt.if.static`), e.g. a capability implemented with `raw.syscall` on native Linux, with `#foreign` POSIX calls on the `c` target and portably elsewhere. Each version must have the same observable behaviour (`build.mode.same_behaviour`); only how it is achieved may differ. An implementation that runs `w run` by building and executing the program for a target (rather than interpreting) reports that target.
 
 - [ct.build.input] The value of a build option is an input of every evaluation that reads it (`ct.deterministic`): a result cached across builds (§13.5) is reused only for the same value.
-- *Note:* build options exist so that library macros can generate different code per build, as the language's instrumentation statements did (`std/prof`, §23.9). They are deliberately few: everything else that differs between builds (`release`, the target) must not change observable behaviour (`build.mode.same_behaviour`). Build programs (§20.2) may add options later.
+- *Note:* build options exist so that library macros can generate different code per build, as the language's instrumentation statements did (`std/prof`, §23.9). They are deliberately few: everything else that differs between builds (`release`, and the target, whose option selects implementations, not behaviour) must not change observable behaviour (`build.mode.same_behaviour`). Build programs (§20.2) may add options later.
 
 ### 13.11 Static registries [later]
 
@@ -2058,7 +2076,11 @@ pub slice_block  :: unsafe fn(s: []$T) -> Block                      // traps (s
 pub string_block :: unsafe fn(s: string) -> Block
 ```
 
-[later] `raw.syscall(n: int, a0 … a5: uint) -> int` on native Linux targets.
+```
+pub syscall      :: unsafe fn(n: int, a0: int, a1: int, a2: int, a3: int, a4: int, a5: int) -> int
+```
+
+- [std.raw.syscall] `raw.syscall(n, a0, …, a5)` performs Linux system call number `n` with the six arguments and returns the kernel's result (a negative errno on failure) on the `linux-*` targets; on every other target (and at compile time) calling it traps (`panic`). Code that uses it selects it per target (`stmt.if.static`, `ct.build.target`). It is meant for the library's OS layers: std modules may use it, but never in a public API.
 
 ### 18.6 Generational handles (`std/pool`) [v0]
 
@@ -3379,7 +3401,7 @@ hash :: fn(s: string) -> u64 { … }
 
 ## Appendix A. Universe scope
 
-**Types:** `bool` `i8` `i16` `i32` `i64` `int` `u8` `u16` `u32` `u64` `uint` `f32` `f64` `rune` `string` `Error` `rawptr` `any` `type` `TypeKind`; aliases `System`, `Allocator`, `NoDetail` (from `std/core`). [later] `code` (§24.1); `TypeInfo`, `IntInfo`, `ArrayInfo`, `EnumInfo`, `FnInfo`, `FieldInfo`, `MemberInfo`, `VariantInfo` (§13.7); `StaticId` (§13.11).
+**Types:** `bool` `i8` `i16` `i32` `i64` `int` `u8` `u16` `u32` `u64` `uint` `f32` `f64` `rune` `string` `Error` `rawptr` `any` `type` `TypeKind`, `bytes` [later] (§5.22); aliases `System`, `Allocator`, `NoDetail` (from `std/core`). [later] `code` (§24.1); `TypeInfo`, `IntInfo`, `ArrayInfo`, `EnumInfo`, `FnInfo`, `FieldInfo`, `MemberInfo`, `VariantInfo` (§13.7); `StaticId` (§13.11).
 
 **Constants:** `ok` (keywords `true`, `false`, `none` are literals).
 
@@ -3387,7 +3409,7 @@ hash :: fn(s: string) -> u64 { … }
 
 | Builtin | Signature / meaning | v0 |
 |---|---|---|
-| `len(x)` | `int`: arrays, `*[N]T`, slices, strings | v0 |
+| `len(x)` | `int`: arrays, `*[N]T`, slices, strings; `bytes` [later] | v0 |
 | `cast(T, x)`, `truncate(T, x)`, `bitcast(T, x)` | §7.9 | v0 |
 | `to_any(p)`, `from_any(T, a)`, `any_is(a, T)`, `any_id(a)`, `any_type_name(a)` | §5.16, §12.5 | v0 |
 | `is_c_compatible(T)` | `bool`, §14.12 | v0 |
@@ -3612,7 +3634,7 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0519 | malformed union case | the case item | `stmt.switch.union` |
 | E0520 | malformed type-switch case | the case item | `stmt.switch.any` |
 | E0521 | `for` over a type that cannot be iterated | the sequence expression | `stmt.for.seq_types` |
-| E0522 | `for &x` over a range, string or non-place array | the sequence expression | `stmt.for.ref` |
+| E0522 | `for &x` over a range, string, `bytes` or non-place array | the sequence expression | `stmt.for.ref` |
 | E0523 | range loop with two bindings | the second binding | `stmt.for.range_types` |
 | E0524 | range bounds not integers of one type | the offending bound | `stmt.for.range_types` |
 | E0525 | `:=` declares no new variable | the first left expression | `stmt.define.new` |

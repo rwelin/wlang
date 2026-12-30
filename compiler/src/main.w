@@ -194,6 +194,13 @@ main :: fn(sys: *System) -> int {
     return 2
 }
 
+// build_option("target") (ct.build.target): the build's target, "" when
+// the program is interpreted (run, test, check, dump-ir).
+build_target :: fn(o: *Options) -> string {
+    if o.cmd == "build" { return o.target }
+    return ""
+}
+
 // Loads, lexes and parses the program (with `check`: every module reachable
 // through imports, and std/core; without: the root module only) and, with
 // `check`, checks it.  Returns the exit status.
@@ -240,7 +247,8 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
         cte := ct.init(a, sys)
         c := check.check(&prog, &names, &ds, check.Options.{ lib = o.lib, all_tests = o.all,
             audits = o.audit_mode == 1 || o.audit_mode == 0 && !o.release, clock = sys.clock,
-            ct = ct.hooks(&cte), ct_steps = o.ct_steps }, a, &ma)
+            ct = ct.hooks(&cte), ct_steps = o.ct_steps, instrument = o.instrument,
+            target = build_target(o) }, a, &ma)
         n_evals := cte.evals
         ct.release(&cte)
         t_check = time.monotonic_ns(sys.clock) - tc

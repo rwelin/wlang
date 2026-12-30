@@ -25,6 +25,7 @@ name :: fn(k: TypeKind) -> string {
     case .any_value: return "any_value"
     case .raw_pointer: return "raw_pointer"
     case .type_value: return "type_value"
+    else: return "bytes_value"     // w1 only (type.bytes.form)
     }
 }
 main :: fn(sys: *System) -> int {

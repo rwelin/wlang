@@ -56,6 +56,7 @@ pub T_UNTYPED_INT   : u32 : 20
 pub T_UNTYPED_FLOAT : u32 : 21
 pub T_UNTYPED_CHAR  : u32 : 22
 pub T_NONE    : u32 : 23
+pub T_BYTES   : u32 : 24      // bytes (type.bytes.form): kind string, no UTF-8 invariant
 pub T_INT     : u32 : 7       // int = i64 (type.alias.int)
 pub T_UINT    : u32 : 11
 
@@ -125,22 +126,25 @@ pub Table :: struct {
     pub typekind: u32               // the predeclared enum TypeKind
 }
 
-PREDECLARED :: [24]string.{
+// bytes has the representation and the kind of string: only the checks
+// that depend on UTF-8 (string boundaries, rune iteration) and the
+// conversions tell them apart (spec type.bytes.form).
+PREDECLARED :: [25]string.{
     "", "<error>", "<unknown>", "bool", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64",
     "f32", "f64", "rune", "string", "Error", "rawptr", "any", "type",
-    "untyped integer", "untyped float", "untyped character", "none",
+    "untyped integer", "untyped float", "untyped character", "none", "bytes",
 }
 
-PREDECLARED_KINDS :: [24]Kind.{
+PREDECLARED_KINDS :: [25]Kind.{
     .invalid, .err, .unknown, .boolean, .i8, .i16, .i32, .i64, .u8, .u16, .u32, .u64,
     .f32, .f64, .rune, .string, .error_val, .rawptr, .any, .type_val,
-    .untyped_int, .untyped_float, .untyped_char, .none_val,
+    .untyped_int, .untyped_float, .untyped_char, .none_val, .string,
 }
 
 pub init :: fn(a: *Allocator) -> Table {
     t := Table.{ a = a }
     t.tab = vec.make(u32, a, 1024)
-    for i in 0..24 {
+    for i in 0..len(PREDECLARED) {
         k := PREDECLARED_KINDS[i]
         ty := Type.{ kind = k, module = -1, name = PREDECLARED[i] }
         sz, al := prim_layout(k)

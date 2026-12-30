@@ -620,8 +620,9 @@ for_head :: fn(c: *Checker, h: u32) {
                 }
             case .string:
                 et = types.T_RUNE
+                if types.base(&c.tt, bt) == types.T_BYTES { et = types.T_U8 }   // type.bytes.iter
                 if is_ref {
-                    err_at(c, 522, hd.b, "'for &x' is not permitted on a string")
+                    err_at(c, 522, hd.b, "'for &x' is not permitted on a string or bytes")
                     et = T_ERR
                 }
             else:

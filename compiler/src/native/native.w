@@ -337,17 +337,20 @@ pub generate :: fn(prog: *load.Program, c: *check.Checker, o: *Options, a: *Allo
     vec.push(&g.slist, a, 0)
     errs: [10]u32
     lower.core_errors(&lw, &errs)
-    // the runtime
+    // the runtime; raw.syscall is the intrinsic syscall
+    rawm := -1
     for i in 0..prog.modules.n {
         if prog.modules.items[i].path == "std/rt" { g.rtm = i }
+        if prog.modules.items[i].path == "std/raw" { rawm = i }
     }
     if g.rtm < 0 { return Result.{ msg = "the runtime module std/rt is missing" } }
     for fi in 0..c.fns.n {
         f := c.fns.items[fi]
-        if f.module != g.rtm || f.sym == 0 || f.outer >= 0 { continue }
+        if f.module != g.rtm && f.module != rawm || f.sym == 0 || f.outer >= 0 { continue }
         if f.flags & (check.F_GENERIC | check.F_FOREIGN) != 0 || f.flags & check.F_DONE == 0 { continue }
         nm := intern.name(c.names, c.syms.items[f.sym].name)
         for k in 0..N_RT {
+            if f.module != g.rtm { break }
             if RT_NAMES[k] == nm { g.rtf[k] = lower.func_of(&lw, fi) }
         }
         for k in 1..N_INTR {
