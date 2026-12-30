@@ -390,7 +390,16 @@ conflicts with) a name at the call site, so the <code>tmp</code> that <code>swap
 the operands' source and their values:</p>""",
 ex("checks.w", [("w1", ["test", "checks.w"])]),
 """<p>Errors and traps in generated code point at the <code>@</code> that produced it (or at the argument's own text, when the
-construct came from there). Macros at module scope (deriving declarations), tags and lints are specified (spec §24) but """ + LATER + """.</p>""",
+construct came from there).</p>
+<h3>Macros at module scope</h3>
+<p>An invocation can also stand at module scope, where its result is declarations. That is how W derives code from a type:
+<code>std/enums</code>, <code>std/derive</code> (equality, hashing), <code>std/flags</code> and <code>std/soa</code> declare exactly the
+names you write at the invocation, and your own macros do the same with <code>type_info</code> and quotes. Generated declarations
+are ordinary ones: they can be used before the invocation, and errors in them point at the <code>@</code>.</p>""",
+ex("derive.w", [("w1", ["run", "derive.w"])]),
+"""<p><code>#tag value</code> before a declaration, field, enum member or union variant attaches a constant that macros read with
+<code>ast.type_tag</code> and its siblings; <code>ast.doc</code> reads an item's doc comment and <code>ast.decl_of(T)</code> its declaration.
+Lints (<code>#lint</code>, <code>std/lint</code>) are specified (spec §24.8) but """ + LATER + """.</p>""",
 )
 
 section("tests", "Tests",
@@ -561,14 +570,14 @@ section("status", "Implemented today vs planned",
 <li><code>#zone</code>/<code>#count</code>, <code>--trace-out</code>, <code>--profile-summary</code></li>
 <li>std: <code>core mem str io fs fmt time proc diag raw c pool list map bits math meta</code></li>
 <li><code>type_info</code> and compile-time-only functions</li>
-<li>code as data: <code>code</code>, quotes, <code>std/ast</code>, macros in expressions and statements, <code>#insert</code>, <code>std/check</code></li>
+<li>code as data: <code>code</code>, quotes, <code>std/ast</code>, macros in expressions, statements and at module scope, <code>#insert</code>, tags, <code>std/check</code>, <code>std/enums derive flags soa</code></li>
 <li><code>bytes</code>, binary data embedded from compile time; <code>build_option("target")</code> and code per target</li>
 <li>self-hosting and the C89 bootstrap</li>
 </ul></td><td>
 <ul>
 <li>the x86-64 backend; <code>#foreign</code> on the native target; an optimiser (SSA, check hoisting)</li>
 <li><code>parallel</code> loops, task blocks, worker contexts, threads, atomics</li>
-<li>macros at module scope, tags and lints; <code>#system</code> (the compile-time System), cross-build caching of <code>#run</code></li>
+<li>lints; <code>#system</code> (the compile-time System), cross-build caching of <code>#run</code></li>
 <li><code>#unchecked</code> blocks for profiled hot paths</li>
 <li>error-return traces</li>
 <li><code>switch</code> on strings</li>
