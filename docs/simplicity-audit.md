@@ -636,9 +636,12 @@ program as with every native one, and `compiler/rt` is a platform shim.
   the runtime reads `build_option("instrument")` (`INSTRUMENT`), so a
   plain program no longer contains the test runner or the
   instrumentation output. Hello world: 13,535 → 7,553 lines of C, gcc
-  -O2 2.8 s → 1.5 s, native executable 212 KB → 120 KB; the float
-  formatting (`std/rt/flt`) is only reached when a message formats a
-  float or a float cast is checked. (This corrects the CL5 estimate.)
+  -O2 time −40…45% (2.8 s → 1.5 s on a lightly loaded machine), native
+  executable 212 KB → 120 KB; `containers.w` 17,988 → 15,240 lines. The
+  float formatting (`std/rt/flt`) is only reached when a message formats
+  a float or a float cast is checked (this corrects the CL5 estimate).
+  `make -C compiler test-c` without the compiler cache, machine under
+  the same load: 18 m 15 s → 16 m 4 s wall, 28 m 54 s → 23 m 24 s user.
 - **Std line numbers in expected output.** Trap reports locate a check in
   `std` when it is there (a library function's `requires`, `bad free`
   through `mem.free`). The conformance runner masks the line and column of
