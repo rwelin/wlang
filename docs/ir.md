@@ -1,13 +1,13 @@
 # The W intermediate representation
 
-This document specifies the IR that the stage-0 compiler lowers checked
-functions into (`stage0/src/ir.h`, `ir.c`, `lower.c`), the interpreter that
-executes it (`interp.c`, `host.c`), and the hooks later stages build on.
-The C backend (stage 4), the self-hosted compiler (stage 6, which
-reimplements this IR in W) and the native aarch64 backend (stage 7) consume
-the same IR; this document is the contract between them. `docs/spec.md` is
+This document specifies the IR that both compilers lower checked
+functions into, the interpreter that executes it, and how compile-time
+execution uses them. stage0 implements it in `stage0/src/ir.h`, `ir.c`,
+`lower.c`, `interp.c` and `host.c`; w1 in `compiler/src/ir`, `lower`,
+`interp` and `ct`. The backends (§9) consume it. `docs/spec.md` is
 authoritative for the language; this document only describes how the
-language is represented.
+language is represented. Where a section names functions or files, they
+are stage0's unless it says otherwise; `compiler/README.md` describes w1's.
 
 ## 1. Design summary
 
@@ -271,7 +271,7 @@ Spec §23. Emitted only with `--instrument=zones`; without it `#zone N B` lowers
 - `#zone N B` lowers to `zone_begin` at the entry of `B`, then `B` with a `zone_end` registered as the *first* defer of `B`'s scope, so it is emitted on every exit path (fall-through, `break`, `continue`, `return`) after `B`'s own defers (`instr.zone.scope`). On `return`, the result values are computed before the defers and the `zone_end`.
 - `#count N, v` lowers `v` (converted to `int`) and then `count`.
 - None of these instructions traps, reads or writes program memory, or is an observable effect; an optimiser may move them across any instruction except other instrumentation instructions of the same thread and calls (whose zones must stay nested).
-- The recorder belongs to the runtime (stage 0: `instr.c`). The interpreter ignores the instructions during compile-time evaluation (`instr.ct`). A trap closes every open zone (marked `"args": {"trap": true}` in the trace) before the outputs are written after the trap report.
+- The recorder belongs to the runtime (stage0 `instr.c`; w1 `interp/instr.w`, the C runtime and `std/rt`). The interpreter ignores the instructions during compile-time evaluation (`instr.ct`). A trap closes every open zone (marked `"args": {"trap": true}` in the trace) before the outputs are written after the trap report.
 
 ### 4.9 Frames and control flow
 
@@ -285,7 +285,7 @@ Spec §23. Emitted only with `--instrument=zones`; without it `#zone N B` lowers
 | `ret a` | return the registers of list a |
 | `unreachable` | cannot execute (exhaustive switches, ends of functions that cannot fall off) |
 
-## 5. Lowering (lower.c)
+## 5. Lowering
 
 One pass over a checked function body, using the checker's annotations
 (`ann_type`, `ann_val`, `ann_kind`, `ann_ref`, `ann_conv`).
@@ -360,9 +360,12 @@ Stores, checks, jumps and calls without results print no `%D TYPE =`.
 Calls print `(%r1, %r2) = call f(%a, %b)`, followed by ` detail` or ` fwd` for the detail-slot flags (§4.7). Blobs print their bytes in hex
 and relocations as `@offset=…`. `w dump-ir` prints the root module's
 functions in declaration order (`--all`: every module), `--release` lowers
-without audits. Golden tests: `stage0/tests/cases/ir.txt` (runner mode `ir`).
+without audits. The details of the format are each implementation's own
+(`compiler/SPEC-GAPS.md` G27): it is a debugging aid. stage0's golden
+tests (`stage0/tests/cases/ir.txt`, runner mode `ir`) pin stage0's; w1's
+has no tests.
 
-## 7. The interpreter (interp.c, host.c)
+## 7. The interpreter
 
 ### 7.1 Memory model
 
@@ -467,7 +470,9 @@ allocation site in user code. Output: `test "name" ... ok|FAIL`, then
 ## 8. Compile-time execution and generics
 
 Compile-time execution (spec §13) uses this IR and this interpreter inside
-the checker (`check_ct.c`, `check_generic.c`; overview in `checkint.h`).
+the checker (stage0: `check_ct.c`, `check_generic.c`, overview in
+`checkint.h`; w1: `check/ctexec.w`, `check/generic.w` and `ct/`, which
+differ in the details below as `compiler/README.md` describes).
 
 - **Two IR modules.** Before checking, `ir_init_ct` creates a
   *compile-time module* (`irm.ct = 1`, audits on, spec §13.1) and the
@@ -529,17 +534,16 @@ the checker (`check_ct.c`, `check_generic.c`; overview in `checkint.h`).
   compile-time evaluations against the interpreter (`stage0/tests/evalconsts/eval_consts.w`,
   `stage0/tests/evalconsts/eval_ct.w`).
 
-## 9. Notes for the other consumers
+## 9. The consumers
 
-- **C backend (stage 4).** One C local per register; `extract`/`insert`
+- **The C backends** (stage0 `src/cgen.c`, w1 `cgen`; design.md §13.1,
+  `compiler/README.md`). One C local per register; `extract`/`insert`
   become member accesses (the layouts are the C layouts) or `memcpy`;
-  each trapping instruction becomes a pre-check calling `w_trap(&site)`;
-  `frame_enter`/`frame_exit` call the runtime's frame region. Static data
-  becomes one C array behind the static and poison headers; blob
-  relocations become initialisers.
-- **Native backend (stage 7).** The fast tier allocates one stack slot per
-  register and emits each instruction as a short fixed sequence (spec
-  §14.5 shows `chkgen`); sites become entries of a static descriptor table
-  referenced by the trap stub.
-- **Self-hosted compiler (stage 6)** reimplements this IR in W with the
-  same instruction set and dump format, so the golden tests can be shared.
+  each trapping instruction becomes a pre-check calling a cold `w_trap*`
+  function with its site; `frame_enter`/`frame_exit` call the runtime's
+  frame region. Static data becomes one C array behind the static and
+  poison headers; blob relocations become initialisers.
+- **The native backend** (w1 `native`, `docs/native-aarch64.md`). Each
+  instruction becomes a short fixed sequence over registers given by a
+  linear-scan allocator; sites become entries of a static table read by
+  the runtime's trap path (`std/rt`).

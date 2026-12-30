@@ -7,7 +7,8 @@
 # bootstrap-check.
 #
 #   make              build/w1
-#   make test         all of the following except check-asan and test-c-asan
+#   make test         the checks below, except check-asan, test-c-asan, build/w1-stage0
+#                     and the benchmarks
 #   make unit         the W test blocks of the compiler modules, interpreted
 #                     by stage0 (`w test --all`)
 #   make conformance  the conformance suite on w1's interpreter
@@ -34,7 +35,7 @@
 #                     (identical executable), writes the same C as build/w1, and
 #                     passes the conformance suite
 #   make check-asan   stage0's sanitizer build checks and tests the compiler
-#                     sources (guards the workaround for stage0-bugs/001)
+#                     sources (a large program on the sanitizer build)
 #   make bootstrap-fresh  ../bootstrap/w1.c is what build/w1 generates from src
 #                     and std (else run make bootstrap-update at the top level)
 #   make build/w1-stage0  w1 built by stage0 (stage0's C target, then gcc -O2)

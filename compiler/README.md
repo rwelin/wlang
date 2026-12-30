@@ -1,39 +1,43 @@
 # w1 — the self-hosted W compiler
 
-w1 is the W compiler written in W. It is written from the normative spec
+w1 is the W compiler, written in W. It was written from the normative spec
 (`docs/spec.md`), the IR description (`docs/ir.md`), the design notes
-(`docs/design.md`) and the conformance suite (`tests/conformance/`) only.
-stage0's sources are deliberately not used, so that w1 shows the spec and
-suite are enough to rewrite the compiler. Where they were not enough, the
-gap and the assumption w1 makes are recorded in [SPEC-GAPS.md](SPEC-GAPS.md).
-stage0 misbehaviour found on the way is in [stage0-bugs/](stage0-bugs/).
+(`docs/design.md`) and the conformance suite (`tests/conformance/`) only,
+without reading stage0's sources, to show that these are enough to rewrite
+the compiler. The questions they left open were settled in the spec; the
+index is [SPEC-GAPS.md](SPEC-GAPS.md).
 
-Since milestone 6e w1 compiles itself: `../bootstrap/w1.c` is w1 translated
-to C by w1, and `make bootstrap` at the top level builds the compiler from
-it with nothing but a C compiler (see "The bootstrap" below). For
-development, `make` in this directory still builds `build/w1` with stage0
-(`stage0/build/w build --target=c` translates `src/` to C, gcc compiles it
-with `-std=c89 -O2`): that build is the second, independent route to the
-same compiler, and its output must equal `bootstrap/w1.c`.
+It has three backends: the interpreter (`w1 run`, `w1 test`, compile-time
+execution), the C target (one strict-C89 file) and the linux-aarch64
+target (a static executable, no C toolchain).
+
+## Building
 
 ```
 make -C compiler              build/w1
-make -C compiler test         unit tests + conformance + parse-all + check-valid + check-self
-                              + test-c + test-c-emul + test-native + self + self-native
-                              + bootstrap-fresh
-make -C compiler test-c       the C target: whole conformance suite, std and unit tests as C
-make -C compiler test-c-emul  the same with -DW_EMULATE_I64 -DW_NO_POSIX (a C89-only host)
-make -C compiler bootstrap-fresh  ../bootstrap/w1.c is what the current src and std give
-make -C compiler test-c-asan  the same with ASan + UBSan (run by the top-level check-all)
-make -C compiler self         stage2 (w1 built by w1) builds itself; stage3.c == stage2.c
-make -C compiler check-asan   stage0's ASan build over the sources (bug 001)
-make -C compiler bench        lex+parse and check throughput, w1 vs stage0; the C target
-make -C compiler test-native  the native target: conformance suite, std and unit tests natively
-make -C compiler self-native  build/w1n (w1 built natively) builds itself identically
-make -C compiler bench-native native executables vs C -O2, w1n vs gcc -O2 builds of w1
+make -C compiler test         the tests below (see the Makefile header for every target)
+make bootstrap                (top level) build/bin/w1 from bootstrap/w1.c with only a C compiler
 ```
 
-## Commands (milestone 6d)
+`build/w1` is built by `../build/bin/w1`, the w1 compiled from the committed
+`../bootstrap/w1.c`: `w1 build --target=c src` writes `build/w1.c`, gcc
+compiles it with `-std=c89 -O2`. The chain is:
+
+- bootstrap → w1: `cc bootstrap/w1.c` gives `build/bin/w1`, which builds
+  `compiler/build/w1` from the current sources;
+- w1 builds itself: `make self` (stage2 = w1 built by `build/w1`, which
+  rebuilds itself identically) and `make bootstrap-check` (`bootstrap/w1.c`
+  regenerates itself byte for byte);
+- stage0 → w1.c == bootstrap/w1.c: stage0 builds w1 too
+  (`build/w1-stage0`), and that compiler must generate `bootstrap/w1.c`
+  exactly (the differential check of `make bootstrap-check` and
+  `check-all`).
+
+After changing `src/` or `std/`, run `make bootstrap-update` at the top
+level and commit `bootstrap/w1.c`. To use a new language feature in `src/`,
+first implement it, regenerate `bootstrap/w1.c`, then use it.
+
+## Commands
 
 ```
 w1 check [--lib] [--std DIR] [--release] [--audit=on|off] [--ct-steps=N] [--stats]
@@ -50,33 +54,6 @@ w1 build --target=linux-aarch64 [-o OUT] [--test [--all]] [flags] <dir|file.w>
                                                        a static aarch64 Linux executable
 ```
 
-`build` (spec §20, stage0's CLI) needs `--target=c`: w1 cannot run a C
-compiler (the `System` cannot start processes, G35), so it only writes the
-C (default `NAME.c`); compile it with `cc -std=c89 [-pedantic-errors] -o
-prog OUT.c -lm`. `--test` builds the test runner (tests of the root module,
-`--all`: of every project module) instead of `main`; `--lib` emits the root
-module's functions with external linkage and no `main`. It takes the flags
-of `check` and the instrumentation flags (`--instrument=zones`,
-`--trace-out`, `--profile-summary`: baked into the program).
-
-`--target=linux-aarch64` (milestone 7a, [docs/native-aarch64.md](../docs/native-aarch64.md))
-writes a static ELF executable (default name: the program's name) with
-w1's own code generator, encoder and ELF writer, and the runtime in W
-(`std/rt`) — no C compiler, assembler, linker or libc. `chmod +x` it
-before running (the v0 `Fs` cannot set permissions). `#foreign` is
-rejected on this target (`mem.target.native_foreign`); `--lib` is not
-supported.
-
-`run` and `test` take the flags of `check` plus `--instrument=zones`,
-`--trace-out=PATH` and `--profile-summary=PATH|-` (spec §23); `run --stats`
-also prints the interpreter's instruction count and throughput. `run` exits
-with main's status, 1 after compile errors (diagnostics on stderr), 134
-after a trap (the §17.2 report on stderr after the program's output). `test`
-prints `test "NAME" ... ok|FAIL` per test of the root module, the trap or
-leak report and the captured output of failures, then `P passed, F failed`;
-exit 1 if any failed. `--release` turns audits off (`--audit=on|off`
-overrides), for `run`, `test` and `dump-ir`.
-
 `check` loads the root module and everything it imports (§11), then
 reports per spec §0.4: if any file has a lexical or syntax error, only
 those (first per file); else the [later] constructs (E0001) if any; else
@@ -86,26 +63,37 @@ the checker's diagnostics, first per unit. Diagnostics are sorted by
 - `--std DIR` is the std root; default `$W_STD`, else `<dir of argv0>/../../std`.
 - `--ct-steps=N` is the step budget of one compile-time evaluation
   (`limit.ct.steps`, default 10⁹; E0902 when exhausted).
-- `--release` / `--audit` decide whether audits are lowered (run, test,
-  dump-ir); they never take part in constant-argument checking
-  (`fn.requires.ct_audit`).
+- `--release` turns audits off (`--audit=on|off` overrides) for `run`,
+  `test` and `dump-ir`; audits never take part in
+  constant-argument checking (`fn.requires.ct_audit`).
 - `--stats` prints sizes and phase times (load, lex, parse, check split
   into declarations / bodies / purity+contracts+main) and the numbers of
-  instantiations and compile-time evaluations.
+  instantiations and compile-time evaluations; `run --stats` also the
+  interpreter's instruction count and throughput.
 
-### Generics and compile-time execution
+`run` and `test` take the flags of `check` plus `--instrument=zones`,
+`--trace-out=PATH` and `--profile-summary=PATH|-` (spec §23). `run` exits
+with main's status, 1 after compile errors (diagnostics on stderr), 134
+after a trap (the §17.2 report on stderr after the program's output). `test`
+prints `test "NAME" ... ok|FAIL` per test of the root module, the trap or
+leak report and the captured output of failures, then `P passed, F failed`;
+exit 1 if any failed.
 
-Since milestone 6c-2 w1 implements all of spec §12 and §13 except the
-[later] parts (`#system`, `#insert`, caching across builds): generic
-functions are instantiated per call (inference §12.2, one checked body per
-instantiation, E0801–E0813, E0890), type functions are executed and
-memoised, and constants, `#run`, array lengths, enum values, case values,
-`$` arguments, compile-time `requires` clauses and constant-argument
-`requires` clauses that call functions are evaluated by running the IR in
-the interpreter (E0901–E0907). The temporary X0800/X0900 diagnostics of
-milestones 6b/6c-1, `--partial` and `W1_RUN_PAST_X` are gone. E0903
-(`limit.ct.heap`) is not reachable: without `#system` ([later]) v0
-compile-time code has no heap (G33).
+`build` needs a `--target` (`build.driver.target_default`): w1 cannot run a
+C compiler (the `System` cannot start processes), so `--target=c` only
+writes the C (default `NAME.c`); compile it with `cc -std=c89
+[-pedantic-errors] -o prog OUT.c -lm`. `--test` builds the test runner
+(tests of the root module, `--all`: of every project module) instead of
+`main`; `--lib` emits the root module's functions with external linkage
+and no `main` (`w_lib_init`, `w_lib_system`, `w_lib_flush` for a C host).
+`build` takes the flags of `check` and the instrumentation flags, which are
+baked into the program. `--target=linux-aarch64`
+([docs/native-aarch64.md](../docs/native-aarch64.md)) writes a static ELF
+executable (default name: the program's name) with w1's own code
+generator, encoder and ELF writer and the runtime in W (`std/rt`); `chmod
++x` it before running (the v0 `Fs` cannot set permissions). `#foreign` is
+rejected on this target (`mem.target.native_foreign`); `--lib` is not
+supported.
 
 ## Architecture
 
@@ -138,77 +126,37 @@ The compiler follows design.md §12: data-oriented, flat arrays indexed by
   rendered at the end (human form with the source line and a caret, or
   `--diag-format=codes`).
 
-### Module layout
+### Modules
 
 Each module is a directory under `src/` (the project directory), imported
-as `name :: import "name"`.
+as `name :: import "name"`. The compiler also uses std, including the
+internal `std/rt/flt` (exact float parsing and formatting, shared with the
+native runtime and `std/fmt`).
 
-| module | milestone | contents |
-|---|---|---|
-| `vec` | 6a | `Vec($T)`: growable arrays for zeroable element types |
-| `intern` | 6a | identifier interner; keyword and directive ids |
-| `source` | 6a | a source file: bytes, display path, lazy line table |
-| `diag` | 6a | diagnostic list, sorting, dedup, human and codes rendering |
-| `lex` | 6a | §2: tokens, automatic semicolons, literals and escapes, directives |
-| `ast` | 6a | §3: the flat syntax tree; `dump` for tests and `w1 dump-ast` |
-| `parse` | 6a | §3: LL(1) recursive descent, type context, shape checks, [later] constructs |
-| `load` | 6a / 6b | root module files (6a); imports, std and project modules, module graph, import cycles (6b) |
-| `types` | 6b | type table: hash-consed structural types, nominal types, layout and its status (§5, §14) |
-| `check` | 6b / 6c-2 | declarations, name resolution, typing, constants, contracts and purity, statements (6b); generics (`generic.w`), compile-time execution from the checker's side (`ctexec.w`) (6c-2) |
-| `flt` | 6b / 6c-1 | float literals correctly rounded (`parse.w`), shortest round-trip formatting (`format.w`, trap.format.float) |
-| `ir` | 6c-1 | the IR of docs/ir.md: module tables, instructions, sites, blobs; `dump.w` (§6) |
-| `lower` | 6c-1 | checked tree → IR (ir.md §5), on demand per function |
-| `interp` | 6c-1 | IR interpreter (ir.md §7): `w1 run`, `w1 test`, compile-time execution (6c-2) |
-| `driver` | 6c-1 | `dump-ir`, `run`, `test` on a checked program |
-| `ct` | 6c-2 | compile-time execution behind `check.CtHooks`: the compile-time IR module, thunks, results → checker values |
-| `cgen` | 6d | IR → C89 (the C target) |
-| `native` | 7a | IR → A64 machine code and a static ELF (the linux-aarch64 target): `a64.w` encoder, `func.w` code generation, `ra.w` register allocation, `elf.w`, `native.w` (tables, linking) |
-| `main.w` | all | the driver (§20.2): flags, commands, reporting |
+| module | contents |
+|---|---|
+| `vec` | `Vec($T)`: growable arrays for zeroable element types |
+| `intern` | identifier interner; keyword and directive ids |
+| `source` | a source file: bytes, display path, lazy line table |
+| `diag` | diagnostic list, sorting, dedup, human and codes rendering |
+| `lex` | §2: tokens, automatic semicolons, literals and escapes, directives |
+| `ast` | §3: the flat syntax tree; `dump` for tests and `w1 dump-ast` |
+| `parse` | §3: LL(1) recursive descent, type context, shape checks, [later] constructs |
+| `load` | root module files, imports, std and project modules, the module graph, import cycles |
+| `types` | type table: hash-consed structural types, nominal types, layout and its status (§5, §14) |
+| `check` | declarations, name resolution, typing, constants, contracts and purity, statements; generics (`generic.w`); compile-time execution from the checker's side (`ctexec.w`) |
+| `ir` | the IR of docs/ir.md: module tables, instructions, sites, blobs; `dump.w` (§6) |
+| `lower` | checked tree → IR (ir.md §5), on demand per function |
+| `interp` | IR interpreter (ir.md §7): `w1 run`, `w1 test`, compile-time execution |
+| `ct` | compile-time execution behind `check.CtHooks`: the compile-time IR module, thunks, results → checker values |
+| `driver` | `dump-ir`, `run`, `test` on a checked program |
+| `cgen` | IR → C89 (the C target); `rt.w` is `rt/` embedded |
+| `native` | IR → A64 machine code and a static ELF (the linux-aarch64 target): `a64.w` encoder, `func.w` code generation, `ra.w` register allocation, `elf.w`, `native.w` (tables, linking) |
+| `main.w` | the driver (§20.2): flags, commands, reporting |
 
-### Milestones
+### The checker
 
-- **6a** (done): lexer, parser, diagnostics, driver (`check` = lex + parse).
-- **6b** (done): module loading (imports, packages), type table and layout, the
-  checker core (declarations, expressions, statements, E03xx–E06xx).
-- **6c-1** (done): IR, lowering, interpreter, `w1 run` / `w1 test` / `w1 dump-ir`,
-  instrumentation.
-- **6c-2** (done): generics and compile-time execution (the checker calls the
-  interpreter through module `ct`).
-- **6d** (done): C backend (`w1 build --target=c`), the runtime in `rt/`,
-  instrumentation on the C target; stage2 builds itself identically.
-- **6e** (done): bootstrap: the C of w1 built by w1 is committed as
-  `bootstrap/w1.c`, a fixpoint (w1 built from it regenerates it byte for
-  byte); stage0 is no longer needed to build W.
-- **7a** (done): the linux-aarch64 target (`w1 build --target=linux-aarch64`):
-  own A64 encoder and ELF writer, runtime `std/rt` in W, linear-scan
-  register allocation; the whole conformance suite passes natively (except
-  `#foreign`), and w1 built natively builds itself identically.
-
-#### Code as data (M0–M7, planned)
-
-Macros, tags and lints (spec §24, §6.6, §13.7–§13.11, §18.10–§18.13;
-design `docs/design.md` §8a, rationale `docs/macros-decision.md`). The full
-plan, with every conformance test to add, is design.md §16.1; in short:
-
-| M | Scope | Conformance tests | Stays [later] |
-|---|---|---|---|
-| **M0** (stage0 and w1) | lexer: `@` (E0109), `$(`, `#quote`/`#tag`/`#lint`; parser: invocations (operand, statement with trailing block, top level), quotes, unquotes and list splices, tags, `#lint`, `#insert` as operand; shape checks E0222–E0225; E0001 at every new construct | `21-v0/later_*` per construct and the LL(1) cases; E0109; `02-lexical/at_sign` → E0109; `03-syntax` E0222–E0225, E0201 for `f() {` | all semantics |
-| **M1** | compile-time-only functions (§13.9; E0424 retired), `type_info` and accessors, `offset_of` | `13-comptime/type_info_*`, compile-time-only cases (E0485 at `main`, E0486, E0906, `?type`); updated `05-types/type_no_runtime`, `type_runtime_field`, `12-generics/fn_type_param_not_comptime` | `code` |
-| **M2** | `code`, quotes, `std/ast`, `#insert`/`@` in expression and statement position, trailing blocks, hygiene, location rule, E0911/E0920–E0922/E0924/E0925/E0990/E0991, `std/check` | `24-code/` (conversions, round trip, mapping and `ast.format` goldens, `source`, `parse_*`), `24-macro/` (categories, callee, arguments, failures, hygiene, locations, limits), `18-library/check_*` | module scope, tags, lints |
-| **M3** | module-scope invocations, waiting lookups, hidden declarations (E0923), generated tests, `#tag` (E0912), tag queries, `ast.doc`, `ast.decl_of`; `std/enums`, `std/derive`, `@json.derive`, `@flags.derive`, `@soa.derive` | `24-macro/` phasing (forward references, waiting `m.X`, E0907 cycles, E0302, E0004, per-instantiation), hidden names; `06-declarations/tag_*`; standard-macro tests | lints; `#system` arguments (with the compile-time `System`) |
-| **M4** | `#lint`, `std/lint`, warnings, `lint.deny`, `--lint`, parallel lint jobs | `24-lint/` (codes lines, exit statuses, `--lint=off/deny`, trapping lint, no lints after errors, view queries, cross-module reads) | build-program lint policy |
-| **M5** | cross-build cache for expansions and lints, `--profile-compiler` zones, `--profile-compiler-summary`, `w expand`, `--instrument-only` | summary lines in `23-instrumentation`, driver usage errors | JIT of compile-time code |
-| **M6** | w1's own sources may use macros, once stage0 no longer builds w1 | — (regenerate `bootstrap/w1.c`) | — |
-| **M7** (needs M2) | `build_option` (E0913), static registries (`StaticId`, `static_*`), `prof.now`/`prof.record` in the interpreter, C runtime and `std/rt`, `std/prof` (`@prof.zone`, `@prof.count`, `@prof.zoned`); then `#zone`/`#count`, E0530/E0531 removed | `23-instrumentation` rewritten with `@prof.*` (same summaries), name and purity errors, `13-comptime/build_option_*`, `13-comptime/registry_*` | `--instrument=functions`, sampling, allocation profiling |
-
-stage0 implements only M0; tests of later milestones go into its
-known-failure list (after M7 that includes the instrumentation tests).
-w1's sources stay macro-free until M6.
-
-### The checker (milestone 6b)
-
-`src/check/` is one module in eight files (float literal rounding moved to
-`flt` in 6c-1; `generic.w` and `ctexec.w` came with 6c-2): `check.w` (driver, symbols,
+`src/check/` is one module in eight files: `check.w` (driver, symbols,
 declarations, units, resolution, cycles, scopes), `value.w` (constant
 values and exact integer/float arithmetic with traps), `texpr.w` (type
 expressions, signatures, struct/enum/union/distinct definitions and
@@ -223,8 +171,8 @@ literals, casts, format strings, constant-argument requires), `stmt.w`
   imports, locals, parameters and universe names; `Func` holds per-function
   data (signature type, first parameter symbol, purity flags).
 - **Annotations** per file: `ty`, `sym` and `val` arrays indexed by node id
-  (the checked type, the resolved symbol, the constant value). 6c's lowering
-  reads these. `set_file` caches the current file's node, token and
+  (the checked type, the resolved symbol, the constant value), which
+  lowering reads. `set_file` caches the current file's node, token and
   annotation slices in the Checker (hot path).
 - **Units**: every module-scope declaration, every function body, every
   test body (local functions belong to the enclosing unit). Only the first
@@ -249,91 +197,18 @@ literals, casts, format strings, constant-argument requires), `stmt.w`
   holds integers as 64-bit patterns normalised to their type, f64 floats,
   strings, types, functions, errors, optionals, aggregates and unions.
   Untyped expressions are folded in the target type with traps →
-  E0441–E0444. `V_DEFER` (id 1) marks a value that is unknown after an
-  error elsewhere (absorbing).
+  E0441–E0444. `V_DEFER` (id 1) marks a value that is not known (absorbing).
 - **Purity**: each function records call edges and whether it is locally
   impure; a fixpoint marks impure functions; `PureReq` records where a
   pure context (contract, assert, pure function) called something, checked
   after the fixpoint (E0602). Function values (E0603) and panic (E0604) are
   immediate.
 
-### IR, lowering and interpreter (milestone 6c-1)
+### Generics and compile-time execution
 
-**IR** (`src/ir/`). One `ir.Module` per command holds flat tables indexed by
-`u32` (0 = none): `funcs`, `blocks`, `ins` (32-byte `Ins {op, flags, aux,
-ty, dst, a, b, c, site}`), `regs` (register types per function), `lists`
-(operand lists `[n, x…]`), `consts` (u64 patterns), `sites` (trap sites:
-kind, file, offset, function, condition span, panic/assert format), `data`
-(static bytes, deduplicated; offset 0 = ""), `blobs`/`bbytes`/`relocs`
-(aggregate constants with string/function/poison relocations), and the
-error and type-id name tables. A function's blocks and instructions are
-contiguous; it is appended once lowered as a whole, so functions can be
-lowered on demand in any order. Classes, sizes and the optional/union
-layouts are the target layout of spec §14.2 (`ir.class`, `opt_niche`,
-`union_payload_off`).
-
-**Lowering** (`src/lower/`: `lower.w` functions, numbering, cleanup;
-`lexpr.w` expressions, places, calls, builtins; `lstmt.w` statements).
-It reads the checker's per-file `ty`/`sym`/`val` annotations (plus three
-small additions in 6c-1: `val` records type operands, `sym` records the
-symbols of `for` and `case` bindings, and the std/raw generic intrinsics
-are typed without X0800).
-- Block 0 is a prologue of cached constants (`const`, `str`, `func`,
-  `blob`, `zero`, `frameref`), written once and never reassigned; code
-  starts in block 1. Locals live in registers unless boxed or containing an
-  array: those get a frame box (`frame_enter`/`frameref`, no `chkgen`).
-- Places are register / value / memory with up to four pending index steps,
-  resolved at the access as `chkbounds` → `refoff` → `refidx`, then
-  `chkgen` (not for frame places) and `load`/`store`; multiple assignment
-  freezes the registers a place depends on before any store.
-- Defers are re-lowered on every exit path (static defers); `#zone` is a
-  `zone_begin` plus a `zone_end` registered as the first defer of its
-  block; `#count` lowers only with `--instrument=zones`.
-- The epilogue runs `ensures` (only when the last `Error` result is `ok`,
-  or there is none), `frame_exit`, `ret`; `requires` are checked at entry
-  (site kind `requires`, so the report gets `called from`); `old(e)` values
-  are taken at entry.
-- Error ids and type ids are numbered at `lower.init` (`err.id`,
-  `generic.any.ids`, G26). Display names follow `fn.name.display`.
-- A construct the lowering cannot handle turns the whole function into one
-  `trap` with site kind `unsupported` (G29). Since 6c-2 no valid program
-  reaches it (no function of any run/trap/test/instr conformance program
-  has one in `w1 dump-ir --all`); it remains as an internal-error guard,
-  and in the compile-time module it makes an evaluation fail.
-- Cleanup: jump threading, `br` with equal targets, unreachable blocks,
-  merging a block into its only predecessor, renumbering.
-
-**Interpreter** (`src/interp/`: `interp.w` state, segments, entry points;
-`prep.w` prepared code; `exec.w` the main loop; `trap.w` reports;
-`intrin.w` intrinsics and `#foreign`; `host.w` System, `run_main`,
-`run_test`; `instr.w` recorder and outputs).
-- Memory is ir.md §7.1: virtual addresses `segment << 32 | offset`, every
-  access checked against the segment's host buffer (`invalid access`
-  instead of corrupting w1). Segment 1 code (function values `1<<32 | id`,
-  `HOSTBIT | k` for host functions), 2 static (poison header, static header
-  at 80, `data` from 96), 3 frame region (2 MiB header pool + 64 MiB box
-  stack, G28), 4 host objects, 5… one per heap allocation (header at 0,
-  payload at max(16, align); free bumps the generation and keeps the header,
-  freed segments are reused under the next generation).
-- Prepared code: each function is prepared on its first call into 32-byte
-  `XIns {op u16, v u16, a b c d e f t u32}` (registers → frame offsets,
-  types → value kinds, constants decoded and relocated into a pool, blocks
-  → instruction indices, specialised forms for 64-bit arithmetic,
-  comparisons, loads/stores and moves). Integer registers are 8-byte slots
-  kept sign/zero-extended; aggregates their size rounded to 8.
-- The main loop is a `switch` with an explicit frame stack (≤ 100 000
-  frames, 32 MiB value stack); only host functions that call back into W
-  (fs.list_dir through a W allocator) nest `exec`. The hot paths use
-  `std/raw` loads and stores on host pointers (unsafe code), so the
-  generated C has no access checks there.
-- Traps format the §17.2 report into `it.report` and return false up the
-  loop (no unwinding): `w run` prints it, `w test` resets the stacks and
-  goes on. All open zones are closed with `trap: true`.
-- The host System forwards to the compiler's own capabilities; `w test`
-  uses a second System with captured stdout/stderr and a leak-checking
-  allocator (allocation site: the innermost non-std frame's current call).
-
-### Generics and compile-time execution (milestone 6c-2)
+w1 implements all of spec §12 and §13 except the [later] parts (`#system`,
+`#insert`, caching across builds). E0903 (`limit.ct.heap`) is not
+reachable: without `#system` v0 compile-time code has no heap.
 
 **Instantiation** (`check/generic.w`). A generic's `Func` keeps its
 `fn_expr` node range `lo ..= node` (the parser records the first node of
@@ -390,10 +265,98 @@ began resolving, and `report_cycle` reports the first of them in source
 order and fails the others (`ct.cycle.report`). Constant
 requires clauses with calls (`fn.requires.const_calls`) use a budget of
 10⁵ steps and fail silently (`fn.requires.const_limit`); their results are
-cached. The compile-time module lives only while checking; the program is
-lowered afresh afterwards and sees only the checker's values.
+cached. The compile-time module lives only while checking: thunks
+(`IRF_THUNK`) never reach the program module, which is lowered afresh
+afterwards and sees only the checker's values (materialised from
+`check.Val` like any constant: `lower.val_reg`, blobs with string/function
+relocations). Programs without compile-time evaluations never create the
+compile-time module.
 
-### The C target (milestone 6d)
+### IR, lowering and interpreter
+
+**IR** (`src/ir/`). One `ir.Module` per command holds flat tables indexed by
+`u32` (0 = none): `funcs`, `blocks`, `ins` (32-byte `Ins {op, flags, aux,
+ty, dst, a, b, c, site}`), `regs` (register types per function), `lists`
+(operand lists `[n, x…]`), `consts` (u64 patterns), `sites` (trap sites:
+kind, file, offset, function, condition span, panic/assert format), `data`
+(static bytes, deduplicated; offset 0 = ""), `blobs`/`bbytes`/`relocs`
+(aggregate constants with string/function/poison relocations), and the
+error and type-id name tables. A function's blocks and instructions are
+contiguous; it is appended once lowered as a whole, so functions can be
+lowered on demand in any order. Classes, sizes and the optional/union
+layouts are the target layout of spec §14.2 (`ir.class`, `opt_niche`,
+`union_payload_off`).
+
+**Lowering** (`src/lower/`: `lower.w` functions, numbering, cleanup;
+`lexpr.w` expressions, places, calls, builtins; `lstmt.w` statements).
+It reads the checker's per-file `ty`/`sym`/`val` annotations of checked,
+error-free code; a construct it cannot lower is a w1 bug and panics
+(`lower: internal error`).
+- Which functions exist: every checker function with `F_DONE`, except
+  generics (`F_GENERIC`: only their instances have IR), `#foreign`
+  declarations and compile-time-only functions (`check.ct_only`: type
+  functions and functions with a `type` parameter or result). Instances
+  are ordinary `Func`s (`F_INST`) with `Func.rty` as their runtime
+  signature; `lower.lower` swaps the instance annotations itself, so any
+  backend can call it. Their IR names contain `(`, `)`, `,`, spaces and
+  quoted strings (`main.P(i64, 3, "q")`), which the backends mangle.
+- Block 0 is a prologue of cached constants (`const`, `str`, `func`,
+  `blob`, `zero`, `frameref`), written once and never reassigned; code
+  starts in block 1. Locals live in registers unless boxed or containing an
+  array: those get a frame box (`frame_enter`/`frameref`, no `chkgen`).
+- Places are register / value / memory with up to four pending index steps,
+  resolved at the access as `chkbounds` → `refoff` → `refidx`, then
+  `chkgen` (not for frame places) and `load`/`store`; multiple assignment
+  freezes the registers a place depends on before any store.
+- Calls of `std/raw` functions are intrinsics (`intrin`).
+- Defers are re-lowered on every exit path (static defers); `#zone` is a
+  `zone_begin` plus a `zone_end` registered as the first defer of its
+  block; `#count` lowers only with `--instrument=zones`.
+- The epilogue runs `ensures` (only when the last `Error` result is `ok`,
+  or there is none), `frame_exit`, `ret`; `requires` are checked at entry
+  (site kind `requires`, so the report gets `called from`); `old(e)` values
+  are taken at entry.
+- Error ids and type ids are numbered at `lower.init` (`err.id`,
+  `generic.any.ids`) from the files' annotations plus every
+  instantiation's annotation set. Display names follow `fn.name.display`.
+  `type` values never reach runtime IR (E0485 in the checker); the
+  compile-time lowerer materialises them as `u32` type indices.
+- Cleanup: jump threading, `br` with equal targets, unreachable blocks,
+  merging a block into its only predecessor, renumbering.
+
+**Interpreter** (`src/interp/`: `interp.w` state, segments, entry points;
+`prep.w` prepared code; `exec.w` the main loop; `trap.w` reports;
+`intrin.w` intrinsics and `#foreign`; `host.w` System, `run_main`,
+`run_test`; `instr.w` recorder and outputs).
+- Memory is ir.md §7.1: virtual addresses `segment << 32 | offset`, every
+  access checked against the segment's host buffer (`invalid access`
+  instead of corrupting w1). Segment 1 code (function values `1<<32 | id`,
+  `HOSTBIT | k` for host functions), 2 static (poison header, static header
+  at 80, `data` from 96), 3 frame region (2 MiB header pool + 64 MiB box
+  stack), 4 host objects, 5… one per heap allocation (header at 0,
+  payload at max(16, align); free bumps the generation and keeps the header,
+  freed segments are reused under the next generation).
+- Prepared code: each function is prepared on its first call into 32-byte
+  `XIns {op u16, v u16, a b c d e f t u32}` (registers → frame offsets,
+  types → value kinds, constants decoded and relocated into a pool, blocks
+  → instruction indices, specialised forms for 64-bit arithmetic,
+  comparisons, loads/stores and moves). Integer registers are 8-byte slots
+  kept sign/zero-extended; aggregates their size rounded to 8.
+- The main loop is a `switch` with an explicit frame stack (≤ 100 000
+  frames, 32 MiB value stack); only host functions that call back into W
+  (fs.list_dir through a W allocator) nest `exec`. The hot paths use
+  `std/raw` loads and stores on host pointers (unsafe code), so the
+  generated C has no access checks there.
+- Traps format the §17.2 report into `it.report` and return false up the
+  loop (no unwinding): `w run` prints it, `w test` resets the stacks and
+  goes on. All open zones are closed with `trap: true`. A `#foreign`
+  function outside the interpreter's fixed table traps `unsupported`
+  (`build.driver.run_foreign`).
+- The host System forwards to the compiler's own capabilities; `w test`
+  uses a second System with captured stdout/stderr and a leak-checking
+  allocator (allocation site: the innermost non-std frame's current call).
+
+### The C target
 
 `cgen` translates the IR module (every function reachable from `main`, the
 tests, or the `--lib` root module's functions, lowered on demand) into one
@@ -451,33 +414,17 @@ UBSan.
   the W view (`div`, `strlen` returning `u64`, …). 64-bit integers cross as
   `long`/`unsigned long` (`W_TOC_*`/`W_OFC_*`).
 
-### Notes for 6d (from 6c-2)
+### The native target
 
-- **Lowering completeness.** No function of a valid conformance program
-  lowers to an `unsupported` trap any more; remaining gaps are outside the
-  lowering: `#foreign` calls run only through the interpreter's host table
-  (anything else traps `unsupported` at the call).
-- **Which functions to emit.** Every checker function with `F_DONE`,
-  except generics (`F_GENERIC`: they have no IR, only their instances do),
-  `#foreign` declarations, and compile-time-only functions
-  (`check.ct_only`: type functions and functions with a `type` parameter or
-  result) — see `driver.w`'s dump loop. Instances are ordinary `Func`s
-  (`F_INST`) with `Func.rty` as their runtime signature; the IR call
-  instructions to them are ordinary `call`s. `lower.lower` swaps the
-  instance annotations itself, so any driver can call it.
-- **Names.** IR function names of instances contain `(`, `)`, `,`, spaces
-  and quoted strings (`main.P(i64, 3, "q")`); the C backend must mangle
-  them (and keep the display name for traps and profiles).
-- **Compile-time code** never reaches the program module: thunks
-  (`IRF_THUNK`) exist only in the compile-time module, and compile-time
-  values are materialised from `check.Val` (`lower.val_reg`, blobs with
-  string/function relocations) like any constant. Type ids are numbered at
-  `lower.init` from the files' annotations plus every instantiation's
-  annotation set (`number_types`).
-- `type` values never reach runtime IR (E0485 in the checker); the
-  compile-time lowerer materialises them as `u32` type indices.
+`native` writes a static linux-aarch64 ELF executable: its own A64
+encoder, code generation per IR instruction with linear-scan register
+allocation, and an ELF writer. The runtime is W code, `std/rt`, compiled
+with every program; generated code calls the functions of `RT_NAMES`
+directly, and the `std/rt` functions of `INTR_NAMES` are compiled inline.
+The executable layout, calling convention, frames, runtime and code
+generation are described in [docs/native-aarch64.md](../docs/native-aarch64.md).
 
-## The bootstrap (milestone 6e)
+## The bootstrap
 
 ```
 make bootstrap          build/bin/w1 from bootstrap/w1.c: cc -std=c89 -O2 -o build/bin/w1 bootstrap/w1.c -lm
@@ -489,13 +436,12 @@ make bootstrap-fresh    fail if bootstrap/w1.c is stale (also part of make -C co
 (top-level targets; `bootstrap/gen.sh`, `update.sh` and `check_fresh.sh` do
 the work.)
 
-- **The file.** `bootstrap/w1.c` (6.3 MB, 174k lines) is a header comment
-  — how it was made, a sha256 over the paths and contents of every `.w`
-  file of `compiler/src` and `std`, how to build it — followed by the
-  unmodified output of `w1 build --target=c compiler/src`: a fully checked
-  build (every bounds, generation and overflow check is there), the runtime
-  of `rt/` included. gcc -O2 compiles it in about 46 s on the Pi 5 (-O1:
-  26 s, -O0: about 12 s).
+- **The file.** `bootstrap/w1.c` is a header comment — how it was made, a
+  sha256 over the paths and contents of every `.w` file of `compiler/src`
+  and `std`, how to build it — followed by the unmodified output of `w1
+  build --target=c compiler/src`: a fully checked build (every bounds,
+  generation and overflow check is there), the runtime of `rt/` included.
+  gcc -O2 compiles it in about a minute on a Raspberry Pi 5.
 - **From scratch.** On a machine with only a C89 compiler: `cc -std=c89 -O2
   -o w1 bootstrap/w1.c -lm`, plus `-DW_EMULATE_I64` without a 64-bit
   integer type and `-DW_NO_POSIX` without POSIX (then `fs.list_dir` runs
@@ -507,13 +453,11 @@ the work.)
   `-O1 -DW_EMULATE_I64 -DW_NO_POSIX`), always with `-std=c89
   -pedantic-errors -Wall -Wextra -Werror`, lets each binary regenerate the
   file from the sources and compares byte for byte; it does the same with
-  `build/w1` (w1 built by stage0). Part of the top-level `check-all`.
-- **Updating.** `make bootstrap-update` starts from `build/bin/w1`, compiles
-  the sources, builds the result and repeats until the generated file stops
-  changing (one round normally, two after a code-generator change), then
-  writes `bootstrap/w1.c`. If the committed compiler cannot compile the new
-  sources (they use something it does not implement yet), start from the
-  stage0 build: `make bootstrap-update BOOT_W1=compiler/build/w1`.
+  `build/w1-stage0` (w1 built by stage0). Part of the top-level `check-all`.
+- **Updating.** `make bootstrap-update` starts from `build/bin/w1`
+  (`BOOT_W1=` another w1), compiles the sources, builds the result and
+  repeats until the generated file stops changing (one round normally, two
+  after a code-generator change), then writes `bootstrap/w1.c`.
 - **Determinism.** The output depends only on the sources: functions,
   types, globals, sites and texts are numbered in lowering/worklist order
   (source order from the roots), no hash order, pointer value, time stamp
@@ -523,11 +467,6 @@ the work.)
   `src`, a copy of `src` elsewhere, another working directory, an empty
   environment (only `W_STD`), `--std` pointing at a copy of `std`, and any
   flag order.
-- **stage0** stays the reference implementation (docs/design.md §13): the
-  conformance suite runs on both compilers, and stage0 still builds w1.
-- **Open points.** `#export` ([later]) has no lowering or C entry; `--lib`
-  exports `w_lib_init`, `w_lib_system`, `w_lib_flush` for a C host. A
-  native backend would add stage2/stage3 binaries to the chain.
 
 ## Testing
 
@@ -543,64 +482,58 @@ off), so an unchanged test program, unit-test program or compiler is not
 compiled again; `JOBS=N` (default 4) is the number of parallel builds of
 the conformance runs on the C and native targets.
 
-- **Unit tests**: `test` blocks in the modules (`lex/tests.w`,
-  `parse/tests.w`, and tests in `vec`, `intern`, `source`, `diag`, `load`,
-  `check`),
-  run interpreted by stage0: `make unit` (`cd src && w test --all .`), and
-  as a C program built by w1 in `make test-c*`.
+The known conformance failures of every configuration are in
+[known-failures.txt](known-failures.txt) (`tests/conformance/run.sh`
+`XFAIL`): `17-traps/stack_overflow` under ASan (it warns about the deep C
+stack the probe allows; `ctarget.stack`), and the three `#foreign`
+programs on the native target.
+
+- **Conformance**: `make conformance` runs the whole suite
+  (`tests/conformance/run.sh build/w1`) on w1's interpreter; `c-run` tests
+  go through the C target, as `run.sh` does for every implementation.
 - **C target**: `make test-c`, `test-c-emul`, `test-c-asan`
-  (`tests/c_tests.sh`) run the whole conformance suite with
-  `W_BACKEND=c` (every test; run/trap/test/instr/c-run tests are built with
+  (`tests/backend_tests.sh`) run the whole conformance suite with
+  `W_BACKEND=c` (run/trap/test/instr/c-run tests are built with
   `w1 build --target=c` and compiled with `gcc -std=c89 -pedantic-errors
   -Wall -Wextra -Werror` plus `-O2`, `-O2 -DW_EMULATE_I64 -DW_NO_POSIX`, or `-O1 -g
-  -fsanitize=address,undefined`), the tests of std `list`, `map`, `mem`,
-  `pool`, and the compiler's unit tests as C programs. Known failures:
-  [conformance-known-failures-c.txt](conformance-known-failures-c.txt)
-  (none) and [conformance-known-failures-c-asan.txt](conformance-known-failures-c-asan.txt)
-  (`17-traps/stack_overflow`, as for stage0: ASan warns about the deep C
-  stack the probe allows; `ctarget.stack`).
+  -fsanitize=address,undefined`), the std tests and the compiler's unit
+  tests as C programs.
+- **Native target**: `make test-native` (`tests/backend_tests.sh`) runs the
+  whole conformance suite with `W_BACKEND=native`, the std tests and the
+  compiler's unit tests as native executables, and checks the `#foreign`
+  diagnostic. `make self-native` (`tests/self_native.sh`): build/w1n is w1
+  built natively; it builds itself into an identical executable, writes the
+  same C for `src/` as build/w1, checks the sources and passes the
+  conformance suite.
+- **Unit tests**: `test` blocks in the modules (`lex/tests.w`,
+  `parse/tests.w`, and tests in `vec`, `intern`, `source`, `diag`, `load`,
+  `check`), run interpreted by stage0 (`make unit`: `cd src && w test --all
+  .`) and as C and native programs built by w1 (`make test-c*`,
+  `test-native`).
+- **std tests**: the std modules with test blocks
+  (`../tools/std_test_modules.sh`; among them `std/rt/flt`: correct
+  rounding at the edges, shortest round-trip formatting), on every
+  implementation and target.
 - **Self-build**: `make self` (stage2 builds itself identically, and checks
   the sources). stage2 is compiled at `SELF_CFLAGS` (default -O1): the
   same C, `bootstrap/w1.c`, is compiled at -O0, -O1 and -O2 by
-  `make bootstrap-check`; `make bench` uses a -O2 build of it
-  (`build/stage2-O2`).
-- **Native target**: `make test-native` (`tests/native_tests.sh`) runs the
-  whole conformance suite with `W_BACKEND=native` (executables built with
-  `w1 build --target=linux-aarch64`), the std tests of `list`, `map`,
-  `mem`, `pool` and the compiler's unit tests as native executables, and
-  checks the `#foreign` diagnostic. Known failures:
-  [conformance-known-failures-native.txt](conformance-known-failures-native.txt)
-  (the three `#foreign` programs). `make self-native`
-  (`tests/self_native.sh`): build/w1n is w1 built natively; it builds itself
-  into an identical executable, writes the same C for `src/` as build/w1,
-  checks the sources and passes the conformance subset.
-- **Conformance subset**: `make conformance` runs `tests/conformance/run.sh`
-  with build/w1 on the tests of [conformance-scope.txt](conformance-scope.txt)
-  (known failures: [conformance-known-failures.txt](conformance-known-failures.txt),
-  empty): 967 tests — every `check` test, every compile-error test of `w
-  check`/`w run`/`w test`, and every run, trap, test and instr test.
-  [conformance-out-of-scope.txt](conformance-out-of-scope.txt) lists the
-  other 6 with the reason: kind c-run, which only the C target runs (`make test-c`).
-  Regenerate both with `tests/gen_scope.sh build/w1` and review the diff.
+  `make bootstrap-check`.
 - **check-valid**: `tests/check_valid.sh` runs `w1 check` on every valid
   program of the suite that is run rather than checked (kinds run, trap,
-  test, instr, c-run; 247 programs): no diagnostic at all is allowed.
+  test, instr, c-run): no diagnostic at all is allowed.
 - **check-self**: `w1 check` on `src/` and on `tests/std_all`
   (a program importing every std module, checked with `--lib`).
 - **parse-all**: `make parse-all` lexes and parses every `.w` file of the
-  suite (1034 files) and checks the lexical/syntax diagnostics are exactly
-  the expected ones (none for all files except those whose test expects an
-  E01xx/E02xx code).
-- Unit tests of `flt` (correct rounding at the edges; shortest round-trip
-  formatting); conformance covers the checker, lowering and interpreter.
+  suite and checks the lexical/syntax diagnostics are exactly the expected
+  ones (none for all files except those whose test expects an E01xx/E02xx
+  code).
 
 ## Performance
 
-### The native target (milestone 7a)
+Raspberry Pi 5 (Cortex-A76), gcc 14, best of 3 wall times in ms.
 
-`make bench-native` (`tests/native_bench.sh`), Raspberry Pi 5
-(Cortex-A76), best of 3 wall times, ms. Programs, native vs the C target
-compiled with gcc 14 -O2:
+The native target against the C target (`make bench-native`,
+`tests/native_bench.sh`), programs:
 
 | program | native | C -O2 |
 |---|---|---|
@@ -615,9 +548,10 @@ compiled with gcc 14 -O2:
 | stage0/bench/ptrsize/linked_list.w | 1157 | 599 |
 | stage0/bench/ptrsize/tree_map.w | 1382 | 1067 |
 
-w1 itself: w1n (built natively) vs w1boot (bootstrap/w1.c, gcc -O2):
+w1 itself: w1n (built natively), w1boot (`bootstrap/w1.c`, gcc -O2) and w1
+built from stage0's C (gcc -O2):
 
-| workload | w1n | w1boot | build/w1 (stage0's C, -O2) |
+| workload | w1n | w1boot | stage0's C |
 |---|---|---|---|
 | `check --lib` of the 1M-line check benchmark | 3279 | 2026 | 2862 |
 | `check src` | 161 | 104 | 149 |
@@ -625,101 +559,24 @@ w1 itself: w1n (built natively) vs w1boot (bootstrap/w1.c, gcc -O2):
 | `run tests/bench/fib.w` (interpreter) | 1205 | 694 | 722 |
 | `run tests/bench/loop.w` (interpreter) | 5056 | 2552 | 2532 |
 
-Building w1 (35.8k lines of `src` and `std`) natively takes 0.63 s
-(57k lines/s); `gcc -O2` on `bootstrap/w1.c` takes 54.7 s. Native code is
-1.2–3× slower than gcc -O2 (1.6–2× on the compiler): the code generator
-works instruction by instruction with a linear-scan allocator and no
-inlining (the runtime's small helpers, the allocator path), no loop-invariant
-hoisting of checks and no instruction scheduling. Before register
-allocation and the local combinations of `docs/native-aarch64.md` §7 the
-same programs were 2–10× slower (loop.w 244 ms, binary_trees 12.3 s, w1n
-check 1M lines 6.3 s).
-
-### The C target (milestone 6d)
-
-`make bench` (`tests/c_bench.sh`), Raspberry Pi 5, gcc 14 -O2, wall times:
-
-| workload | stage0-built w1 (build/w1) | w1-built w1 (build/stage2-O2) |
-|---|---|---|
-| `check` of the 1M-line check benchmark | 2900 ms | 2071 ms |
-| `check src` (the compiler) | 127 ms | 88 ms |
-| `build --target=c src` (mean of 10) | 453 ms | 343 ms |
-| `run tests/bench/fib.w` (the interpreter) | 722 ms | 690 ms |
-
-The programs of `tests/bench/` as C (w1's C vs stage0's C): fib.w 14 vs
-15 ms, loop.w 26 vs 26 ms — gcc optimises both small kernels to the same
-code. On the compiler's own code w1's C is about 30 % faster: checks are
-inline compares with cold calls (no per-read check helpers), locals are not
-zeroed, stack probes are emitted only before possibly recursive calls, and
-block-0 constants are substituted (globals for strings and blobs) rather
+Building w1 natively takes about 0.6 s; `gcc -O2` on `bootstrap/w1.c`
+about a minute. Native code is 1.2–3× slower than gcc -O2 (1.6–2× on the
+compiler): the code generator works instruction by instruction with a
+linear-scan allocator and no inlining, no loop-invariant hoisting of
+checks and no instruction scheduling. On the compiler's own code w1's C is
+about 30 % faster than stage0's: checks are inline compares with cold
+calls, locals are not zeroed, stack probes are emitted only before
+possibly recursive calls, and block-0 constants are substituted rather
 than rematerialised on every call.
 
-### Milestone 6c-2
+## History
 
-`make bench` before and after generics and compile-time execution
-(Raspberry Pi 5, best of 3 process times): `w1 check` of the 0.98M-line
-check benchmark 2.81 s → 2.83 s (check phase 1.95 s → 1.96 s: declarations
-0.43 s, bodies 1.39 s; within noise), lex+parse 0.88 s → 0.87 s, and the
-interpreter 75 → 78 M instr/s (fib.w) and 118 → 119 M instr/s (loop.w).
-Programs without compile-time evaluations never create the compile-time
-module (it is created on the first query).
-
-### Interpreter (milestone 6c-1)
-
-Raspberry Pi 5, `make bench` (`tests/interp_bench.sh`), `w1 run --stats`:
-
-| program | IR instructions | w1 run | throughput | stage0 `w run` (process) |
-|---|---|---|---|---|
-| `tests/bench/fib.w` (fib(32), 7 M calls) | 56.4 M | 0.75 s | 75 M instr/s | 0.37 s |
-| `tests/bench/loop.w` (boxed array loop) | 300 M | 2.51 s | 119 M instr/s | 1.92 s |
-
-Prepared code is kept per function (ir.md §7.2) and nothing is allocated
-per instruction. The main loop keeps the frame pointer, code, operand
-lists, prepared-function table and segment tables in locals and uses raw
-host loads/stores; calls copy parameters directly into the callee's slots.
-Remaining costs are the generated C's (stack probes per call, the
-`vec.push` of a frame record, block-0 constants re-materialised on every
-call); w1's own C backend (6d) and immediate operands in prepared code are
-the next steps.
-
-### Checker (milestone 6b)
-
-Raspberry Pi 5, `make bench`, best of 3 process times:
-
-| | w1 | stage0 | ratio |
-|---|---|---|---|
-| lex+parse, 1M lines of `stage0/bench/gen.sh` (27.8 MB) | 0.88 s | 0.28 s | 3.2× |
-| check, 0.98M lines of `stage0/bench/gen_check.sh` (27.1 MB, + std) | 2.55 s | 0.81 s | 3.1× |
-| of which load (read+lex+parse) | 0.88 s | 0.32 s | 2.7× |
-| of which check | 1.66 s (declarations 0.37, bodies 1.17, rest 0.05) | 0.49 s | 3.4× |
-| `w1 check src` (11.8k lines, 6b) | 0.036 s | 0.016 s | |
-
-Check throughput is about 590 klines/s (lex+parse ≈ 1.1 Mlines/s). gprof
-shows no single hot spot: the biggest items are the generated C's own
-costs, which w1 cannot change from W source: the access-check helper
-`w_rd32` (≈15 %, called once per checked read through a reference) and the
-zeroing of every local `Opnd` record at function entry (removing those
-`memset`s by hand gives ≈ 9 % on check). In W source, caching the current
-file's node/token/annotation slices in the Checker saved ≈ 5 %; replacing the
-interner's byte loop by a string `==` made lexing slower (the view needs a
-UTF-8 validation), so that was reverted. As in 6a, closing the gap needs
-better code generation (6d/6e) rather than source changes.
-
-### Milestone 6a
-
-Raspberry Pi 5, the 1M-line synthetic file of `stage0/bench/gen.sh`
-(27.8 MB, 7.34 M tokens, 4.53 M nodes), `make bench`:
-
-| | lex | parse | process total |
-|---|---|---|---|
-| w1 (stage0 C target, gcc -O2) | 0.47 s | 0.42 s | 0.90 s (≈ 1.1 M lines/s) |
-| stage0 (`w parse`, hand-written C) | 0.16 s | 0.11 s | 0.28 s |
-
-w1 is about 3.2× slower than stage0's C front end. The generated C
-keeps every safety check of the spec (bounds, generation checks on each
-access through a reference, overflow checks, stack probes per call) and
-accesses struct fields by `memcpy`; gprof shows the time spread over the
-token and node pushes and the scanning loop rather than one hot spot.
-`--release` and `-O3` make no measurable difference. Better code generation
-by w1 itself (6d/6e) and `#unchecked` hot loops ([later]) are the ways to
-close the gap.
+w1 was written in stages (milestones 6a–6e, then 7a; design.md §16): the
+front end (lexer, parser, diagnostics), the module loader and checker,
+the IR with lowering and the interpreter, generics and compile-time
+execution, the C target, then the bootstrap (`bootstrap/w1.c`, after which
+stage0 was no longer needed to build W) and the native target. Until the
+bootstrap stage0 built w1, which is why `bootstrap/w1.c` must still equal
+what w1 built by stage0 generates. The code-as-data milestones M0–M7 are
+planned in design.md §16.1. The per-milestone notes and benchmark logs are
+in the git history of this file.
