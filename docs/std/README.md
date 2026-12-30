@@ -14,8 +14,10 @@ module's tests named "example: …", run by `make std-test`, in which
 
 | module | |
 |---|---|
+| [`std/ast`](ast.md) | code as data, the syntax trees that macros read and build (spec §18.10, §24.3) |
 | [`std/bits`](bits.md) | bit operations on unsigned integers |
 | [`std/c`](c.md) | C interop helpers: the C types of the LP64 targets as aliases, and conversions for calling `#foreign` functions |
+| [`std/check`](check.md) | test assertions that show their operands |
 | [`std/core`](core.md) | the capabilities of `System` and the core errors |
 | [`std/diag`](diag.md) | diagnostic sinks, for tools that report several diagnostics per call, such as compilers and linters |
 | [`std/fmt`](fmt.md) | formatted output |

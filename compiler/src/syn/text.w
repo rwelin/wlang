@@ -85,7 +85,7 @@ name :: fn(p: *Printer, t: u32) {
 
 string_tok :: fn(p: *Printer, t: u32) {
     b := str.builder(p.a)
-    defer str.builder_free(&b)
+    defer str.builder_release(&b)
     write_quoted(&b, lex.string_value(p.tr.lx, t), '"')
     sp(p, str.finish(&b))
 }
@@ -153,7 +153,7 @@ node :: fn(p: *Printer, n: u32) {
     case .ident: name(p, x.tok)
     case .int_lit:
         b := str.builder(s.a)
-        defer str.builder_free(&b)
+        defer str.builder_release(&b)
         write_u64(&b, lex.int_value(tr.lx, x.tok))
         sp(p, str.finish(&b))
     case .float_lit:
@@ -168,7 +168,7 @@ node :: fn(p: *Printer, n: u32) {
         str.free(s.a, t)
     case .char_lit:
         b := str.builder(s.a)
-        defer str.builder_free(&b)
+        defer str.builder_release(&b)
         _ = str.append(&b, "'")
         r := tk(tr, x.tok).aux
         if r < 0x80 { write_quoted_byte(&b, truncate(u8, r), '\'') } else { _ = str.append_rune(&b, cast(rune, r)) }
@@ -181,7 +181,7 @@ node :: fn(p: *Printer, n: u32) {
     case .value_ref: sp(p, lex.string_value(tr.lx, x.tok))
     case .type_ref:
         b := str.builder(s.a)
-        defer str.builder_free(&b)
+        defer str.builder_release(&b)
         types.write_name(s.tt, x.a, &b)
         sp(p, str.finish(&b))
     case .paren: operand(p, x.a, true)

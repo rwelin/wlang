@@ -112,8 +112,9 @@ RUNTESTS = XFAIL=$(CURDIR)/known-failures.txt sh ../tests/conformance/run.sh
 define run_evalconsts
 	@mkdir -p $(WORK); for t in tests/evalconsts/*.w; do $(1) eval-consts $$t > $(WORK)/evalconsts.out 2>&1 && cmp -s $(WORK)/evalconsts.out $${t%.w}.stdout || { echo "FAIL eval-consts $$t"; diff $${t%.w}.stdout $(WORK)/evalconsts.out | head -20; exit 1; }; done; echo "eval-consts tests passed"
 endef
-# the std modules with test blocks (../tools/std_test_modules.sh), run by `w test`
-STDTESTS := $(shell sh ../tools/std_test_modules.sh)
+# the std modules with test blocks that stage0 can compile (../tools/std_test_modules.sh
+# --stage0: not the w1-only ones of ../tools/std_w1_only.txt), run by `w test`
+STDTESTS := $(shell sh ../tools/std_test_modules.sh --stage0)
 define run_std_tests
 	@mkdir -p $(WORK); for m in $(STDTESTS); do o=$(WORK)/std_$$(echo $$m | tr / _).out; $(1) test ../std/$$m > $$o 2>&1 || { cat $$o; exit 1; }; done; echo "std tests: $(STDTESTS) passed"
 endef

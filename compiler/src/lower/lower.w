@@ -687,7 +687,7 @@ cond_site :: fn(l: *Lowerer, kind: ir.SiteKind, at: u32, n: u32) -> u32 {
     ft := first_tok(l, n)
     if l.toks[ft].flags & lex.SYNTH != 0 {
         b := str.builder(l.a)
-        defer str.builder_free(&b)
+        defer str.builder_release(&b)
         syn.write_node(l.a, l.c.names, l.tt, syn.file_tree(l.c.prog, l.file), n, &b)
         t := str.finish(&b)
         off := ir.data_string(l.m, t)

@@ -255,7 +255,10 @@ compiles and tests them, so they use only what stage0 supports (no
 `bytes`, macros or other w1-only features), and their APIs are
 normative in spec §18. `meta` is in spec §18 too but needs w1 (M1), as
 do Tier 1+ modules, which may use w1-only features; their tests run on
-w1 only, and the reference of Tier 1+ is the generated one.
+w1 only, and the reference of Tier 1+ is the generated one. A module that
+needs w1 is listed in `tools/std_w1_only.txt` (with its submodules, such
+as its examples), which keeps stage0 from testing it; `ast` and `check`
+(code as data, spec §24) are such modules.
 
 `std/rt` (and `std/rt/flt`, `std/rt/report`) is the runtime of the native
 target and is internal: these rules do not apply to it, and it has no
