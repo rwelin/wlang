@@ -37,9 +37,14 @@ runtime, W code compiled with every native program).
 The driver loads `std/rt` in addition to the program's imports when the
 target is `linux-aarch64` (`load.Root.runtime`), checks the whole program,
 and calls `native.generate`. Functions are lowered on demand
-(`lower.lower`): the roots are `main` (or the selected tests) and the
-runtime functions of §5; every `call`, every `func` value and every
-function value in a blob relocation adds its target.
+(`lower.lower`): the roots are `main` (or the selected tests), the
+runtime's `start` (`start_tests` in a test build) and the traps every
+function may reach (`trap`, `trap_stale`, `trap_stack`); every `call`,
+every `func` value and every function value in a blob relocation adds its
+target, and every instruction adds the runtime functions of §5 its code may
+call (`backend.rt_calls`: the trap of its check, the `mb_*` of a message's
+arguments, `frame_enter`, `streq`, …). Like any function, a runtime
+function is emitted only if it is reachable.
 
 A program that uses a `#foreign` function (a `callf`, or a `func`/blob
 value of a foreign function, in reachable code) is not built
@@ -211,7 +216,7 @@ calling convention). Generated code calls these functions directly
 
 | Function | Called for |
 |---|---|
-| `start(sp0, stack_base)` | by the entry stub, on the new stack |
+| `start(sp0, stack_base)` (`start_tests` in a test build) | by the entry stub, on the new stack |
 | `trap(site, text, len)` | checks with a fixed message (overflow, division, `assert`, `unwrap`, …) |
 | `trap_requires(site)` | a failed `requires` (report with `called from`) |
 | `trap_bounds(site, i, signed, n)`, `trap_slice(site, lo, hi, n)`, `trap_strb(site, i)` | bounds and string-boundary checks |
@@ -272,8 +277,10 @@ chain, keeps the same sites in globals the generated code sets
 the C target, which fills the same table at start-up): addresses
 of the texts, site table, call table, code, function table, type-name
 table, error name/message tables, `main`, the test table;
-counts; the exit-code site; flags (bit 0 test runner, bit 1
-instrumentation); the trace and summary paths (text offsets).
+counts; the exit-code site; the trace and summary paths (text offsets).
+Whether the build runs tests or is instrumented is not in the table: the
+test build's entry point is `start_tests`, and the runtime reads
+`build_option("instrument")`.
 
 ## 6. The runtime
 

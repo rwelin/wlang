@@ -366,8 +366,9 @@ text is `std/rt/report`);
 ### The C target
 
 `cgen` translates the IR module (every function reachable from `main`, the
-tests, or the `--lib` root module's functions, lowered on demand, and the
-runtime `std/rt`, as on the native target) into one C file: the
+tests, or the `--lib` root module's functions, and from the runtime entry
+points the program uses, lowered on demand, as on the native target:
+docs/native-aarch64.md §4) into one C file: the
 configuration macro `W_LIB`, the prelude (`rt/head.h`), the types, the
 static data, the site table, prototypes, blobs and globals,
 `w_init_consts` (which also fills the program info table `w_info`, the

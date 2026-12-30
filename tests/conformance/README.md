@@ -131,6 +131,14 @@ are normalised to remove what the spec leaves implementation-defined:
 3. The message of a `frame region` or `stack overflow` trap is replaced:
    `trap: frame region: ...` / `trap: stack overflow: ...`
    (`trap.msg.impl_defined`).
+4. The line and column of a location in the library, `std/PATH.w:L:C`,
+   become `std/PATH.w:LINE:COL`: the sources of `std/` ship with the
+   spec (`conf.impl.std`) but change more often than the tests, and a
+   test should not depend on where a library function's code sits; the
+   file, the function and everything else in the report are still
+   compared. (A report locates a trap in `std`
+   when the check is there: a failed `requires` of a library function, or
+   `bad free` raised through a library function such as `mem.free`.)
 
 Nothing else is masked. Tests avoid every other implementation-defined
 output: the dynamic type names and ids of runtime-provided capability data

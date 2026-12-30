@@ -163,7 +163,7 @@ call_func :: fn(g: *Gen, f: u32) {
 }
 
 // bl to a runtime function.
-call_rt :: fn(g: *Gen, k: int) { call_func(g, g.p.rt[k]) }
+call_rt :: fn(g: *Gen, k: int) { call_func(g, backend.rt_func(g.p, k)) }
 
 // bl to the code word w (a stub).
 call_word :: fn(g: *Gen, w: i64) {
@@ -228,8 +228,6 @@ pub generate :: fn(prog: *load.Program, c: *check.Checker, o: *Options, a: *Allo
     g := Gen.{ a = a, m = p.m, tt = &c.tt, c = c, p = &p, o = o.*}
     defer release(&g)
     msg := backend.roots(&p, o.tests, false)
-    if msg != "" { return Result.{ msg = msg } }
-    msg = backend.runtime(&p, false)
     if msg != "" { return Result.{ msg = msg } }
     msg = backend.close(&p, FOREIGN_MSG)
     if msg != "" { return Result.{ msg = msg } }
@@ -404,13 +402,13 @@ blob_off :: fn(g: *Gen, b: u32) -> i64 {
             }
         case ir.RELOC_FN:
             fnt := rl.target
-            if fnt == 0 { fnt = g.p.rt[backend.RT_POISON_FN] }
+            if fnt == 0 { fnt = backend.rt_func(g.p, backend.RT_POISON_FN) }
             vec.push(&g.drels, g.a, DRel.{ at = p, tk = TK_FUNC, target = fnt })
         case ir.RELOC_POISON_PTR:
             vec.push(&g.drels, g.a, DRel.{ at = p, tk = TK_ST, add = 16 })
             put_u64(g.ro.items[..g.ro.n], p + 8, cast(u64, 16) << 32 | 0xFFFF_FFFF)
         else:
-            vec.push(&g.drels, g.a, DRel.{ at = p, tk = TK_FUNC, target = g.p.rt[backend.RT_POISON_FN] })
+            vec.push(&g.drels, g.a, DRel.{ at = p, tk = TK_FUNC, target = backend.rt_func(g.p, backend.RT_POISON_FN) })
         }
     }
     g.bloff.items[cast(int, b)] = cast(i64, at) + 1
@@ -533,10 +531,6 @@ build_tables :: fn(g: *Gen, main_f: u32, tests: []u32) -> Tables {
     info_field(g, info, backend.INFO_MAIN_SITE, cast(u64, main_site))
     info_addr(g, info, backend.INFO_TESTS, TK_RO, 0, cast(i64, test_at))
     info_field(g, info, backend.INFO_NTESTS, cast(u64, len(tests)))
-    fl: u64 = 0
-    if g.o.tests { fl |= 1 }
-    if g.o.instrument { fl |= 2 }
-    info_field(g, info, backend.INFO_FLAGS, fl)
     info_field(g, info, backend.INFO_TRACE, cast(u64, t_trace))
     info_field(g, info, backend.INFO_TRACE_N, cast(u64, len(tr)))
     info_field(g, info, backend.INFO_SUMMARY, cast(u64, t_summary))

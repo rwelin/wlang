@@ -94,8 +94,6 @@ State :: struct {
     argc:      int
     argv:      uint
     envp:      uint
-    testing:   bool
-    instrument: bool
     // reports, and the Writers of rep, msg, out and tout (start)
     rep:       Buf
     msg:       Buf
@@ -170,7 +168,7 @@ INFO_MAIN      :: 13
 INFO_MAIN_SITE :: 14
 INFO_TESTS     :: 15
 INFO_NTESTS    :: 16
-INFO_FLAGS     :: 17
+// 17: unused (it held build flags, which are now build options)
 INFO_TRACE     :: 18
 INFO_TRACE_N   :: 19
 INFO_SUMMARY   :: 20
@@ -179,6 +177,10 @@ INFO_OK        :: 22
 INFO_NOERR     :: 23
 INFO_STATIC    :: 24
 INFO_CODE_END  :: 25
+
+// Is the build instrumented (spec §23)?  Only then is the instrumentation
+// output part of the program.
+INSTRUMENT :: build_option("instrument") != "off"
 
 info_at :: fn(st: *State, k: int) -> u64 { return ld64(st.info + cast(uint, 8 * k)) }
 
@@ -195,17 +197,12 @@ text :: fn(st: *State, off: u64, n: u64) -> string {
 
 MainFn :: fn(sys: *System) -> int
 
-// The entry point.  linux-aarch64: called by the entry stub on the
-// runtime's stack, a the kernel's initial stack pointer (argc, argv..., 0,
-// envp..., 0, auxv) and b the lowest address of the stack mapping; c:
-// called by the shim's main with argc and argv.
+// The entry point of a program.  linux-aarch64: called by the entry stub
+// on the runtime's stack, a the kernel's initial stack pointer (argc,
+// argv..., 0, envp..., 0, auxv) and b the lowest address of the stack
+// mapping; c: called by the shim's main with argc and argv.
 start :: fn(a: uint, b: uint) {
     st := init(a, b)
-    if st.testing {
-        code := run_tests(st)
-        finish(st)
-        exit(code)
-    }
     sys := make_system(st, false)
     status := 0
     unsafe {
@@ -219,6 +216,14 @@ start :: fn(a: uint, b: uint) {
     }
     finish(st)
     exit(status)
+}
+
+// The entry point of a test build (`--test`): start runs the tests.
+start_tests :: fn(a: uint, b: uint) {
+    st := init(a, b)
+    code := run_tests(st)
+    finish(st)
+    exit(code)
 }
 
 // The state (with a static header), the program info, the platform's
@@ -243,8 +248,6 @@ init :: fn(a: uint, b: uint) -> *State {
     st.sites = cast(uint, info_at(st, INFO_SITES))
     st.calls = cast(uint, info_at(st, INFO_CALLS))
     st.ncalls = cast(int, info_at(st, INFO_NCALLS))
-    st.testing = info_at(st, INFO_FLAGS) & 1 != 0
-    st.instrument = info_at(st, INFO_FLAGS) & 2 != 0
     frame_init(st)
     return st
 }
@@ -265,7 +268,7 @@ lib_flush :: fn() { flush_out(state()) }
 // Normal exit: flush stdout, write instrumentation output.
 finish :: fn(st: *State) {
     flush_out(st)
-    if st.instrument { instr_out(st) }
+    if INSTRUMENT { instr_out(st) }
 }
 
 flush_out :: fn(st: *State) {

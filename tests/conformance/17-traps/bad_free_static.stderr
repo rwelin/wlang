@@ -1,2 +1,2 @@
 trap: bad free: free of static data
-  at std/str/str.w:138:14 in std/str.free
+  at std/str/str.w:LINE:COL in std/str.free

@@ -222,8 +222,6 @@ pub generate :: fn(prog: *load.Program, c: *check.Checker, o: *Options, a: *Allo
     defer release(&g)
     msg := backend.roots(&p, o.tests, o.lib)
     if msg != "" { return Result.{ msg = msg } }
-    msg = backend.runtime(&p, o.lib)
-    if msg != "" { return Result.{ msg = msg } }
     msg = backend.close(&p, "")
     if msg != "" { return Result.{ msg = msg } }
     needs_cs(&g)
@@ -331,10 +329,6 @@ info_table :: fn(g: *Gen) {
     }
     info_addr(g, backend.INFO_TESTS, "w_tests")
     info_num(g, backend.INFO_NTESTS, cast(u64, p.tests.n))
-    fl: u64 = 0
-    if g.o.tests { fl |= 1 }
-    if g.o.instrument { fl |= 2 }
-    info_num(g, backend.INFO_FLAGS, fl)
     info_num(g, backend.INFO_TRACE, cast(u64, text(g, g.o.trace_out)))
     info_num(g, backend.INFO_TRACE_N, cast(u64, len(g.o.trace_out)))
     info_num(g, backend.INFO_SUMMARY, cast(u64, text(g, g.o.summary_out)))
@@ -508,7 +502,7 @@ rt_trap :: fn(g: *Gen, f: u32) -> bool {
 }
 
 // The C name of runtime entry point k (backend.RT_*).
-rt_name :: fn(g: *Gen, k: int) -> string { return g.fname.items[cast(int, g.p.rt[k])] }
+rt_name :: fn(g: *Gen, k: int) -> string { return g.fname.items[cast(int, backend.rt_func(g.p, k))] }
 
 // ---- sites -----------------------------------------------------------------------------------
 

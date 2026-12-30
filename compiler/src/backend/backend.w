@@ -5,9 +5,9 @@
 // (stack probes), the trap-site table and its texts.  A target keeps only
 // what is specific to it.
 //
-// Use: init, then roots (main, the tests or the library), runtime (the
-// entry points of std/rt) and root (further roots), then close;
-// translate `funcs` in order; release.
+// Use: init, then roots (main, the tests or the library, and the
+// runtime's entry point) and root (further roots), then close; translate
+// `funcs` in order; release.
 mem    :: import "std/mem"
 str    :: import "std/str"
 vec    :: import "vec"
@@ -104,7 +104,8 @@ pub root :: fn(p: *Prog, f: u32) {
 }
 
 // The program's roots: the tests (tests), every function of the root
-// module (lib) or main; "" or why the program cannot be built.
+// module (lib) or main, and the runtime's entry points for the build
+// (`runtime`); "" or why the program cannot be built.
 pub roots :: fn(p: *Prog, tests: bool, lib: bool) -> string {
     c := p.c
     if tests {
@@ -126,14 +127,15 @@ pub roots :: fn(p: *Prog, tests: bool, lib: bool) -> string {
         if p.main_f == 0 { return "the program has no main function" }
         root(p, p.main_f)
     }
-    return ""
+    return runtime(p, tests, lib)
 }
 
 // ---- the runtime ---------------------------------------------------------------------------
 
-// The runtime's entry points (std/rt): the functions generated code calls
-// (docs/native-aarch64.md §5), `start`, and the library interface of the
-// c target (lib_*: w_lib_init, w_lib_system, w_lib_flush of the shim).
+// The runtime's entry points (std/rt): `start` (`start_tests` in a test
+// build), the library interface of the c target (lib_*: w_lib_init,
+// w_lib_system, w_lib_flush of the shim) and the functions generated code
+// calls (docs/native-aarch64.md §5).
 pub RT_START        : int : 0
 pub RT_TRAP         : int : 1
 pub RT_TRAP_REQ     : int : 2
@@ -199,7 +201,8 @@ pub INFO_MAIN      : int : 13
 pub INFO_MAIN_SITE : int : 14
 pub INFO_TESTS     : int : 15
 pub INFO_NTESTS    : int : 16
-pub INFO_FLAGS     : int : 17
+// 17: unused (it held build flags; a build with an older w1 than the
+// runtime's must still find the other fields)
 pub INFO_TRACE     : int : 18
 pub INFO_TRACE_N   : int : 19
 pub INFO_SUMMARY   : int : 20
@@ -210,9 +213,12 @@ pub INFO_STATIC    : int : 24
 pub INFO_CODE_END  : int : 25
 pub N_INFO         : int : 26
 
-// Finds the runtime's entry points and makes them roots: the library
-// interface with lib, else start; "" or why the program cannot be built.
-pub runtime :: fn(p: *Prog, lib: bool) -> string {
+// Finds the runtime's entry points and makes the build's entry roots: the
+// library interface with lib, else start (start_tests with tests), and the
+// traps nearly every function may call (trap, trap_stale, trap_stack).
+// The other entry points are roots when the code calls them (scan,
+// rt_calls); "" or why the program cannot be built.
+runtime :: fn(p: *Prog, tests: bool, lib: bool) -> string {
     c := p.c
     if p.rtm < 0 { return "the runtime module std/rt is missing" }
     for fi in 0..c.fns.n {
@@ -221,7 +227,9 @@ pub runtime :: fn(p: *Prog, lib: bool) -> string {
         if f.flags & (check.F_GENERIC | check.F_FOREIGN) != 0 || f.flags & check.F_DONE == 0 { continue }
         nm := intern.name(c.names, c.syms.items[f.sym].name)
         for k in 0..N_RT {
-            if RT_NAMES[k] == nm { p.rt[k] = lower.func_of(p.lw, fi) }
+            want := RT_NAMES[k]
+            if k == RT_START && tests { want = "start_tests" }
+            if want == nm { p.rt[k] = lower.func_of(p.lw, fi) }
         }
     }
     for k in 0..N_RT {
@@ -231,10 +239,75 @@ pub runtime :: fn(p: *Prog, lib: bool) -> string {
             _ = str.append(&b, RT_NAMES[k])
             return str.finish(&b)
         }
-        if k == RT_START && lib || k >= RT_LIB_INIT && !lib { continue }
-        root(p, p.rt[k])
     }
+    if lib {
+        for k in RT_LIB_INIT..N_RT { root(p, p.rt[k]) }
+    } else {
+        root(p, p.rt[RT_START])
+    }
+    root(p, p.rt[RT_TRAP])
+    root(p, p.rt[RT_TRAP_STALE])
+    root(p, p.rt[RT_TRAP_STACK])
     return ""
+}
+
+// The IR function of runtime entry point k, which the generated code
+// calls: rt_calls must have made it a root.
+pub rt_func :: fn(p: *Prog, k: int) -> u32 {
+    f := p.rt[k]
+    if !flag(p, f, PF_QUEUED) { panic("backend: the runtime's % is called but not emitted (rt_calls)", RT_NAMES[k]) }
+    return f
+}
+
+// Makes runtime entry point k a root.
+need :: fn(p: *Prog, k: int) { root(p, p.rt[k]) }
+
+// Makes the runtime's entry points the code generators may call for
+// instruction x of IR function f roots (a superset of what both call: the
+// traps of its checks, message arguments, frame region, instrumentation,
+// string comparison, names, poison functions).
+rt_calls :: fn(p: *Prog, f: u32, x: ir.Ins) {
+    m := p.m
+    tt := p.tt
+    switch x.op {
+    case .chkbounds: need(p, RT_TRAP_BOUNDS)
+    case .chkslice: need(p, RT_TRAP_SLICE)
+    case .chkstrb: need(p, RT_TRAP_STRB)
+    case .chktid: need(p, RT_TRAP_ANY)
+    case .chk: need(p, RT_TRAP_REQ)
+    case .trap:
+        need(p, RT_TRAP_MSG)
+        for k in RT_MB_TEXT..RT_MB_ERROR + 1 {
+            if k != RT_MB_FLOAT { need(p, k) }
+        }
+        for i in 0..ir.list_len(m, x.a) {
+            if ir.class(tt, ir.reg_type(m, f, ir.list_at(m, x.a, i))) == .float_ { need(p, RT_MB_FLOAT) }
+        }
+    case .shl, .shr: need(p, RT_TRAP_SHIFT)
+    case .cast_:
+        need(p, RT_TRAP_CAST)
+        if ir.class(tt, ir.reg_type(m, f, x.a)) == .float_ { need(p, RT_TRAP_FCAST) }
+    case .eq, .ne, .lt, .le, .gt, .ge:
+        if types.kind(tt, types.base(tt, x.ty)) == .string { need(p, RT_STREQ) }
+    case .unreachable: need(p, RT_UNREACHABLE)
+    case .frame_enter: need(p, RT_FRAME_ENTER)
+    case .frame_exit: need(p, RT_FRAME_EXIT)
+    case .zone_begin: need(p, RT_ZONE_BEGIN)
+    case .zone_end: need(p, RT_ZONE_END)
+    case .count: need(p, RT_COUNT)
+    case .func:
+        if x.a == 0 { need(p, RT_POISON_FN) }
+    case .intrin:
+        need(p, RT_UNREACHABLE)
+        switch cast(ir.Intrin, truncate(u8, x.a)) {
+        case .type_name: need(p, RT_TYPE_NAME)
+        case .error_name: need(p, RT_ERROR_NAME)
+        case .error_message: need(p, RT_ERROR_MSG)
+        case .utf8_decode: need(p, RT_UTF8_DECODE)
+        else:
+        }
+    else:
+    }
 }
 
 // Is IR function f part of the runtime (std/rt)?
@@ -295,13 +368,16 @@ scan :: fn(p: *Prog, f: u32) -> bool {
                 b := m.blobs.items[cast(int, x.a)]
                 for r in b.reloc0..b.reloc0 + b.nrelocs {
                     rl := m.relocs.items[r]
-                    if rl.kind == ir.RELOC_FN {
+                    if rl.kind == ir.RELOC_FN && rl.target != 0 {
                         if is_foreign(p, rl.target) { ok = false }
                         taken(p, rl.target)
+                    } else if rl.kind != ir.RELOC_STR && rl.kind != ir.RELOC_POISON_PTR {
+                        need(p, RT_POISON_FN)
                     }
                 }
             else:
             }
+            rt_calls(p, f, x)
         }
     }
     return ok

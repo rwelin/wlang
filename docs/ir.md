@@ -562,11 +562,14 @@ differ in the details below as `compiler/README.md` describes).
 
 In w1 both backends start from the same program pass (`backend`): it
 lowers on demand everything reachable from the roots (main, the tests or
-the library, plus the target's runtime), cleans each function (§9.1),
+the library, plus the runtime's entry point; every instruction adds the
+runtime functions its code may call, `backend.rt_calls`), cleans each
+function (§9.1),
 finds the address-taken functions and the recursive components of the
 call graph (a `calli` may reach every address-taken function of its type;
 these get stack probes), and numbers the trap sites the code refers to
-and gives their texts. The operand tables (`ir.uses`, `ir.defs`) and the
+and gives their texts. The operand table (`ir.roles`, with `ir.uses` and
+`ir.defs` over it), the definition and read counts `clean` leaves, and the
 integer helpers (`ir.norm_bits`, `ir.int_range`, `ir.cast_checks`,
 zero templates) are shared too.
 
@@ -587,9 +590,16 @@ Before a backend translates a function, w1 rewrites it in place:
 2. Pure instructions (no effect, no trap: values, wrapping and float
    arithmetic, non-string comparisons, unchecked casts, aggregates,
    `load`, reference arithmetic, `frameref`, `mkany`, the reading
-   intrinsics) whose results no remaining instruction reads are removed,
-   to a fixed point.
-3. Each block is compacted: no `nop` remains.
+   intrinsics) whose results no remaining instruction reads are removed.
+   One backward pass over the function counts reads; a pure instruction
+   whose result is not read yet is set aside, and is kept after all (with
+   what it reads, transitively) when an earlier instruction turns out to
+   read it. This finds the same instructions as iterating to a fixed
+   point.
+3. Each block that changed is compacted in place: its kept instructions
+   move to its front and its length shrinks (the slots after it are
+   unused). The counts of definitions and reads of each register
+   (`Cleaner.ndef`, `Cleaner.nuse`) are left for the backends.
 
 The interpreter executes uncleaned IR; the result is the same, since
 only checks that cannot fail and values nobody reads are removed.

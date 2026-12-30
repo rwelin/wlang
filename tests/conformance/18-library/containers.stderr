@@ -1,4 +1,4 @@
 trap: requires: precondition failed
-  at std/pool/pool.w:117:14 in std/pool.get(main.Tree)
+  at std/pool/pool.w:LINE:COL in std/pool.get(main.Tree)
   condition: valid(p, h)
   called from containers.w:71:10

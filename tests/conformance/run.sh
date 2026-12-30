@@ -54,7 +54,8 @@ if command -v timeout > /dev/null 2>&1; then TO="timeout $TMO"; fi
 
 # The normalisation applied to standard output and standard error before
 # comparison (README "Normalisation"): drop backtraces, mask generation
-# numbers and the implementation-defined resource-trap messages.
+# numbers, the implementation-defined resource-trap messages and the line
+# and column of locations in std.
 normalise() {
     awk '
         bt && /^    / { next }
@@ -63,7 +64,14 @@ normalise() {
         { gsub(/generation [0-9]+/, "generation G")
           sub(/^trap: frame region: .*/, "trap: frame region: ...")
           sub(/^trap: stack overflow: .*/, "trap: stack overflow: ...")
-          print }' "$1"
+          s = $0; t = ""
+          while (match(s, /std\/[^ :]*\.w:[0-9]+:[0-9]+/)) {
+              m = substr(s, RSTART, RLENGTH)
+              sub(/:[0-9]+:[0-9]+$/, ":LINE:COL", m)
+              t = t substr(s, 1, RSTART - 1) m
+              s = substr(s, RSTART + RLENGTH)
+          }
+          print t s }' "$1"
 }
 
 # header KEY FILE: the values of "// KEY: value" lines of the leading

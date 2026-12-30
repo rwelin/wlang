@@ -607,6 +607,45 @@ program as with every native one, and `compiler/rt` is a platform shim.
   drop little, since `std/fmt` reaches the float code (`std/rt/flt`, a
   quarter of a small program's runtime) anyway.
 
+## Outcomes of the performance round after M2
+
+- **`ir.clean`** (§9.1 of `docs/ir.md`) no longer iterates to a fixed
+  point: one backward pass counts reads and sets aside pure instructions
+  whose results are not read yet, reviving them (and what they read)
+  when an earlier read appears; blocks that changed are compacted in
+  place. The operand table is one function, `ir.roles` (bit masks of
+  read and written fields, purity), under `uses`, `defs` and `pure`; a
+  constant-array version of it measured slower than the `switch`. The
+  definition and read counts are kept in `Cleaner.ndef`/`nuse` and both
+  backends use them instead of recounting (cgen's own loop and `ops`
+  vector, native's `nuse` in the allocator). Eliminations are identical
+  (the compiler's C and native output are byte-for-byte the same).
+  Cost of clean in `w1 build` of the compiler: about 25 ms (≈5%) before,
+  about 2.2–2.8% of the build after (hardware-cycle profile).
+- **`cgen.bput`, `backend.put_dec`.** `put_dec` formatted into a boxed
+  `[20]u8` local, so each of its 1.27M calls per compiler build paid a
+  frame-region enter/exit; it now writes the digits in place, and `bput`
+  copies with `raw.copy`. `w1 build --target=c` of the compiler: −19%.
+- **Runtime entry points are ordinary roots.** The backend roots the
+  build's entry point (`start`, or `start_tests` in a test build, or the
+  `lib_*` interface) and the three traps nearly every function reaches;
+  every instruction roots the runtime functions its code may call
+  (`backend.rt_calls`, one table for both targets), and `rt_func`
+  asserts that a called entry point was rooted. Test and instrumentation
+  dispatch left the info table: `start_tests` is a separate entry, and
+  the runtime reads `build_option("instrument")` (`INSTRUMENT`), so a
+  plain program no longer contains the test runner or the
+  instrumentation output. Hello world: 13,535 → 7,553 lines of C, gcc
+  -O2 2.8 s → 1.5 s, native executable 212 KB → 120 KB; the float
+  formatting (`std/rt/flt`) is only reached when a message formats a
+  float or a float cast is checked. (This corrects the CL5 estimate.)
+- **Std line numbers in expected output.** Trap reports locate a check in
+  `std` when it is there (a library function's `requires`, `bad free`
+  through `mem.free`). The conformance runner masks the line and column of
+  `std/….w:L:C` locations (README "Normalisation" 4), so editing `std`
+  no longer breaks four `.stderr` files; the file and function are still
+  compared.
+
 ## Appendix: nits and smaller observations
 
 - *Resolved (CL4), see "Outcomes of CL1 and CL4".* `ir.Intrin` std functions are recognised in two ways: by module path and symbol name in lowering (`lexpr.w:1005`), and through a table in `ir/ir.w:184`. `std/rt` intrinsics are recognised by name in native (`RT_NAMES`, `native.w:117`), with placeholder bodies such as `syscall … { return 0 }`. Once tags exist (§6.6), a single `#tag core.intrinsic`, or one table, would cover all three.

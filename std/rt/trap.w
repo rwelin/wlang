@@ -87,7 +87,7 @@ rep_end :: fn(st: *State, k: u32, cs: u32) {
 // The end of every trap: in a test, back to the runner; otherwise flush
 // stdout, report to fd 2, instrumentation output, SIGABRT.
 deliver :: fn(st: *State) {
-    if st.instrument { close_zones(st, true) }
+    if INSTRUMENT { close_zones(st, true) }
     if st.in_test {
         buf_put(&st.tout, st.rep.p, st.rep.n)
         stack_restore(st)
@@ -95,7 +95,7 @@ deliver :: fn(st: *State) {
     }
     flush_out(st)
     if st.rep.n > 0 { _ = write_fd(2, st.rep.p, st.rep.n) }
-    if st.instrument { instr_out(st) }
+    if INSTRUMENT { instr_out(st) }
     abort()
 }
 

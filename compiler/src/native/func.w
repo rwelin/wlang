@@ -839,7 +839,7 @@ ins :: fn(g: *Gen, x: ir.Ins, k: int, j: int) {
     case .zero: op_zero(g, x.dst)
     case .func:
         fnt := x.a
-        if fnt == 0 { fnt = g.p.rt[backend.RT_POISON_FN] }
+        if fnt == 0 { fnt = backend.rt_func(g.p, backend.RT_POISON_FN) }
         p := gdst(g, x.dst, 9)
         adr_target(g, p, TK_FUNC, fnt, 0)
         gset(g, x.dst, p)
