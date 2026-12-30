@@ -114,3 +114,69 @@ pub remove_at :: fn(l: *List($T), i: int) -> T
 
 // Removes every element of l and keeps its storage.
 pub clear :: fn(l: *List($T)) { l.count = 0 }
+
+// Makes room for n more elements in l, so that the next n pushes do not
+// allocate.
+//
+// Errors: `OutOfMemory` (l is unchanged).
+pub reserve :: fn(l: *List($T), n: int) -> Error
+    requires n >= 0
+    requires is_zeroable(T)
+{
+    if l.count + n <= len(l.buf) { return ok }
+    zero: T
+    b, err := mem.grow(l.alloc, l.buf, max(l.count + n, 2 * len(l.buf)), zero)
+    if err != ok { return err }
+    l.buf = b
+    return ok
+}
+
+// Appends the elements of xs to l, in order.
+//
+// Errors: `OutOfMemory` (l is unchanged). Cost: amortised O(len(xs)).
+pub push_slice :: fn(l: *List($T), xs: []T) -> Error {
+    if len(xs) == 0 { return ok }
+    if l.count + len(xs) > len(l.buf) {
+        b, err := mem.grow(l.alloc, l.buf, max(l.count + len(xs), 2 * len(l.buf)), xs[0])
+        if err != ok { return err }
+        l.buf = b
+    }
+    for x, i in xs { l.buf[l.count + i] = x }
+    l.count += len(xs)
+    return ok
+}
+
+// Removes the elements from index n on and keeps the storage.
+pub shrink :: fn(l: *List($T), n: int)
+    requires n >= 0 && n <= l.count
+{
+    l.count = n
+}
+
+// Removes element i of l and returns it, moving the last element into its
+// place.
+//
+// Cost: O(1).
+pub swap_remove :: fn(l: *List($T), i: int) -> T
+    requires i >= 0 && i < l.count
+{
+    v := l.buf[i]
+    l.count -= 1
+    l.buf[i] = l.buf[l.count]
+    return v
+}
+
+// Returns the elements of l as a slice that owns their storage, and leaves
+// l empty.
+//
+// Free the slice with `mem.free_slice` and l's allocator.
+pub take :: fn(l: *List($T)) -> []T {
+    if l.count == 0 {
+        release(l)
+        return []T.{}
+    }
+    s := l.buf[..l.count]
+    l.buf = .{}
+    l.count = 0
+    return s
+}

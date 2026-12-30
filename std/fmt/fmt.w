@@ -3,11 +3,15 @@
 // "%%" is a literal "%". The number of arguments is checked at compile
 // time for a literal format; their types are not (std.fmt.write_any).
 //
+// Width, base and precision are not part of the format: an argument
+// wrapped by `hex`, `pad`, `fixed`, `quoted`, `hex_bytes` or `custom` is
+// written as the wrapper says, `fmt.print(w, "% %", fmt.pad(6, n),
+// fmt.fixed(t, 3))`. `sprint` returns the text as a new string.
+//
 // `print` and `write_any` are the code of spec §22.9, extended to every
-// integer width and f32.
+// integer width, f32 and the wrappers.
 io  :: import "std/io"
 str :: import "std/str"
-raw :: import "std/raw"
 flt :: import "std/rt/flt"
 
 // A sink of bytes (`core.Writer`).
@@ -64,8 +68,9 @@ pub print :: fn(w: *Writer, format: string, args: ..any) -> Error
 
 // Writes one value to w as `print` formats it: integers in decimal,
 // floats as `write_float`, strings verbatim, runes as UTF-8, `true` or
-// `false`, an `Error` as its name, anything else as "<" type name ">"
-// (spec std.fmt.write_any).
+// `false`, an `Error` as its name, the wrappers of this module as their
+// functions say, anything else as "<" type name ">" (spec
+// std.fmt.write_any).
 //
 // Errors: the writer's.
 pub write_any :: fn(w: *Writer, a: any) -> Error {
@@ -99,22 +104,21 @@ pub write_any :: fn(w: *Writer, a: any) -> Error {
         return write_uint(w, cast(u64, v))
     case f32(v):
         return write_float(w, cast(f64, v))
+    case Hex(h):
+        return write_hex(w, h)
+    case HexBytes(h):
+        return write_hex_bytes(w, h)
+    case Pad(p):
+        return write_pad(w, p)
+    case Fixed(f):
+        return write_fixed(w, f)
+    case Quoted(q):
+        return write_quoted(w, q)
+    case Custom(c):
+        return c.write(w, c.v)
     else:
         return print(w, "<%>", any_type_name(a))
     }
-}
-
-// The Writer behind append: data is the *str.Builder.
-builder_write :: fn(data: any, bytes: []u8) -> Error {
-    s := ""
-    err := ok
-    unsafe { s, err = str.view_bytes(bytes) }
-    if err != ok { return err }
-    return str.append(from_any(str.Builder, data), s)
-}
-
-builder_write_str :: fn(data: any, s: string) -> Error {
-    return str.append(from_any(str.Builder, data), s)
 }
 
 // Appends format with its placeholders replaced, as `print` writes it, to
@@ -124,7 +128,7 @@ builder_write_str :: fn(data: any, s: string) -> Error {
 pub append :: fn(b: *str.Builder, format: string, args: ..any) -> Error
     requires placeholders(format) == len(args)
 {
-    w := Writer.{ data = to_any(b), write = builder_write, write_str = builder_write_str }
+    w := str.builder_writer(b)
     return print(&w, format, ..args)
 }
 

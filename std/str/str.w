@@ -1,20 +1,41 @@
 // std/str: strings (spec §18.4). A `string` is an immutable view of valid
 // UTF-8 bytes; this module converts between strings and bytes, copies,
-// compares, searches and decodes them, and builds new ones with a
-// `Builder`.
+// compares, searches, splits and decodes them, parses numbers, and builds
+// new strings with a `Builder`.
 //
-// Errors: `InvalidUtf8`, with a `Utf8Detail`, when bytes are not UTF-8;
-// `OutOfMemory`.
+// Errors: `InvalidUtf8` when bytes are not UTF-8; `InvalidData` when a
+// number is malformed and `LimitExceeded` when it is out of range; each
+// with a `Detail`, the byte offset where the input is wrong. `OutOfMemory`.
 raw :: import "std/raw"
 core :: import "std/core"
 
 // Bytes are not valid UTF-8.
 pub InvalidUtf8 :: core.InvalidUtf8
+// A number to parse is malformed.
+pub InvalidData :: core.InvalidData
+// A number to parse does not fit its type.
+pub LimitExceeded :: core.LimitExceeded
+// A sink of bytes (`core.Writer`), for `show`.
+pub Writer :: core.Writer
 
-// Where bytes are not UTF-8: the detail of `InvalidUtf8` (spec
-// std.str.utf8_detail).
-pub Utf8Detail :: struct {
-    pub offset: int     // byte offset of the first byte of the first invalid sequence
+// Where the input is wrong: the detail of every error of this module but
+// `OutOfMemory` (spec std.str.detail).
+pub Detail :: struct {
+    pub offset: int     // byte offset in the input (see the function)
+}
+
+// Writes err and its detail to w as "byte OFFSET: MSG", for example
+// "byte 3: invalid UTF-8" (spec std.str.show).
+//
+// No newline is written. Errors: the writer's.
+pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error {
+    buf: [20]u8
+    n := format_int(&buf, cast(i64, d.offset))
+    e := w.write_str(w.data, "byte ")
+    if e == ok { e = w.write(w.data, buf[20 - n..]) }
+    if e == ok { e = w.write_str(w.data, ": ") }
+    if e == ok { e = w.write_str(w.data, error_message(err)) }
+    return e
 }
 
 // The offset of the first sequence of b that is not valid UTF-8 (overlong
@@ -75,9 +96,9 @@ copy_out :: fn(a: *Allocator, src: rawptr, n: int) -> (raw.Block, Error)
 //
 // Free the result with `free`. Errors: `InvalidUtf8` if b is not UTF-8,
 // with the offset of the first invalid sequence; `OutOfMemory`.
-pub from_bytes :: fn(a: *Allocator, b: []u8) -> (string, Error(Utf8Detail)) {
+pub from_bytes :: fn(a: *Allocator, b: []u8) -> (string, Error(Detail)) {
     bad := utf8_error(b)
-    if bad >= 0 { return _, InvalidUtf8, Utf8Detail.{ offset = bad } }
+    if bad >= 0 { return _, InvalidUtf8, Detail.{ offset = bad } }
     if len(b) == 0 { return "", ok }
     src := raw.Block.{}
     unsafe { src = raw.slice_block(b) }
@@ -92,9 +113,9 @@ pub from_bytes :: fn(a: *Allocator, b: []u8) -> (string, Error(Utf8Detail)) {
 //
 // The view is valid while b is, and b must not be changed while it is
 // viewed (hence unsafe). Errors: `InvalidUtf8` as for `from_bytes`.
-pub view_bytes :: unsafe fn(b: []u8) -> (string, Error(Utf8Detail)) {
+pub view_bytes :: unsafe fn(b: []u8) -> (string, Error(Detail)) {
     bad := utf8_error(b)
-    if bad >= 0 { return _, InvalidUtf8, Utf8Detail.{ offset = bad } }
+    if bad >= 0 { return _, InvalidUtf8, Detail.{ offset = bad } }
     if len(b) == 0 { return "", ok }
     return raw.make_string(raw.slice_block(b), len(b)), ok
 }
@@ -263,7 +284,7 @@ pub append :: fn(b: *Builder, s: string) -> Error {
 // Errors: `OutOfMemory` (b is unchanged).
 pub append_rune :: fn(b: *Builder, r: rune) -> Error {
     tmp: [4]u8
-    n := encode_rune(&tmp, r)
+    n := encode_rune(tmp[..], r)
     src := raw.Block.{}
     unsafe { src = raw.slice_block(tmp[..]) }
     return append_raw(b, src.addr, n)
@@ -280,8 +301,12 @@ pub append_int :: fn(b: *Builder, x: i64) -> Error {
     return append_raw(b, src.addr, n)
 }
 
-// UTF-8 bytes of r into out; returns the count.
-encode_rune :: fn(out: *[4]u8, r: rune) -> int {
+// Writes the UTF-8 encoding of r (1 to 4 bytes) to the start of dst and
+// returns its length.
+pub encode_rune :: fn(dst: []u8, r: rune) -> int
+    requires len(dst) >= 4
+{
+    out := dst
     c := cast(u32, r)
     if c < 0x80 {
         out[0] = truncate(u8, c)
@@ -339,6 +364,35 @@ pub finish :: fn(b: *Builder) -> string {
     b.n = 0
     return s
 }
+
+// Returns a Writer that appends to b: `write` fails with `InvalidUtf8` if
+// its bytes are not UTF-8 (and appends none of them), and both members
+// fail with `OutOfMemory` as `append` does.
+//
+// b must outlive the Writer.
+pub builder_writer :: fn(b: *Builder) -> Writer {
+    return Writer.{ data = to_any(b), write = builder_write, write_str = builder_write_str }
+}
+
+builder_write :: fn(data: any, bytes: []u8) -> Error {
+    if !valid_utf8(bytes) { return InvalidUtf8 }
+    if len(bytes) == 0 { return ok }
+    src := raw.Block.{}
+    unsafe { src = raw.slice_block(bytes) }
+    return append_raw(from_any(Builder, data), src.addr, len(bytes))
+}
+
+builder_write_str :: fn(data: any, s: string) -> Error {
+    return append(from_any(Builder, data), s)
+}
+
+// Returns the number of bytes appended to b so far.
+//
+// Pure.
+pub builder_len :: fn(b: *Builder) -> int { return b.n }
+
+// Empties b and keeps its memory for reuse.
+pub builder_reset :: fn(b: *Builder) { b.n = 0 }
 
 // Frees b's memory and leaves b empty; b may be used again.
 pub builder_release :: fn(b: *Builder) {

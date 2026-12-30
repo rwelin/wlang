@@ -30,3 +30,47 @@ test "a list of strings" (sys: *System) {
     b := pop(&l)
     assert(b == "b" && items(&l)[0] == "a")
 }
+
+testing :: import "std/testing"
+
+test "reserve, push_slice, shrink, swap_remove and take" (sys: *System) {
+    l := init(int, sys.alloc)
+    err := reserve(&l, 10)
+    assert(err == ok && len(l.buf) == 10 && count(&l) == 0)
+    xs := [5]int.{ 1, 2, 3, 4, 5 }
+    err = push_slice(&l, xs[..])
+    assert(err == ok && count(&l) == 5 && get(&l, 4) == 5)
+    err = push_slice(&l, xs[..0])
+    assert(err == ok && count(&l) == 5)
+    v := swap_remove(&l, 1)
+    assert(v == 2 && count(&l) == 4 && get(&l, 1) == 5)
+    shrink(&l, 2)
+    assert(count(&l) == 2 && get(&l, 1) == 5)
+    s := take(&l)
+    assert(len(s) == 2 && s[0] == 1 && count(&l) == 0)
+    mem.free_slice(sys.alloc, s)
+    e := take(&l)
+    assert(len(e) == 0)
+    release(&l)
+}
+
+test "push_slice leaves the list unchanged when it runs out of memory" (sys: *System) {
+    xs := [9]int.{ 1, 2, 3, 4, 5, 6, 7, 8, 9 }
+    n := 0
+    while true {
+        f := testing.failing(sys.alloc, n)
+        a := testing.failing_allocator(&f)
+        l := init(int, &a)
+        err := push(&l, 0)
+        if err == ok { err = push_slice(&l, xs[..]) }
+        if err == ok {
+            assert(count(&l) == 10 && get(&l, 9) == 9)
+            release(&l)
+            break
+        }
+        assert(err == testing.OutOfMemory && (count(&l) == 0 || count(&l) == 1))
+        release(&l)
+        n += 1
+    }
+    assert(n == 2)
+}
