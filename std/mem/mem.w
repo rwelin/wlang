@@ -52,7 +52,9 @@ pub make_fill :: fn(a: *Allocator, n: int, v: $T) -> ([]T, Error)
     return s, ok
 }
 
-// A new allocation of length n: copies s, fills the rest, frees s on success.
+// s grown to length n, the rest filled: in place if the allocator can
+// resize s's block (core.alloc.resize), else a new allocation with s copied
+// and s freed on success.
 pub grow :: fn(a: *Allocator, s: []$T, n: int, fill: T) -> ([]T, Error)
     requires n >= len(s)
 {
@@ -61,6 +63,16 @@ pub grow :: fn(a: *Allocator, s: []$T, n: int, fill: T) -> ([]T, Error)
     if serr != ok { return _, serr }
     r: []T = []T.{}
     unsafe {
+        if resize := a.resize {
+            if len(s) > 0 {
+                sb := raw.slice_block(s)
+                if resize(a.data, sb, size) {
+                    sb.size = size
+                    for i in len(s)..n { raw.store(raw.offset(sb.addr, i * size_of(T)), fill) }
+                    return raw.make_slice(T, sb, n), ok
+                }
+            }
+        }
         b, err := a.alloc(a.data, size, align_of(T))
         if err != ok { return _, err }
         k := len(s)
@@ -161,8 +173,22 @@ arena_free :: unsafe fn(data: any, block: raw.Block) {
     // Nothing: memory is reclaimed by arena_reset / arena_release.
 }
 
+// Only the last block of the current chunk can change its size.
+arena_resize :: unsafe fn(data: any, block: raw.Block, new_size: int) -> bool
+    requires new_size >= 0
+{
+    ar := from_any(Arena, data)
+    if is_null(ar.cur) { return false }
+    start := raw.diff(block.addr, ar.cur)
+    if start < CHUNK_HEAD || start + block.size != ar.used || start + new_size > chunk_block(ar.cur).size {
+        return false
+    }
+    ar.used = start + new_size
+    return true
+}
+
 pub arena_allocator :: fn(ar: *Arena) -> Allocator {
-    return Allocator.{ data = to_any(ar), alloc = arena_alloc, free = arena_free }
+    return Allocator.{ data = to_any(ar), alloc = arena_alloc, free = arena_free, resize = arena_resize }
 }
 
 // Invalidates every pointer into the arena; the chunks are reused.
@@ -257,5 +283,23 @@ test "arena" (sys: *System) {
         p, err := new(&a, i)
         assert(err == ok && p.* == i)
     }
+    arena_release(&ar)
+}
+
+test "arena grows the last block in place" (sys: *System) {
+    ar := arena(sys.alloc, 4096)
+    a := arena_allocator(&ar)
+    s, err := make(u32, &a, 4)
+    assert(err == ok)
+    for i in 0..4 { s[i] = cast(u32, i) }
+    g, err2 := grow(&a, s, 100, 7)
+    assert(err2 == ok && len(g) == 100 && g[3] == 3 && g[4] == 7 && g[99] == 7)
+    unsafe { assert(raw.slice_block(g).addr == raw.slice_block(s).addr) }
+    // no longer the last block: a copy
+    other, err3 := make(u8, &a, 1)
+    assert(err3 == ok && len(other) == 1)
+    h, err4 := grow(&a, g, 200, 9)
+    assert(err4 == ok && h[99] == 7 && h[100] == 9)
+    unsafe { assert(raw.slice_block(h).addr != raw.slice_block(g).addr) }
     arena_release(&ar)
 }

@@ -547,7 +547,7 @@ void host_system(Interp *I, int argc, char **argv, int test, U8 *sysref)
         host_ref(m + sys, arr);
         wr64(m + sys + 16, w_k((unsigned long)argc));
     }
-    c = cap_new(I, 40, sys, 24);
+    c = cap_new(I, 48, sys, 24);     /* resize (offset 40) stays none */
     put_data(I, c, HO_ALLOC, test ? I->owner : 0);
     m = I->segs[SEG_HOST].mem;
     put_fn(m + c + 24, HFN_ALLOC);

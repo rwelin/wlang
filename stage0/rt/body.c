@@ -1827,7 +1827,7 @@ static w_ref w_make_system(int argc, char **argv, int test, w_u32 owner)
         s.len = W_OFSIZE((size_t)argc);
         memcpy(sys, &s, 24);
     }
-    c = w_cap_new(sys, 24, 40, W_HO_ALLOC, test ? owner : 0);
+    c = w_cap_new(sys, 24, 48, W_HO_ALLOC, test ? owner : 0);     /* resize stays none */
     w_put_fn(c + 24, (w_fnptr)w_rt_alloc);
     w_put_fn(c + 32, (w_fnptr)w_rt_free);
     c = w_cap_new(sys, 40, 32, W_HO_STDIN, 0);

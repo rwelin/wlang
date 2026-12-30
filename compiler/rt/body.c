@@ -1624,7 +1624,7 @@ static w_ref w_make_system(int testing, int argc, char **argv) {
         memcpy(s.addr, &args, 24);
     }
     f[0] = (w_fnptr)w_rt_alloc; f[1] = (w_fnptr)w_rt_free;
-    c = w_cap(40, w_host_obj(W_O_ALLOC, testing ? 2 : 1), f, 2);
+    c = w_cap(48, w_host_obj(W_O_ALLOC, testing ? 2 : 1), f, 2);     /* resize stays none */
     memcpy(s.addr + 24, &c, 16);
     f[0] = (w_fnptr)w_rt_read;
     c = w_cap(32, w_host_obj(W_O_STDIN, 0), f, 1);

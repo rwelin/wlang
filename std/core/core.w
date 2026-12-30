@@ -22,6 +22,9 @@ pub Allocator :: struct {
     pub data:  any
     pub alloc: unsafe fn(data: any, size: int, align: int) -> (raw.Block, Error)
     pub free:  unsafe fn(data: any, block: raw.Block)
+    // Optional (core.alloc.resize): grows or shrinks block to new_size bytes
+    // in place; false if it cannot (block is then unchanged).
+    pub resize: ?unsafe fn(data: any, block: raw.Block, new_size: int) -> bool
 }
 
 pub Reader :: struct {

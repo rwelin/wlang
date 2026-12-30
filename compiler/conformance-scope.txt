@@ -942,6 +942,7 @@
 17-traps/string_boundary_lo_first.w
 17-traps/union_variant_unwrap.w
 17-traps/unwrap.w
+18-library/alloc_resize.w
 18-library/bits_ops.w
 18-library/builder_arena.w
 18-library/containers.w
