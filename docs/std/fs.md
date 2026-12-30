@@ -8,7 +8,7 @@ Errors: every function fails as spec core.fs.errors says (`NotFound`,
 `PermissionDenied`, …), with a `Detail` naming the operation and the
 path; `show` prints it.
 
-Declarations: [`Fs`](#fs) · [`File`](#file) · [`OpenMode`](#openmode) · [`Detail`](#detail) · [`Op`](#op) · [`NotFound`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-outofmemory-iofailure) · [`NotDirectory`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-outofmemory-iofailure) · [`IsDirectory`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-outofmemory-iofailure) · [`PermissionDenied`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-outofmemory-iofailure) · [`InvalidArgument`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-outofmemory-iofailure) · [`OutOfMemory`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-outofmemory-iofailure) · [`IoFailure`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-outofmemory-iofailure) · [`Unsupported`](#unsupported) · [`open`](#open) · [`close`](#close) · [`read`](#read) · [`write`](#write) · [`size`](#size) · [`remove`](#remove) · [`read_all`](#read_all) · [`write_all`](#write_all) · [`list_dir`](#list_dir) · [`show`](#show) · [`free_list`](#free_list) · [`unsupported`](#unsupported-1)
+Declarations: [`Fs`](#fs) · [`File`](#file) · [`OpenMode`](#openmode) · [`Detail`](#detail) · [`Op`](#op) · [`NotFound`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure) · [`NotDirectory`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure) · [`IsDirectory`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure) · [`PermissionDenied`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure) · [`InvalidArgument`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure) · [`IoFailure`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure) · [`Unsupported`](#unsupported) · [`open`](#open) · [`close`](#close) · [`read`](#read) · [`write`](#write) · [`size`](#size) · [`remove`](#remove) · [`read_all`](#read_all) · [`write_all`](#write_all) · [`list_dir`](#list_dir) · [`show`](#show) · [`free_list`](#free_list) · [`unsupported`](#unsupported-1)
 
 ## `Fs`
 
@@ -50,7 +50,7 @@ pub Op       :: core.FsOp
 
 The operation of a `Detail`.
 
-## `NotFound`, `NotDirectory`, `IsDirectory`, `PermissionDenied`, `InvalidArgument`, `OutOfMemory`, `IoFailure`
+## `NotFound`, `NotDirectory`, `IsDirectory`, `PermissionDenied`, `InvalidArgument`, `IoFailure`
 
 ```w
 pub NotFound         :: core.NotFound
@@ -58,11 +58,10 @@ pub NotDirectory     :: core.NotDirectory
 pub IsDirectory      :: core.IsDirectory
 pub PermissionDenied :: core.PermissionDenied
 pub InvalidArgument  :: core.InvalidArgument
-pub OutOfMemory      :: core.OutOfMemory
 pub IoFailure        :: core.IoFailure
 ```
 
-The errors of spec core.fs.errors.
+The errors of spec core.fs.errors (and `mem.OutOfMemory`).
 
 ## `Unsupported`
 

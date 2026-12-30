@@ -17,7 +17,7 @@ r, size := str.decode(s, 1)
 assert(r == 'é' && size == 2)
 ```
 
-Declarations: [`InvalidUtf8`](#invalidutf8) · [`OutOfMemory`](#outofmemory) · [`Utf8Detail`](#utf8detail) · [`from_bytes`](#from_bytes) · [`view_bytes`](#view_bytes) · [`to_bytes`](#to_bytes) · [`clone`](#clone) · [`free`](#free) · [`compare`](#compare) · [`find`](#find) · [`starts_with`](#starts_with) · [`decode`](#decode) · [`Builder`](#builder) · [`builder`](#builder-1) · [`append`](#append) · [`append_rune`](#append_rune) · [`append_int`](#append_int) · [`finish`](#finish) · [`builder_release`](#builder_release)
+Declarations: [`InvalidUtf8`](#invalidutf8) · [`Utf8Detail`](#utf8detail) · [`from_bytes`](#from_bytes) · [`view_bytes`](#view_bytes) · [`to_bytes`](#to_bytes) · [`clone`](#clone) · [`free`](#free) · [`compare`](#compare) · [`find`](#find) · [`starts_with`](#starts_with) · [`decode`](#decode) · [`Builder`](#builder) · [`builder`](#builder-1) · [`append`](#append) · [`append_rune`](#append_rune) · [`append_int`](#append_int) · [`finish`](#finish) · [`builder_release`](#builder_release)
 
 ## `InvalidUtf8`
 
@@ -26,14 +26,6 @@ pub InvalidUtf8 :: core.InvalidUtf8
 ```
 
 Bytes are not valid UTF-8.
-
-## `OutOfMemory`
-
-```w
-pub OutOfMemory :: core.OutOfMemory
-```
-
-An allocation failed.
 
 ## `Utf8Detail`
 

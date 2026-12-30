@@ -19,13 +19,12 @@ pub OpenMode :: core.OpenMode
 pub Detail   :: core.FsDetail
 // The operation of a `Detail`.
 pub Op       :: core.FsOp
-// The errors of spec core.fs.errors.
+// The errors of spec core.fs.errors (and `mem.OutOfMemory`).
 pub NotFound         :: core.NotFound
 pub NotDirectory     :: core.NotDirectory
 pub IsDirectory      :: core.IsDirectory
 pub PermissionDenied :: core.PermissionDenied
 pub InvalidArgument  :: core.InvalidArgument
-pub OutOfMemory      :: core.OutOfMemory
 pub IoFailure        :: core.IoFailure
 // The error of `unsupported`'s members.
 pub Unsupported      :: core.Unsupported

@@ -10,8 +10,6 @@ core :: import "std/core"
 
 // Bytes are not valid UTF-8.
 pub InvalidUtf8 :: core.InvalidUtf8
-// An allocation failed.
-pub OutOfMemory :: core.OutOfMemory
 
 // Where bytes are not UTF-8: the detail of `InvalidUtf8` (spec
 // std.str.utf8_detail).

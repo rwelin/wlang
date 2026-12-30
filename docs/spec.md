@@ -1938,7 +1938,6 @@ pub profiling_allocator :: fn(p: *Profiling) -> Allocator                  // [l
 
 // std/str
 pub InvalidUtf8  :: core.InvalidUtf8
-pub OutOfMemory  :: core.OutOfMemory
 pub Utf8Detail   :: struct { pub offset: int }                          // where the input is not UTF-8
 pub from_bytes   :: fn(a: *Allocator, b: []u8) -> (string, Error(Utf8Detail))   // InvalidUtf8
 pub view_bytes   :: unsafe fn(b: []u8) -> (string, Error(Utf8Detail))  // no copy; caller must not mutate b while viewed
@@ -1976,7 +1975,6 @@ pub NotDirectory :: core.NotDirectory
 pub IsDirectory :: core.IsDirectory
 pub PermissionDenied :: core.PermissionDenied
 pub InvalidArgument :: core.InvalidArgument
-pub OutOfMemory :: core.OutOfMemory
 pub IoFailure :: core.IoFailure
 pub Unsupported :: core.Unsupported
 pub Detail :: core.FsDetail

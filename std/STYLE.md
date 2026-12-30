@@ -46,6 +46,8 @@ Constructors, destructors and adapters:
   module `std/<m>/examples` (§11).
 - A module re-exports the core types and errors its API uses
   (`pub NotFound :: core.NotFound`), so a user imports one module.
+  `OutOfMemory`, which every allocating function returns, is the
+  exception: it is `mem.OutOfMemory` everywhere.
 - Imports point downwards: Tier 0 never imports Tier 1+, pure modules
   never import capability modules, and std has no import cycles.
 - One module stays below about 3 000 lines; split a family into sibling

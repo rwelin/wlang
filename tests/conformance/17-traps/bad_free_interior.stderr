@@ -1,2 +1,2 @@
 trap: bad free: free of a reference that is not the start of its allocation
-  at std/str/str.w:115:14 in std/str.free
+  at std/str/str.w:138:14 in std/str.free
