@@ -559,5 +559,6 @@ section("status", "Implemented today vs planned",
 <li>function instrumentation, the sampling profiler, compiler profiling, the profiling allocator</li>
 </ul></td></tr>
 </table>
+<p>Each std module has a reference page in <code>docs/std/</code>, generated from its doc comments by <code>make std-docs</code>, with examples that run as tests; <code>std/STYLE.md</code> gives the conventions they follow.</p>
 <p>The roadmap in <code>design.md</code> §16 lists, in order: the C89 prototype, the interpreter, the C emitter and self-hosting (done), the aarch64 backend and ELF writer with a runtime on raw Linux syscalls (done), then parallel loops and threads, and finally the UI.</p>""",
 )

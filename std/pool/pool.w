@@ -1,12 +1,20 @@
-// std/pool (spec §18.6): generational handles, the recommended way to build
-// linked structures.  A handle is {index, gen}.  A slot starts at
-// generation 1; remove bumps it, so every handle to the removed value is
-// invalid from then on; a slot whose generation reaches 0xFFFF_FFFF is
-// retired (never reused).
+// std/pool: values addressed by generational handles (spec §18.6), the
+// recommended way to build linked structures. `add` stores a value in a
+// slot and returns a `Handle`; `remove` makes every handle to the slot
+// invalid, and a later `add` may reuse the slot under a new handle.
+// Handles are 8-byte plain data and stay valid when the pool grows.
+//
+// Errors: `OutOfMemory`.
 mem :: import "std/mem"
 
+// A handle is {index, gen}. A slot starts at generation 1; remove bumps
+// it, and a slot whose generation reaches GEN_RETIRED is retired (never
+// reused).
 GEN_RETIRED : u32 : 0xFFFF_FFFF
 
+// Returns the type of a handle to a T in a pool (spec std.pool.handle).
+//
+// Its zero value is never valid.
 pub Handle :: fn($T: type) -> type {
     return struct {
         index: u32
@@ -14,6 +22,10 @@ pub Handle :: fn($T: type) -> type {
     }
 }
 
+// Returns the type of a pool of T.
+//
+// A pool holds its allocator, so it has no zero value: make one with
+// `init` and free it with `release`.
 pub Pool :: fn($T: type) -> type {
     return struct {
         alloc: *Allocator
@@ -27,10 +39,12 @@ pub Pool :: fn($T: type) -> type {
     }
 }
 
+// Returns an empty pool that allocates from a; it allocates nothing yet.
 pub init :: fn($T: type, a: *Allocator) -> Pool(T) {
     return Pool(T).{ alloc = a }
 }
 
+// Frees p's storage and leaves it empty; every handle becomes invalid.
 pub release :: fn(p: *Pool($T)) {
     mem.free_slice(p.alloc, p.slots)
     mem.free_slice(p.alloc, p.gens)
@@ -65,6 +79,9 @@ reserve :: fn(p: *Pool($T), v: T) -> Error {
     return ok
 }
 
+// Stores v in p and returns a new handle to it.
+//
+// Errors: `OutOfMemory` (p is unchanged).
 pub add :: fn(p: *Pool($T), v: T) -> (Handle(T), Error) {
     i := 0
     if p.nfree > 0 {
@@ -83,22 +100,34 @@ pub add :: fn(p: *Pool($T), v: T) -> (Handle(T), Error) {
     return Handle(T).{ index = cast(u32, i), gen = p.gens[i] }, ok
 }
 
+// Reports whether h is valid in p: returned by `add` and not removed
+// since (spec std.pool.valid).
+//
+// Pure.
 pub valid :: fn(p: *Pool($T), h: Handle(T)) -> bool {
     return cast(int, h.index) < p.used && h.gen != 0 && p.gens[cast(int, h.index)] == h.gen &&
         p.live[cast(int, h.index)]
 }
 
+// Returns a pointer to the value of h.
+//
+// The pointer is stale once the pool grows or is released, so keep
+// handles, not pointers.
 pub get :: fn(p: *Pool($T), h: Handle(T)) -> *T
     requires valid(p, h)
 {
     return &p.slots[cast(int, h.index)]
 }
 
+// Returns a pointer to the value of h, or none if h is not valid.
+//
+// The pointer is stale once the pool grows or is released.
 pub try_get :: fn(p: *Pool($T), h: Handle(T)) -> ?*T {
     if !valid(p, h) { return none }
     return &p.slots[cast(int, h.index)]
 }
 
+// Removes the value of h; every handle to it becomes invalid.
 pub remove :: fn(p: *Pool($T), h: Handle(T))
     requires valid(p, h)
 {
@@ -111,53 +140,14 @@ pub remove :: fn(p: *Pool($T), h: Handle(T))
     p.nfree += 1
 }
 
+// Returns the number of valid handles of p.
+//
+// Pure.
 pub count :: fn(p: *Pool($T)) -> int { return p.count }
 
+// Returns h as a u64, for hashing, comparing and serialising handles.
+//
+// Pure.
 pub bits :: fn(h: Handle($T)) -> u64 {
     return cast(u64, h.gen) << 32 | cast(u64, h.index)
-}
-
-Node :: struct { value: int; next: Handle(Node) }
-
-test "add, get, remove, stale handles" (sys: *System) {
-    tr := mem.tracking(sys.alloc)
-    a := mem.tracking_allocator(&tr)
-    p := init(string, &a)
-    h1, e1 := add(&p, "one")
-    h2, e2 := add(&p, "two")
-    assert(e1 == ok && e2 == ok && count(&p) == 2)
-    assert(get(&p, h1).* == "one" && get(&p, h2).* == "two")
-    remove(&p, h1)
-    assert(!valid(&p, h1) && try_get(&p, h1) == none && count(&p) == 1)
-    h3, e3 := add(&p, "three")        // reuses slot 0 with a new generation
-    assert(e3 == ok && h3.index == h1.index && bits(h3) != bits(h1))
-    assert(!valid(&p, h1) && get(&p, h3).* == "three")
-    zero: Handle(string)
-    assert(!valid(&p, zero))
-    for i in 0..100 {
-        _, e := add(&p, "more")
-        assert(e == ok)
-    }
-    assert(count(&p) == 102 && get(&p, h2).* == "two")
-    release(&p)
-    assert(mem.live_blocks(&tr) == 0)
-}
-
-test "a linked list through handles" (sys: *System) {
-    p := init(Node, sys.alloc)
-    defer release(&p)
-    head: Handle(Node)
-    for i in 0..10 {
-        h, err := add(&p, Node.{ value = i, next = head })
-        assert(err == ok)
-        head = h
-    }
-    total := 0
-    while true {
-        n := try_get(&p, head)
-        if n == none { break }
-        total += unwrap(n).value
-        head = unwrap(n).next
-    }
-    assert(total == 45)
 }

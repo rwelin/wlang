@@ -22,6 +22,11 @@
 #                          make -C compiler test
 #   make bootstrap-update  regenerate bootstrap/w1.c (fixpoint from BOOT_W1,
 #                          default build/bin/w1)
+#   make std-test          the std tests (unit tests and examples) on w1's
+#                          interpreter, the C target and the native target
+#   make std-docs          regenerate the std reference docs/std from std's doc
+#                          comments (tools/stddoc); make std-docs-fresh checks
+#                          that it is up to date (part of check)
 #   make cc-cache-clean    empty build/cc-cache (see below); cc-cache-prune
 #                          removes the entries not used for CC_CACHE_DAYS (14)
 #                          days (check and check-all do)
@@ -41,7 +46,9 @@
 #   interpreter (compiler `make conformance`), the C target
 #   (`make test-c`: the whole suite, std and unit tests, gcc -O2, native
 #   64-bit integers), the native target (`make test-native`), parse-all,
-#   check-valid, check-self, and bootstrap-fresh
+#   check-valid, check-self, and bootstrap-fresh; the std tests on w1's
+#   interpreter (std-test-interp; the C and native targets run them in
+#   test-c and test-native) and std-docs-fresh
 #   tools/rule_ids.sh and tools/coverage.sh
 #
 # check-all: everything check does, and
@@ -103,7 +110,7 @@ MAKE_W1     = $(MAKE) -C compiler
 
 CHECK_OK = w1-test-c w1-test-native w1-conformance stage0-test \
            w1-parse-all w1-check-valid w1-check-self bootstrap-fresh \
-           rule-ids coverage
+           std-test-interp std-docs-fresh rule-ids coverage
 
 check:
 	$(PAR) cc-cache-prune w1-bin $(OK)/stage0-test
@@ -119,7 +126,7 @@ CHECK_ALL_OK = w1-test-c-asan stage0-test-c-asan boot-emul-O2 w1-test-c-emul \
                w1-test-native stage0-fuzz stage0-test-asan w1-self w1-unit \
                w1-check-asan w1-conformance stage0-test stage0-test-emul \
                w1-parse-all w1-check-valid w1-check-self bootstrap-fresh \
-               rule-ids coverage extract-examples
+               std-test-interp std-docs-fresh rule-ids coverage extract-examples
 # the bootstrap compilers check-all builds in its first step (while w1 is
 # compiled); the others are built by their checks
 BOOT_EARLY = native-O0 emul-O0 c89only
@@ -226,6 +233,28 @@ $(OK)/w1-unit $(OK)/w1-check-asan: $(W1_S0_IN) | $(OK) $(S0_FIRST)
 	$(BEGIN)
 	$(MAKE_W1) $(@:$(OK)/w1-%=%)
 	$(END)
+
+# std: the tests on w1's interpreter, and the reference docs/std
+DOC_DEPS := $(wildcard tools/stddoc/*.w docs/std/*.md)
+$(OK)/std-test-interp: $(W1_IN) compiler/build/w1 | $(OK)
+	$(BEGIN)
+	sh tools/std_test.sh compiler/build/w1 interp build/std-test
+	$(END)
+$(OK)/std-docs-fresh: $(W1_IN) $(DOC_DEPS) compiler/build/w1 | $(OK)
+	$(BEGIN)
+	sh tools/std_docs.sh --check compiler/build/w1
+	$(END)
+
+std-test: w1-bin
+	sh tools/std_test.sh compiler/build/w1 interp build/std-test
+	CC="sh $(CURDIR)/tools/cc_cached.sh $(CC)" sh tools/std_test.sh compiler/build/w1 c build/std-test "-O2 -Wall -Wextra -Werror"
+	sh tools/std_test.sh compiler/build/w1 native build/std-test
+std-docs: w1-bin
+	sh tools/std_docs.sh compiler/build/w1
+std-docs-fresh: w1-bin
+	$(MAKE) CHECK_PHASE=run $(OK)/std-docs-fresh
+
+.PHONY: std-test std-docs std-docs-fresh
 
 # ---- bootstrap ----------------------------------------------------------
 

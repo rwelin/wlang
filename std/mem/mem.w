@@ -1,7 +1,13 @@
-// std/mem (spec §18.4).
+// std/mem: allocation (spec §18.4). Typed allocation through any
+// `Allocator` (`new`, `make`, `grow`, `free`), and two allocators built
+// on another one: an `Arena`, which frees everything at once, and a
+// leak-counting `Tracking` wrapper.
+//
+// Errors: `OutOfMemory`.
 core :: import "std/core"
 raw :: import "std/raw"
 
+// An allocation failed.
 pub OutOfMemory :: core.OutOfMemory
 
 // Bytes for n values of T; OutOfMemory if that overflows.
@@ -11,6 +17,9 @@ bytes_for :: fn(n: int, size: int) -> (int, Error) {
     return total, ok
 }
 
+// Returns a pointer to a new T from a, set to v.
+//
+// Free it with `free`. Errors: `OutOfMemory`.
 pub new :: fn(a: *Allocator, v: $T) -> (*T, Error) {
     unsafe {
         b, err := a.alloc(a.data, size_of(T), align_of(T))
@@ -21,6 +30,9 @@ pub new :: fn(a: *Allocator, v: $T) -> (*T, Error) {
     }
 }
 
+// Returns a new slice of n zero values of T from a.
+//
+// Free it with `free_slice`. Errors: `OutOfMemory`.
 pub make :: fn($T: type, a: *Allocator, n: int) -> ([]T, Error)
     requires n >= 0
     requires is_zeroable(T)
@@ -36,6 +48,9 @@ pub make :: fn($T: type, a: *Allocator, n: int) -> ([]T, Error)
     }
 }
 
+// Returns a new slice of n copies of v from a.
+//
+// Free it with `free_slice`. Errors: `OutOfMemory`.
 pub make_fill :: fn(a: *Allocator, n: int, v: $T) -> ([]T, Error)
     requires n >= 0
 {
@@ -52,9 +67,12 @@ pub make_fill :: fn(a: *Allocator, n: int, v: $T) -> ([]T, Error)
     return s, ok
 }
 
-// s grown to length n, the rest filled: in place if the allocator can
-// resize s's block (core.alloc.resize), else a new allocation with s copied
-// and s freed on success.
+// Returns s grown to length n, the new elements set to fill.
+//
+// It grows s in place if a can resize its block (core.alloc.resize);
+// otherwise it copies s into a new allocation and frees s. s must be from
+// a and start its allocation, or be empty. Errors: `OutOfMemory` (s is
+// then unchanged).
 pub grow :: fn(a: *Allocator, s: []$T, n: int, fill: T) -> ([]T, Error)
     requires n >= len(s)
 {
@@ -84,27 +102,32 @@ pub grow :: fn(a: *Allocator, s: []$T, n: int, fill: T) -> ([]T, Error)
     return r, ok
 }
 
+// Frees the value p points to, which was allocated from a (by `new`).
 pub free :: fn(a: *Allocator, p: *$T) {
     unsafe { a.free(a.data, raw.block_of(p)) }
 }
 
-// s must start its allocation; an empty s is a no-op.
+// Frees s, a slice allocated from a that starts its allocation (by
+// `make`, `make_fill` or `grow`); an empty s is a no-op.
 pub free_slice :: fn(a: *Allocator, s: []$T) {
     if len(s) == 0 { return }
     unsafe { a.free(a.data, raw.slice_block(s)) }
 }
 
+// Copies src into the start of dst.
 pub copy :: fn(dst: []$T, src: []T)
     requires len(dst) >= len(src)
 {
     for i in 0..len(src) { dst[i] = src[i] }
 }
 
-// An arena hands out interior blocks of chunks obtained from its parent;
-// each chunk has one header (the parent's).  Chunk layout:
-//   [0, 8)    next chunk (rawptr, 0 = none)
-//   [8, 32)   the chunk's raw.Block from the parent
-//   [32, ...) objects
+// An allocator that hands out blocks from large chunks and frees them all
+// at once (spec mem.alloc.arena).
+//
+// Freeing a single block does nothing; `arena_reset` frees every block
+// and keeps the chunks, `arena_release` returns the chunks to the parent.
+// An Arena must not be moved or copied while an `arena_allocator` of it
+// is in use.
 pub Arena :: struct {
     parent:     *Allocator
     chunk_size: int
@@ -113,8 +136,14 @@ pub Arena :: struct {
     used:       int         // bytes used in cur (from its start)
 }
 
+// Each chunk has one header (the parent's). Chunk layout:
+//   [0, 8)    next chunk (rawptr, 0 = none)
+//   [8, 32)   the chunk's raw.Block from the parent
+//   [32, ...) objects
 CHUNK_HEAD :: 32
 
+// Returns an empty Arena that takes chunks of at least chunk_size bytes
+// from parent; it allocates nothing yet.
 pub arena :: fn(parent: *Allocator, chunk_size: int) -> Arena
     requires chunk_size > 0
 {
@@ -187,11 +216,13 @@ arena_resize :: unsafe fn(data: any, block: raw.Block, new_size: int) -> bool
     return true
 }
 
+// Returns the allocator of ar.
 pub arena_allocator :: fn(ar: *Arena) -> Allocator {
     return Allocator.{ data = to_any(ar), alloc = arena_alloc, free = arena_free, resize = arena_resize }
 }
 
-// Invalidates every pointer into the arena; the chunks are reused.
+// Frees every block of ar at once: every pointer into the arena becomes
+// stale, and the chunks are reused.
 pub arena_reset :: fn(ar: *Arena) {
     unsafe {
         c := ar.first
@@ -205,7 +236,8 @@ pub arena_reset :: fn(ar: *Arena) {
     ar.used = CHUNK_HEAD
 }
 
-// Returns all chunks to the parent.
+// Returns all chunks of ar to its parent; ar is then empty and may be
+// used again.
 pub arena_release :: fn(ar: *Arena) {
     unsafe {
         c := ar.first
@@ -220,14 +252,16 @@ pub arena_release :: fn(ar: *Arena) {
     ar.used = 0
 }
 
-// A leak-checking wrapper around another allocator: counts the blocks and
-// bytes allocated through it and not yet freed (spec §18.4, §19).
+// A leak-counting allocator: it allocates from its parent and counts the
+// blocks and bytes allocated through it and not yet freed (spec §18.4,
+// §19).
 pub Tracking :: struct {
     parent: *Allocator
     blocks: int
     bytes:  int
 }
 
+// Returns a Tracking allocator over parent, with nothing counted.
 pub tracking :: fn(parent: *Allocator) -> Tracking {
     return Tracking.{ parent = parent }
 }
@@ -250,56 +284,13 @@ tracking_free :: unsafe fn(data: any, block: raw.Block) {
     t.bytes -= block.size
 }
 
+// Returns the allocator of t.
 pub tracking_allocator :: fn(t: *Tracking) -> Allocator {
     return Allocator.{ data = to_any(t), alloc = tracking_alloc, free = tracking_free }
 }
 
+// Returns the number of blocks allocated through t and not yet freed.
 pub live_blocks :: fn(t: *Tracking) -> int { return t.blocks }
+// Returns the number of bytes in the blocks allocated through t and not
+// yet freed.
 pub live_bytes :: fn(t: *Tracking) -> int { return t.bytes }
-
-test "make, grow and free through a tracking allocator" (sys: *System) {
-    tr := tracking(sys.alloc)
-    a := tracking_allocator(&tr)
-    xs, err := make(int, &a, 4)
-    assert(err == ok && len(xs) == 4 && xs[3] == 0)
-    assert(live_blocks(&tr) == 1 && live_bytes(&tr) >= 32)
-    ys, e2 := grow(&a, xs, 6, 9)
-    assert(e2 == ok && len(ys) == 6 && ys[5] == 9 && live_blocks(&tr) == 1)
-    p, e3 := new(&a, 7)
-    assert(e3 == ok && p.* == 7 && live_blocks(&tr) == 2)
-    free(&a, p)
-    zs, e4 := make_fill(&a, 3, "z")
-    assert(e4 == ok && zs[2] == "z")
-    copy(ys, xs[..0])
-    free_slice(&a, zs)
-    free_slice(&a, ys)
-    assert(live_blocks(&tr) == 0 && live_bytes(&tr) == 0)
-}
-
-test "arena" (sys: *System) {
-    ar := arena(sys.alloc, 256)
-    a := arena_allocator(&ar)
-    for i in 0..100 {
-        p, err := new(&a, i)
-        assert(err == ok && p.* == i)
-    }
-    arena_release(&ar)
-}
-
-test "arena grows the last block in place" (sys: *System) {
-    ar := arena(sys.alloc, 4096)
-    a := arena_allocator(&ar)
-    s, err := make(u32, &a, 4)
-    assert(err == ok)
-    for i in 0..4 { s[i] = cast(u32, i) }
-    g, err2 := grow(&a, s, 100, 7)
-    assert(err2 == ok && len(g) == 100 && g[3] == 3 && g[4] == 7 && g[99] == 7)
-    unsafe { assert(raw.slice_block(g).addr == raw.slice_block(s).addr) }
-    // no longer the last block: a copy
-    other, err3 := make(u8, &a, 1)
-    assert(err3 == ok && len(other) == 1)
-    h, err4 := grow(&a, g, 200, 9)
-    assert(err4 == ok && h[99] == 7 && h[100] == 9)
-    unsafe { assert(raw.slice_block(h).addr != raw.slice_block(g).addr) }
-    arena_release(&ar)
-}

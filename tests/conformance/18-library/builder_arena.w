@@ -24,6 +24,6 @@ main :: fn(sys: *System) -> int {
     cs := diag.collector_sink(&c)
     diag.report(&cs, Parse, diag.Loc.{ file = "a", line = 1, col = 1 }, "one")
     diag.report(&cs, Parse, diag.Loc.{ file = "b", line = 2, col = 2 }, "two")
-    diag.collector_free(&c)
+    diag.collector_release(&c)
     return 0
 }

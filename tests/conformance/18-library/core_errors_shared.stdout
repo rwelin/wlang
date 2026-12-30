@@ -1,0 +1,11 @@
+std/core.End: end of stream
+std/core.UnexpectedEof: unexpected end of input
+std/core.InvalidData: invalid data
+std/core.LimitExceeded: limit exceeded
+std/core.ChecksumMismatch: checksum mismatch
+std/core.Timeout: timed out
+std/core.WouldBlock: operation would block
+std/core.ConnectionRefused: connection refused
+std/core.ConnectionReset: connection reset
+std/core.Closed: closed
+true true true true

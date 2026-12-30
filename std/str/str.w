@@ -1,10 +1,20 @@
-// std/str (spec §18.4). Strings are immutable, valid UTF-8 byte sequences.
+// std/str: strings (spec §18.4). A `string` is an immutable view of valid
+// UTF-8 bytes; this module converts between strings and bytes, copies,
+// compares, searches and decodes them, and builds new ones with a
+// `Builder`.
+//
+// Errors: `InvalidUtf8`, with a `Utf8Detail`, when bytes are not UTF-8;
+// `OutOfMemory`.
 raw :: import "std/raw"
 core :: import "std/core"
 
+// Bytes are not valid UTF-8.
 pub InvalidUtf8 :: core.InvalidUtf8
+// An allocation failed.
+pub OutOfMemory :: core.OutOfMemory
 
-// The detail of InvalidUtf8 (spec std.str.utf8_detail).
+// Where bytes are not UTF-8: the detail of `InvalidUtf8` (spec
+// std.str.utf8_detail).
 pub Utf8Detail :: struct {
     pub offset: int     // byte offset of the first byte of the first invalid sequence
 }
@@ -63,6 +73,10 @@ copy_out :: fn(a: *Allocator, src: rawptr, n: int) -> (raw.Block, Error)
     return b, err
 }
 
+// Returns a copy of b as a string, in a new allocation from a.
+//
+// Free the result with `free`. Errors: `InvalidUtf8` if b is not UTF-8,
+// with the offset of the first invalid sequence; `OutOfMemory`.
 pub from_bytes :: fn(a: *Allocator, b: []u8) -> (string, Error(Utf8Detail)) {
     bad := utf8_error(b)
     if bad >= 0 { return _, InvalidUtf8, Utf8Detail.{ offset = bad } }
@@ -76,6 +90,10 @@ pub from_bytes :: fn(a: *Allocator, b: []u8) -> (string, Error(Utf8Detail)) {
     return s, ok
 }
 
+// Returns b viewed as a string, without a copy.
+//
+// The view is valid while b is, and b must not be changed while it is
+// viewed (hence unsafe). Errors: `InvalidUtf8` as for `from_bytes`.
 pub view_bytes :: unsafe fn(b: []u8) -> (string, Error(Utf8Detail)) {
     bad := utf8_error(b)
     if bad >= 0 { return _, InvalidUtf8, Utf8Detail.{ offset = bad } }
@@ -83,6 +101,9 @@ pub view_bytes :: unsafe fn(b: []u8) -> (string, Error(Utf8Detail)) {
     return raw.make_string(raw.slice_block(b), len(b)), ok
 }
 
+// Returns a copy of the bytes of s, in a new allocation from a.
+//
+// Free the result with `mem.free_slice`. Errors: `OutOfMemory`.
 pub to_bytes :: fn(a: *Allocator, s: string) -> ([]u8, Error) {
     if len(s) == 0 {
         e: []u8
@@ -97,6 +118,9 @@ pub to_bytes :: fn(a: *Allocator, s: string) -> ([]u8, Error) {
     return r, ok
 }
 
+// Returns a copy of s, in a new allocation from a.
+//
+// Free the result with `free`. Errors: `OutOfMemory`.
 pub clone :: fn(a: *Allocator, s: string) -> (string, Error) {
     if len(s) == 0 { return "", ok }
     src := raw.Block.{}
@@ -108,13 +132,18 @@ pub clone :: fn(a: *Allocator, s: string) -> (string, Error) {
     return r, ok
 }
 
-// s must start its allocation (as returned by clone, from_bytes, finish).
+// Frees s, a string allocated from a (by `clone`, `from_bytes` or
+// `finish`); the empty string is a no-op.
 pub free :: fn(a: *Allocator, s: string) {
     if len(s) == 0 { return }
     _ = s[0]                    // traps (stale) if s was already freed
     unsafe { a.free(a.data, raw.string_block(s)) }
 }
 
+// Compares x and y byte by byte: a negative number if x sorts first, 0
+// if they are equal, a positive one if y sorts first.
+//
+// Pure.
 pub compare :: fn(x: string, y: string) -> int {
     n := min(len(x), len(y))
     for i in 0..n {
@@ -128,6 +157,9 @@ pub compare :: fn(x: string, y: string) -> int {
     return 0
 }
 
+// Returns the byte offset of the first occurrence of sub in s, or none.
+//
+// Cost: O(len(s) * len(sub)). Pure.
 pub find :: fn(s: string, sub: string) -> ?int {
     i := 0
     while i + len(sub) <= len(s) {
@@ -141,6 +173,9 @@ pub find :: fn(s: string, sub: string) -> ?int {
     return none
 }
 
+// Reports whether s begins with prefix.
+//
+// Pure.
 pub starts_with :: fn(s: string, prefix: string) -> bool {
     if len(prefix) > len(s) { return false }
     for i in 0..len(prefix) {
@@ -149,7 +184,10 @@ pub starts_with :: fn(s: string, prefix: string) -> bool {
     return true
 }
 
-// The code point starting at byte i (U+FFFD with size 1 inside a code point).
+// Returns the code point that starts at byte i of s and its size in bytes
+// (U+FFFD and 1 if i is inside a code point).
+//
+// Pure.
 pub decode :: fn(s: string, i: int) -> (r: rune, size: int)
     requires 0 <= i && i < len(s)
 {
@@ -175,12 +213,17 @@ pub decode :: fn(s: string, i: int) -> (r: rune, size: int)
     return cast(rune, v), need + 1
 }
 
+// Builds a string piece by piece, in memory from its allocator.
+//
+// Make one with `builder`; `finish` hands the string over, and
+// `builder_release` frees what is left.
 pub Builder :: struct {
     alloc: *Allocator
     buf:   []u8         // the whole allocation (capacity = len(buf))
     n:     int          // bytes used
 }
 
+// Returns an empty Builder that allocates from a; it allocates nothing yet.
 pub builder :: fn(a: *Allocator) -> Builder { return Builder.{ alloc = a } }
 
 // Makes room for k more bytes.
@@ -207,6 +250,9 @@ append_raw :: fn(b: *Builder, src: rawptr, k: int) -> Error {
     return ok
 }
 
+// Appends s to b.
+//
+// Errors: `OutOfMemory` (b is unchanged).
 pub append :: fn(b: *Builder, s: string) -> Error {
     if len(s) == 0 { return ok }
     src := raw.Block.{}
@@ -214,6 +260,9 @@ pub append :: fn(b: *Builder, s: string) -> Error {
     return append_raw(b, src.addr, len(s))
 }
 
+// Appends the UTF-8 encoding of r to b.
+//
+// Errors: `OutOfMemory` (b is unchanged).
 pub append_rune :: fn(b: *Builder, r: rune) -> Error {
     tmp: [4]u8
     n := encode_rune(&tmp, r)
@@ -222,6 +271,9 @@ pub append_rune :: fn(b: *Builder, r: rune) -> Error {
     return append_raw(b, src.addr, n)
 }
 
+// Appends x in decimal to b.
+//
+// Errors: `OutOfMemory` (b is unchanged).
 pub append_int :: fn(b: *Builder, x: i64) -> Error {
     tmp: [20]u8
     n := format_int(&tmp, x)
@@ -275,10 +327,12 @@ format_int :: fn(out: *[20]u8, x: i64) -> int {
     return 20 - i
 }
 
-// Transfers the buffer; b becomes empty. Free the result with str.free.
+// Returns the built string and leaves b empty.
+//
+// The string owns b's memory: free it with `free`.
 pub finish :: fn(b: *Builder) -> string {
     if b.n == 0 {
-        builder_free(b)
+        builder_release(b)
         return ""
     }
     s := ""
@@ -288,7 +342,8 @@ pub finish :: fn(b: *Builder) -> string {
     return s
 }
 
-pub builder_free :: fn(b: *Builder) {
+// Frees b's memory and leaves b empty; b may be used again.
+pub builder_release :: fn(b: *Builder) {
     if len(b.buf) > 0 {
         unsafe { b.alloc.free(b.alloc.data, raw.slice_block(b.buf)) }
     }

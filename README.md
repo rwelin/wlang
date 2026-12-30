@@ -12,6 +12,16 @@ The compiler is self-hosted: **w1** (`compiler/`) is written in W. A
 generated, strict-C89 copy of it, `bootstrap/w1.c`, is committed, so a
 machine with nothing but a C89 compiler can build W.
 
+## Documentation
+
+- [docs/tour](docs/tour/README.md): a guided tour of the language with
+  examples that run when the page is built (`make tour`).
+- [docs/std](docs/std/README.md): the standard library reference, one page
+  per module, generated from std's doc comments (`make std-docs`); its
+  conventions are in [std/STYLE.md](std/STYLE.md).
+- [docs/spec.md](docs/spec.md): the normative language specification.
+- [docs/design.md](docs/design.md): the rationale and the decision log.
+
 ## Layout
 
 | path | contents |
@@ -20,12 +30,13 @@ machine with nothing but a C89 compiler can build W.
 | `docs/ir.md` | the IR and interpreter (informative, shared by both compilers) |
 | `docs/design.md` | rationale, implementation notes, decision log |
 | `docs/native-aarch64.md` | the linux-aarch64 target: executable layout, calling convention, frames, runtime |
-| `std/` | the standard library (W sources) |
+| `std/` | the standard library (W sources; [README](std/README.md)) |
+| `docs/std/` | the standard library reference, generated from `std/` |
 | `compiler/` | w1, the self-hosted compiler: sources `src/`, C runtime `rt/`, tests ([README](compiler/README.md)) |
 | `bootstrap/` | `w1.c` (w1 translated to C by itself) and the scripts that regenerate and check it |
 | `stage0/` | the strict-C89 prototype compiler, kept as the reference implementation ([README](stage0/README.md)) |
 | `tests/conformance/` | the conformance suite: what a conforming implementation does ([README](tests/conformance/README.md)) |
-| `tools/` | rule-ID, coverage and spec-example checks |
+| `tools/` | rule-ID, coverage and spec-example checks; the std test runner and reference generator (`stddoc`) |
 
 ## Building
 
@@ -53,6 +64,8 @@ make check             the quick check: stage0's tests, w1's conformance suite, 
 make check-all         everything (both compilers, every C configuration, sanitizers,
                        fuzzing, benchmark threshold, self-builds, the bootstrap fixpoint)
 make check-clean       forget which checks passed (the next run repeats all of them)
+make std-test          the std tests and examples on w1's interpreter, C and native targets
+make std-docs          regenerate docs/std (make check fails while it is stale)
 ```
 
 Run `make check` after an everyday change, and `make check-all` before

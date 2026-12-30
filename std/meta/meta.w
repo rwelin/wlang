@@ -5,7 +5,7 @@
 // a type, `#run`, a `requires` clause on `$` parameters, or other
 // compile-time-only code).
 
-// The index of the field `name` of t; -1 if t is not a struct type or has
+// Returns the index of the field `name` of t; -1 if t is not a struct type or has
 // no such field.
 pub field_index :: fn(t: type, name: string) -> int {
     if n := type_info(t).record {
@@ -16,15 +16,15 @@ pub field_index :: fn(t: type, name: string) -> int {
     return -1
 }
 
-// The offset of the field `name` of struct type t in the target layout
-// (std.meta.offset_of).
+// Returns the offset in bytes of the field `name` of struct type t, in the
+// target layout.
 pub offset_of :: fn(t: type, name: string) -> int
     requires field_index(t, name) >= 0
 {
     return field_info(t, field_index(t, name)).offset
 }
 
-// Is t C-compatible (spec ffi.ctype.def, std.meta.is_c_compatible)?
+// Reports whether t is C-compatible (spec ffi.ctype.def).
 pub is_c_compatible :: fn(t: type) -> bool {
     switch type_info(t) {
     case .boolean, .integer, .float, .raw_pointer, .enumeration:

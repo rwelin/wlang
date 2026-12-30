@@ -1,0 +1,142 @@
+# std/list
+
+Growable arrays (spec §18.7). A `List(T)` keeps its elements
+in one allocation that doubles when it is full; `items` views them as a
+slice for `for` loops. T may be any type, zeroable or not.
+
+Errors: `OutOfMemory`.
+
+```w
+l := list.init(int, sys.alloc)
+defer list.release(&l)
+for i in 0..10 {
+    err := list.push(&l, i * i)
+    assert(err == ok)
+}
+sum := 0
+for x in list.items(&l) { sum += x }
+last := list.pop(&l)
+assert(sum == 285 && last == 81 && list.count(&l) == 9)
+```
+
+Declarations: [`List`](#list) · [`init`](#init) · [`release`](#release) · [`count`](#count) · [`items`](#items) · [`push`](#push) · [`pop`](#pop) · [`get`](#get) · [`set`](#set) · [`insert`](#insert) · [`remove_at`](#remove_at) · [`clear`](#clear)
+
+## `List`
+
+```w
+pub List :: fn($T: type) -> type
+```
+
+Returns the type of a list of T.
+
+A list holds its allocator, so it has no zero value: make one with
+`init` and free it with `release`.
+
+## `init`
+
+```w
+pub init :: fn($T: type, a: *Allocator) -> List(T)
+```
+
+Returns an empty list of T that allocates from a; it allocates nothing
+yet.
+
+## `release`
+
+```w
+pub release :: fn(l: *List($T))
+```
+
+Frees l's storage and leaves l empty; l may be used again.
+
+## `count`
+
+```w
+pub count :: fn(l: *List($T)) -> int
+```
+
+Returns the number of elements of l.
+
+Pure.
+
+## `items`
+
+```w
+pub items :: fn(l: *List($T)) -> []T
+```
+
+Returns the elements of l, in order, as a view of its storage.
+
+The view is stale once the list grows or is released.
+
+## `push`
+
+```w
+pub push :: fn(l: *List($T), v: T) -> Error
+    ensures l.count >= 0
+```
+
+Appends v to l.
+
+Errors: `OutOfMemory` (l is unchanged). Cost: amortised O(1).
+
+## `pop`
+
+```w
+pub pop :: fn(l: *List($T)) -> T
+    requires l.count > 0
+```
+
+Removes the last element of l and returns it.
+
+## `get`
+
+```w
+pub get :: fn(l: *List($T), i: int) -> T
+    requires i >= 0 && i < l.count
+```
+
+Returns element i of l.
+
+Pure.
+
+## `set`
+
+```w
+pub set :: fn(l: *List($T), i: int, v: T)
+    requires i >= 0 && i < l.count
+```
+
+Sets element i of l to v.
+
+## `insert`
+
+```w
+pub insert :: fn(l: *List($T), i: int, v: T) -> Error
+    requires i >= 0 && i <= l.count
+```
+
+Inserts v at index i of l, moving elements i.. up by one.
+
+Errors: `OutOfMemory` (l is unchanged). Cost: O(count(l) - i).
+
+## `remove_at`
+
+```w
+pub remove_at :: fn(l: *List($T), i: int) -> T
+    requires i >= 0 && i < l.count
+```
+
+Removes element i of l and returns it, moving elements i+1.. down by
+one.
+
+Cost: O(count(l) - i).
+
+## `clear`
+
+```w
+pub clear :: fn(l: *List($T))
+```
+
+Removes every element of l and keeps its storage.
+

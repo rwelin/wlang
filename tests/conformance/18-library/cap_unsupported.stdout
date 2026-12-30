@@ -1,0 +1,10 @@
+open a.txt: operation not supported
+0 std/core.Unsupported read: operation not supported
+list_dir dir: operation not supported
+remove gone: operation not supported
+close: true
+fake: ok 7 1
+size: std/core.Unsupported
+0 std/core.Unsupported std/core.Unsupported std/core.Unsupported
+0 0
+true

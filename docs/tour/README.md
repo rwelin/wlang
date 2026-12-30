@@ -15,5 +15,6 @@ drift from what the compiler does.
 - `examples/`: the example programs.
 
 Update the tour whenever a user-visible feature lands. It is an informative
-introduction; the normative reference is `docs/spec.md`. A full tutorial and
-reference documentation are still to come.
+introduction; the normative reference is `docs/spec.md`, and the standard
+library's reference is `docs/std/` (generated from std's doc comments). A
+full tutorial is still to come.

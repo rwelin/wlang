@@ -1,12 +1,21 @@
-// std/fmt (spec §18.4). print and write_any are the code of spec §22.9
-// (write_any also accepts the other integer widths and f32).
+// std/fmt: formatted output (spec §18.4). In a format string, each "%"
+// is replaced by the next argument, written as `write_any` writes it, and
+// "%%" is a literal "%". The number of arguments is checked at compile
+// time for a literal format; their types are not (std.fmt.write_any).
+//
+// `print` and `write_any` are the code of spec §22.9, extended to every
+// integer width and f32.
 io  :: import "std/io"
 str :: import "std/str"
 raw :: import "std/raw"
 flt :: import "std/rt/flt"
 
+// A sink of bytes (`core.Writer`).
 pub Writer :: io.Writer
 
+// Returns the number of "%" placeholders in format ("%%" is not one).
+//
+// Pure.
 pub placeholders :: fn(format: string) -> int {
     n := 0
     i := 0
@@ -23,6 +32,9 @@ pub placeholders :: fn(format: string) -> int {
     return n
 }
 
+// Writes format to w with each placeholder replaced by the next argument.
+//
+// Errors: the writer's.
 pub print :: fn(w: *Writer, format: string, args: ..any) -> Error
     requires placeholders(format) == len(args)
 {
@@ -50,6 +62,12 @@ pub print :: fn(w: *Writer, format: string, args: ..any) -> Error
     return io.write_str(w, format[start..])
 }
 
+// Writes one value to w as `print` formats it: integers in decimal,
+// floats as `write_float`, strings verbatim, runes as UTF-8, `true` or
+// `false`, an `Error` as its name, anything else as "<" type name ">"
+// (spec std.fmt.write_any).
+//
+// Errors: the writer's.
 pub write_any :: fn(w: *Writer, a: any) -> Error {
     switch a {
     case i64(v):
@@ -99,6 +117,10 @@ builder_write_str :: fn(data: any, s: string) -> Error {
     return str.append(from_any(str.Builder, data), s)
 }
 
+// Appends format with its placeholders replaced, as `print` writes it, to
+// the builder b.
+//
+// Errors: `OutOfMemory`.
 pub append :: fn(b: *str.Builder, format: string, args: ..any) -> Error
     requires placeholders(format) == len(args)
 {
@@ -114,6 +136,9 @@ write_digits :: fn(w: *Writer, buf: *[20]u8, from: int) -> Error {
     return io.write_str(w, s)
 }
 
+// Writes x in decimal to w.
+//
+// Errors: the writer's.
 pub write_int :: fn(w: *Writer, x: i64) -> Error {
     buf: [20]u8
     // negative accumulation: MIN has no positive counterpart
@@ -133,6 +158,9 @@ pub write_int :: fn(w: *Writer, x: i64) -> Error {
     return write_digits(w, &buf, i)
 }
 
+// Writes x in decimal to w.
+//
+// Errors: the writer's.
 pub write_uint :: fn(w: *Writer, x: u64) -> Error {
     buf: [20]u8
     v := x
@@ -146,8 +174,10 @@ pub write_uint :: fn(w: *Writer, x: u64) -> Error {
     return write_digits(w, &buf, i)
 }
 
-// The shortest decimal form that reads back as x: "1.5", "100.0",
-// "1.0e+20", "nan", "inf", "-inf".
+// Writes x to w in the shortest decimal form that reads back as x: "1.5",
+// "100.0", "1.0e+20", "nan", "inf", "-inf" (spec trap.format.float).
+//
+// Errors: the writer's.
 pub write_float :: fn(w: *Writer, x: f64) -> Error {
     buf: [32]u8
     n := flt.format(x, 64, buf[..])
@@ -158,6 +188,9 @@ pub write_float :: fn(w: *Writer, x: f64) -> Error {
     return io.write_str(w, s)
 }
 
+// Writes the UTF-8 encoding of r to w.
+//
+// Errors: the writer's.
 pub write_rune :: fn(w: *Writer, r: rune) -> Error {
     buf: [4]u8
     c := cast(u32, r)

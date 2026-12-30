@@ -1,4 +1,4 @@
-// std/math: exact f64 operations (spec §18.9, std.math.api, std.math.exact).
+// std/math: exact f64 operations (spec §18.4, std.math.api, std.math.exact).
 // Every result is the IEEE 754 one: sqrt and fma are correctly rounded
 // (fma with a single rounding), the rounding functions are exact. They are
 // written in W, so compile-time evaluation, the interpreters and every
@@ -10,34 +10,48 @@ EXP  : u64 : 0x7FF0_0000_0000_0000
 FRAC : u64 : 0x000F_FFFF_FFFF_FFFF
 ONE  : u64 : 0x0010_0000_0000_0000      // the implicit bit
 
-pub INF :: 1.0 / 0.0                // +infinity
+// Positive infinity.
+pub INF :: 1.0 / 0.0
 
-// True iff x is a NaN.
+// Reports whether x is a NaN.
+//
+// Pure.
 pub is_nan :: fn(x: f64) -> bool { return x != x }
 
-// True iff x is +inf or -inf.
+// Reports whether x is +inf or -inf.
+//
+// Pure.
 pub is_inf :: fn(x: f64) -> bool { return bitcast(u64, x) & ~SIGN == EXP }
 
-// The magnitude of x with the sign of y (also for zeros, infinities and NaNs).
+// Returns the magnitude of x with the sign of y (also for zeros,
+// infinities and NaNs).
+//
+// Pure.
 pub copysign :: fn(x: f64, y: f64) -> f64 {
     return bitcast(f64, bitcast(u64, x) & ~SIGN | bitcast(u64, y) & SIGN)
 }
 
-// The largest integer <= x.
+// Returns the largest integer <= x.
+//
+// Pure.
 pub floor :: fn(x: f64) -> f64 {
     t := trunc(x)
     if t > x { return t - 1.0 }
     return t
 }
 
-// The smallest integer >= x.
+// Returns the smallest integer >= x.
+//
+// Pure.
 pub ceil :: fn(x: f64) -> f64 {
     t := trunc(x)
     if t < x { return t + 1.0 }
     return t
 }
 
-// x rounded toward zero to an integer.
+// Returns x rounded toward zero to an integer.
+//
+// Pure.
 pub trunc :: fn(x: f64) -> f64 {
     b := bitcast(u64, x)
     e := cast(int, b >> 52 & 0x7FF) - 1023
@@ -46,7 +60,9 @@ pub trunc :: fn(x: f64) -> f64 {
     return bitcast(f64, b & ~(FRAC >> e))
 }
 
-// x rounded to the nearest integer, halfway cases away from zero.
+// Returns x rounded to the nearest integer, halfway cases away from zero.
+//
+// Pure.
 pub round :: fn(x: f64) -> f64 {
     t := trunc(x)
     d := x - t                                    // exact
@@ -55,8 +71,10 @@ pub round :: fn(x: f64) -> f64 {
     return t
 }
 
-// x rounded to the nearest integer, halfway cases to even (IEEE
+// Returns x rounded to the nearest integer, halfway cases to even (IEEE
 // roundToIntegralTiesToEven).
+//
+// Pure.
 pub round_even :: fn(x: f64) -> f64 {
     b := bitcast(u64, x)
     if b >> 52 & 0x7FF >= 1075 { return x }      // |x| >= 2^52: integral, inf or NaN
@@ -66,8 +84,10 @@ pub round_even :: fn(x: f64) -> f64 {
     return copysign(r, x)
 }
 
-// The square root of x, correctly rounded: sqrt(-0.0) is -0.0, the
+// Returns the square root of x, correctly rounded: sqrt(-0.0) is -0.0, the
 // root of a negative number is a NaN, sqrt(inf) is inf.
+//
+// Pure.
 pub sqrt :: fn(x: f64) -> f64 {
     b := bitcast(u64, x)
     if x != x || x == 0.0 { return x }
@@ -104,7 +124,9 @@ pub sqrt :: fn(x: f64) -> f64 {
     return bitcast(f64, cast(u64, e / 2 + 1022) << 52 + mant)
 }
 
-// x * y + z computed exactly and rounded once.
+// Returns x * y + z computed exactly and rounded once.
+//
+// Pure.
 pub fma :: fn(x: f64, y: f64, z: f64) -> f64 {
     bx := bitcast(u64, x)
     by := bitcast(u64, y)
@@ -262,51 +284,4 @@ sub :: fn(a: U128, b: U128) -> U128 {
 
 less :: fn(a: U128, b: U128) -> bool {
     return a.hi < b.hi || a.hi == b.hi && a.lo < b.lo
-}
-
-bits :: fn(x: f64) -> u64 { return bitcast(u64, x) }
-
-test "rounding" {
-    xs := [10]f64.{ 0.0, 0.5, 1.5, 2.5, -0.5, -1.5, 2.7, -2.7, 1e300, 4503599627370497.0 }
-    fl := [10]f64.{ 0.0, 0.0, 1.0, 2.0, -1.0, -2.0, 2.0, -3.0, 1e300, 4503599627370497.0 }
-    ce := [10]f64.{ 0.0, 1.0, 2.0, 3.0, -0.0, -1.0, 3.0, -2.0, 1e300, 4503599627370497.0 }
-    tr := [10]f64.{ 0.0, 0.0, 1.0, 2.0, -0.0, -1.0, 2.0, -2.0, 1e300, 4503599627370497.0 }
-    ro := [10]f64.{ 0.0, 1.0, 2.0, 3.0, -1.0, -2.0, 3.0, -3.0, 1e300, 4503599627370497.0 }
-    re := [10]f64.{ 0.0, 0.0, 2.0, 2.0, -0.0, -2.0, 3.0, -3.0, 1e300, 4503599627370497.0 }
-    for x, i in xs {
-        assert(bits(floor(x)) == bits(fl[i]))
-        assert(bits(ceil(x)) == bits(ce[i]))
-        assert(bits(trunc(x)) == bits(tr[i]))
-        assert(bits(round(x)) == bits(ro[i]))
-        assert(bits(round_even(x)) == bits(re[i]))
-    }
-    assert(bits(floor(-0.0)) == bits(-0.0) && bits(ceil(-0.25)) == bits(-0.0))
-    assert(bits(round(-0.25)) == bits(-0.0) && bits(round_even(-0.25)) == bits(-0.0))
-    assert(round(0.49999999999999994) == 0.0)
-    assert(is_inf(floor(INF)) && is_nan(trunc(INF - INF)))
-}
-
-test "sqrt" {
-    assert(sqrt(4.0) == 2.0 && sqrt(2.0) == 1.4142135623730951 && sqrt(1e-310) == 9.9999999999999857e-156)
-    assert(bits(sqrt(-0.0)) == bits(-0.0) && is_nan(sqrt(-1.0)) && sqrt(INF) == INF)
-    assert(sqrt(bitcast(f64, cast(u64, 1))) == 2.2227587494850775e-162)
-    assert(sqrt(1.7976931348623157e308) == 1.3407807929942596e154)
-    for i in 1..1000 {
-        x := cast(f64, i)
-        r := sqrt(x * x)
-        assert(r == x)
-    }
-}
-
-test "fma" {
-    assert(fma(2.0, 3.0, 4.0) == 10.0)
-    // 0.1 * 10 - 1 is 2^-54 exactly as one operation (5.551115123125783e-17)
-    assert(fma(0.1, 10.0, -1.0) == 5.551115123125783e-17)
-    assert(bits(fma(1.0, -0.0, 0.0)) == bits(0.0) && bits(fma(-1.0, 0.0, -0.0)) == bits(-0.0))
-    assert(fma(1e308, 10.0, -INF) == -INF && is_nan(fma(INF, 0.0, 1.0)))
-    assert(fma(1e308, 10.0, 0.0) == INF)
-    // (1 + 2^-52)^2 - (1 + 2^-51) is 2^-104, which the rounded product loses
-    x := 1.0000000000000002
-    assert(fma(x, x, -1.0000000000000004) == 4.9303806576313238e-32 && x * x - 1.0000000000000004 == 0.0)
-    assert(fma(3.0000000000000004, 0.33333333333333331, -1.0) == 9.2518585385429703e-17)
 }

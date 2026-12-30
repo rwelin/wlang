@@ -1,9 +1,16 @@
-// std/map: a hash map Map(K, V) with open addressing and linear probing
-// (spec §18.8).  Keys are compared with ==; the hash
-// function is a compile-time parameter of the type (hash_int and
-// hash_string are provided), so lookups stay pure.
+// std/map: hash maps (spec §18.8). A `Map(K, V, hash)` maps keys of type
+// K to values of type V with open addressing and linear probing. Keys are
+// compared with `==`; the hash function is a compile-time parameter of
+// the type (`hash_int` and `hash_string` are provided), so lookups are
+// direct calls and stay pure.
+//
+// Errors: `OutOfMemory`.
 mem :: import "std/mem"
 
+// Returns the type of a map from K to V that hashes keys with hash.
+//
+// A map holds its allocator, so it has no zero value: make one with
+// `init` and free it with `release`.
 pub Map :: fn($K: type, $V: type, $hash: fn(k: K) -> u64) -> type {
     return struct {
         alloc: *Allocator
@@ -14,10 +21,12 @@ pub Map :: fn($K: type, $V: type, $hash: fn(k: K) -> u64) -> type {
     }
 }
 
+// Returns an empty map that allocates from a; it allocates nothing yet.
 pub init :: fn($K: type, $V: type, $hash: fn(k: K) -> u64, a: *Allocator) -> Map(K, V, hash) {
     return Map(K, V, hash).{ alloc = a }
 }
 
+// Frees m's storage and leaves m empty; m may be used again.
 pub release :: fn(m: *Map($K, $V, $hash)) {
     mem.free_slice(m.alloc, m.keys)
     mem.free_slice(m.alloc, m.vals)
@@ -28,8 +37,14 @@ pub release :: fn(m: *Map($K, $V, $hash)) {
     m.count = 0
 }
 
+// Returns the number of keys in m.
+//
+// Pure.
 pub count :: fn(m: *Map($K, $V, $hash)) -> int { return m.count }
 
+// Returns a hash of k (a 64-bit mix function).
+//
+// Pure.
 pub hash_int :: fn(k: int) -> u64 {
     x := cast(u64, k)
     x = (x ^ (x >> 33)) *% 0xff51afd7ed558ccd
@@ -37,6 +52,9 @@ pub hash_int :: fn(k: int) -> u64 {
     return x ^ (x >> 33)
 }
 
+// Returns the 64-bit FNV-1a hash of the bytes of s (spec std.map.hashes).
+//
+// Pure.
 pub hash_string :: fn(s: string) -> u64 {
     h: u64 = 0xcbf29ce484222325
     for i in 0..len(s) {
@@ -82,6 +100,9 @@ rehash :: fn(m: *Map($K, $V, $hash), n: int, k: K, v: V) -> Error {
     return ok
 }
 
+// Sets the value of k in m to v, adding k if it is not there.
+//
+// Errors: `OutOfMemory` (m is unchanged). Cost: amortised O(1).
 pub put :: fn(m: *Map($K, $V, $hash), k: K, v: V) -> Error {
     if (m.count + 1) * 4 > len(m.keys) * 3 {
         n := 2 * len(m.keys)
@@ -99,6 +120,9 @@ pub put :: fn(m: *Map($K, $V, $hash), k: K, v: V) -> Error {
     return ok
 }
 
+// Returns the value of k in m, or none.
+//
+// Pure.
 pub get :: fn(m: *Map($K, $V, $hash), k: K) -> ?V {
     if m.count == 0 { return none }
     i := find(m, k)
@@ -106,12 +130,15 @@ pub get :: fn(m: *Map($K, $V, $hash), k: K) -> ?V {
     return m.vals[i]
 }
 
+// Reports whether m has the key k.
+//
+// Pure.
 pub has :: fn(m: *Map($K, $V, $hash), k: K) -> bool {
     if m.count == 0 { return false }
     return m.used[find(m, k)]
 }
 
-// Removes k (backward-shift deletion); returns whether it was present.
+// Removes k from m and reports whether it was there.
 pub remove :: fn(m: *Map($K, $V, $hash), k: K) -> bool {
     if m.count == 0 { return false }
     mask := len(m.keys) - 1
@@ -135,7 +162,10 @@ pub remove :: fn(m: *Map($K, $V, $hash), k: K) -> bool {
     return true
 }
 
-// The keys, in slot order, in a new slice from a.
+// Returns the keys of m in a new slice from a, in an unspecified but
+// deterministic order (spec std.map.order).
+//
+// Free the slice with `mem.free_slice`. Errors: `OutOfMemory`.
 pub keys :: fn(m: *Map($K, $V, $hash), a: *Allocator) -> ([]K, Error) {
     if m.count == 0 { return []K.{}, ok }
     r, err := mem.make_fill(a, m.count, m.keys[0])
@@ -148,37 +178,4 @@ pub keys :: fn(m: *Map($K, $V, $hash), a: *Allocator) -> ([]K, Error) {
         }
     }
     return r, ok
-}
-
-test "int keys" (sys: *System) {
-    tr := mem.tracking(sys.alloc)
-    a := mem.tracking_allocator(&tr)
-    m := init(int, int, hash_int, &a)
-    for i in 0..1000 {
-        err := put(&m, i * 7, i)
-        assert(err == ok)
-    }
-    assert(count(&m) == 1000 && unwrap(get(&m, 700)) == 100 && get(&m, 701) == none)
-    for i in 0..500 {
-        was := remove(&m, i * 14)
-        assert(was)
-    }
-    again := remove(&m, 14)
-    assert(count(&m) == 500 && !has(&m, 14) && has(&m, 7) && !again)
-    for i in 0..1000 { assert(has(&m, i * 7) == (i % 2 == 1)) }
-    ks, err := keys(&m, &a)
-    assert(err == ok && len(ks) == 500)
-    mem.free_slice(&a, ks)
-    release(&m)
-    assert(mem.live_blocks(&tr) == 0)
-}
-
-test "string keys" (sys: *System) {
-    m := init(string, f64, hash_string, sys.alloc)
-    defer release(&m)
-    e1 := put(&m, "pi", 3.14)
-    e2 := put(&m, "e", 2.72)
-    e3 := put(&m, "pi", 3.14159)
-    assert(e1 == ok && e2 == ok && e3 == ok)
-    assert(count(&m) == 2 && unwrap(get(&m, "pi")) == 3.14159 && get(&m, "tau") == none)
 }

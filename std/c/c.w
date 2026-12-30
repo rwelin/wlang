@@ -1,6 +1,8 @@
-// std/c — C interop helpers (spec §14.12, §18.4).
+// std/c: C interop helpers (spec §14.12, §18.4): the C types of the LP64
+// targets as aliases, and conversions for calling `#foreign` functions.
 raw :: import "std/raw"
-// Aliases for the LP64 targets.
+
+// The C types of the LP64 targets (`c.int` is C's `int`).
 pub char     :: u8
 pub int      :: i32
 pub uint     :: u32
@@ -11,7 +13,10 @@ pub size_t   :: u64
 pub double   :: f64
 pub float    :: f32
 
-// A NUL-terminated copy of s (free with the allocator: a.free(a.data, raw.slice_block(b))).
+// Returns a NUL-terminated copy of s, in a new allocation from a, for a C
+// function that takes a `char *`.
+//
+// Free it with `mem.free_slice`. Errors: `OutOfMemory`.
 pub cstring :: fn(a: *Allocator, s: string) -> ([]u8, Error) {
     n := len(s)
     blk := raw.Block.{}
@@ -27,5 +32,8 @@ pub cstring :: fn(a: *Allocator, s: string) -> ([]u8, Error) {
     return b, ok
 }
 
-// Address of element 0 (address 0 for an empty slice).
+// Returns the address of b's first element (address 0 for an empty
+// slice), to pass b to a C function.
+//
+// The address is valid while b is.
 pub addr :: unsafe fn(b: []u8) -> rawptr { return raw.slice_block(b).addr }

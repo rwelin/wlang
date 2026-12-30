@@ -1,6 +1,14 @@
-// std/list: a growable array List(T) (spec §18.7).
+// std/list: growable arrays (spec §18.7). A `List(T)` keeps its elements
+// in one allocation that doubles when it is full; `items` views them as a
+// slice for `for` loops. T may be any type, zeroable or not.
+//
+// Errors: `OutOfMemory`.
 mem :: import "std/mem"
 
+// Returns the type of a list of T.
+//
+// A list holds its allocator, so it has no zero value: make one with
+// `init` and free it with `release`.
 pub List :: fn($T: type) -> type {
     return struct {
         alloc: *Allocator
@@ -9,21 +17,32 @@ pub List :: fn($T: type) -> type {
     }
 }
 
+// Returns an empty list of T that allocates from a; it allocates nothing
+// yet.
 pub init :: fn($T: type, a: *Allocator) -> List(T) {
     return List(T).{ alloc = a }
 }
 
+// Frees l's storage and leaves l empty; l may be used again.
 pub release :: fn(l: *List($T)) {
     mem.free_slice(l.alloc, l.buf)
     l.buf = .{}
     l.count = 0
 }
 
+// Returns the number of elements of l.
+//
+// Pure.
 pub count :: fn(l: *List($T)) -> int { return l.count }
 
-// The elements as a slice (stale once the list grows or is released).
+// Returns the elements of l, in order, as a view of its storage.
+//
+// The view is stale once the list grows or is released.
 pub items :: fn(l: *List($T)) -> []T { return l.buf[..l.count] }
 
+// Appends v to l.
+//
+// Errors: `OutOfMemory` (l is unchanged). Cost: amortised O(1).
 pub push :: fn(l: *List($T), v: T) -> Error
     ensures l.count >= 0
 {
@@ -39,6 +58,7 @@ pub push :: fn(l: *List($T), v: T) -> Error
     return ok
 }
 
+// Removes the last element of l and returns it.
 pub pop :: fn(l: *List($T)) -> T
     requires l.count > 0
 {
@@ -46,18 +66,25 @@ pub pop :: fn(l: *List($T)) -> T
     return l.buf[l.count]
 }
 
+// Returns element i of l.
+//
+// Pure.
 pub get :: fn(l: *List($T), i: int) -> T
     requires i >= 0 && i < l.count
 {
     return l.buf[i]
 }
 
+// Sets element i of l to v.
 pub set :: fn(l: *List($T), i: int, v: T)
     requires i >= 0 && i < l.count
 {
     l.buf[i] = v
 }
 
+// Inserts v at index i of l, moving elements i.. up by one.
+//
+// Errors: `OutOfMemory` (l is unchanged). Cost: O(count(l) - i).
 pub insert :: fn(l: *List($T), i: int, v: T) -> Error
     requires i >= 0 && i <= l.count
 {
@@ -72,6 +99,10 @@ pub insert :: fn(l: *List($T), i: int, v: T) -> Error
     return ok
 }
 
+// Removes element i of l and returns it, moving elements i+1.. down by
+// one.
+//
+// Cost: O(count(l) - i).
 pub remove_at :: fn(l: *List($T), i: int) -> T
     requires i >= 0 && i < l.count
 {
@@ -81,35 +112,5 @@ pub remove_at :: fn(l: *List($T), i: int) -> T
     return v
 }
 
+// Removes every element of l and keeps its storage.
 pub clear :: fn(l: *List($T)) { l.count = 0 }
-
-test "push, pop, insert, remove" (sys: *System) {
-    l := init(int, sys.alloc)
-    defer release(&l)
-    for i in 0..100 {
-        err := push(&l, i * i)
-        assert(err == ok)
-    }
-    top := pop(&l)
-    assert(count(&l) == 99 && get(&l, 9) == 81 && top == 99 * 99)
-    err := insert(&l, 0, -1)
-    assert(err == ok && get(&l, 0) == -1 && get(&l, 1) == 0)
-    was := remove_at(&l, 1)
-    assert(was == 0 && get(&l, 1) == 1 && count(&l) == 99)
-    set(&l, 2, 7)
-    s := 0
-    for x in items(&l) { s += x }
-    assert(s == 328350 - 9801 - 4 + 7 - 1)
-    clear(&l)
-    assert(count(&l) == 0)
-}
-
-test "a list of strings" (sys: *System) {
-    l := init(string, sys.alloc)
-    defer release(&l)
-    e1 := push(&l, "a")
-    e2 := push(&l, "b")
-    assert(e1 == ok && e2 == ok)
-    b := pop(&l)
-    assert(b == "b" && items(&l)[0] == "a")
-}

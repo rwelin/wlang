@@ -1755,7 +1755,7 @@ audit(is_sorted(xs))
 
 ## 18. Program entry and the core library
 
-The library's sources (`std/`) are part of the conformance environment (`conf.impl.std`). This section gives the API — signatures and contracts — that programs, and conformance tests, may rely on; a function's documented behaviour is normative, its implementation is not. Functions not listed here are internal to their module even if `pub`.
+The library's sources (`std/`) are part of the conformance environment (`conf.impl.std`). This section gives the API — signatures and contracts — that programs, and conformance tests, may rely on; a function's documented behaviour is normative, its implementation is not. Functions not listed here are internal to their module even if `pub`. The library reference in `docs/std/`, generated from the doc comments of `std/` (`lex.comment.doc`), is informative: it documents these modules and the ones this section does not list.
 
 ### 18.1 Entry point [v0]
 
@@ -1869,7 +1869,20 @@ pub InvalidArgument  :: error "invalid argument"
 pub InvalidUtf8      :: error "invalid UTF-8"
 pub IoFailure        :: error "input/output failure"
 pub Unsupported      :: error "operation not supported"
+
+pub End               :: error "end of stream"
+pub UnexpectedEof     :: error "unexpected end of input"
+pub InvalidData       :: error "invalid data"
+pub LimitExceeded     :: error "limit exceeded"
+pub ChecksumMismatch  :: error "checksum mismatch"
+pub Timeout           :: error "timed out"
+pub WouldBlock        :: error "operation would block"
+pub ConnectionRefused :: error "connection refused"
+pub ConnectionReset   :: error "connection reset"
+pub Closed            :: error "closed"
 ```
+
+- [core.errors.shared] The errors of `std/core` are the library's shared codes: a module whose function fails with one of these conditions returns the `std/core` error (re-exported under the same name, e.g. `fs.NotFound`) rather than an error of its own. `End` is the clean end of a pull API's input, and `UnexpectedEof` an input that ends in the middle of an item.
 
 - [core.writer.str] Writers have separate byte and string entry points so that writing a `string` never requires viewing its bytes as a mutable `[]u8`.
 - [core.stream.error] `Reader.read` and `Writer.write` return a plain `Error`: a stream over a capability whose members have details (a file, [later] a socket) keeps the last detail in its own state, and the library that builds the stream offers it (e.g. [later] `net.stream_detail`). There is no detail union in `std/core`.
@@ -1924,6 +1937,8 @@ pub profiling           :: fn(parent: *Allocator) -> Profiling              // [
 pub profiling_allocator :: fn(p: *Profiling) -> Allocator                  // [later]
 
 // std/str
+pub InvalidUtf8  :: core.InvalidUtf8
+pub OutOfMemory  :: core.OutOfMemory
 pub Utf8Detail   :: struct { pub offset: int }                          // where the input is not UTF-8
 pub from_bytes   :: fn(a: *Allocator, b: []u8) -> (string, Error(Utf8Detail))   // InvalidUtf8
 pub view_bytes   :: unsafe fn(b: []u8) -> (string, Error(Utf8Detail))  // no copy; caller must not mutate b while viewed
@@ -1940,31 +1955,44 @@ pub append       :: fn(b: *Builder, s: string) -> Error
 pub append_rune  :: fn(b: *Builder, r: rune) -> Error
 pub append_int   :: fn(b: *Builder, x: i64) -> Error
 pub finish       :: fn(b: *Builder) -> string        // transfers the buffer; b becomes empty; free with str.free
-pub builder_free :: fn(b: *Builder)
+pub builder_release :: fn(b: *Builder)                 // frees the buffer; b becomes empty
 
 // std/io
 pub Reader :: core.Reader
 pub Writer :: core.Writer
+pub Unsupported :: core.Unsupported
 pub read      :: fn(r: *Reader, buf: []u8) -> (n: int, err: Error)
 pub write     :: fn(w: *Writer, bytes: []u8) -> Error
 pub write_str :: fn(w: *Writer, s: string) -> Error
+pub unsupported_reader :: fn(data: any) -> Reader             // std.cap.unsupported
+pub unsupported_writer :: fn(data: any) -> Writer
 
 // std/fs
 pub Fs :: core.Fs
 pub File :: core.File
 pub OpenMode :: core.OpenMode
 pub NotFound :: core.NotFound
+pub NotDirectory :: core.NotDirectory
+pub IsDirectory :: core.IsDirectory
+pub PermissionDenied :: core.PermissionDenied
+pub InvalidArgument :: core.InvalidArgument
+pub OutOfMemory :: core.OutOfMemory
+pub IoFailure :: core.IoFailure
+pub Unsupported :: core.Unsupported
 pub Detail :: core.FsDetail
 pub Op     :: core.FsOp
 pub open      :: fn(f: *Fs, path: string, mode: OpenMode) -> (File, Error(Detail))
 pub close     :: fn(f: *Fs, file: File) -> Error(Detail)
 pub read      :: fn(f: *Fs, file: File, buf: []u8) -> (n: int, err: Error(Detail))
 pub write     :: fn(f: *Fs, file: File, bytes: []u8) -> Error(Detail)
+pub size      :: fn(f: *Fs, file: File) -> (n: int, err: Error(Detail))
+pub remove    :: fn(f: *Fs, path: string) -> Error(Detail)
 pub read_all  :: fn(f: *Fs, a: *Allocator, path: string) -> ([]u8, Error(Detail))
 pub write_all :: fn(f: *Fs, path: string, bytes: []u8) -> Error(Detail)
 pub list_dir  :: fn(f: *Fs, a: *Allocator, path: string) -> ([]string, Error(Detail))
 pub free_list :: fn(a: *Allocator, names: []string)
 pub show      :: fn(w: *Writer, err: Error, d: Detail) -> Error         // "OP PATH: MSG"
+pub unsupported :: fn(data: any) -> Fs
 
 // std/fmt — "%" is replaced by the next argument, "%%" is a literal "%"
 pub placeholders :: fn(format: string) -> int                       // pure
@@ -1981,9 +2009,11 @@ pub write_rune  :: fn(w: *Writer, r: rune) -> Error
 // std/time
 pub monotonic_ns :: fn(c: *Clock) -> i64
 pub wall_ns      :: fn(c: *Clock) -> i64
+pub unsupported  :: fn(data: any) -> Clock
 
 // std/proc
 pub env :: fn(p: *Process, name: string) -> ?string
+pub unsupported :: fn(data: any) -> Process
 
 // std/diag — sinks for tools that report several diagnostics per call
 pub Loc  :: struct { pub file: string; pub line: int; pub col: int }
@@ -1995,7 +2025,7 @@ pub report    :: fn(d: *Sink, err: Error, loc: Loc, msg: string)
 pub Collector :: struct { … }                                        // keeps copies of reports
 pub collector :: fn(a: *Allocator) -> Collector
 pub collector_sink :: fn(c: *Collector) -> Sink
-pub collector_free :: fn(c: *Collector)                             // frees the copies
+pub collector_release :: fn(c: *Collector)                          // frees the copies
 pub writer_sink    :: fn(w: *Writer) -> Sink                         // prints "file:line:col: msg" lines
 
 // std/c — C interop helpers (§14.12)
@@ -2048,6 +2078,7 @@ pub is_c_compatible :: fn(t: type) -> bool                 // ffi.ctype.def
 - [std.fs.detail] `fs.open`, `close`, `read`, `write` and `list_dir` forward the capability's detail (`core.fs.detail`). When `fs.read_all` fails, `op` is the step that failed (`.open`, `.size` or `.read`; a failed allocation, and a file that ends early with `IoFailure`, report `.read`), `path` is its path argument, and `os` is that step's. `fs.write_all` is the same with the steps `.open`, `.write` and `.close`.
 - [std.fs.show] `fs.show(w, err, d)` writes `OP PATH: MSG` to `w`, where OP is the member name of `d.op` (`open`, `list_dir`, …), PATH is `d.path` and MSG is `error_message(err)`; when `d.path` is empty, PATH and the space before it are left out. It writes no newline and does not include `d.os` (which is implementation-defined); it returns the writer's error.
 - [std.str.utf8_detail] When `str.from_bytes` or `str.view_bytes` fails with `InvalidUtf8`, the detail's `offset` is the byte offset in `b` of the first byte of the first sequence that is not well-formed UTF-8.
+- [std.cap.unsupported] Each capability's module has a function that returns a capability whose members do nothing, with the given `data`: `fs.unsupported`'s members fail with `Unsupported` (their details have `op` set to the member, and `path` to the path argument where there is one), `io.unsupported_reader`'s `read` returns `0, Unsupported`, `io.unsupported_writer`'s members return `Unsupported`, `time.unsupported`'s members return 0, and `proc.unsupported`'s `env` returns `none`. A fake capability starts from one and replaces the members it implements, so a member added later (`core.cap.optional`) does not break it.
 - [std.diag.writer_sink] `diag.writer_sink(w)` reports by writing `FILE:LINE:COL: MSG` and LF to `w`.
 - [std.contracts.pure] Functions documented as pure above, and every function whose implementation is pure by §9.8 (`str.compare`, `str.find`, `str.starts_with`, `str.decode`, `pool.valid`, `list.count`, `list.get`, `map.get`, `map.has`, `map.count`, `map.hash_int`, `map.hash_string`, …), may be used in contracts.
 

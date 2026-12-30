@@ -46,13 +46,7 @@ status=0
 W_BACKEND=$TARGET W_CONFIG=$CONFIG W_CC=$CC W_CFLAGS="$FLAGS" XFAIL=$HERE/known-failures.txt JOBS=${JOBS:-4} \
     sh "$HERE/../tests/conformance/run.sh" "$W1" || status=1
 
-for m in $(sh "$HERE/../tools/std_test_modules.sh"); do
-    o=$WORK/std_$(echo "$m" | tr / _)
-    if build "$WORK" "$o" --test "$HERE/../std/$m" && "$o" > "$o.out" 2>&1; then :; else
-        echo "FAIL std test $m ($TARGET target)"; cat "$o.out" 2>/dev/null; status=1
-    fi
-done
-echo "std tests ($TARGET target): done"
+CC=$CC sh "$HERE/../tools/std_test.sh" "$W1" "$TARGET" "$WORK/std" "$FLAGS" || status=1
 if build "$HERE/src" "$WORK/unit" --test --all . && (cd "$HERE/src" && "$WORK/unit") > "$WORK/unit.out" 2>&1; then
     echo "compiler unit tests ($TARGET target): $(tail -1 "$WORK/unit.out")"
 else
