@@ -1,8 +1,8 @@
-// rules: conf.impl.later v0.parse.full v0.later.syntactic
+// rules: conf.impl.later v0.parse.full v0.later.report
 // kind: compile-error
-// Every syntactic [later] construct is reported, two in one function and
-// nested ones included, and nothing else: not the missing main (no --lib),
-// not the undefined names inside them.
+// Of the syntactic [later] constructs only the file's first is reported,
+// and nothing else: not the others, not the missing main (no --lib), not
+// the undefined names inside them.
 f :: fn(xs: []int, p: int) {
     parallel(p) for x in xs {}
 }

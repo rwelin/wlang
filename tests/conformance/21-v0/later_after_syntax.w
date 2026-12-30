@@ -1,4 +1,4 @@
-// rules: v0.later.order diag.report.syntax_first
+// rules: v0.later.report diag.report.syntax_first
 // kind: compile-error
 // flags: --lib
 // E0001 is not a syntax error: with a syntax error in the file only that is

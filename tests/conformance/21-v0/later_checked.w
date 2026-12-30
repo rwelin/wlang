@@ -1,4 +1,4 @@
-// rules: conf.impl.later v0.parse.full v0.later.checked
+// rules: conf.impl.later v0.parse.full v0.later.report
 // kind: compile-error
 // flags: --lib
 // [later] constructs found by the checker: each is an ordinary error of its

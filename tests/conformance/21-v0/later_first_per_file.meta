@@ -1,0 +1,2 @@
+rules: v0.later.report conf.impl.later
+kind: compile-error

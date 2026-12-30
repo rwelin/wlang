@@ -1,4 +1,4 @@
-// rules: lex.src.stray
+// rules: lex.token.at
 // kind: compile-error
 // flags: --lib
 x :: @
