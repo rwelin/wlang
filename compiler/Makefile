@@ -74,7 +74,7 @@ unit: $(W0)
 	cd src && ../$(W0) test --all .
 
 conformance: build/w1
-	sh tests/conformance.sh build/w1
+	W_CC="$(CCW)" XFAIL=$(CURDIR)/known-failures.txt sh $(ROOT)/tests/conformance/run.sh build/w1
 
 parse-all: build/w1
 	sh tests/parse_all.sh build/w1
@@ -94,16 +94,16 @@ src/cgen/rt.w: rt/head.h rt/body.c rt/embed.sh
 	sh rt/embed.sh
 
 test-c: build/w1
-	CC="$(CCW)" sh tests/c_tests.sh build/w1 build/c "-O2 $(CWARN)"
+	CC="$(CCW)" sh tests/backend_tests.sh build/w1 build/c c c "-O2 $(CWARN)"
 
 test-c-emul: build/w1
-	CC="$(CCW)" sh tests/c_tests.sh build/w1 build/c-emul "-O2 -DW_EMULATE_I64 -DW_NO_POSIX $(CWARN)"
+	CC="$(CCW)" sh tests/backend_tests.sh build/w1 build/c-emul c c-emul "-O2 -DW_EMULATE_I64 -DW_NO_POSIX $(CWARN)"
 
 test-c-asan: build/w1
-	CC="$(CCW)" sh tests/c_tests.sh build/w1 build/c-asan "$(CSAN) $(CWARN)" asan
+	CC="$(CCW)" sh tests/backend_tests.sh build/w1 build/c-asan c c-asan "$(CSAN) $(CWARN)"
 
 test-native: build/w1
-	sh tests/native_tests.sh build/w1 build/native
+	sh tests/backend_tests.sh build/w1 build/native native
 
 self-native: build/w1
 	sh tests/self_native.sh build/w1 build

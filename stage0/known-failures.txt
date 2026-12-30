@@ -1,0 +1,5 @@
+# The conformance tests that stage0 is known to fail, per configuration
+# (tests/conformance/run.sh XFAIL: CONFIG TEST REASON). The configurations:
+# interp (make test, test-asan, test-emul), c, c-asan (make test-c,
+# test-c-emul, test-c-asan).
+c-asan  17-traps/stack_overflow.w  ASan's own stack bookkeeping warns on the deep C stack the probe allows (ctarget.stack: C stack exhaustion need not be detected)

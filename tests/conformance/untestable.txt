@@ -49,4 +49,4 @@ build.driver.run_foreign  which #foreign functions an interpreter supports is im
 E0290 limit.nest.syntax: an implementation may allow deeper nesting, so no program is guaranteed to exceed its limit (tests check 200 levels are accepted)
 E0490 limit.nest.type: as E0290, for nested type definitions
 E0903 limit.ct.heap: v0 compile-time code cannot allocate heap memory
-mem.target.native_foreign  a permission for one target, which an implementation need not provide; w1's native tests check its message (compiler/tests/native_tests.sh)
+mem.target.native_foreign  a permission for one target, which an implementation need not provide; w1's native tests check its message (compiler/tests/backend_tests.sh)

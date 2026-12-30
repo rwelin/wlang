@@ -1,1 +1,0 @@
-# Tests that stage0 is known to fail: PATH REASON (see README.md).

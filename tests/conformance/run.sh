@@ -10,8 +10,11 @@
 # Environment:
 #   UPDATE=1        rewrite the expected files from the actual results
 #                   (review the diff by hand before committing!)
-#   XFAIL=FILE      known-failure list (default: known-failures.txt here;
-#                   XFAIL=/dev/null runs strictly)
+#   XFAIL=FILE      the implementation's known failures (default: none):
+#                   lines "CONFIG TEST REASON" ('#' starts a comment); a
+#                   line applies when CONFIG is W_CONFIG
+#   W_CONFIG=NAME   the configuration under test (default: the backend,
+#                   interp, c or native; e.g. c-asan)
 #   W_TIMEOUT=SECS  per-command time limit (default 60) if timeout(1) exists
 #   VERBOSE=1       print every test, not only failures
 #   KEEP=1          keep the scratch directory
@@ -21,12 +24,10 @@
 #                   $W_CC -std=c89 -pedantic-errors $W_CFLAGS (W_CC
 #                   defaults to cc), then the executable, named PROG so that
 #                   its argv[0] is PROG as with `w run`.  The expected
-#                   results are the same.  Known failures of this backend
-#                   are listed in XFAIL_C (default: known-failures-c.txt).
+#                   results are the same.
 #   W_BACKEND=native  the same through the native target: w build
 #                   --target=linux-aarch64 -o PROG FLAGS [--test] PROG (then
-#                   chmod +x), then the executable.  Known failures:
-#                   XFAIL_NATIVE (default: known-failures-native.txt).
+#                   chmod +x), then the executable.
 #   JOBS=N          W_BACKEND=c/native: build N programs in parallel
 #                   (default 4; needs xargs -P, else serial)
 #
@@ -44,13 +45,8 @@ shift
 case $W in /*) ;; *) W=$(pwd)/$W ;; esac
 SUITE=$(cd "$(dirname "$0")" && pwd)
 BACKEND=${W_BACKEND:-interp}
-XFAIL_C=${XFAIL_C:-$SUITE/known-failures-c.txt}
-case $XFAIL_C in /*) ;; *) XFAIL_C=$(pwd)/$XFAIL_C ;; esac
-if [ "$BACKEND" = native ]; then
-    XFAIL_C=${XFAIL_NATIVE:-$SUITE/known-failures-native.txt}
-    case $XFAIL_C in /*) ;; *) XFAIL_C=$(pwd)/$XFAIL_C ;; esac
-fi
-XFAIL=${XFAIL:-$SUITE/known-failures.txt}
+CONFIG=${W_CONFIG:-$BACKEND}
+XFAIL=${XFAIL:-/dev/null}
 case $XFAIL in /*) ;; *) XFAIL=$(pwd)/$XFAIL ;; esac
 TMO=${W_TIMEOUT:-60}
 TO=
@@ -271,16 +267,10 @@ for T in $tests; do
         if [ ! -f "$TMP/summary" ]; then why="${why:+$why; }no profile summary written"
         elif ! cmp -s "$base.summary" "$TMP/summary"; then why="${why:+$why; }profile summary differs"; fi
     fi
-    known=
-    if [ -f "$XFAIL" ]; then
-        known=$(awk -v t="$T" '$1 == t { $1 = ""; sub(/^ /, ""); print; exit }' "$XFAIL")
-    fi
-    if [ -z "$known" ] && [ "$BACKEND" != interp ] && uses_c && [ -f "$XFAIL_C" ]; then
-        known=$(awk -v t="$T" '$1 == t { $1 = ""; sub(/^ /, ""); print; exit }' "$XFAIL_C")
-    fi
+    known=$(awk -v c="$CONFIG" -v t="$T" '$1 == c && $2 == t { $1 = $2 = ""; sub(/^ +/, ""); print; exit }' "$XFAIL")
     if [ -z "$why" ]; then
         if [ -n "$known" ]; then
-            echo "XPASS $T (listed in $(basename "$XFAIL"): remove it)"
+            echo "XPASS $T (listed for $CONFIG in $XFAIL: remove it)"
             xpass=$((xpass + 1)); failed_list="$failed_list $T"
         else
             pass=$((pass + 1))
