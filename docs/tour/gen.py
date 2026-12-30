@@ -27,10 +27,11 @@ error false fn for if import in none parallel pub reduce requires return struct
 switch test true union unsafe while worker""".split())
 LITERALS = {"true", "false", "none", "ok"}
 TYPES = set("""bool i8 i16 i32 i64 int u8 u16 u32 u64 uint f32 f64 rune string
-Error rawptr any type System Allocator NoDetail TypeKind""".split())
+Error rawptr any type System Allocator NoDetail TypeInfo FieldInfo""".split())
 BUILTINS = set("""len cast truncate bitcast to_any from_any any_is any_id
 any_type_name unwrap min max abs add_checked sub_checked mul_checked size_of
-align_of type_of type_name type_id type_kind is_zeroable is_c_compatible
+align_of type_of type_name type_id type_info field_info member_info variant_info
+param_info result_info is_zeroable
 error_name error_message panic old""".split())
 
 TOKEN = re.compile(r"""

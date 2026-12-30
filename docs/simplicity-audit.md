@@ -400,6 +400,7 @@ Make macros-decision.md explicitly the rationale archive, keep the spec normativ
 - *Risk:* medium. stage0 is v0 and uses `type_kind`, so stage0 keeps the builtin until it is frozen or retired.
 - *Effort:* M.
 - *Dependencies:* M1; D5 for stage0.
+- *Outcome (M1, design.md decision 73):* done in full. `TypeKind` and `type_kind` are retired (tests use `type_info(T).integer != none` or a `switch`); `offset_of`, `is_c_compatible` (and `field_index`) are `std/meta` functions over `type_info`; the builtin table lost three entries and `kind_index`, the universe lost `TypeKind` (the compiler keeps `types.c_compatible` for checking `#foreign` signatures).
 
 **D4. `min`, `max`, `abs` and `add/sub/mul_checked` as std generics (lower priority).**
 

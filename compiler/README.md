@@ -298,7 +298,8 @@ error-free code; a construct it cannot lower is a w1 bug and panics
 - Which functions exist: every checker function with `F_DONE`, except
   generics (`F_GENERIC`: only their instances have IR), `#foreign`
   declarations and compile-time-only functions (`check.ct_only`: type
-  functions and functions with a `type` parameter or result). Instances
+  functions, functions with a compile-time-only type in their signature
+  outside `$` parameters, and their callers; `ct_only_fixpoint`). Instances
   are ordinary `Func`s (`F_INST`) with `Func.rty` as their runtime
   signature; `lower.lower` swaps the instance annotations itself, so any
   backend can call it. Their IR names contain `(`, `)`, `,`, spaces and

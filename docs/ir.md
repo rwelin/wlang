@@ -219,7 +219,12 @@ Intrinsics: the 17 `std/raw` functions (spec §18.5; `make_ptr`/`make_slice`
 read the generation from the header; `block_of`/`slice_block` (non-empty)
 generation-check), `type_name(id)`, `error_name(e)`, `error_message(e)`,
 `utf8_decode(s, i) -> (rune, size)` (generation-checked; used by `for c in
-s`). Arguments are evaluated left to right before the call.
+s`), and, in the compile-time module only, the type queries `type_size`,
+`type_align`, `type_zeroable`, `type_info`, `field_info`, `member_info`,
+`variant_info`, `param_info` and `result_info` of a `type` value that is
+not comptime-known (spec `ct.typeinfo.known`; the result type is the
+destination's; `interp/ctinfo.w`). Arguments are evaluated left to right
+before the call.
 
 Passing a register to a call is **by value**: the callee's parameter is a
 new register holding a copy of the argument (an aggregate register is

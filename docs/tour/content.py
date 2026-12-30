@@ -334,7 +334,7 @@ instantiation, which is cached and checked in full.</p>
 <code>List(T)</code>, <code>Map(K, V, hash)</code>, <code>Handle(T)</code>.</p>""",
 ex("generics.w", [("w1", ["run", "generics.w"])]),
 """<p>W has no traits, interfaces or concepts. A <em>constraint</em> is a <code>requires</code> clause that mentions only compile-time
-parameters, evaluated once per instantiation using type predicates (<code>type_kind</code>, <code>is_zeroable</code>,
+parameters, evaluated once per instantiation using type predicates (<code>type_info</code>, <code>is_zeroable</code>,
 <code>size_of</code>, …):</p>""",
 ex("generr.w", [("w1", ["check", "generr.w"])]),
 """<p>Generic functions are not values in v0, so you can't take their address. A value parameter can be any type that can be
@@ -352,6 +352,13 @@ if it fails. The results that can cross into the program are numbers, <code>bool
 strings, function values and aggregates of these. Pointers and slices can't cross, because compile-time memory isn't reachable from the program.</p>
 <p>A trap during compile-time execution becomes a compile error, with the compile-time call stack:</p>""",
 ex("cttrap.w", [("w1", ["check", "cttrap.w"])]),
+"""<h3>Looking at types: <code>type_info</code></h3>
+<p><code>type_info(T)</code> describes a type: a union with one variant per kind (<code>.integer</code>, <code>.record</code>,
+<code>.pointer</code>, …), and accessors such as <code>field_info(T, i)</code> read the parts. A function with a <code>type</code>
+parameter that is not <code>$</code> is <em>compile-time-only</em>: it may keep types in variables and loop over fields, and it
+runs only at compile time, here in a <code>#run</code>. <code>std/meta</code> is written this way (<code>offset_of</code>,
+<code>is_c_compatible</code>).</p>""",
+ex("typeinfo.w", [("w1", ["run", "typeinfo.w"])]),
 """<h3>Embedding binary data: <code>bytes</code></h3>
 <p>A <code>string</code> must be valid UTF-8, so binary data (a font, an icon, test vectors) needs another immutable view:
 <code>bytes</code>. It has a string's layout and checks, but no UTF-8 invariant: <code>b[i]</code> is a <code>u8</code> you cannot assign,
@@ -533,7 +540,8 @@ section("status", "Implemented today vs planned",
 <li>the native linux-aarch64 backend: own A64 encoder and ELF writer, runtime in W</li>
 <li>traps and their exact reports, <code>test</code> blocks with leak checking</li>
 <li><code>#zone</code>/<code>#count</code>, <code>--trace-out</code>, <code>--profile-summary</code></li>
-<li>std: <code>core mem str io fs fmt time proc diag raw c pool list map bits math</code></li>
+<li>std: <code>core mem str io fs fmt time proc diag raw c pool list map bits math meta</code></li>
+<li><code>type_info</code> and compile-time-only functions</li>
 <li><code>bytes</code>, binary data embedded from compile time; <code>build_option("target")</code> and code per target</li>
 <li>self-hosting and the C89 bootstrap</li>
 </ul></td><td>
@@ -542,7 +550,6 @@ section("status", "Implemented today vs planned",
 <li><code>parallel</code> loops, task blocks, worker contexts, threads, atomics</li>
 <li><code>#insert</code>, <code>#system</code> (the compile-time System), cross-build caching of <code>#run</code></li>
 <li><code>#unchecked</code> blocks for profiled hot paths</li>
-<li><code>type_info</code>, <code>offset_of</code></li>
 <li>error-return traces</li>
 <li><code>switch</code> on strings</li>
 <li><code>#export</code>, C variadic functions, dynamic imports</li>
