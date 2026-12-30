@@ -2,8 +2,8 @@
 // comptime-known expressions with runtime semantics (ct.known.fold).
 //
 // A value is an id into `Checker.vals` (0: not comptime-known; V_DEFER: a
-// comptime-known value that milestone 6b cannot compute because it needs
-// compile-time execution — calls of functions, `#run` —, see README).
+// value that is not known, after an error elsewhere or in a generic's
+// approximate signature; absorbing).
 // Integers are stored as 64-bit patterns normalised to their type: signed
 // types sign-extended, unsigned zero-extended.  Floats are f64 bits (f32
 // values rounded to f32 first).  Strings are spans of `vbytes`; aggregates

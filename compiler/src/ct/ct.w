@@ -86,7 +86,6 @@ eval_cb :: fn(ctx: any, c: *check.Checker, q: *check.CtQuery) -> check.CtStatus 
     } else {
         g = lower.call_thunk(lw, q.fn_, q.args, q.ty)
     }
-    if g == 0 { return .failed }
     it.steps = q.steps
     st := interp.call_func(it, g, []u8.{})
     if st == .ok {
@@ -120,7 +119,6 @@ eval_cb :: fn(ctx: any, c: *check.Checker, q: *check.CtQuery) -> check.CtStatus 
         return .failed
     }
     if site.kind == .ct_type_id { return .type_id }
-    if site.kind == .unsupported { return .failed }
     return .trap
 }
 

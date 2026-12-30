@@ -108,18 +108,17 @@ RT_TYPE_NAME    : int : 26
 RT_ERROR_NAME   : int : 27
 RT_ERROR_MSG    : int : 28
 RT_UTF8_DECODE  : int : 29
-RT_FMT_F64      : int : 30
-RT_ZONE_BEGIN   : int : 31
-RT_ZONE_END     : int : 32
-RT_COUNT        : int : 33
-N_RT            : int : 34
+RT_ZONE_BEGIN   : int : 30
+RT_ZONE_END     : int : 31
+RT_COUNT        : int : 32
+N_RT            : int : 33
 
-RT_NAMES :: [34]string.{
+RT_NAMES :: [33]string.{
     "start", "trap", "trap_requires", "trap_bounds", "trap_slice", "trap_strb", "trap_stale", "trap_shift",
     "trap_cast", "trap_fcast", "trap_any", "trap_msg", "trap_stack", "trap_unreachable", "poison_fn",
     "mb_text", "mb_str", "mb_int", "mb_uint", "mb_float", "mb_bool", "mb_rune", "mb_error",
     "frame_enter", "frame_exit", "streq", "rt_type_name", "rt_error_name", "rt_error_message", "utf8_decode",
-    "fmt_f64", "zone_begin", "zone_end", "count",
+    "zone_begin", "zone_end", "count",
 }
 
 // Runtime intrinsics: std/rt functions whose calls are compiled inline.

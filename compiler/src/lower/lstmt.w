@@ -15,7 +15,7 @@ push_scope :: fn(l: *Lowerer) { vec.push(&l.scopes, l.a, Scope.{ first = l.defer
 // Closes the innermost scope; falling off its end runs its defers.
 pop_scope :: fn(l: *Lowerer) {
     sc := l.scopes.items[l.scopes.n - 1]
-    if l.reach && !l.bad {
+    if l.reach {
         i := l.defers.n - 1
         while i >= sc.first {
             run_deferred(l, l.defers.items[i])
@@ -55,7 +55,7 @@ run_deferred :: fn(l: *Lowerer, d: Deferred) {
 
 stmts :: fn(l: *Lowerer, li: u32) {
     for s in list_items(l, li) {
-        if !l.reach || l.bad { return }
+        if !l.reach { return }
         l.stmt_tok = first_tok(l, s)
         stmt(l, s)
     }
@@ -108,7 +108,7 @@ stmt :: fn(l: *Lowerer, s: u32) {
     case .count_stmt:
         count_stmt(l, nd)
     else:
-        unsupported(l, nd.tok)
+        panic("lower: internal error (stmt)")
     }
 }
 
@@ -142,10 +142,7 @@ is_memory :: fn(l: *Lowerer, s: u32) -> bool {
 declare_var :: fn(l: *Lowerer, s: u32, v: u32) {
     sy := l.c.syms.items[s]
     t := sy.ty
-    if t == 0 || types.is_absorbing(l.tt, t) {
-        unsupported(l, sy.tok)
-        return
-    }
+    if t == 0 || types.is_absorbing(l.tt, t) { panic("lower: internal error (declare_var)") }
     if is_memory(l, s) {
         bo := l.symbox.items[cast(int, s)]
         if bo == 0 {
@@ -175,10 +172,7 @@ declare_var :: fn(l: *Lowerer, s: u32, v: u32) {
 
 var_decl :: fn(l: *Lowerer, s: u32, nd: ast.Node) {
     sym := l.a_sym[s]
-    if sym == 0 {
-        unsupported(l, nd.tok)
-        return
-    }
+    if sym == 0 { panic("lower: internal error (var_decl)") }
     v: u32 = 0
     if nd.b != 0 { v = expr_to(l, nd.b, l.c.syms.items[sym].ty) }
     declare_var(l, sym, v)
@@ -196,11 +190,7 @@ rhs :: fn(l: *Lowerer, rl: u32, want: []u32, out: []u32) {
         ft := call_ftype(l, cn)
         if ft != 0 && types.nresults(l.tt, ft) + 1 == nl { mode = LC_DETAIL }
         res := call_m(l, cn, mode)
-        if res == 0 {
-            unsupported(l, 0)
-            for i in 0..nl { out[i] = dummy(l) }
-            return
-        }
+        if res == 0 { panic("lower: internal error (rhs)") }
         for i in 0..nl { out[i] = ir.list_at(l.m, res, i) }
         return
     }
@@ -319,7 +309,6 @@ condition :: fn(l: *Lowerer, n: u32, tb: u32, fb: u32) {
     if nd.kind == .cond_bind {
         ot := l.a_ty[nd.a]
         x := expr(l, nd.a)
-        if l.bad { return }
         pr := opt_present(l, x, ot)
         br(l, pr, tb, fb)
         set_block(l, tb)
@@ -517,10 +506,7 @@ jump :: fn(l: *Lowerer, nd: ast.Node) {
         name := l.toks[nd.a].aux
         while li >= 0 && l.loops.items[li].label != name { li -= 1 }
     }
-    if li < 0 {
-        unsupported(l, nd.tok)
-        return
-    }
+    if li < 0 { panic("lower: internal error (jump)") }
     lp := l.loops.items[li]
     defers_to(l, lp.scopes)
     if nd.kind == .break_stmt { jmp(l, lp.brk) } else { jmp(l, lp.cont) }
@@ -536,10 +522,7 @@ return_stmt :: fn(l: *Lowerer, nd: ast.Node) {
         mode := LC_PLAIN
         if forwards(l, v) { mode = LC_FORWARD }
         rl := call_m(l, v, mode)
-        if rl == 0 {
-            unsupported(l, nd.tok)
-            return
-        }
+        if rl == 0 { panic("lower: internal error (return_stmt)") }
         for i in 0..l.nres { vals[i] = ir.list_at(l.m, rl, i) }
     } else {
         for i in 0..l.nres {
@@ -592,7 +575,6 @@ forwards :: fn(l: *Lowerer, v: u32) -> bool {
 switch_stmt :: fn(l: *Lowerer, nd: ast.Node) {
     ot := l.a_ty[nd.a]
     x := expr(l, nd.a)
-    if l.bad { return }
     ut := ot
     if bkind(l, ot) == .ptr {
         ut = elem(l, ot)
@@ -642,10 +624,7 @@ switch_stmt :: fn(l: *Lowerer, nd: ast.Node) {
                 if known(tv) && l.c.vals.items[tv].kind == .type_ { bits = cast(u64, tid_of(l, cast(u32, l.c.vals.items[tv].bits))) }
             } else {
                 vv := l.a_val[v]
-                if !known(vv) {
-                    unsupported(l, first_tok(l, v))
-                    return
-                }
+                if !known(vv) { panic("lower: internal error (switch_stmt)") }
                 xv := l.c.vals.items[vv]
                 bits = xv.bits
                 if xv.kind == .err_ { bits = err_of(l, xv.bits) }
@@ -719,10 +698,7 @@ assert_stmt :: fn(l: *Lowerer, nd: ast.Node) {
 
 instr_name :: fn(l: *Lowerer, n: u32) -> (u32, u32) {
     v := l.a_val[n]
-    if !known(v) || l.c.vals.items[v].kind != .str_ {
-        unsupported(l, first_tok(l, n))
-        return 0, 0
-    }
+    if !known(v) || l.c.vals.items[v].kind != .str_ { panic("lower: internal error (instr_name)") }
     b := check.val_str(l.c, v)
     return ir.data_str(l.m, b), cast(u32, len(b))
 }

@@ -1,2 +1,0 @@
-# Conformance tests that w1's C target (tests/c_tests.sh: run.sh with
-# W_BACKEND=c) is known to fail: PATH REASON. None.

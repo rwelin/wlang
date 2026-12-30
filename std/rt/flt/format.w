@@ -1,5 +1,11 @@
-// flt/format.w: the shortest round-trip decimal form of a float (spec
-// trap.format.float; also fmt.write_float through the fmt_f64 intrinsic).
+// std/rt/flt: exact conversions between floats and decimal text, the one
+// implementation used by the compiler (float literals, constant folding,
+// the interpreter's trap reports), the native runtime std/rt (trap
+// reports) and fmt.write_float. Internal: not part of the std API (spec
+// §18).
+//
+// format.w: the shortest round-trip decimal form of a float (spec
+// trap.format.float, std.fmt.write_float).
 //
 // The exact decimal expansion of the value is computed with base-10^9
 // limbs (a binary float has a finite one: m * 2^e = m * 5^-e / 10^-e);

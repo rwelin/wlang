@@ -29,7 +29,7 @@ runtime, W code compiled with every native program).
 | `std/rt/sys.w` | the `System`: capabilities on Linux system calls |
 | `std/rt/test.w` | test runner (`--test`) |
 | `std/rt/instr.w` | instrumentation output (§23) |
-| `std/rt/buf.w`, `std/rt/flt.w` | byte buffers; exact float formatting (a copy of `compiler/src/flt`) |
+| `std/rt/buf.w`; `std/rt/flt` (its own module) | byte buffers; exact float formatting (the module the compiler and `std/fmt` use too) |
 
 ## 1. Building
 
@@ -221,7 +221,7 @@ calling convention). Generated code calls these functions directly
 | `frame_enter(n) -> (base, gen, hoff)`, `frame_exit()` | boxed locals (§14.6) |
 | `streq(a, b, n) -> bool` | string `==` after both generation checks |
 | `rt_type_name(tid)`, `rt_error_name(id)`, `rt_error_message(id)` -> string | the `type_name`/`error_name`/`error_message` intrinsics |
-| `utf8_decode(addr, len, i) -> (rune, size)`, `fmt_f64(addr, len, site, x) -> int` | the `utf8_decode` and `fmt_f64` intrinsics |
+| `utf8_decode(addr, len, i) -> (rune, size)` | the `utf8_decode` intrinsic |
 | `zone_begin(text, len)`, `zone_end()`, `count(text, len, v)` | instrumentation |
 
 Every check is an inline compare and a conditional branch to a **trap
@@ -333,7 +333,7 @@ timestamps in microseconds with three decimals) and the summary (sorted
 a trap; with neither path given the trace goes to `w-trace.json`.
 
 Floats are formatted exactly (`trap.format.float`, `fmt.write_float`)
-by the same algorithm as the interpreter (`std/rt/flt.w`).
+by the same code as the interpreter's (`std/rt/flt`).
 
 ## 7. Code generation
 

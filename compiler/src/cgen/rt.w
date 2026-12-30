@@ -324,7 +324,6 @@ W_NORET void w_trap_fcast(w_u32 k, double v, int bits, int nan, w_u32 toff, w_u3
 W_NORET void w_trap_any(w_u32 k, w_u32 have, w_u32 want) W_COLD;
 W_NORET void w_trap_msg(w_u32 k) W_COLD;
 W_NORET void w_trap_res(w_u32 k, int frame) W_COLD;
-W_NORET void w_trap_invalid(w_u32 k) W_COLD;
 W_NORET void w_unreachable(w_u32 k) W_COLD;
 W_NORET void w_poison_fn(void) W_COLD;
 void w_mb_t(w_u32 off, w_u32 len);
@@ -339,7 +338,6 @@ int w_streq(w_slice a, w_slice b, w_u32 k);
 w_rawptr w_frame_enter(size_t n, w_u32 cs);
 void w_frame_exit(void);
 w_u32 w_utf8_dec(w_slice s, w_u64 i, w_i64 *size);
-w_i64 w_fmt_f64(w_slice buf, double x, w_u32 k);
 w_slice w_type_name(w_u32 tid);
 w_slice w_error_name(w_u32 e, int message);
 float w_f64_to_f32(double d);
@@ -1215,11 +1213,6 @@ void w_trap_res(w_u32 k, int frame) {
     }
     w_rep_end(k, 0);
 }
-void w_trap_invalid(w_u32 k) {
-    w_rep_kinds("invalid access");
-    w_puts(&w_rep, "memory outside every allocation was accessed");
-    w_rep_end(k, 0);
-}
 void w_unreachable(w_u32 k) {
     w_rep_kinds("internal error");
     w_puts(&w_rep, "unreachable code was executed");
@@ -1280,14 +1273,6 @@ w_u32 w_utf8_dec(w_slice s, w_u64 i, w_i64 *size) {
     }
     *size = W_IS(need + 1);
     return v;
-}
-w_i64 w_fmt_f64(w_slice buf, double x, w_u32 k) {
-    char t[48];
-    int n = w_fmt_float(x, 64, t);
-    if (!W_ISZ(buf.len)) W_CHKGEN(k, buf);
-    if (W_LT_U(buf.len, W_IU((w_u32)n))) w_trap_invalid(k);
-    memcpy(buf.addr, t, (size_t)n);
-    return W_IS(n);
 }
 
 /* ---- the heap (core.alloc.runtime, design.md §13.1) ----

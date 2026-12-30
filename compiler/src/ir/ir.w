@@ -88,7 +88,7 @@ pub Block :: struct {
 // Function flags.
 pub IRF_LOWERED : u32 : 1
 pub IRF_FRAME   : u32 : 2     // has boxes (frame_enter / frame_exit)
-pub IRF_THUNK   : u32 : 4     // compile-time thunk (6c-2)
+pub IRF_THUNK   : u32 : 4     // compile-time thunk
 pub IRF_TEST    : u32 : 8
 pub IRF_STD     : u32 : 16    // belongs to a std module (leak sites skip it)
 pub IRF_FOREIGN : u32 : 32    // a #foreign function (called with callf)
@@ -113,7 +113,7 @@ pub Func :: struct {
 // Trap site kinds: select the trap kind of spec §17.1.
 pub SiteKind :: enum u8 {
     none_; call; overflow; division; shift; cast; bounds; strb; stale; unwrap; any_type
-    placeholder; assert_; audit_; requires_; ensures_; panic_; exit_code; unsupported
+    placeholder; assert_; audit_; requires_; ensures_; panic_; exit_code
     ct_type_id      // compile time only: type_id evaluated (ct.type_id, E0905)
 }
 
@@ -172,13 +172,13 @@ pub Intrin :: enum u8 {
     offset; diff; load; store; copy; fill; init_header; header_gen; header_flags; header_size; bump_gen
     make_ptr; make_slice; make_string; block_of; slice_block; string_block
     // others
-    type_name; error_name; error_message; utf8_decode; fmt_f64
+    type_name; error_name; error_message; utf8_decode
 }
 
-pub INTRIN_NAMES :: [23]string.{
+pub INTRIN_NAMES :: [22]string.{
     "", "offset", "diff", "load", "store", "copy", "fill", "init_header", "header_gen", "header_flags",
     "header_size", "bump_gen", "make_ptr", "make_slice", "make_string", "block_of", "slice_block",
-    "string_block", "type_name", "error_name", "error_message", "utf8_decode", "fmt_f64",
+    "string_block", "type_name", "error_name", "error_message", "utf8_decode",
 }
 
 // The std/raw intrinsic named s (none_ if not one).

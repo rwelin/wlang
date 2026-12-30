@@ -114,10 +114,9 @@ results are the same files. A failing build step counts like a failing
 run. `JOBS=N` (default 4) builds N programs in parallel. `W_CC` may be a
 command with arguments (it is split at spaces): this repository's
 Makefiles pass `sh tools/cc_cached.sh gcc`, which reuses the executable of
-an identical earlier compilation (`tools/cc_cached.sh`). Tests that the
-C target is known to fail are listed in `XFAIL_C` (default
-`known-failures-c.txt`; stage0's `make test-c-asan` uses
-`known-failures-c-asan.txt`).
+an identical earlier compilation (`tools/cc_cached.sh`).
+`W_BACKEND=native` does the same through the native target (`w build
+--target=linux-aarch64`).
 
 ### Normalisation
 
@@ -151,31 +150,34 @@ output: the dynamic type names and ids of runtime-provided capability data
   spec by hand.
 - Prefer small tests that each check a few rules; name only rules the test
   actually exercises.
-- Tests that need features the reference implementation (`stage0`) lacks are
-  still written to the spec and listed in `known-failures.txt`.
+- Tests that need features an implementation lacks are still written to the
+  spec and listed in that implementation's known failures.
 
 ## Runner
 
 ```
 tests/conformance/run.sh <w> [FILTER...]     run the tests whose path contains a FILTER
 UPDATE=1 tests/conformance/run.sh <w> ...    rewrite expected files (review the diff!)
-XFAIL=FILE                                   known-failure list (default known-failures.txt)
+XFAIL=FILE [W_CONFIG=NAME]                   the implementation's known failures (default none)
 VERBOSE=1                                    list every test
 W_TIMEOUT=SECS                               per-command limit (default 60; needs timeout(1))
-W_BACKEND=c [W_CC=cc] [W_CFLAGS=...] [JOBS=4] [XFAIL_C=FILE]
-                                             run programs through the C target (see Backends)
+W_BACKEND=c|native [W_CC=cc] [W_CFLAGS=...] [JOBS=4]
+                                             run programs through a target (see Backends)
 ```
 
 The runner needs only a POSIX shell and standard tools (`awk`, `sed`,
 `cmp`, `diff`, `cp`, `mktemp`). It prints `FAIL` lines with diffs and a
 summary; the exit status is 0 iff no test failed.
 
-`known-failures.txt` lists tests that the reference implementation is known
-to fail, one per line: the test path (`S/NAME.w` or `S/NAME/`), then the
-reason (lines starting with `#` are comments). A listed test that fails is counted as an expected failure; a
-listed test that passes is an error (remove it from the list). Another
-implementation uses its own list (`XFAIL=...`), or `XFAIL=/dev/null` to
-run strictly.
+The suite is independent of any implementation: each implementation keeps
+its own list of known failures (`stage0/known-failures.txt`,
+`compiler/known-failures.txt`) and passes it as `XFAIL`. A line is
+`CONFIG TEST REASON`: the configuration it applies to (`W_CONFIG`, by
+default the backend: `interp`, `c` or `native`; the implementations also
+use names such as `c-asan`; `*` matches every configuration), the test path (`S/NAME.w` or `S/NAME/`), and
+the reason; lines starting with `#` are comments. A listed test that fails
+is counted as an expected failure; a listed test that passes is an error
+(remove it from the list). Without `XFAIL` the suite runs strictly.
 
 ## Coverage
 

@@ -255,10 +255,9 @@ mentions :: fn(c: *Checker, n: u32, names: []u32) -> bool {
     }
 }
 
-// The approximate signature of generic fn_expr n for checking calls in
-// milestone 6b: parameter and result types that do not mention a generic
-// name are computed, the others are `unknown`.  A `$T: type` parameter
-// gets `type`.
+// The approximate signature of generic fn_expr n: parameter and result
+// types that do not mention a generic name are computed, the others are
+// `unknown`.  A `$T: type` parameter gets `type`.
 generic_sig :: fn(c: *Checker, n: u32) -> u32 {
     fe := node(c, n)
     names: vec.Vec(u32)
@@ -305,7 +304,7 @@ generic_sig :: fn(c: *Checker, n: u32) -> u32 {
 // The generic intrinsics of std/raw (load, store, make_ptr, make_slice,
 // block_of, slice_block, spec §18.5) are typed here, without
 // instantiation: their result types follow from the arguments, so std code
-// using them is fully typed for lowering (milestone 6c-1).  Returns false
+// using them is fully typed for lowering.  Returns false
 // for other generic functions.
 raw_generic :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int, o: *Opnd) -> bool {
     f := c.fns.items[fi]

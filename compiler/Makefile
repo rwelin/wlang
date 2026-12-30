@@ -1,16 +1,21 @@
-# The self-hosted W compiler (w1), built with the stage0 prototype compiler.
+# The self-hosted W compiler w1.
 #
-#   make              build/w1 (stage0 C target, then gcc -O2)
-#   make test         the W test blocks of the compiler modules (stage0 `w test`,
-#                     interpreted), the conformance subset of milestone 6c-1,
-#                     parse-all, check-valid and check-self
-#   make unit         only the W test blocks
-#   make conformance  only the conformance subset (tests/conformance/run.sh with
-#                     build/w1 on the in-scope tests, see conformance-scope.txt)
+# build/w1 is built by the bootstrap compiler ../build/bin/w1 (w1 compiled
+# from the committed ../bootstrap/w1.c): `w1 build --target=c src`, then
+# gcc -O2.  `make self` checks that build/w1 builds itself; stage0 builds
+# w1 too (build/w1-stage0), for the differential check of the top-level
+# bootstrap-check.
+#
+#   make              build/w1
+#   make test         the checks below, except check-asan, test-c-asan, build/w1-stage0
+#                     and the benchmarks
+#   make unit         the W test blocks of the compiler modules, interpreted
+#                     by stage0 (`w test --all`)
+#   make conformance  the conformance suite on w1's interpreter
+#                     (tests/conformance/run.sh build/w1; known failures:
+#                     known-failures.txt)
 #   make parse-all    every .w file of the conformance suite lexes and parses
 #                     with exactly the expected lexical/syntax diagnostics
-#   make check-asan   stage0's sanitizer build checks the compiler sources
-#                     (guards the workaround for stage0-bugs/001)
 #   make check-valid  w1 check accepts every valid program of the suite (run,
 #                     trap, test, instr tests) without any diagnostic
 #   make check-self   w1 check accepts the compiler sources and all of std
@@ -24,23 +29,28 @@
 #                     aarch64 Linux host): the whole conformance suite with
 #                     W_BACKEND=native, the std tests and the compiler's own
 #                     tests as native executables, #foreign rejection
-#   make self-native  build/w1n: w1 built natively by build/w1; w1n builds itself
-#                     (identical executable), writes the same C as build/w1, and
-#                     passes the conformance subset
-#   make bench-native native executables vs the C target (gcc -O2); w1n vs w1
-#                     built by gcc -O2; native build time of w1 vs gcc -O2
 #   make self         stage2: build/w1 builds itself (build/stage2.c, gcc -O1);
 #                     stage2 builds itself again and the C must be identical
+#   make self-native  build/w1n: w1 built natively by build/w1; w1n builds itself
+#                     (identical executable), writes the same C as build/w1, and
+#                     passes the conformance suite
+#   make check-asan   stage0's sanitizer build checks and tests the compiler
+#                     sources (a large program on the sanitizer build)
 #   make bootstrap-fresh  ../bootstrap/w1.c is what build/w1 generates from src
 #                     and std (else run make bootstrap-update at the top level)
+#   make build/w1-stage0  w1 built by stage0 (stage0's C target, then gcc -O2)
 #   make bench        lex+parse and check throughput of w1 and stage0, the
 #                     interpreter's (w1 run --stats on tests/bench/*.w), and the
 #                     C target's (tests/c_bench.sh: w1's C vs stage0's C, w1
-#                     built by w1 vs w1 built by stage0)
+#                     built from its own C vs w1 built by stage0)
+#   make bench-native native executables vs the C target (gcc -O2); w1n vs w1
+#                     built by gcc -O2; native build time of w1 vs gcc -O2
 #
-# Variables: CC (default gcc), CFLAGS (default -O2), W0 (the stage0 driver).
+# Variables: CC (default gcc), CFLAGS (default -O2), W1BOOT (the compiler
+# that builds build/w1), W0 (the stage0 driver).
 
 ROOT    := ..
+W1BOOT  ?= $(ROOT)/build/bin/w1
 W0      ?= $(ROOT)/stage0/build/w
 W0ASAN  ?= $(ROOT)/stage0/build/w-asan
 CC      ?= gcc
@@ -58,15 +68,25 @@ CCW = $(if $(W_CCACHE),sh $(abspath $(ROOT)/tools/cc_cached.sh) $(CC),$(CC))
 
 all: build/w1
 
+$(ROOT)/build/bin/w1: $(ROOT)/bootstrap/w1.c
+	$(MAKE) -C $(ROOT) build/bin/w1
+
 $(W0):
 	$(MAKE) -C $(ROOT)/stage0
 
-build/w1.c: $(SRC) $(STDSRC) $(W0)
+build/w1.c: $(SRC) $(STDSRC) $(W1BOOT)
 	@mkdir -p build
-	$(W0) build --target=c -o build/w1.c src
+	$(W1BOOT) build --target=c -o build/w1.c src
 
 build/w1: build/w1.c
 	$(CCW) $(W1CFLAGS) -o build/w1 build/w1.c -lm
+
+build/w1-stage0.c: $(SRC) $(STDSRC) $(W0)
+	@mkdir -p build
+	$(W0) build --target=c -o build/w1-stage0.c src
+
+build/w1-stage0: build/w1-stage0.c
+	$(CCW) $(W1CFLAGS) -o build/w1-stage0 build/w1-stage0.c -lm
 
 test: unit conformance parse-all check-valid check-self test-c test-c-emul test-native self self-native bootstrap-fresh
 
@@ -74,7 +94,7 @@ unit: $(W0)
 	cd src && ../$(W0) test --all .
 
 conformance: build/w1
-	sh tests/conformance.sh build/w1
+	W_CC="$(CCW)" XFAIL=$(CURDIR)/known-failures.txt sh $(ROOT)/tests/conformance/run.sh build/w1
 
 parse-all: build/w1
 	sh tests/parse_all.sh build/w1
@@ -94,16 +114,16 @@ src/cgen/rt.w: rt/head.h rt/body.c rt/embed.sh
 	sh rt/embed.sh
 
 test-c: build/w1
-	CC="$(CCW)" sh tests/c_tests.sh build/w1 build/c "-O2 $(CWARN)"
+	CC="$(CCW)" sh tests/backend_tests.sh build/w1 build/c c c "-O2 $(CWARN)"
 
 test-c-emul: build/w1
-	CC="$(CCW)" sh tests/c_tests.sh build/w1 build/c-emul "-O2 -DW_EMULATE_I64 -DW_NO_POSIX $(CWARN)"
+	CC="$(CCW)" sh tests/backend_tests.sh build/w1 build/c-emul c c-emul "-O2 -DW_EMULATE_I64 -DW_NO_POSIX $(CWARN)"
 
 test-c-asan: build/w1
-	CC="$(CCW)" sh tests/c_tests.sh build/w1 build/c-asan "$(CSAN) $(CWARN)" asan
+	CC="$(CCW)" sh tests/backend_tests.sh build/w1 build/c-asan c c-asan "$(CSAN) $(CWARN)"
 
 test-native: build/w1
-	sh tests/native_tests.sh build/w1 build/native
+	sh tests/backend_tests.sh build/w1 build/native native
 
 self-native: build/w1
 	sh tests/self_native.sh build/w1 build
@@ -115,10 +135,6 @@ SELF_CFLAGS ?= -O1
 build/stage2: build/w1
 	build/w1 build --target=c -o build/stage2.c src
 	$(CCW) -std=c89 -pedantic-errors $(CWARN) -fno-omit-frame-pointer $(SELF_CFLAGS) -o build/stage2 build/stage2.c -lm
-
-# (for make bench: stage2 compiled like build/w1)
-build/stage2-O2: build/stage2
-	$(CCW) -std=c89 -pedantic-errors $(CWARN) -fno-omit-frame-pointer $(CFLAGS) -o build/stage2-O2 build/stage2.c -lm
 
 self: build/stage2
 	W_STD=$(CURDIR)/$(ROOT)/std build/stage2 build --target=c -o build/stage3.c src
@@ -134,10 +150,10 @@ check-asan:
 	$(MAKE) -C $(ROOT)/stage0 asan
 	cd src && ../$(W0ASAN) check . && ../$(W0ASAN) test --all . > /dev/null
 
-bench: build/w1 build/stage2-O2
+bench: build/w1 build/w1-stage0
 	sh tests/bench.sh build/w1 $(W0)
 	sh tests/interp_bench.sh build/w1 $(W0)
-	CC=$(CC) sh tests/c_bench.sh build/w1 build/stage2-O2 $(W0)
+	CC=$(CC) sh tests/c_bench.sh build/w1 build/w1-stage0 $(W0)
 
 bench-native: self-native
 	CC=$(CC) sh tests/native_bench.sh build/w1 build/w1n

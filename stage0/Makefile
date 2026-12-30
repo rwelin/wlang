@@ -13,8 +13,8 @@
 #                   the std tests built as C test programs
 #   make test-c-emul  the same with the generated C compiled -DW_EMULATE_I64
 #   make test-c-asan  the same with the generated C compiled with
-#                   -fsanitize=address,undefined (known failures:
-#                   ../tests/conformance/known-failures-c-asan.txt)
+#                   -fsanitize=address,undefined
+#                   (the known conformance failures: known-failures.txt)
 #   make update-golden  rewrite expected test outputs (review the diff)
 #   make bench      generate large files and report lex+parse and
 #                   lex+parse+check throughput
@@ -105,16 +105,17 @@ $(BUILD)/fuzz: tests/fuzz.c | $(BUILD)
 # several can run at once (make -j test test-asan ...)
 WORK = $(BUILD)/work/$@
 TESTS = tests/cases/*.txt tests/examples/*.w $(wildcard tests/programs/*/)
-# the conformance suite (../tests/conformance, independent of stage0) and the
-# stage0-only eval-consts self-test
-RUNTESTS = sh ../tests/conformance/run.sh
+# the conformance suite (../tests/conformance, independent of stage0; the
+# known failures of stage0 in known-failures.txt) and the stage0-only
+# eval-consts self-test
+RUNTESTS = XFAIL=$(CURDIR)/known-failures.txt sh ../tests/conformance/run.sh
 define run_evalconsts
 	@mkdir -p $(WORK); for t in tests/evalconsts/*.w; do $(1) eval-consts $$t > $(WORK)/evalconsts.out 2>&1 && cmp -s $(WORK)/evalconsts.out $${t%.w}.stdout || { echo "FAIL eval-consts $$t"; diff $${t%.w}.stdout $(WORK)/evalconsts.out | head -20; exit 1; }; done; echo "eval-consts tests passed"
 endef
-# std modules with test blocks, run by `w test`
-STDTESTS = mem list map pool
+# the std modules with test blocks (../tools/std_test_modules.sh), run by `w test`
+STDTESTS := $(shell sh ../tools/std_test_modules.sh)
 define run_std_tests
-	@mkdir -p $(WORK); for m in $(STDTESTS); do $(1) test ../std/$$m > $(WORK)/std_$$m.out 2>&1 || { cat $(WORK)/std_$$m.out; exit 1; }; done; echo "std tests: $(STDTESTS) passed"
+	@mkdir -p $(WORK); for m in $(STDTESTS); do o=$(WORK)/std_$$(echo $$m | tr / _).out; $(1) test ../std/$$m > $$o 2>&1 || { cat $$o; exit 1; }; done; echo "std tests: $(STDTESTS) passed"
 endef
 
 debug: $(BUILD)/w-debug
@@ -163,7 +164,7 @@ define run_c_tests
 	@$(MAKE) --no-print-directory check-c-names
 	W_BACKEND=c W_CC="$(CCW)" W_CFLAGS="$(1)" $(2) $(RUNTESTS) $(BUILD)/w
 	CC=$(CC) CFLAGS_EXTRA="$(1)" sh tests/c_interop/run.sh $(BUILD)/w $(CURDIR)/$(WORK)/c_interop
-	@mkdir -p $(WORK)/cstd; for m in $(STDTESTS); do $(BUILD)/w build --target=c --test -o $(WORK)/cstd/$$m.c ../std/$$m && $(CCW) -std=c89 -pedantic-errors $(1) -o $(WORK)/cstd/$$m $(WORK)/cstd/$$m.c -lm && $(2) $(WORK)/cstd/$$m > $(WORK)/cstd/$$m.out 2>&1 || { echo "FAIL std test $$m (C target)"; cat $(WORK)/cstd/$$m.out; exit 1; }; done; echo "std tests (C target): $(STDTESTS) passed"
+	@mkdir -p $(WORK)/cstd; for m in $(STDTESTS); do o=$(WORK)/cstd/$$(echo $$m | tr / _); $(BUILD)/w build --target=c --test -o $$o.c ../std/$$m && $(CCW) -std=c89 -pedantic-errors $(1) -o $$o $$o.c -lm && $(2) $$o > $$o.out 2>&1 || { echo "FAIL std test $$m (C target)"; cat $$o.out; exit 1; }; done; echo "std tests (C target): $(STDTESTS) passed"
 endef
 # The C names of W functions begin with "wf_" (src/cgen.c FN_PREFIX); no
 # identifier of the prelude, runtime or float formatter may (bug 002).
@@ -175,8 +176,7 @@ CSAN = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-f
 # detect_leaks=0: W programs may exit without freeing (not an error);
 # detect_stack_use_after_return=0: the stack-overflow probe needs locals on
 # the real C stack
-CSAN_ENV = ASAN_OPTIONS=detect_leaks=0:detect_stack_use_after_return=0 \
-	XFAIL_C=../tests/conformance/known-failures-c-asan.txt
+CSAN_ENV = ASAN_OPTIONS=detect_leaks=0:detect_stack_use_after_return=0 W_CONFIG=c-asan
 
 test-c: $(BUILD)/w
 	$(call run_c_tests,-O2 $(CWARN))

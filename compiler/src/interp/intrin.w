@@ -1,5 +1,5 @@
 // interp/intrin.w: the intrinsics (ir.md §4.7: std/raw, spec §18.5, and
-// type_name, error_name, error_message, utf8_decode, fmt_f64) and the
+// type_name, error_name, error_message, utf8_decode) and the
 // fixed #foreign table (ir.md §7.4).
 
 // Operand helpers for typed lists [n, (offset, type)…].
@@ -119,16 +119,6 @@ intrinsic :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
         r, size := utf8_decode(bs, cast(int, i))
         w64(fp, lo(it, c, 0), cast(u64, r))
         w64(fp, lo(it, c, 1), cast(u64, size))
-    case .fmt_f64:
-        q := at(fp, lo(it, b, 0))
-        n := raw.load(u64, raw.offset(q, 16))
-        if n > 0 && !check_gen(it, q, x.e) { return false }
-        tmp: [40]u8
-        k2 := flt.format(rf64(fp, lo(it, b, 1)), 64, tmp[..])
-        bs, ok := view(it, raw.load(u64, q), n)
-        if !ok || cast(u64, k2) > n { return access_trap(it, x) }
-        for j in 0..k2 { bs[j] = tmp[j] }
-        w64(fp, lo(it, c, 0), cast(u64, k2))
     else:
         return internal_trap(it, x, "unknown intrinsic")
     }

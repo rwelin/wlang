@@ -48,7 +48,7 @@ executable directly (`chmod +x prog`; see `docs/native-aarch64.md`).
 ## Testing
 
 ```
-make check             the quick check: stage0's tests, w1's conformance subset, C and
+make check             the quick check: stage0's tests, w1's conformance suite, C and
                        native targets, parse/check tests, bootstrap freshness, rule IDs
 make check-all         everything (both compilers, every C configuration, sanitizers,
                        fuzzing, benchmark threshold, self-builds, the bootstrap fixpoint)
@@ -76,7 +76,7 @@ The single suites can be run directly too:
 
 ```
 make bootstrap-check   bootstrap/w1.c rebuilds itself identically (several C configurations; and from stage0)
-make -C compiler test  w1: unit tests, conformance subset, C and native targets, self-builds, bootstrap freshness
+make -C compiler test  w1: unit tests, conformance suite, C and native targets, self-builds, bootstrap freshness
 make -C stage0 test    stage0: golden tests and the conformance suite
 ```
 
@@ -85,8 +85,12 @@ commit `bootstrap/w1.c` (`make check` fails while it is stale).
 
 ## The two compilers
 
-w1 is the primary compiler. stage0, the hand-written C89 prototype that
-first compiled w1, stays as the reference implementation: the conformance
-suite runs on both, and stage0 still builds w1 (`make -C compiler`), which
-must generate the same `bootstrap/w1.c` — a differential check of both
-compilers on a 27k-line program. See `docs/design.md` §13.
+w1 is the primary compiler and is developed from the committed bootstrap:
+`build/bin/w1` (from `bootstrap/w1.c`) builds `compiler/build/w1` from
+`compiler/src`, which builds itself. stage0, the hand-written C89
+prototype that first compiled w1, is frozen (bug fixes only) and stays as
+the reference implementation: the conformance suite runs on both, and
+w1 built by stage0 must generate the same `bootstrap/w1.c` — a
+differential check of both compilers on a 32k-line program
+(`make bootstrap-check`, part of `check-all`). See `docs/design.md` §13
+and decision 65.

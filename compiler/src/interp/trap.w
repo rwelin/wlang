@@ -381,17 +381,13 @@ pub exit_code_trap :: fn(it: *Interp, k: u32, status: i64) -> bool {
     return raise(it, k, "exit code")
 }
 
-// ---- trap instructions (panic, assert with a message, unsupported) --------------------------------
+// ---- trap instructions (panic, assert with a message) --------------------------------
 
 explicit_trap :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
     s := it.m.sites.items[cast(int, x.e)]
     v := msg_start(it)
     kind := ir.site_name(s.kind)
     if s.kind == .audit_ { kind = "assert" }
-    if s.kind == .unsupported {
-        ap(v, it.a, "w1 could not lower this function (a w1 bug)")
-        return raise(it, x.e, kind)
-    }
     if !s.has_fmt {
         if s.kind == .assert_ { ap(v, it.a, "assertion failed") } else if s.kind == .audit_ { ap(v, it.a, "audit failed") }
         return raise(it, x.e, kind)

@@ -282,12 +282,6 @@ trap_unreachable :: fn(k: u32) {
     rep_end(st, k, 0)
 }
 
-trap_invalid :: fn(st: *State, k: u32) {
-    rep_kinds(st, "invalid access")
-    buf_str(&st.rep, "memory outside every allocation was accessed")
-    rep_end(st, k, 0)
-}
-
 // The function value of a poison function (any type): called through it.
 poison_fn :: fn() {
     st := state()
@@ -426,17 +420,8 @@ utf8_decode :: fn(s: uint, n: uint, i: uint) -> (u32, int) {
     return v, cast(int, need + 1)
 }
 
-fmt_f64 :: fn(buf: uint, n: uint, k: u32, x: f64) -> int {
-    st := state()
-    t: [48]u8
-    m := format_float(x, 64, t[..])
-    if n < cast(uint, m) { trap_invalid(st, k) }
-    for i in 0..m { st8(buf + cast(uint, i), t[i]) }
-    return m
-}
-
 buf_float :: fn(b: *Buf, x: f64, bits: int) {
     t: [48]u8
-    m := format_float(x, bits, t[..])
+    m := flt.format(x, bits, t[..])
     buf_bytes(b, t[..m])
 }

@@ -1,4 +1,4 @@
-// regression: stage0 bug 001 (compiler/stage0-bugs/001-generic-call-oob): a
+// regression: stage0 bug 001 (found while writing w1; fixed): a
 // generic call from a file with many nodes to a generic in a small file read
 // the argument nodes through the callee's node table (ASan: heap overflow).
 v :: import "v"

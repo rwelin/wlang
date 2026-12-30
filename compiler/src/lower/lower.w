@@ -15,10 +15,8 @@
 // - lexpr.w: expressions, places, calls and builtins.
 // - lstmt.w: statements, control flow, defers, contracts, instrumentation.
 //
-// Unsupported constructs (calls of generic functions other than the std/raw
-// intrinsics, values that need compile-time execution: milestone 6c-2)
-// make the whole function a single `trap` with an `unsupported` site at the
-// construct, so a program runs until it reaches one.
+// Lowering reads only checked, error-free code: a construct it cannot
+// lower is a w1 bug and panics ("lower: internal error").
 str    :: import "std/str"
 vec    :: import "vec"
 ast    :: import "ast"
@@ -119,8 +117,6 @@ pub Lowerer :: struct {
     nres:   int
     err_last: bool
     cfn:    int
-    bad:    bool                    // an unsupported construct was met
-    bad_tok: u32
     stmt_tok: u32                   // first token of the statement being lowered
     scratch: vec.Vec(u32)
 }
@@ -540,12 +536,8 @@ list_at :: fn(l: *Lowerer, li: u32, i: int) -> u32 { return ast.list_at(l.t, li,
 
 // A new register of type t.
 new_reg :: fn(l: *Lowerer, t: u32) -> u32 {
-    ty := t
-    if ty == 0 || types.is_absorbing(l.tt, ty) {
-        unsupported(l, 0)
-        ty = T_INT
-    }
-    vec.push(&l.regs, l.a, ty)
+    if t == 0 || types.is_absorbing(l.tt, t) { panic("lower: internal error (new_reg)") }
+    vec.push(&l.regs, l.a, t)
     vec.push(&l.rflag, l.a, 0)
     return cast(u32, l.regs.n)
 }
@@ -777,17 +769,6 @@ tok_end :: fn(l: *Lowerer, t: u32) -> int {
     }
 }
 
-// ---- unsupported constructs ----------------------------------------------------------------
-
-// Marks the current function as unsupported (at token t, or the first
-// such token).
-unsupported :: fn(l: *Lowerer, t: u32) {
-    if l.bad { return }
-    l.bad = true
-    l.bad_tok = t
-    if t == 0 { l.bad_tok = l.stmt_tok }
-}
-
 // ---- lowering a function ----------------------------------------------------------------------
 
 // Lowers IR function f if it is not lowered yet; false if it cannot be
@@ -812,8 +793,7 @@ pub lower :: fn(l: *Lowerer, f: u32) -> bool {
 // ---- compile-time thunks (ir.md §8) ------------------------------------------------------------
 
 // A nullary IR function returning expression n of file fi converted to
-// type t (lowered now, from the annotations as they are); 0 if it cannot
-// be lowered.
+// type t (lowered now, from the annotations as they are).
 pub thunk :: fn(l: *Lowerer, fi: int, n: u32, t: u32) -> u32 {
     f := ir.new_func(l.m, ir.Func.{ cfn = -1, tst = -1, flags = ir.IRF_THUNK | ir.IRF_BUSY, name = clone_str(l, "<compile time>"),
         file = fi, nres = 1 })
@@ -826,7 +806,7 @@ pub thunk :: fn(l: *Lowerer, fi: int, n: u32, t: u32) -> u32 {
 // A nullary IR function calling checker function fi with the constant
 // arguments args (one value per parameter of its full signature; an
 // instantiation's $ parameters are skipped) and returning its first result
-// (of type t); 0 if it cannot be lowered.
+// (of type t).
 pub call_thunk :: fn(l: *Lowerer, fi: int, args: []u32, t: u32) -> u32 {
     cf := l.c.fns.items[fi]
     f := ir.new_func(l.m, ir.Func.{ cfn = -1, tst = -1, flags = ir.IRF_THUNK | ir.IRF_BUSY, name = clone_str(l, "<compile time>"),
@@ -838,10 +818,7 @@ pub call_thunk :: fn(l: *Lowerer, fi: int, args: []u32, t: u32) -> u32 {
     defer vec.free(&regs, l.a)
     for i in 0..list_len(l, fe.a) {
         if node(l, list_at(l, fe.a, i)).flags & ast.DOLLAR != 0 && cf.flags & check.F_INST != 0 { continue }
-        if i >= len(args) || !known(args[i]) {
-            unsupported(l, 0)
-            break
-        }
+        if i >= len(args) || !known(args[i]) { panic("lower: internal error (call_thunk)") }
         vec.push(&regs, l.a, const_to(l, args[i], types.param(l.tt, cf.ty, i)))
     }
     g := func_of(l, fi)
@@ -856,10 +833,8 @@ pub call_thunk :: fn(l: *Lowerer, fi: int, args: []u32, t: u32) -> u32 {
         rl = ir.list(l.m, l.scratch.items[start..l.scratch.n])
         l.scratch.n = start
     }
-    if !l.bad {
-        emit(l, Ins.{ op = .call, ty = l.m.funcs.items[cast(int, g)].ty, dst = rl, a = g, b = ir.list(l.m, vec.view(&regs)),
-            site = site(l, .call, l.stmt_tok, 0) })
-    }
+    emit(l, Ins.{ op = .call, ty = l.m.funcs.items[cast(int, g)].ty, dst = rl, a = g, b = ir.list(l.m, vec.view(&regs)),
+        site = site(l, .call, l.stmt_tok, 0) })
     return thunk_end(l, f, v)
 }
 
@@ -880,17 +855,13 @@ thunk_begin :: fn(l: *Lowerer, f: u32, fi: int, t: u32) {
 }
 
 thunk_end :: fn(l: *Lowerer, f: u32, v: u32) -> u32 {
-    if !l.bad {
-        assign_reg(l, l.res.items[0], v)
-        to_epilogue(l)
-        epilogue(l, 0)
-    }
-    bad := l.bad
+    assign_reg(l, l.res.items[0], v)
+    to_epilogue(l)
+    epilogue(l, 0)
     finish(l, f)
     fu := &l.m.funcs.items[cast(int, f)]
     fu.flags &= ~ir.IRF_BUSY
     fu.flags |= ir.IRF_LOWERED
-    if bad { return 0 }
     return f
 }
 
@@ -905,8 +876,6 @@ reset :: fn(l: *Lowerer) {
     l.olds.n = 0
     l.res.n = 0
     l.box_size = 0
-    l.bad = false
-    l.bad_tok = 0
     l.stmt_tok = 0
     l.epi = 0
     while l.symreg.n < l.c.syms.n {
@@ -983,14 +952,12 @@ lower_func :: fn(l: *Lowerer, f: u32) {
     }
     lower_block(l, body)
     // falling off the end
-    if !l.bad {
-        if l.nres == 0 {
-            to_epilogue(l)
-        } else {
-            emit(l, Ins.{ op = .unreachable })
-        }
-        epilogue(l, contracts)
+    if l.nres == 0 {
+        to_epilogue(l)
+    } else {
+        emit(l, Ins.{ op = .unreachable })
     }
+    epilogue(l, contracts)
     finish(l, f)
 }
 
@@ -1038,21 +1005,12 @@ to_epilogue :: fn(l: *Lowerer) {
 
 finish :: fn(l: *Lowerer, f: u32) {
     m := l.m
-    if l.bad {
-        // the whole function traps at the unsupported construct
-        l.bins.n = 0
-        _ = new_block(l)
-        l.cache.n = 0
-        l.box_size = 0
-        emit_in(l, 0, Ins.{ op = .trap, site = site(l, .unsupported, l.bad_tok, 0) })
-    } else {
-        emit_in(l, 0, Ins.{ op = .jmp, a = 1 })
-        for k in 0..l.bins.n {
-            bl := &l.bins.items[k]
-            if bl.n == 0 || !ir.is_terminator(bl.items[bl.n - 1].op) { vec.push(bl, l.a, Ins.{ op = .unreachable }) }
-        }
-        cleanup(l)
+    emit_in(l, 0, Ins.{ op = .jmp, a = 1 })
+    for k in 0..l.bins.n {
+        bl := &l.bins.items[k]
+        if bl.n == 0 || !ir.is_terminator(bl.items[bl.n - 1].op) { vec.push(bl, l.a, Ins.{ op = .unreachable }) }
     }
+    cleanup(l)
     // frame_enter / frame_exit only with boxes
     fu := &m.funcs.items[cast(int, f)]
     fu.reg0 = m.regs.n

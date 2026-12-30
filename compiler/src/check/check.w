@@ -1,5 +1,5 @@
-// check: the checker of milestone 6b (spec §5–§11, §13.2, §16, §23 for the
-// v0 subset without generics and compile-time execution).
+// check: the checker (spec §5–§13, §16, §23; generics in generic.w,
+// compile-time execution in ctexec.w).
 //
 // Structure (compiler/README.md has the overview):
 //
@@ -16,8 +16,7 @@
 // module-scope declaration is resolved (type and value) when first
 // needed, with a three-state mark that detects cycles (E0309).  Function
 // and test bodies are jobs, run after all declarations; a body only needs
-// the signatures it uses.  Milestone 6c adds compile-time execution on the
-// same scheme: evaluating a call at compile time checks the callee's body
+// the signatures it uses.  Compile-time execution follows the same scheme: evaluating a call at compile time checks the callee's body
 // on demand (a body being checked is the `busy` state, E0907).
 //
 // Units (diag.report.per_unit): each module-scope declaration, each
@@ -40,7 +39,7 @@ ast    :: import "ast"
 load   :: import "load"
 diag   :: import "diag"
 types  :: import "types"
-flt    :: import "flt"
+flt    :: import "std/rt/flt"
 source :: import "source"
 
 Tok  :: lex.Tok

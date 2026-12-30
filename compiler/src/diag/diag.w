@@ -96,13 +96,8 @@ sort_lines :: fn(xs: []Line, tmp: []Line) {
 
 // "E0201" for 201.
 pub code_name :: fn(code: int, out: *[5]u8) -> []u8 {
-    // codes from 10000 are the temporary X codes of milestone 6b (check.unimplemented)
     out[0] = 'E'
     v := code
-    if code >= 10000 {
-        out[0] = 'X'
-        v = code - 10000
-    }
     for k in 0..4 {
         out[4 - k] = truncate(u8, cast(int, '0') + v % 10)
         v /= 10

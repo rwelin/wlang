@@ -1,3 +1,0 @@
-# Conformance tests that w1's C target is known to fail when the generated C
-# is compiled with -fsanitize=address,undefined (make test-c-asan): PATH REASON.
-17-traps/stack_overflow.w ASan's own stack bookkeeping warns on the deep C stack the probe allows (ctarget.stack: C stack exhaustion need not be detected)

@@ -1,9 +1,8 @@
 #!/bin/sh
-# Milestone 7a self-build on the native target (docs/native-aarch64.md):
-# build/w1 (built by stage0 and gcc) builds w1 natively (DIR/w1n); w1n
-# builds itself again (the executable must be identical), writes the same
-# C file as build/w1 for the compiler sources, and passes the conformance
-# subset of compiler/tests/conformance.sh.
+# The self-build on the native target (docs/native-aarch64.md): build/w1
+# builds w1 natively (DIR/w1n); w1n builds itself again (the executable
+# must be identical), writes the same C file as build/w1 for the compiler
+# sources, and passes the conformance suite (its interpreter).
 #
 #   compiler/tests/self_native.sh <w1> <dir>
 set -u
@@ -27,5 +26,5 @@ cmp "$DIR/w1n" "$DIR/w1n2"
 cmp "$DIR/w1n_ref.c" "$DIR/w1n_out.c"
 "$DIR/w1n" check src
 "$DIR/w1n" check --lib tests/std_all
-sh tests/conformance.sh "$DIR/w1n"
-echo "self-native: w1n builds itself (identical), its C output equals build/w1's, conformance subset passes"
+XFAIL=$HERE/known-failures.txt sh ../tests/conformance/run.sh "$DIR/w1n"
+echo "self-native: w1n builds itself (identical), its C output equals build/w1's, conformance suite passes"
