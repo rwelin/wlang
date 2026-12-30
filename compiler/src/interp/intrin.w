@@ -83,6 +83,8 @@ intrinsic :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
     case .type_size, .type_align, .type_zeroable, .type_info, .field_info, .member_info, .variant_info, .param_info,
          .result_info:
         return type_query(it, k, x, fp)
+    case .code:
+        return code_op(it, x, fp)
     case .type_name:
         tid := truncate(u32, r64(fp, lo(it, b, 0)))
         off: u32 = 0

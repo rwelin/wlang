@@ -139,6 +139,7 @@ stmt :: fn(c: *Checker, s: u32) -> bool {
     case .expr_stmt:
         return expr_stmt(c, nd)
     case .block:
+        if nd.flags & ast.NOSCOPE != 0 { return stmts(c, nd.a) }
         return check_block(c, s)
     case .if_stmt:
         return if_stmt(c, nd)
@@ -450,6 +451,7 @@ op_assign :: fn(c: *Checker, s: u32, nd: ast.Node) {
 // panic (a terminating statement).
 expr_stmt :: fn(c: *Checker, nd: ast.Node) -> bool {
     e := nd.a
+    if node(c, e).kind == .macro_call || node(c, e).kind == .insert { return expand_stmt(c, e) }
     o := expr1(c, e, 0)
     en := node(c, e)
     if en.kind == .call {

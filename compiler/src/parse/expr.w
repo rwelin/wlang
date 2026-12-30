@@ -18,7 +18,7 @@ pub starts_expr :: fn(k: Tok) -> bool {
 }
 
 // Binary precedence levels (syn.prec.table); 0: not a binary operator.
-prec :: fn(k: Tok) -> int {
+pub prec :: fn(k: Tok) -> int {
     switch k {
     case .oror: return 1
     case .andand: return 2
@@ -180,7 +180,6 @@ arg_list :: fn(p: *Parser) -> u32 {
 // MacroCall = "@" IDENT { "." IDENT } "(" [ ArgList ] ")" .
 macro_call :: fn(p: *Parser) -> u32 {
     t := cur(p)
-    later(p, t, "macro invocations are not supported")
     advance(p)
     path := leaf(p, .ident)     // the lexer puts an IDENT after '@'
     while p.k == .dot && !p.failed {
@@ -314,7 +313,6 @@ operand :: fn(p: *Parser, tc: bool) -> u32 {
     case .at:
         return macro_call(p)
     case .d_insert:
-        later(p, t, "'#insert' is not supported")
         advance(p)
         if !enter(p) { return 0 }
         x := unary(p, tc)

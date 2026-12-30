@@ -27,7 +27,7 @@ pub Kind :: enum u8 {
     invalid
     err; unknown
     boolean; i8; i16; i32; i64; u8; u16; u32; u64; f32; f64; rune; string; error_val
-    rawptr; any; type_val
+    rawptr; any; type_val; code_val
     untyped_int; untyped_float; untyped_char; none_val
     ptr; slice; array; opt; func; struct_t; enum_t; union_t; distinct_t
 }
@@ -57,6 +57,7 @@ pub T_UNTYPED_FLOAT : u32 : 21
 pub T_UNTYPED_CHAR  : u32 : 22
 pub T_NONE    : u32 : 23
 pub T_BYTES   : u32 : 24      // bytes (type.bytes.form): kind string, no UTF-8 invariant
+pub T_CODE    : u32 : 25      // code (code.type.def): a handle of the compiler's code store
 pub T_INT     : u32 : 7       // int = i64 (type.alias.int)
 pub T_UINT    : u32 : 11
 
@@ -142,16 +143,16 @@ pub Table :: struct {
 // bytes has the representation and the kind of string: only the checks
 // that depend on UTF-8 (string boundaries, rune iteration) and the
 // conversions tell them apart (spec type.bytes.form).
-PREDECLARED :: [25]string.{
+PREDECLARED :: [26]string.{
     "", "<error>", "<unknown>", "bool", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64",
     "f32", "f64", "rune", "string", "Error", "rawptr", "any", "type",
-    "untyped integer", "untyped float", "untyped character", "none", "bytes",
+    "untyped integer", "untyped float", "untyped character", "none", "bytes", "code",
 }
 
-PREDECLARED_KINDS :: [25]Kind.{
+PREDECLARED_KINDS :: [26]Kind.{
     .invalid, .err, .unknown, .boolean, .i8, .i16, .i32, .i64, .u8, .u16, .u32, .u64,
     .f32, .f64, .rune, .string, .error_val, .rawptr, .any, .type_val,
-    .untyped_int, .untyped_float, .untyped_char, .none_val, .string,
+    .untyped_int, .untyped_float, .untyped_char, .none_val, .string, .code_val,
 }
 
 pub init :: fn(a: *Allocator) -> Table {
@@ -188,7 +189,7 @@ prim_layout :: fn(k: Kind) -> (i64, i64) {
     case .boolean, .i8, .u8: return 1, 1
     case .i16, .u16: return 2, 2
     case .i32, .u32, .f32, .rune, .error_val: return 4, 4
-    case .type_val: return 4, 4         // a type index (compile time only, ct.only.types)
+    case .type_val, .code_val: return 4, 4     // a type index, a code handle (compile time only, ct.only.types)
     case .i64, .u64, .f64, .rawptr: return 8, 8
     case .string: return SLICE_SIZE, 8
     case .any: return ANY_SIZE, 8

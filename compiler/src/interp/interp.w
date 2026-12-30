@@ -35,6 +35,7 @@ load   :: import "load"
 source :: import "source"
 intern :: import "intern"
 report :: import "std/rt/report"
+syn    :: import "syn"
 
 // Segments.
 SEG_CODE   : u64 : 1
@@ -147,6 +148,8 @@ pub Interp :: struct {
     pub ct: bool                // compile-time execution: reports list the compile-time call stack
     pub incomplete: u32         // ct: the type a type query found incomplete (0: none)
     pub nodetail: u32           // ct: the type NoDetail (type queries)
+    pub store: ?*syn.Store      // ct: the checker's code values (code.w)
+    pub value: ?ValueHook       // ct: values in code (code.w)
     trapped: bool
     // host
     host:   HostState

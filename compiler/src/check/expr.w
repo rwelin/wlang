@@ -211,6 +211,14 @@ expr2 :: fn(c: *Checker, n: u32, expected: u32) -> Opnd {
         return select(c, n, nd)
     case .deref:
         return deref(c, n, nd)
+    case .quote:
+        return quote(c, n, nd)
+    case .insert, .macro_call:
+        return expand_expr(c, n, expected)
+    case .type_ref:
+        return type_opnd(nd.a)
+    case .value_ref:
+        return value_opnd(nd.b, nd.a)
     else:
         // system, export_expr: [later], rejected before checking
         return err_opnd()
@@ -449,9 +457,8 @@ ueval :: fn(c: *Checker, n: u32, t: u32) -> u32 {
             // expr.untyped.float_value: rounded once, to t
             bits := 64
             if k == .f32 { bits = 32 }
-            sp := c.lx.floats.items[cast(int, c.toks[node(c, leaf_lit(c, n)).tok].aux)]
-            src := c.prog.files.items[c.file].src.bytes
-            x, fits := flt.float_literal(src[cast(int, sp.start)..cast(int, sp.start + sp.len)], bits)
+            digits := lex.float_text(c.lx, c.prog.files.items[c.file].src.bytes, node(c, leaf_lit(c, n)).tok)
+            x, fits := flt.float_literal(digits, bits)
             if !fits {
                 fit_error(c, n, t)
                 return 0

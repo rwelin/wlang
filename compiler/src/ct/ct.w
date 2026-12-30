@@ -32,6 +32,7 @@ pub Ct :: struct {
     lw:     ?*lower.Lowerer
     it:     ?*interp.Interp
     pub evals: int              // evaluations (for --stats)
+    chk:    ?*check.Checker     // the checker of the current evaluation (for value_cb)
 }
 
 pub init :: fn(a: *Allocator, sys: *System) -> Ct {
@@ -69,6 +70,7 @@ start :: fn(x: *Ct, c: *check.Checker) {
     if e3 != ok { panic("out of memory") }
     it.ct = true
     it.nodetail = check.nodetail_type(c)
+    it.value = interp.ValueHook.{ ctx = to_any(x), f = value_cb }
     x.m = m
     x.lw = lw
     x.it = it
@@ -81,11 +83,14 @@ eval_cb :: fn(ctx: any, c: *check.Checker, q: *check.CtQuery) -> check.CtStatus 
     lw := unwrap(x.lw)
     it := unwrap(x.it)
     m := unwrap(x.m)
+    x.chk = c
+    it.store = check.store(c)
     g: u32 = 0
-    if q.kind == .expr {
-        g = lower.thunk(lw, q.file, q.node, q.ty)
-    } else {
-        g = lower.call_thunk(lw, q.fn_, q.args, q.ty)
+    switch q.kind {
+    case .expr: g = lower.thunk(lw, q.file, q.node, q.ty)
+    case .call: g = lower.call_thunk(lw, q.fn_, q.args, q.ty)
+    case .macro: g = lower.macro_thunk(lw, q.fn_, q.args)
+    else: g = lower.macro_expr_thunk(lw, q.file, q.node)
     }
     it.steps = q.steps
     st := interp.call_func(it, g, []u8.{})
@@ -145,7 +150,7 @@ to_val :: fn(x: *Ct, c: *check.Checker, b: []u8, at: int, t: u32) -> (u32, bool)
     tt := &c.tt
     bt := types.base(tt, t)
     switch types.kind(tt, bt) {
-    case .boolean, .i8, .i16, .i32, .i64, .u8, .u16, .u32, .u64, .rune, .enum_t:
+    case .boolean, .i8, .i16, .i32, .i64, .u8, .u16, .u32, .u64, .rune, .enum_t, .code_val:
         n := ir.int_bits(tt, t)
         v := get(b, at, n / 8)
         if ir.int_signed(tt, t) && n < 64 && (v >> cast(u64, n - 1)) & 1 == 1 { v |= ~((cast(u64, 1) << cast(u64, n)) - 1) }
@@ -231,4 +236,15 @@ code_func :: fn(x: *Ct, v: u64) -> int {
     m := unwrap(x.m)
     if f >= cast(u64, m.funcs.n) { return -1 }     // also host functions (HOSTBIT)
     return m.funcs.items[cast(int, f)].cfn
+}
+
+// The checker value of the bytes b of type t and its canonical text, for
+// the value nodes of code (ast.value, code.quote.convert); 0 if the value
+// cannot be one.
+value_cb :: fn(ctx: any, b: []u8, t: u32) -> (u32, string) {
+    x := from_any(Ct, ctx)
+    c := unwrap(x.chk)
+    v, ok_ := to_val(x, c, b, 0, t)
+    if !ok_ { return 0, "" }
+    return v, check.ct_text(c, v)
 }

@@ -342,6 +342,10 @@ expr :: fn(l: *Lowerer, n: u32) -> u32 {
     switch nd.kind {
     case .paren:
         return expr(l, nd.a)
+    case .insert, .macro_call:
+        return expr(l, expansion(l, n))
+    case .quote:
+        return quote(l, n)
     case .ident:
         return ident(l, n)
     case .unary:
@@ -441,6 +445,8 @@ place :: fn(l: *Lowerer, n: u32) -> Place {
         p := place(l, nd.a)
         if p.kind == P_REG { p.kind = P_VAL }
         return p
+    case .insert, .macro_call:
+        return place(l, expansion(l, n))
     case .ident:
         s := l.a_sym[n]
         if s != 0 && l.c.syms.items[s].kind == .var_ {
@@ -921,8 +927,24 @@ has_slot :: fn(l: *Lowerer, ft: u32) -> bool {
 // function, else 0.
 unparen :: fn(l: *Lowerer, n: u32) -> u32 {
     k := n
-    while node(l, k).kind == .paren { k = node(l, k).a }
+    while true {
+        kd := node(l, k).kind
+        if kd == .paren {
+            k = node(l, k).a
+        } else if kd == .macro_call || kd == .insert {
+            k = expansion(l, k)
+        } else {
+            return k
+        }
+    }
     return k
+}
+
+// The root of the expansion of invocation or #insert n.
+expansion :: fn(l: *Lowerer, n: u32) -> u32 {
+    r := check.expansion(l.c, l.file, n, l.inst)
+    if r == 0 { panic("lower: internal error (expansion)") }
+    return r
 }
 
 call_ftype :: fn(l: *Lowerer, n: u32) -> u32 {
@@ -936,6 +958,7 @@ call_ftype :: fn(l: *Lowerer, n: u32) -> u32 {
 }
 
 call_m :: fn(l: *Lowerer, n: u32, mode: int) -> u32 {
+    if node(l, n).kind == .macro_call || node(l, n).kind == .insert { return call_m(l, expansion(l, n), mode) }
     nd := node(l, n)
     cn := node(l, nd.a)
     tok := first_tok(l, n)
@@ -953,6 +976,7 @@ call_m :: fn(l: *Lowerer, n: u32, mode: int) -> u32 {
         fi := cast(int, l.c.syms.items[cs].aux)
         cf := l.c.fns.items[fi]
         if modpath(l, cf.module) == "std/raw" { return raw_call(l, n, nd, ir.raw_intrin(sym_name(l, cf.sym))) }
+        if modpath(l, cf.module) == "std/ast" { return code_call(l, n, nd, ct, syn.op_of(sym_name(l, cf.sym))) }
         // an instantiation: the checker put its function value on the callee
         iv := l.a_val[nd.a]
         if !known(iv) || l.c.vals.items[iv].kind != .fn_ { panic("lower: internal error (call_m)") }
@@ -979,6 +1003,10 @@ call_m :: fn(l: *Lowerer, n: u32, mode: int) -> u32 {
             if k != .none_ { return raw_call(l, n, nd, k) }
         }
         if cf.flags & check.F_FOREIGN != 0 { return foreign_call(l, n, nd, ct, cf) }
+        if mp == "std/ast" && cf.sym != 0 {
+            op := syn.op_of(sym_name(l, cf.sym))
+            if op != 0 { return code_call(l, n, nd, ct, op) }
+        }
     } else {
         fnreg = expr(l, nd.a)
     }

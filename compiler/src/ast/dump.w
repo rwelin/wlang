@@ -355,5 +355,7 @@ kind_label :: fn(k: Kind) -> string {
     case .slice_expr: return "slice_expr"
     case .select: return "select"
     case .deref: return "deref"
+    case .type_ref: return "type_ref"
+    case .value_ref: return "value_ref"
     }
 }

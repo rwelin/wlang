@@ -96,6 +96,12 @@
 //   slice_expr   tok = '['; a = base; b = low (0); c = high (0)
 //   select       tok = the selected name; a = base         (x.f; '.' is tok - 1)
 //   deref        tok = '.*'; a = base
+//
+// Kinds made only by the compiler, in spliced code and code values (spec §24):
+//
+//   type_ref     tok = a token for its position; a = the type        (ast.Node.type_ref)
+//   value_ref    tok = a STRING token holding the value's canonical text;
+//                a = the checker's value; b = its type                (ast.Node.value)
 vec :: import "vec"
 lex :: import "lex"
 
@@ -113,7 +119,31 @@ pub Kind :: enum u8 {
     distinct_type; import_expr; error_expr; run; system; foreign; export_expr; quote; unquote
     unary; ptr_type; opt_type; slice_type; array_type
     binary; call; spread; index; slice_expr; select; deref
+    type_ref; value_ref
 }
+
+// The shape of each kind, for the generic walks of spliced code and code
+// values (copying, comparing, counting): one string per kind of four
+// roles, for tok, a, b and c:
+//   '-' unused    'n' a node    'l' a list    'v' a raw value (types, values)
+//   'p' a token   'i' a name token (IDENT, or the `$(` of an unquote)
+//   's' a string token (STRING, or `$(`)
+//   'f' the fn_expr record [contracts list, body, first node]
+//   'r' the parallel_stmt record [body, worker, reductions list]
+//   'q' the quote operand: a list with flag LIST, else a node
+pub SHAPES :: [79]string.{
+    "----", "-l--", "innl", "inn-", "snn-", "pn--", "pnln", "pn--",
+    "plp-", "pnnn", "in--", "pnn-", "pnn-", "iinn", "pnnr", "pin-",
+    "ppi-", "in--", "pnl-", "pll-", "pl--", "pi--", "pi--", "pn--",
+    "pn--", "pn--", "pnsl", "pnn-", "pnn-", "pn--", "pll-", "pll-",
+    "pnn-", "i---", "p---", "p---", "p---", "p---", "p---", "p---",
+    "p---", "pn--", "pi--", "pnl-", "in--", "pi--", "pllf", "in--",
+    "in--", "pn--", "pl--", "inl-", "pnl-", "inl-", "pl--", "inl-",
+    "pn--", "ps--", "ps--", "pn--", "p---", "psn-", "psn-", "pq--",
+    "pn--", "pn--", "pn--", "pn--", "pn--", "pnn-", "pnn-", "pnl-",
+    "pn--", "pnn-", "pnnn", "in--", "pn--", "pv--", "svv-",
+}
+
 
 // Node flags.
 pub PUB           : u16 : 1
@@ -130,6 +160,7 @@ pub DOLLAR        : u16 : 1024  // param: $name
 pub VARIADIC      : u16 : 2048  // param: name: ..T
 pub SPLICE        : u16 : 4096  // unquote: a list splice $(..e)
 pub LIST          : u16 : 8192  // quote: #quote { items }
+pub NOSCOPE       : u16 : 16384 // block: spliced statements, in the enclosing scope (macro.splice.category)
 
 pub Node :: struct {
     pub kind:  Kind

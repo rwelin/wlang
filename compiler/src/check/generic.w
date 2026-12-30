@@ -377,8 +377,8 @@ gen_param_type :: fn(c: *Checker, g: *GenCtx, pn: ast.Node) -> u32 {
 
 generic_call :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int) -> Opnd {
     gf := c.fns.items[fi]
-    if gf.sym != 0 && c.prog.modules.items[gf.module].path == "std/raw" {
-        // the std/raw intrinsics are typed without instantiation
+    if gf.sym != 0 && (c.prog.modules.items[gf.module].path == "std/raw" || c.prog.modules.items[gf.module].path == "std/ast") {
+        // the std/raw intrinsics (and ast.value) are typed without instantiation
         o := generic_call1(c, n, nd, fi)
         if o.mode == .err { return o }
         _ = raw_generic(c, n, nd, fi, &o)
@@ -880,6 +880,13 @@ pub write_inst_args :: fn(c: *Checker, ii: u32, b: *str.Builder) {
 // A compile-time argument as in type.name.canonical: types by canonical
 // name, integers in decimal, bool as true/false, strings as a quoted
 // literal, enum values as Type.member (SPEC-GAPS G30 for the others).
+// The canonical text of compile-time value v (type.name.ct_value).
+pub ct_text :: fn(c: *Checker, v: u32) -> string {
+    b := str.builder(c.ma)
+    write_ct_val(c, v, &b)
+    return str.finish(&b)
+}
+
 write_ct_val :: fn(c: *Checker, v: u32, b: *str.Builder) {
     if v <= V_DEFER {
         _ = str.append(b, "?")

@@ -26,6 +26,7 @@ types  :: import "types"
 check  :: import "check"
 ir     :: import "ir"
 source :: import "source"
+syn    :: import "syn"
 
 Op   :: ir.Op
 Ins  :: ir.Ins
@@ -119,6 +120,7 @@ pub Lowerer :: struct {
     err_last: bool
     cfn:    int
     stmt_tok: u32                   // first token of the statement being lowered
+    inst:   int                     // the instantiation being lowered (0: none), for expansions
     scratch: vec.Vec(u32)
 }
 
@@ -679,9 +681,19 @@ site :: fn(l: *Lowerer, kind: ir.SiteKind, t: u32, op: u8) -> u32 {
     return ir.add_site(l.m, ir.Site.{ kind = kind, op = op, file = l.file, off = tok_pos(l, t), func = l.f })
 }
 
-// A site with a condition: the source of expression n (trap.report.condition).
+// A site with a condition: the source of expression n (trap.report.condition);
+// in spliced code, its canonical text.
 cond_site :: fn(l: *Lowerer, kind: ir.SiteKind, at: u32, n: u32) -> u32 {
     ft := first_tok(l, n)
+    if l.toks[ft].flags & lex.SYNTH != 0 {
+        b := str.builder(l.a)
+        defer str.builder_free(&b)
+        syn.write_node(l.a, l.c.names, l.tt, syn.file_tree(l.c.prog, l.file), n, &b)
+        t := str.finish(&b)
+        off := ir.data_string(l.m, t)
+        return ir.add_site(l.m, ir.Site.{ kind = kind, file = l.file, off = tok_pos(l, at), func = l.f,
+            cond = cast(int, off), cond_end = cast(int, off) + len(t), cond_data = true })
+    }
     return ir.add_site(l.m, ir.Site.{ kind = kind, file = l.file, off = tok_pos(l, at), func = l.f,
         cond = tok_pos(l, ft), cond_end = expr_end(l, ft) })
 }
@@ -715,44 +727,7 @@ expr_end :: fn(l: *Lowerer, ft: u32) -> int {
 }
 
 // The byte offset just after token t.
-tok_end :: fn(l: *Lowerer, t: u32) -> int {
-    src := l.c.prog.files.items[l.file].src.bytes
-    tk := l.toks[t]
-    p := cast(int, tk.pos)
-    n := len(src)
-    switch tk.kind {
-    case .ident, .int_lit, .float_lit:
-        p += 1
-        while p < n {
-            ch := src[p]
-            if ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '_' {
-                p += 1
-            } else if tk.kind != .ident && ch == '.' && p + 1 < n && src[p + 1] >= '0' && src[p + 1] <= '9' {
-                p += 1
-            } else if tk.kind != .ident && (ch == '+' || ch == '-') && (src[p - 1] == 'e' || src[p - 1] == 'E') &&
-                      !(src[cast(int, tk.pos)] == '0' && p > cast(int, tk.pos) + 1 && (src[cast(int, tk.pos) + 1] == 'x' || src[cast(int, tk.pos) + 1] == 'X')) {
-                p += 1
-            } else {
-                break
-            }
-        }
-        return p
-    case .string_lit, .char_lit:
-        q := src[p]
-        p += 1
-        while p < n && src[p] != q {
-            if src[p] == '\\' && q != '`' { p += 1 }
-            p += 1
-        }
-        return p + 1
-    else:
-        if cast(int, tk.kind) >= cast(int, lex.Tok.kw_assert) {
-            nm := lex.kind_name(tk.kind)
-            return p + len(nm) - 2
-        }
-        return p + 1
-    }
-}
+tok_end :: fn(l: *Lowerer, t: u32) -> int { return lex.token_end(l.c.prog.files.items[l.file].src.bytes, l.toks[t]) }
 
 // ---- lowering a function ----------------------------------------------------------------------
 
@@ -772,7 +747,10 @@ pub lower :: fn(l: *Lowerer, f: u32) -> bool {
     if fu.cfn >= 0 { ii = l.c.fns.items[fu.cfn].ictx }
     did := false
     if ii != 0 { did = check.inst_enter(l.c, ii) }      // the instantiation's annotations
+    saved := l.inst
+    l.inst = cast(int, ii)
     lower_func(l, f)
+    l.inst = saved
     if did { check.inst_leave(l.c, ii) }
     l.m.funcs.items[cast(int, f)].flags &= ~ir.IRF_BUSY
     l.m.funcs.items[cast(int, f)].flags |= ir.IRF_LOWERED
@@ -829,6 +807,7 @@ pub call_thunk :: fn(l: *Lowerer, fi: int, args: []u32, t: u32) -> u32 {
 
 thunk_begin :: fn(l: *Lowerer, f: u32, fi: int, t: u32) {
     reset(l)
+    l.inst = check.inst_now(l.c)
     l.f = f
     l.cfn = -1
     set_file(l, fi)

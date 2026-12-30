@@ -136,7 +136,8 @@ pub Site :: struct {
     pub off:      int       // byte offset of the location
     pub func:     u32       // IR function containing the location
     pub cond:     int       // condition source: byte offsets [cond, cond_end) in the file
-    pub cond_end: int
+    pub cond_end: int       //   or, with cond_data, in data (spliced code, trap.report.condition)
+    pub cond_data: bool
     pub fmt:      u32       // message format: data[fmt .. fmt + fmt_len)
     pub fmt_len:  u32
     pub has_fmt:  bool
@@ -183,15 +184,18 @@ pub Intrin :: enum u8 {
     // the platform primitives of the runtime (std/rt) and raw.syscall on
     // the linux targets, in code for a code generator only (§4.7)
     syscall; tp; set_tp; fp; ctx_save; ctx_restore; info
+    // compile time only: an operation on code values (spec §24; Ins.c is
+    // the operation, syn.OPS)
+    code
 }
 
-pub INTRIN_NAMES :: [38]string.{
+pub INTRIN_NAMES :: [39]string.{
     "", "offset", "diff", "load", "store", "copy", "fill", "init_header", "header_gen", "header_flags",
     "header_size", "bump_gen", "make_ptr", "make_slice", "make_string", "block_of", "slice_block",
     "string_block", "type_name", "error_name", "error_message", "utf8_decode",
     "type_size", "type_align", "type_zeroable", "type_info", "field_info", "member_info", "variant_info",
     "param_info", "result_info",
-    "syscall", "tp", "set_tp", "fp", "ctx_save", "ctx_restore", "info",
+    "syscall", "tp", "set_tp", "fp", "ctx_save", "ctx_restore", "info", "code",
 }
 
 // The std/raw intrinsic named s (none_ if not one).
@@ -383,7 +387,7 @@ pub RC :: enum u8 { int_; float_; agg }
 pub class :: fn(tt: *types.Table, t: u32) -> RC {
     switch types.kind(tt, types.base(tt, t)) {
     case .f32, .f64: return .float_
-    case .boolean, .i8, .i16, .i32, .i64, .u8, .u16, .u32, .u64, .rune, .error_val, .enum_t, .rawptr, .func, .type_val:
+    case .boolean, .i8, .i16, .i32, .i64, .u8, .u16, .u32, .u64, .rune, .error_val, .enum_t, .rawptr, .func, .type_val, .code_val:
         return .int_
     else:
         return .agg
@@ -397,7 +401,7 @@ pub int_bits :: fn(tt: *types.Table, t: u32) -> int {
     switch types.kind(tt, b) {
     case .boolean, .i8, .u8: return 8
     case .i16, .u16: return 16
-    case .i32, .u32, .rune, .error_val, .type_val, .f32: return 32
+    case .i32, .u32, .rune, .error_val, .type_val, .code_val, .f32: return 32
     case .enum_t: return int_bits(tt, types.get(tt, b).elem)
     else: return 64
     }
@@ -413,12 +417,14 @@ pub int_signed :: fn(tt: *types.Table, t: u32) -> bool {
 }
 
 pub size :: fn(tt: *types.Table, t: u32) -> i64 {
-    if types.kind(tt, types.base(tt, t)) == .type_val { return 4 }
+    k := types.kind(tt, types.base(tt, t))
+    if k == .type_val || k == .code_val { return 4 }
     return types.tsize(tt, t)
 }
 
 pub align :: fn(tt: *types.Table, t: u32) -> i64 {
-    if types.kind(tt, types.base(tt, t)) == .type_val { return 4 }
+    k := types.kind(tt, types.base(tt, t))
+    if k == .type_val || k == .code_val { return 4 }
     return types.talign(tt, t)
 }
 

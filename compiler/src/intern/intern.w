@@ -35,6 +35,8 @@ pub Interner :: struct {
     hashes:    vec.Vec(u32)     // hashes.items[id]
     table:     []u64            // 0 = empty, else hash << 32 | id
     alloc:     *Allocator
+    bases:     vec.Vec(u32)     // per id (from the first alias on): the id an alias stands for, 0 if none
+    tags:      vec.Vec(u32)     // per id: the alias's tag
 }
 
 pub hash_bytes :: fn(b: []u8) -> u32 {
@@ -65,6 +67,8 @@ pub release :: fn(t: *Interner) {
     vec.free(&t.names, t.alloc)
     vec.free(&t.hashes, t.alloc)
     vec.free_slice(t.alloc, t.table)
+    vec.free(&t.bases, t.alloc)
+    vec.free(&t.tags, t.alloc)
 }
 
 pub count :: fn(t: *Interner) -> int { return t.names.n - 1 }
@@ -115,6 +119,35 @@ pub intern_string :: fn(t: *Interner, s: string) -> u32 {
     return insert(t, i, c, h)
 }
 
+// A new id spelled like `base` that `intern` never returns: the name of a
+// hygienic identifier (spec macro.hyg.context), which binds and resolves
+// only by this id.  `tag` is the caller's (its context).
+pub alias :: fn(t: *Interner, base: u32, tag: u32) -> u32 {
+    c, err := str.clone(t.alloc, t.names.items[base])
+    if err != ok { panic("out of memory") }
+    id := cast(u32, t.names.n)
+    vec.push(&t.names, t.alloc, c)
+    vec.push(&t.hashes, t.alloc, t.hashes.items[base])
+    while t.bases.n < t.names.n {
+        vec.push(&t.bases, t.alloc, 0)
+        vec.push(&t.tags, t.alloc, 0)
+    }
+    t.bases.items[id] = base
+    t.tags.items[id] = tag
+    return id
+}
+
+// The id an alias stands for (id itself if it is not an alias).
+pub base :: fn(t: *Interner, id: u32) -> u32 {
+    if cast(int, id) < t.bases.n && t.bases.items[id] != 0 { return t.bases.items[id] }
+    return id
+}
+
+pub is_alias :: fn(t: *Interner, id: u32) -> bool { return cast(int, id) < t.bases.n && t.bases.items[id] != 0 }
+
+// The tag of alias id.
+pub tag :: fn(t: *Interner, id: u32) -> u32 { return t.tags.items[id] }
+
 // Adds the new name s at empty slot i.
 insert :: fn(t: *Interner, i: int, s: string, h: u32) -> u32 {
     id := cast(u32, t.names.n)
@@ -130,6 +163,7 @@ rehash :: fn(t: *Interner) {
     tab := vec.make(u64, t.alloc, n)
     mask := n - 1
     for id in 1..t.names.n {
+        if is_alias(t, cast(u32, id)) { continue }
         h := t.hashes.items[id]
         i := cast(int, h) & mask
         while tab[i] != 0 { i = (i + 1) & mask }

@@ -1,0 +1,453 @@
+// check/macro.w: code as data in the checker (spec §24): quotes, `#insert`
+// and macro invocations `@m(args)` in expression and statement position.
+//
+// An expansion evaluates the invocation at compile time (a code value, an
+// entry of the code store, module syn), copies the result into the
+// invoking file (syn.splice: new nodes and synthetic tokens appended to the
+// file's arrays, whose positions are the invocation's, macro.loc.rule) and
+// checks it in place.  The root of an expansion is recorded per
+// (file, invocation node, instantiation): lowering follows it
+// (`expansion`).  Hygiene is in the names: identifiers of a quote become
+// alias names (intern.alias) when spliced, resolved by `alias_scope`.
+
+MAX_DEPTH :: 64              // limit.macro.depth
+MAX_NODES :: 1048576         // limit.macro.nodes
+
+// An expansion: invocation `node` of `file` in instantiation `inst` (0:
+// none) has the spliced root `root`; its nodes are lo..hi of the file and
+// `depth` is its nesting (1: written in program text).
+pub Exp :: struct {
+    pub file:  int
+    pub node:  u32
+    pub inst:  int
+    pub root:  u32
+    lo:    u32
+    hi:    u32
+    depth: int
+}
+
+// The instantiation whose annotations are active (0: none).
+pub inst_now :: fn(c: *Checker) -> int { return cur_inst(c) }
+
+cur_inst :: fn(c: *Checker) -> int {
+    if c.cur_inst > 0 { return c.cur_inst }
+    return 0
+}
+
+exp_hash :: fn(file: int, node: u32, inst: int) -> u64 {
+    h := cast(u64, node) *% 0x9E3779B97F4A7C15
+    h ^= cast(u64, file + 1) *% 0xC2B2AE3D27D4EB4F
+    h ^= cast(u64, inst) *% 0x165667B19E3779F9
+    return h ^ (h >> 29)
+}
+
+// The root of the expansion of invocation (or #insert) node of file in
+// instantiation inst (0: not expanded).
+pub expansion :: fn(c: *Checker, file: int, node: u32, inst: int) -> u32 {
+    i := exp_find(c, file, node, inst)
+    if i < 0 { return 0 }
+    return c.exps.items[i].root
+}
+
+exp_find :: fn(c: *Checker, file: int, node: u32, inst: int) -> int {
+    if len(c.exp_tab) == 0 { return -1 }
+    mask := len(c.exp_tab) - 1
+    i := cast(int, exp_hash(file, node, inst) >> 20) & mask
+    while c.exp_tab[i] != 0 {
+        e := c.exps.items[cast(int, c.exp_tab[i]) - 1]
+        if e.file == file && e.node == node && e.inst == inst { return cast(int, c.exp_tab[i]) - 1 }
+        i = (i + 1) & mask
+    }
+    return -1
+}
+
+exp_add :: fn(c: *Checker, e: Exp) {
+    vec.push(&c.exps, c.a, e)
+    if c.exps.n * 2 > len(c.exp_tab) {
+        old := c.exp_tab
+        k := 2 * len(old)
+        if k < 64 { k = 64 }
+        c.exp_tab = vec.make(u32, c.a, k)
+        vec.free_slice(c.a, old)
+        for j in 0..c.exps.n - 1 { exp_slot(c, j) }
+    }
+    exp_slot(c, c.exps.n - 1)
+}
+
+exp_slot :: fn(c: *Checker, j: int) {
+    e := c.exps.items[j]
+    mask := len(c.exp_tab) - 1
+    i := cast(int, exp_hash(e.file, e.node, e.inst) >> 20) & mask
+    while c.exp_tab[i] != 0 { i = (i + 1) & mask }
+    c.exp_tab[i] = cast(u32, j + 1)
+}
+
+// The nesting of the expansion that node n of the current file was
+// spliced by (0: program text).
+depth_of :: fn(c: *Checker, n: u32) -> int {
+    i := c.exps.n - 1
+    while i >= 0 {
+        e := c.exps.items[i]
+        if e.file == c.file && n >= e.lo && n < e.hi { return e.depth }
+        i -= 1
+    }
+    return 0
+}
+
+// ---- names (macro.hyg.resolve) -------------------------------------------------------------------
+
+// The module-scope symbol of name (an alias or a plain name) for the
+// current module, then the universe; 0 if none.  An alias with quote
+// context (M, k) falls back to M's module scope; a fresh one to nothing.
+module_scope :: fn(c: *Checker, name: u32) -> u32 {
+    if !intern.is_alias(c.names, name) {
+        s := scope_find(c, c.module, name)
+        if s != 0 { return s }
+        return scope_find(c, -1, name)
+    }
+    m := syn.alias_module(store(c), c.names, name)
+    if m < 0 { return 0 }
+    b := intern.base(c.names, name)
+    s := scope_find(c, m, b)
+    if s != 0 { return s }
+    return scope_find(c, -1, b)
+}
+
+// ---- the store and the file's arrays ---------------------------------------------------------------
+
+// After a splice into the current file: the caches and the annotation
+// arrays cover its new nodes.
+grown :: fn(c: *Checker) {
+    fl := &c.prog.files.items[c.file]
+    c.nodes = vec.view(&fl.parsed.tree.nodes)
+    c.toks = vec.view(&fl.lexed.toks)
+    an := &c.ann.items[c.file]
+    n := fl.parsed.tree.nodes.n
+    if n > len(an.ty) {
+        k := len(fl.parsed.tree.nodes.items)
+        an.ty = regrow(c, an.ty, k)
+        an.sym = regrow(c, an.sym, k)
+        an.val = regrow(c, an.val, k)
+    }
+    c.a_ty = an.ty
+    c.a_sym = an.sym
+    c.a_val = an.val
+}
+
+regrow :: fn(c: *Checker, old: []u32, k: int) -> []u32 {
+    nb := vec.make(u32, c.a, k)
+    for i in 0..len(old) { nb[i] = old[i] }
+    vec.free_slice(c.a, old)
+    return nb
+}
+
+code_val :: fn(c: *Checker, h: u32) -> u32 { return new_val(c, Val.{ kind = .int_, ty = types.T_CODE, bits = cast(u64, h) }) }
+
+// ---- quotes (code.quote.eval, code.quote.convert) ---------------------------------------------
+
+quote :: fn(c: *Checker, n: u32, nd: ast.Node) -> Opnd {
+    uq: vec.Vec(u32)
+    defer vec.free(&uq, c.a)
+    syn.unquotes(syn.file_tree(c.prog, c.file), n, c.a, &uq)
+    ok_ := true
+    i := 0
+    while i < uq.n {
+        if !unquote_operand(c, uq.items[i], cast(u8, uq.items[i + 1])) { ok_ = false }
+        i += 2
+    }
+    if !ok_ { return err_opnd() }
+    return value_opnd(types.T_CODE, 0)
+}
+
+// Checks the operand of unquote u in position pos (E0924).
+unquote_operand :: fn(c: *Checker, u: u32, pos: u8) -> bool {
+    e := node(c, u).a
+    o := expr(c, e, 0)
+    if o.mode == .err { return false }
+    if o.mode == .type_ {
+        if pos == syn.UP_OPERAND { return true }
+        err_at(c, 924, e, "a type can be unquoted only in an expression or type position")
+        return false
+    }
+    o = rvalue(c, o, e)
+    if o.mode == .err { return false }
+    t := o.ty
+    if absorbing(c, t) { return true }
+    switch pos {
+    case syn.UP_SPLICE:
+        if t == types.T_CODE || tkind(c, t) == .slice && elem_of(c, t) == types.T_CODE { return true }
+        err_at(c, 924, e, msg_type(c, "a list splice needs a []code or a list code, not", t, ""))
+    case syn.UP_NAME, syn.UP_STR:
+        if t == types.T_CODE || t == T_STRING { return true }
+        where := "name"
+        if pos == syn.UP_STR { where = "string" }
+        b := str.builder(c.ma)
+        _ = str.append(&b, "an unquote in a ")
+        _ = str.append(&b, where)
+        _ = str.append(&b, " position needs a code or a string, not")
+        err_at(c, 924, e, msg_type(c, str.finish(&b), t, ""))
+    else:
+        if t == types.T_CODE || t == T_STRING || t == T_TYPE || materialisable(c, t) { return true }
+        err_at(c, 924, e, msg_type(c, "a value of type", t, " cannot be unquoted (it cannot be materialised)"))
+    }
+    return false
+}
+
+// Can values of type t be compile-time values in code (ct.materialise)?
+materialisable :: fn(c: *Checker, t: u32) -> bool {
+    return !has_refs(c, t) && !ct_only_type(c, t)
+}
+
+// ---- expansions ---------------------------------------------------------------------------------
+
+// The code of invocation or #insert n (0 and false after an error).
+evaluate :: fn(c: *Checker, n: u32, nd: ast.Node, stmt_pos: bool) -> (u32, bool) {
+    if nd.kind == .insert { return insert_operand(c, nd) }
+    return invoke(c, n, nd, stmt_pos)
+}
+
+// macro.insert.operand
+insert_operand :: fn(c: *Checker, nd: ast.Node) -> (u32, bool) {
+    e := nd.a
+    c.ct_ctx += 1
+    o := expr(c, e, types.T_CODE)
+    c.ct_ctx -= 1
+    if o.mode == .err { return 0, false }
+    if o.mode == .multi || o.mode == .value && o.flags & O_CALL != 0 && fn_detail(c, o.x) != 0 {
+        // a call of a function with results (code, Error(D))
+        ft := o.x
+        if types.nresults(&c.tt, ft) == 2 && types.result(&c.tt, ft, 0) == types.T_CODE && types.result(&c.tt, ft, 1) == T_ERROR {
+            q := CtQuery.{ kind = .macro_expr, file = c.file, node = e, ty = types.T_CODE }
+            v, okv := ct_run(c, &q, first_tok(c, e), false)
+            if !okv { return 0, false }
+            return failed(c, v, first_tok(c, e))
+        }
+    }
+    if o.mode != .value && o.mode != .place || o.ty != types.T_CODE && !absorbing(c, o.ty) {
+        err_at(c, 911, e, "the operand of #insert must be a code value or a call returning (code, Error(D))")
+        return 0, false
+    }
+    if absorbing(c, o.ty) { return 0, false }
+    if known(o.val) { return cast(u32, c.vals.items[o.val].bits), true }
+    if ct_scan(c, e) == 2 {
+        err_at(c, 486, e, "the operand of #insert must not refer to runtime values")
+        return 0, false
+    }
+    v, okv := ct_eval_expr(c, e, types.T_CODE, first_tok(c, e))
+    if !okv { return 0, false }
+    return cast(u32, c.vals.items[v].bits), true
+}
+
+// The result of a compile-time evaluation with failure capture
+// (macro.fail.report): the code, or E0921.
+failed :: fn(c: *Checker, v: u32, at: u32) -> (u32, bool) {
+    s := store(c)
+    if !s.failed { return cast(u32, c.vals.items[v].bits), true }
+    s.failed = false
+    p := syn.position(s, s.fail_at)
+    t := at
+    if p.file == c.file { t = p.tok }
+    b := str.builder(c.ma)
+    _ = str.append(&b, "the expansion failed: ")
+    _ = str.append(&b, s.fail_msg)
+    if s.fail_note != "" {
+        _ = str.append(&b, ": ")
+        _ = str.append(&b, s.fail_note)
+    }
+    err(c, 921, t, str.finish(&b))
+    return 0, false
+}
+
+// macro.call.*: the code of invocation n.
+invoke :: fn(c: *Checker, n: u32, nd: ast.Node, stmt_pos: bool) -> (u32, bool) {
+    c.ct_ctx += 1
+    o := expr1(c, nd.a, 0)
+    c.ct_ctx -= 1
+    if o.mode == .err { return 0, false }
+    last := callee_tok(c, nd.a)
+    ft := o.ty
+    fi := -1
+    if o.mode == .value && o.flags & O_DIRECT != 0 { fi = cast(int, o.y) }
+    if absorbing(c, ft) { return 0, false }
+    if fi < 0 || tkind(c, ft) != .func || !macro_results(c, ft) {
+        err(c, 920, last, "a macro must be a module-scope function whose results are code or (code, Error(D))")
+        return 0, false
+    }
+    np := types.nparams(&c.tt, ft)
+    variadic := types.is_variadic(&c.tt, ft)
+    fixed := np
+    if variadic { fixed = np - 1 }
+    na := ast.list_len(c.t, nd.b)
+    total := na
+    if nd.c != 0 { total += 1 }
+    vals: vec.Vec(u32)
+    defer vec.free(&vals, c.a)
+    rest: vec.Vec(u32)
+    defer vec.free(&rest, c.a)
+    for i in 0..total {
+        arg := nd.c
+        if i < na { arg = ast.list_at(c.t, nd.b, i) }
+        if i < na && node(c, arg).kind == .spread {
+            err(c, 481, node(c, arg).tok, "a spread is not permitted in a macro invocation")
+            return 0, false
+        }
+        if i >= fixed && !variadic {
+            if i == na {
+                err(c, 925, node(c, arg).tok, "the macro has no parameter for the trailing block")
+            } else {
+                err_at(c, 460, arg, "too many arguments")
+            }
+            return 0, false
+        }
+        pt := types.T_CODE
+        if i < fixed { pt = types.param(&c.tt, ft, i) } else { pt = elem_of(c, types.param(&c.tt, ft, np - 1)) }
+        if pt == types.T_CODE {
+            h := syn.view(store(c), c.file, arg)
+            if i < fixed { vec.push(&vals, c.a, code_val(c, h)) } else { vec.push(&rest, c.a, h) }
+            continue
+        }
+        if i == na {
+            err(c, 925, node(c, arg).tok, "the parameter of a trailing block must have type code or ..code")
+            return 0, false
+        }
+        if i >= fixed {
+            err_at(c, 920, arg, "a variadic macro parameter must have type ..code")
+            return 0, false
+        }
+        ao := expr_to(c, arg, pt)
+        v, okv := ct_value(c, ao, arg, "a macro argument must be known at compile time")
+        if !okv { return 0, false }
+        vec.push(&vals, c.a, v)
+    }
+    if total < fixed {
+        err(c, 461, last, "not enough arguments")
+        return 0, false
+    }
+    if variadic { vec.push(&vals, c.a, code_list_val(c, types.param(&c.tt, ft, np - 1), vec.view(&rest))) }
+    q := CtQuery.{ kind = .macro, file = c.file, fn_ = fi, args = vec.view(&vals), ty = types.T_CODE }
+    v, okv := ct_run(c, &q, nd.tok, false)
+    if !okv { return 0, false }
+    return failed(c, v, nd.tok)
+}
+
+// The value of a `..code` parameter: an array of the codes (lowering makes
+// the slice).
+code_list_val :: fn(c: *Checker, st: u32, hs: []u32) -> u32 {
+    at := types.array(&c.tt, types.T_CODE, cast(i64, len(hs)))
+    elems := vec.make(u32, c.a, len(hs) + 1)
+    defer vec.free_slice(c.a, elems)
+    for i in 0..len(hs) { elems[i] = code_val(c, hs[i]) }
+    return mk_agg(c, at, elems[..len(hs)])
+}
+
+// Are the results of function type ft code or (code, Error(D))?
+macro_results :: fn(c: *Checker, ft: u32) -> bool {
+    nr := types.nresults(&c.tt, ft)
+    if nr == 0 || types.result(&c.tt, ft, 0) != types.T_CODE { return false }
+    return nr == 1 || nr == 2 && types.result(&c.tt, ft, 1) == T_ERROR
+}
+
+// The last name of an invocation path.
+callee_tok :: fn(c: *Checker, p: u32) -> u32 {
+    nd := node(c, p)
+    return nd.tok
+}
+
+// The first name of an invocation path (macro.hyg.nested).
+path_first :: fn(c: *Checker, p: u32) -> u32 {
+    q := p
+    while node(c, q).kind == .select { q = node(c, q).a }
+    return node(c, q).tok
+}
+
+// Expands invocation n (in the current file) and splices the result:
+// the root of the spliced code (0: absent), or false after an error.
+expand :: fn(c: *Checker, n: u32, stmt_pos: bool) -> (u32, bool) {
+    inst := cur_inst(c)
+    i := exp_find(c, c.file, n, inst)
+    if i >= 0 { return c.exps.items[i].root, true }
+    nd := node(c, n)
+    at := nd.tok
+    depth := depth_of(c, n) + 1
+    if depth > MAX_DEPTH {
+        err(c, 990, at, "the macro expansions are nested too deeply (limit.macro.depth)")
+        return 0, false
+    }
+    h, ok_ := evaluate(c, n, nd, stmt_pos)
+    if !ok_ { return 0, false }
+    s := store(c)
+    if syn.size(s, h, MAX_NODES) > MAX_NODES {
+        err(c, 991, at, "the expansion's result is too large (limit.macro.nodes)")
+        return 0, false
+    }
+    if !suits(c, h, stmt_pos) {
+        if stmt_pos {
+            err(c, 922, at, "the expansion in statement position must be absent, an expression, a statement or a list of statements")
+        } else {
+            err(c, 922, at, "the expansion in an expression position must be an expression")
+        }
+        return 0, false
+    }
+    callee: u32 = 0
+    if nd.kind == .macro_call { callee = path_first(c, nd.a) }
+    lo := cast(u32, c.t.nodes.n)
+    sp := syn.splice(s, h, c.file, at, callee)
+    grown(c)
+    root := sp.root
+    if sp.list {
+        // a list of statements: their own statements, without a scope
+        root = ast.add(c.t, c.a, ast.Node.{ kind = .block, flags = ast.NOSCOPE, tok = at, a = sp.root })
+        grown(c)
+    } else if stmt_pos && root != 0 && syn.kind_category(node(c, root).kind) == .expr {
+        root = ast.add(c.t, c.a, ast.Node.{ kind = .expr_stmt, tok = first_tok(c, root), a = root })
+        grown(c)
+    }
+    exp_add(c, Exp.{ file = c.file, node = n, inst = inst, root = root, lo = lo, hi = cast(u32, c.t.nodes.n), depth = depth })
+    return root, true
+}
+
+// macro.splice.category
+suits :: fn(c: *Checker, h: u32, stmt_pos: bool) -> bool {
+    s := store(c)
+    k := syn.category(s, h)
+    if !stmt_pos { return k == .expr }
+    switch k {
+    case .absent, .expr, .stmt: return true
+    case .decl: return syn.kind_of(s, h) == .const_decl
+    case .list:
+        for i in 0..syn.count(s, h) {
+            x := syn.at(s, h, i)
+            xk := syn.category(s, x)
+            if xk != .stmt && !(xk == .decl && syn.kind_of(s, x) == .const_decl) { return false }
+        }
+        return true
+    else: return false
+    }
+}
+
+// An invocation or #insert in an expression position.
+expand_expr :: fn(c: *Checker, n: u32, expected: u32) -> Opnd {
+    root, ok_ := expand(c, n, false)
+    if !ok_ { return err_opnd() }
+    return expr1(c, root, expected)
+}
+
+// An invocation or #insert in statement position; returns whether it
+// terminates.
+expand_stmt :: fn(c: *Checker, n: u32) -> bool {
+    root, ok_ := expand(c, n, true)
+    if !ok_ || root == 0 { return false }
+    nd := node(c, root)
+    if nd.kind == .expr_stmt && !simple_call(c, nd.a) {
+        err(c, 922, node(c, n).tok, "an expression spliced as a statement must be a call")
+        return false
+    }
+    return stmt(c, root)
+}
+
+// syn.simple.shape: an expression statement is a call (or an invocation,
+// #insert).
+simple_call :: fn(c: *Checker, e: u32) -> bool {
+    k := node(c, e).kind
+    return k == .call || k == .macro_call || k == .insert
+}

@@ -94,6 +94,43 @@ pub parse :: fn(lx: *lex.Lexed, names: *intern.Interner, a: *Allocator, ma: *All
     return out
 }
 
+// Parses the tokens of lx as one Expr (list false) or one QuoteList (list
+// true) up to the end (spec code.ast.parse, ast.parse_expr / parse_list):
+// `tree.root` is the expression node, or the list of the items.  A [later]
+// construct is reported as a syntax error.
+pub parse_code :: fn(lx: *lex.Lexed, names: *intern.Interner, as_list: bool, a: *Allocator, ma: *Allocator) -> Parsed {
+    out := Parsed.{}
+    out.tree = ast.init(a, lx.toks.n * 2 / 3)
+    ps := Parser.{
+        toks = lex_tokens(lx), lx = lx, t = &out.tree, out = &out, a = a, ma = ma,
+        names = names, pos = 1,
+    }
+    p := &ps
+    p.k = p.toks[1].kind
+    if as_list {
+        from := mark(p)
+        quote_list(p)
+        p.out.tree.root = list(p, from)
+    } else {
+        while p.k == .semi { advance(p) }
+        p.out.tree.root = expr(p, false)
+    }
+    while p.k == .semi { advance(p) }
+    if p.k != .eof { expected(p, "the end of the text") }
+    for s in p.splices.items[..p.splices.n] {
+        record(p, 225, p.t.nodes.items[s].tok + 1, "a list splice $(..e) can only be an item of a list")
+    }
+    if p.ecode == 0 && out.later != 0 { record(p, 1, out.later, out.later_what) }
+    vec.free(&p.stack, a)
+    vec.free(&p.splices, a)
+    if p.ecode != 0 {
+        out.err_code = p.ecode
+        out.err_off = p.eoff
+        out.err_msg = p.emsg
+    }
+    return out
+}
+
 lex_tokens :: fn(lx: *lex.Lexed) -> []lex.Token { return lx.toks.items[..lx.toks.n] }
 
 // ---- tokens ------------------------------------------------------------
@@ -301,7 +338,6 @@ unquote :: fn(p: *Parser) -> u32 {
 quote :: fn(p: *Parser) -> u32 {
     t := cur(p)
     if p.in_quote { shape(p, 223, t, "quotes cannot be nested") }
-    later(p, t, "'#quote' is not supported")
     advance(p)
     if !enter(p) { return 0 }
     saved := p.in_quote
@@ -459,6 +495,7 @@ top_decl :: fn(p: *Parser) -> u32 {
         e := expr(p, false)
         return node(p, .insert, t, e, 0, 0)
     case .at:
+        later(p, t, "macro invocations at module scope are not supported")
         return macro_call(p)
     case .d_lint:
         // LintDecl = "#lint" Expr .

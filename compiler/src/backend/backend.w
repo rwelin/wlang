@@ -473,7 +473,9 @@ pub site_text :: fn(p: *Prog, i: int) -> SiteText {
     r.loc = ir.Span.{ off = ir.data_str(m, vec.view(&loc)), len = cast(u32, loc.n) }
     r.func = text(p, m.funcs.items[cast(int, st.func)].name)
     if st.cond_end > st.cond && (st.kind == .assert_ || st.kind == .audit_ || st.kind == .requires_ || st.kind == .ensures_) {
-        t := ir.cond_text(a, f.src.bytes[st.cond..st.cond_end])
+        src := f.src.bytes
+        if st.cond_data { src = m.data.items[..m.data.n] }
+        t := ir.cond_text(a, src[st.cond..st.cond_end])
         r.cond = ir.Span.{ off = ir.data_str(m, t), len = cast(u32, len(t)) }
         vec.free_slice(a, t)
     }

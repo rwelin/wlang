@@ -40,6 +40,19 @@ ct_scan :: fn(c: *Checker, n: u32) -> int {
     case .run:
         if ct_scan(c, nd.a) == 2 { return 2 }
         return 1
+    case .quote:
+        // evaluated by code; its operands may refer to runtime locals
+        uq: vec.Vec(u32)
+        defer vec.free(&uq, c.a)
+        syn.unquotes(syn.file_tree(c.prog, c.file), n, c.a, &uq)
+        i := 0
+        while i < uq.n {
+            if ct_scan(c, node(c, uq.items[i]).a) == 2 { return 2 }
+            i += 2
+        }
+        return 1
+    case .insert, .macro_call:
+        return ct_scan(c, expansion(c, c.file, n, cur_inst(c)))
     case .paren, .unary, .select, .deref, .field_init, .spread:
         return ct_scan(c, nd.a)
     case .binary, .index:

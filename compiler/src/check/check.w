@@ -41,6 +41,8 @@ diag   :: import "diag"
 types  :: import "types"
 flt    :: import "std/rt/flt"
 source :: import "source"
+syn    :: import "syn"
+mem    :: import "std/mem"
 
 Tok  :: lex.Tok
 Kind :: ast.Kind
@@ -198,7 +200,7 @@ EvalFrame :: struct {
 
 // The compile-time evaluation interface (implemented by module ct, which
 // lowers and interprets; the checker cannot import lower).
-pub CtKind :: enum u8 { expr; call }
+pub CtKind :: enum u8 { expr; call; macro; macro_expr }   // macro: a call with failure capture; macro_expr: a call expression (#insert)
 pub CtStatus :: enum u8 { ok; trap; steps; need; foreign; type_id; refs; incomplete; failed }
 
 pub CtQuery :: struct {
@@ -403,6 +405,22 @@ pub Checker :: struct {
     pub times: Times
     pub n_units: int
     pub n_bodies: int
+    // code values (spec §24)
+    code:   ?*syn.Store         // created on first use
+    pub exps: vec.Vec(Exp)      // expansions (macro.w)
+    exp_tab: []u32
+}
+
+// The store of code values.
+pub store :: fn(c: *Checker) -> *syn.Store {
+    if s := c.code {
+        s.tt = &c.tt
+        return s
+    }
+    s, err := mem.new(c.a, syn.init(c.a, c.prog, c.names, &c.tt))
+    if err != ok { panic("out of memory") }
+    c.code = s
+    return s
 }
 
 // ---- entry point --------------------------------------------------------------
@@ -491,6 +509,13 @@ now :: fn(c: *Checker) -> i64 {
 
 pub release :: fn(c: *Checker) {
     a := c.a
+    vec.free(&c.exps, a)
+    vec.free_slice(a, c.exp_tab)
+    if s := c.code {
+        syn.release(s)
+        mem.free(a, s)
+        c.code = none
+    }
     for i in 0..c.ann.n {
         vec.free_slice(a, c.ann.items[i].ty)
         vec.free_slice(a, c.ann.items[i].sym)
@@ -649,11 +674,11 @@ scope_add :: fn(c: *Checker, s: u32) {
     }
 }
 
-UNIVERSE_TYPES :: [20]string.{
+UNIVERSE_TYPES :: [21]string.{
     "bool", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "rune", "string",
-    "Error", "rawptr", "any", "type", "int", "uint", "bytes",
+    "Error", "rawptr", "any", "type", "int", "uint", "bytes", "code",
 }
-UNIVERSE_TYPE_IDS :: [20]u32.{ 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 7, 11, 24 }
+UNIVERSE_TYPE_IDS :: [21]u32.{ 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 7, 11, 24, 25 }
 
 declare_universe :: fn(c: *Checker) {
     for i in 0..len(UNIVERSE_TYPES) { universe_type(c, UNIVERSE_TYPES[i], UNIVERSE_TYPE_IDS[i]) }
@@ -1389,9 +1414,7 @@ lookup_quiet :: fn(c: *Checker, name: u32) -> u32 {
         if c.locals.items[i].name == name { return c.locals.items[i].sym }
         i -= 1
     }
-    s := scope_find(c, c.module, name)
-    if s != 0 { return s }
-    return scope_find(c, -1, name)
+    return module_scope(c, name)
 }
 
 // The symbol named by identifier token t, or 0 after reporting E0301 /
@@ -1415,8 +1438,7 @@ lookup :: fn(c: *Checker, t: u32) -> u32 {
         err(c, 811, t, msg_name(c, "a local generic function cannot refer to", name, ", a block-scope name of its enclosing function"))
         return 0
     }
-    s := scope_find(c, c.module, name)
-    if s == 0 { s = scope_find(c, -1, name) }
+    s := module_scope(c, name)
     if s == 0 {
         err(c, 301, t, msg_name(c, "undefined name", name, ""))
         return 0
@@ -1588,7 +1610,7 @@ pub ct_only_type :: fn(c: *Checker, t: u32) -> bool {
 // final only when that is not above d).
 ct_only_rec :: fn(c: *Checker, t: u32, d: u32) -> (bool, u32) {
     NONE : u32 : 0xFFFF_FFFF
-    if t == T_TYPE { return true, NONE }
+    if t == T_TYPE || t == types.T_CODE { return true, NONE }
     ty := types.get(&c.tt, t).*
     while c.ctonly.n <= cast(int, t) { vec.push(&c.ctonly, c.a, 0) }
     switch ty.kind {

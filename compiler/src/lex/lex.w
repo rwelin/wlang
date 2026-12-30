@@ -54,6 +54,8 @@ pub Tok :: enum u8 {
 // Token flags.
 pub AUTO : u8 : 1      // semi: inserted automatically
 pub RAW  : u8 : 2      // string_lit: a raw (backtick) string
+pub XSTR : u8 : 4      // string_lit, float_lit made by the compiler: aux indexes xstrs / xfloats
+pub SYNTH : u8 : 8     // a token of spliced code that is not program text (spec macro.loc.direct)
 
 pub Token :: struct {
     pub kind:  Tok
@@ -76,6 +78,9 @@ pub Lexed :: struct {
     pub strs:    vec.Vec(Span)      // decoded STRING literals, as spans of strdata
     pub strdata: string             // the decoded bytes of all string literals
     strbuf:      vec.Vec(u8)
+    // literals of tokens made by the compiler (spliced code, code values; flag XSTR)
+    pub xstrs:   vec.Vec(string)
+    pub xfloats: vec.Vec([]u8)
     // the lexical error, if any (err_code 0: none)
     pub err_code: int
     pub err_off:  int
@@ -88,13 +93,55 @@ pub release :: fn(lx: *Lexed, a: *Allocator) {
     vec.free(&lx.floats, a)
     vec.free(&lx.strs, a)
     vec.free(&lx.strbuf, a)
+    for i in 0..lx.xstrs.n { str.free(a, lx.xstrs.items[i]) }
+    vec.free(&lx.xstrs, a)
+    for i in 0..lx.xfloats.n { vec.free_slice(a, lx.xfloats.items[i]) }
+    vec.free(&lx.xfloats, a)
     lx.strdata = ""
 }
 
 // The decoded value of string literal token t.
 pub string_value :: fn(lx: *Lexed, t: u32) -> string {
-    sp := lx.strs.items[lx.toks.items[t].aux]
+    tk := lx.toks.items[t]
+    if tk.flags & XSTR != 0 { return lx.xstrs.items[tk.aux] }
+    sp := lx.strs.items[tk.aux]
     return lx.strdata[cast(int, sp.start)..cast(int, sp.start + sp.len)]
+}
+
+// The digits of float literal token t (src: the file's bytes).
+pub float_text :: fn(lx: *Lexed, src: []u8, t: u32) -> []u8 {
+    tk := lx.toks.items[t]
+    if tk.flags & XSTR != 0 { return lx.xfloats.items[tk.aux] }
+    sp := lx.floats.items[tk.aux]
+    return src[cast(int, sp.start)..cast(int, sp.start + sp.len)]
+}
+
+// Appends a token made by the compiler; returns its index.
+pub add_token :: fn(lx: *Lexed, a: *Allocator, tk: Token) -> u32 {
+    vec.push(&lx.toks, a, tk)
+    return cast(u32, lx.toks.n - 1)
+}
+
+// The aux of a new string literal token with value s (flag XSTR).
+pub add_string :: fn(lx: *Lexed, a: *Allocator, s: string) -> u32 {
+    c, err := str.clone(a, s)
+    if err != ok { panic("out of memory") }
+    vec.push(&lx.xstrs, a, c)
+    return cast(u32, lx.xstrs.n - 1)
+}
+
+// The aux of a new float literal token with digits b (flag XSTR).
+pub add_float :: fn(lx: *Lexed, a: *Allocator, b: []u8) -> u32 {
+    c := vec.make(u8, a, len(b))
+    for i in 0..len(b) { c[i] = b[i] }
+    vec.push(&lx.xfloats, a, c)
+    return cast(u32, lx.xfloats.n - 1)
+}
+
+// The aux of a new integer literal token with value v.
+pub add_int :: fn(lx: *Lexed, a: *Allocator, v: u64) -> u32 {
+    vec.push(&lx.ints, a, v)
+    return cast(u32, lx.ints.n - 1)
 }
 
 // The value of integer literal token t.
@@ -951,6 +998,51 @@ decode :: fn(b: []u8, i: int) -> (cp: int, size: int) {
 }
 
 // A short description of a token kind, for messages.
+// The byte offset just after token tk in the bytes src of its file.
+pub token_end :: fn(src: []u8, tk: Token) -> int {
+    p := cast(int, tk.pos)
+    n := len(src)
+    switch tk.kind {
+    case .ident, .int_lit, .float_lit:
+        p += 1
+        while p < n {
+            ch := src[p]
+            if ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '_' {
+                p += 1
+            } else if tk.kind != .ident && ch == '.' && p + 1 < n && src[p + 1] >= '0' && src[p + 1] <= '9' {
+                p += 1
+            } else if tk.kind != .ident && (ch == '+' || ch == '-') && (src[p - 1] == 'e' || src[p - 1] == 'E') &&
+                      !(src[cast(int, tk.pos)] == '0' && p > cast(int, tk.pos) + 1 && (src[cast(int, tk.pos) + 1] == 'x' || src[cast(int, tk.pos) + 1] == 'X')) {
+                p += 1
+            } else {
+                break
+            }
+        }
+        return p
+    case .string_lit, .char_lit:
+        q := src[p]
+        p += 1
+        while p < n && src[p] != q {
+            if src[p] == '\\' && q != '`' { p += 1 }
+            p += 1
+        }
+        return p + 1
+    else:
+        if cast(int, tk.kind) >= cast(int, Tok.kw_assert) {
+            nm := kind_name(tk.kind)
+            return p + len(nm) - 2
+        }
+        return p + 1
+    }
+}
+
+// The spelling of a keyword, directive or punctuation token kind.
+pub spelling :: fn(k: Tok) -> string {
+    nm := kind_name(k)
+    if len(nm) >= 2 && nm[0] == '\'' { return nm[1..len(nm) - 1] }
+    return nm
+}
+
 pub kind_name :: fn(k: Tok) -> string {
     switch k {
     case .none_: return "nothing"

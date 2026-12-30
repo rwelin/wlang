@@ -113,6 +113,7 @@ write_info :: unsafe fn(it: *Interp, d: rawptr, ut: u32, t: u32) {
     case .any: iv = .any_value
     case .rawptr: iv = .raw_pointer
     case .type_val: iv = .type_value
+    case .code_val: iv = .code_value
     case .array: iv = .array
     case .slice:
         iv = .slice

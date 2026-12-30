@@ -536,6 +536,7 @@ prep_ins :: fn(it: *Interp, f: u32, x: ir.Ins, starts: []u32) -> XIns {
         o.c = typed_list(it, f, x.dst)
     case .intrin:
         o.v = cast(u16, x.a)
+        o.a = x.c
         o.b = typed_list(it, f, x.b)
         o.c = typed_list(it, f, x.dst)
         if x.ty != 0 { o.d = msize(it, x.ty) }

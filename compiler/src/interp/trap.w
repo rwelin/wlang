@@ -143,7 +143,9 @@ pub raise :: fn(it: *Interp, k: u32) -> bool {
         cond := []u8.{}
         has_cond := false
         if s.cond_end > s.cond && (s.kind == .assert_ || s.kind == .audit_ || s.kind == .requires_ || s.kind == .ensures_) {
-            cond = ir.cond_text(a, it.prog.files.items[s.file].src.bytes[s.cond..s.cond_end])
+            src := it.prog.files.items[s.file].src.bytes
+            if s.cond_data { src = it.m.data.items[..it.m.data.n] }
+            cond = ir.cond_text(a, src[s.cond..s.cond_end])
             has_cond = true
         }
         caller := ""

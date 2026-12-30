@@ -78,13 +78,16 @@ stmt :: fn(l: *Lowerer, s: u32) {
         op_assign(l, s, nd)
     case .expr_stmt:
         en := node(l, nd.a)
-        if en.kind == .call {
+        if en.kind == .macro_call || en.kind == .insert {
+            r := check.expansion(l.c, l.file, nd.a, l.inst)
+            if r != 0 { stmt(l, r) }
+        } else if en.kind == .call {
             _ = call(l, nd.a)
         } else {
             _ = expr(l, nd.a)
         }
     case .block:
-        lower_block(l, s)
+        if nd.flags & ast.NOSCOPE != 0 { stmts(l, nd.a) } else { lower_block(l, s) }
     case .if_stmt:
         if_stmt(l, nd)
     case .while_stmt, .for_stmt:
