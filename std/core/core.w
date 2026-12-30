@@ -14,6 +14,11 @@ pub System :: struct {
     // [later] random, threads, net, ui
 }
 
+// [later] The System's thread pool (spec §15, std.thread.pool); a stub.
+pub ThreadPool :: struct {
+    workers: int
+}
+
 // The detail type of a function whose last result is a plain `Error`
 // (spec §10.5, err.detail.form); also a universe alias.
 pub NoDetail :: struct {}
