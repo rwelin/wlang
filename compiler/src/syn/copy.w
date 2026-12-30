@@ -211,7 +211,9 @@ cp_tok :: fn(cp: *Copier, t: u32, role: u8) -> u32 {
         if cp.src.file < 0 { ctx = s.tinfo.items[t].ctx }
         return stok(s, content(s, cp.src, t, &s.lx), TokInfo.{ file = -1, ctx = ctx })
     case CM_QUOTE:
-        if k == .unquote { return uq_tok(cp, t, role) }
+        // (a 'p' token that is an unquote's `$(` only locates its node, as
+        // the first token of an expression statement does)
+        if k == .unquote && role != 'p' { return uq_tok(cp, t, role) }
         // identifiers and literals' `.{` carry the quote's context
         // (macro.hyg.access)
         ctx: u32 = 0
@@ -377,14 +379,14 @@ uq_tok :: fn(cp: *Copier, t: u32, role: u8) -> u32 {
                 fail(cp, "the code in a name position is not an identifier")
                 return 0
             }
-            return s.tree.nodes.items[own(s, v.h)].tok
+            return snode_of(s, own(s, v.h)).tok
         }
         if v.kind == U_STRING {
             if !is_name(v.s) && v.s != "_" {
                 fail(cp, "the string in a name position is not a name")
                 return 0
             }
-            return s.tree.nodes.items[own(s, ident(s, v.s, 0))].tok
+            return snode_of(s, own(s, ident(s, v.s, 0))).tok
         }
     } else if role == 's' {
         if v.kind == U_CODE {
@@ -392,7 +394,7 @@ uq_tok :: fn(cp: *Copier, t: u32, role: u8) -> u32 {
                 fail(cp, "the code in a string position is not a string literal")
                 return 0
             }
-            return s.tree.nodes.items[own(s, v.h)].tok
+            return snode_of(s, own(s, v.h)).tok
         }
         if v.kind == U_STRING { return str_tok(s, v.s) }
     }

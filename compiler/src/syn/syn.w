@@ -150,6 +150,10 @@ pub tree :: fn(s: *Store, f: int) -> Tr {
 
 nd :: fn(tr: Tr, n: u32) -> ast.Node { return tr.t.nodes.items[n] }
 
+// Node n of the store's tree (after the call that made it: the array may
+// have grown).
+snode_of :: fn(s: *Store, n: u32) -> ast.Node { return s.tree.nodes.items[n] }
+
 tk :: fn(tr: Tr, t: u32) -> lex.Token { return tr.lx.toks.items[t] }
 
 // ---- handles ----------------------------------------------------------------------------------
@@ -852,7 +856,7 @@ valid_float :: fn(d: string) -> bool {
 }
 
 valid_field :: fn(s: *Store, f: Fields, r: u8, x: u64, str_: string) -> bool {
-    h := cast(u32, x)
+    h := truncate(u32, x)      // a handle, for the roles that have one
     switch r {
     case 'e': return is_operand(s, h)
     case 'o': return h == 0 || is_operand(s, h)
@@ -1151,7 +1155,7 @@ str_tok :: fn(s: *Store, v: string) -> u32 {
 // The token of ident handle x (0: absent).
 name_tok :: fn(s: *Store, x: u64) -> u32 {
     if x == 0 { return 0 }
-    return s.tree.nodes.items[own(s, cast(u32, x))].tok
+    return snode_of(s, own(s, cast(u32, x))).tok
 }
 
 // A block node of body h (a block, or a list of statements; absent: 0).
@@ -1163,7 +1167,7 @@ body :: fn(s: *Store, h: u32) -> u32 {
 
 // The statements of body h as a store list.
 stmts_list :: fn(s: *Store, h: u32) -> u32 {
-    if kind_of(s, h) == .block { return s.tree.nodes.items[own(s, h)].a }
+    if kind_of(s, h) == .block { return snode_of(s, own(s, h)).a }
     return own_list(s, h)
 }
 

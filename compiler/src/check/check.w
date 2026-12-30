@@ -1076,8 +1076,12 @@ resolve :: fn(c: *Checker, s: u32) {
         expand_decl(c, s)
     } else {
         const_decl(c, s, false)
-        tl := node(c, sy.node).c
-        if tl != 0 { eval_tags(c, tl, s, 0, 0) }
+        y := c.syms.items[s]
+        tl := c.prog.files.items[y.file].parsed.tree.nodes.items[y.node].c
+        if tl != 0 {
+            set_file(c, y.file)
+            eval_tags(c, tl, s, 0, 0)
+        }
     }
     c.resolving.n -= 1
     c.syms.items[s].state = 2

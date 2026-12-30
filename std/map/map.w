@@ -46,7 +46,7 @@ pub count :: fn(m: *Map($K, $V, $hash)) -> int { return m.count }
 //
 // Pure.
 pub hash_int :: fn(k: int) -> u64 {
-    x := cast(u64, k)
+    x := bitcast(u64, k)
     x = (x ^ (x >> 33)) *% 0xff51afd7ed558ccd
     x = (x ^ (x >> 33)) *% 0xc4ceb9fe1a85ec53
     return x ^ (x >> 33)
