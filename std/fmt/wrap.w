@@ -22,6 +22,24 @@ pub hex :: fn(x: $T) -> Hex { return hex_width(x, 1) }
 pub hex_width :: fn(x: $T, digits: int) -> Hex
     requires digits >= 1 && digits <= 16
 {
+    // a switch rather than `x < 0`, which C compilers flag as always
+    // false for unsigned T
+    v := x
+    switch to_any(&v) {
+    case i64(s): return hex_signed(s, digits)
+    case i32(s): return hex_signed(cast(i64, s), digits)
+    case i16(s): return hex_signed(cast(i64, s), digits)
+    case i8(s):  return hex_signed(cast(i64, s), digits)
+    case u64(u): return Hex.{ mag = u, digits = digits }
+    case u32(u): return Hex.{ mag = cast(u64, u), digits = digits }
+    case u16(u): return Hex.{ mag = cast(u64, u), digits = digits }
+    case u8(u):  return Hex.{ mag = cast(u64, u), digits = digits }
+    else:        assert(false, "fmt.hex of a % (not an integer)", type_name(T))
+    }
+    return Hex.{}
+}
+
+hex_signed :: fn(x: i64, digits: int) -> Hex {
     if x < 0 {
         // 0 - (x + 1) cannot overflow, even for the most negative value
         return Hex.{ mag = cast(u64, 0 - (x + 1)) + 1, neg = true, digits = digits }
