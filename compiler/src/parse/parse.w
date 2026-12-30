@@ -5,14 +5,21 @@
 // syntax_first): the first one in source order.  E0201 (unexpected token)
 // stops the parse at once: the parser sets `failed`, the current token
 // becomes `eof` and every routine returns promptly.  The shape checks of
-// §3.2 (E0210–E0221) are made as soon as their construct is parsed; they
+// §3.2 (E0210–E0225) are made as soon as their construct is parsed; they
 // do not stop the parse, and the error with the smallest position wins
 // (a later E0201 can never precede an earlier shape error).
 //
 // [later] constructs (spec §21) are parsed in full; the parser records the
-// first one of each top-level declaration in `later` so that E0001 can be
-// reported for it (v0.parse.full).  Constructs whose [later]-ness needs
-// types (string switches, type_info, offset_of) are left to the checker.
+// first one of the file in `later`, where E0001 is reported for it
+// (v0.later.report).  Constructs whose [later]-ness needs types (string
+// switches, type_info, offset_of, C variadic #foreign) are left to the
+// checker.
+//
+// Quotes (§24.2): `in_quote` is set inside a quote (outside the operands of
+// its unquotes), for E0222 and E0223.  A list splice `$(..e)` must be an
+// item of a list (syn.unquote.list): each one is kept in `splices` until
+// the list that contains it as an item accepts it; those left at the end
+// are E0225.
 //
 // The parser lives in two files: this one (state, errors, declarations,
 // statements) and expr.w (expressions, types, function literals).
@@ -27,18 +34,11 @@ Tok :: lex.Tok
 // The nesting limit (limit.nest.syntax; the spec's minimum is 256).
 pub MAX_NESTING :: 1000
 
-// A [later] construct found by the parser: the token at which E0001 is
-// reported and what it is.
-pub Later :: struct {
-    pub tok:     u32
-    pub what:    string
-    pub checked: bool   // v0.later.checked (C variadic #foreign): an ordinary unit error
-}
-
 // The result of parsing one file.
 pub Parsed :: struct {
     pub tree:     ast.Ast
-    pub later:    vec.Vec(Later)
+    pub later:    u32       // the first token of the file's first [later] construct (0: none)
+    pub later_what: string  // what it is
     // the syntax error, if any (err_code 0: none)
     pub err_code: int
     pub err_off:  int
@@ -47,7 +47,6 @@ pub Parsed :: struct {
 
 pub release :: fn(p: *Parsed, a: *Allocator) {
     ast.release(&p.tree, a)
-    vec.free(&p.later, a)
 }
 
 Parser :: struct {
@@ -63,6 +62,8 @@ Parser :: struct {
     failed: bool
     depth:  int
     stack:  vec.Vec(u32)    // scratch for list items
+    in_quote: bool
+    splices: vec.Vec(u32)   // list splices not (yet) accepted as list items
     ecode:  int
     eoff:   int
     emsg:   string
@@ -80,7 +81,11 @@ pub parse :: fn(lx: *lex.Lexed, names: *intern.Interner, a: *Allocator, ma: *All
     p := &ps
     p.k = p.toks[1].kind
     p.out.tree.root = parse_file(p)
+    for s in p.splices.items[..p.splices.n] {
+        record(p, 225, p.t.nodes.items[s].tok + 1, "a list splice $(..e) can only be an item of a list")
+    }
     vec.free(&p.stack, a)
+    vec.free(&p.splices, a)
     if p.ecode != 0 {
         out.err_code = p.ecode
         out.err_off = p.eoff
@@ -135,6 +140,14 @@ fail :: fn(p: *Parser, msg: string) {
     p.k = .eof
 }
 
+// E0201 at token t (before the current one); stops the parse.
+fail_at :: fn(p: *Parser, t: u32, msg: string) {
+    if p.failed { return }
+    record(p, 201, t, msg)
+    p.failed = true
+    p.k = .eof
+}
+
 // E0201 "expected WHAT, found X" at the current token.
 expected :: fn(p: *Parser, what: string) {
     if p.failed { return }
@@ -167,11 +180,12 @@ expect :: fn(p: *Parser, k: Tok, what: string) -> u32 {
     return t
 }
 
-// Records a [later] construct at token t (v0.parse.full: each one is
-// reported, E0001 at its first token).
+// Records a [later] construct at its first token t (v0.later.report: the
+// file's first one is reported, E0001).
 later :: fn(p: *Parser, t: u32, what: string) {
-    if p.failed { return }
-    vec.push(&p.out.later, p.a, Later.{ tok = t, what = what })
+    if p.failed || p.out.later != 0 { return }
+    p.out.later = t
+    p.out.later_what = what
 }
 
 enter :: fn(p: *Parser) -> bool {
@@ -210,20 +224,216 @@ list :: fn(p: *Parser, from: int) -> u32 { return ast.make_list(p.t, p.a, &p.sta
 
 first_tok :: fn(p: *Parser, n: u32) -> u32 { return ast.first_token(p.t, n) }
 
+// ---- names, quotes and tags ---------------------------------------------
+
+// Is n a list splice?
+is_splice :: fn(p: *Parser, n: u32) -> bool {
+    return n != 0 && kind_of(p, n) == .unquote && (p.t.nodes.items[n].flags & ast.SPLICE) != 0
+}
+
+// Item n of a list: a list splice is valid there (syn.unquote.list).
+accept :: fn(p: *Parser, n: u32) {
+    if !is_splice(p, n) { return }
+    i := p.splices.n - 1
+    while i >= 0 {
+        if p.splices.items[i] == n {
+            p.splices.items[i] = p.splices.items[p.splices.n - 1]
+            p.splices.n -= 1
+            return
+        }
+        i -= 1
+    }
+}
+
+// Can expression n stand where a shape requires an IDENT?  An IDENT, or
+// an unquote without `..` (syn.simple.shape).
+is_name :: fn(p: *Parser, n: u32) -> bool {
+    if n == 0 { return false }
+    k := kind_of(p, n)
+    return k == .ident || k == .unquote && (p.t.nodes.items[n].flags & ast.SPLICE) == 0
+}
+
+// Name = IDENT | Unquote: the token of the name (for an unquote, its `$(`).
+name_tok :: fn(p: *Parser, what: string) -> u32 {
+    if p.k == .unquote {
+        t := cur(p)
+        _ = unquote(p)
+        return t
+    }
+    return expect(p, .ident, what)
+}
+
+// Str = STRING | Unquote.
+str_tok :: fn(p: *Parser, what: string) -> u32 {
+    if p.k == .unquote {
+        t := cur(p)
+        _ = unquote(p)
+        return t
+    }
+    return expect(p, .string_lit, what)
+}
+
+// Unquote = "$(" [ ".." ] Expr ")" .  Its operand is not part of the quote.
+unquote :: fn(p: *Parser) -> u32 {
+    t := cur(p)
+    if !p.in_quote { shape(p, 222, t, "an unquote $(...) can only appear inside #quote") }
+    advance(p)
+    flags: u16 = 0
+    if p.k == .dotdot {
+        flags = ast.SPLICE
+        advance(p)
+    }
+    if !enter(p) { return 0 }
+    saved := p.in_quote
+    p.in_quote = false
+    e := expr(p, false)
+    p.in_quote = saved
+    _ = expect(p, .rparen, "')'")
+    leave(p)
+    n := node(p, .unquote, t, e, 0, 0)
+    set_flags(p, n, flags)
+    vec.push(&p.t.unquotes, p.a, n)
+    if flags != 0 { vec.push(&p.splices, p.a, n) }
+    return n
+}
+
+// Quote = "#quote" ( "(" Expr ")" | "{" QuoteList "}" ) .
+quote :: fn(p: *Parser) -> u32 {
+    t := cur(p)
+    if p.in_quote { shape(p, 223, t, "quotes cannot be nested") }
+    later(p, t, "'#quote' is not supported")
+    advance(p)
+    if !enter(p) { return 0 }
+    saved := p.in_quote
+    p.in_quote = true
+    n: u32 = 0
+    if p.k == .lparen {
+        advance(p)
+        e := expr(p, false)
+        _ = expect(p, .rparen, "')'")
+        n = node(p, .quote, t, e, 0, 0)
+    } else if p.k == .lbrace {
+        advance(p)
+        from := mark(p)
+        quote_list(p)
+        l := list(p, from)
+        _ = expect(p, .rbrace, "'}'")
+        n = node(p, .quote, t, l, 0, 0)
+        set_flags(p, n, ast.LIST)
+    } else {
+        expected(p, "'(' or '{' after '#quote'")
+    }
+    p.in_quote = saved
+    leave(p)
+    return n
+}
+
+// QuoteList = [ QuoteItem ] { ";" [ QuoteItem ] } ;
+// QuoteItem = Stmt | "pub" Name ConstRest | TestDecl | TagItem | CaseClause .
+// Pushes the items.  After a case clause only another one can follow
+// (its statements end at case, else or '}', syn.case.end).
+quote_list :: fn(p: *Parser) {
+    tg := Tags.{}
+    need_sep := false
+    after_case := false
+    while !p.failed {
+        if p.k == .semi {
+            advance(p)
+            need_sep = false
+            continue
+        }
+        if need_sep || after_case && p.k != .kw_case && p.k != .kw_else { break }
+        n: u32 = 0
+        if p.k == .d_tag {
+            tag_item(p, &tg)
+            need_sep = true
+            continue
+        } else if p.k == .kw_pub {
+            n = module_const(p)
+        } else if p.k == .kw_test {
+            n = test_decl(p)
+        } else if p.k == .kw_case || p.k == .kw_else {
+            n = case_clause(p)
+            after_case = true
+        } else if starts_stmt(p.k) {
+            n = stmt(p)
+        } else {
+            break
+        }
+        if p.failed { break }
+        tagged(p, &tg, n)
+        push(p, n)
+        need_sep = !after_case
+    }
+    tags_end(p, &tg)
+}
+
+// A run of TagItems waiting for the item they apply to (syn.tag.target):
+// their expressions are on the stack from `from`; `first` is the first
+// `#tag` (0: no run).
+Tags :: struct {
+    first: u32
+    from:  int
+}
+
+// TagItem = "#tag" Expr .
+tag_item :: fn(p: *Parser, tg: *Tags) {
+    t := cur(p)
+    later(p, t, "'#tag' is not supported")
+    if tg.first == 0 {
+        tg.first = t
+        tg.from = mark(p)
+    }
+    advance(p)
+    push(p, expr(p, false))
+}
+
+// Item n follows the pending tags, if any: they apply to it if it is an
+// item a tag can apply to, else E0224.
+tagged :: fn(p: *Parser, tg: *Tags, n: u32) {
+    if tg.first == 0 { return }
+    l := list(p, tg.from)
+    k := ast.Kind.null
+    if n != 0 { k = kind_of(p, n) }
+    switch k {
+    case .const_decl:
+        p.t.nodes.items[n].c = l
+    case .field, .member, .variant:
+        p.t.nodes.items[n].b = l
+    else:
+        shape(p, 224, tg.first, "a #tag must be followed by a constant declaration, field, member or variant")
+    }
+    tg.first = 0
+}
+
+// The end of a list: pending tags apply to nothing (E0224).
+tags_end :: fn(p: *Parser, tg: *Tags) {
+    if tg.first == 0 { return }
+    shape(p, 224, tg.first, "a #tag must be followed by an item it applies to")
+    p.stack.n = tg.from
+    tg.first = 0
+}
+
 // ---- declarations ------------------------------------------------------
 
 // File = { [ TopDecl ] ";" } .
 parse_file :: fn(p: *Parser) -> u32 {
     from := mark(p)
+    tg := Tags.{}
     while !p.failed {
         if p.k == .semi {
             advance(p)
             continue
         }
         if p.k == .eof { break }
-        d := top_decl(p)
-        if p.failed { break }
-        push(p, d)
+        if p.k == .d_tag {
+            tag_item(p, &tg)
+        } else {
+            d := top_decl(p)
+            if p.failed { break }
+            tagged(p, &tg, d)
+            push(p, d)
+        }
         if p.k == .eof { break }
         if p.k != .semi {
             expected(p, "';' or a new line after the declaration")
@@ -231,25 +441,44 @@ parse_file :: fn(p: *Parser) -> u32 {
         }
         advance(p)
     }
+    tags_end(p, &tg)
     return node(p, .file, 0, list(p, from), 0, 0)
 }
 
-// TopDecl = [ "pub" ] IDENT ConstRest | TestDecl | InsertDecl .
+// TopDecl = [ "pub" ] Name ConstRest | TestDecl | InsertDecl | MacroCall
+//         | TagItem | LintDecl  (TagItem: in parse_file) .
 top_decl :: fn(p: *Parser) -> u32 {
-    if p.k == .kw_test { return test_decl(p) }
-    if p.k == .d_insert {
-        t := cur(p)
+    t := cur(p)
+    switch p.k {
+    case .kw_test:
+        return test_decl(p)
+    case .d_insert:
+        // InsertDecl = "#insert" Expr .
         later(p, t, "'#insert' is not supported")
         advance(p)
         e := expr(p, false)
         return node(p, .insert, t, e, 0, 0)
+    case .at:
+        return macro_call(p)
+    case .d_lint:
+        // LintDecl = "#lint" Expr .
+        later(p, t, "'#lint' is not supported")
+        advance(p)
+        e := expr(p, false)
+        return node(p, .lint_decl, t, e, 0, 0)
+    else:
+        return module_const(p)
     }
+}
+
+// [ "pub" ] Name ConstRest (a module-scope constant, or a `pub` one in a quote).
+module_const :: fn(p: *Parser) -> u32 {
     is_pub := false
     if p.k == .kw_pub {
         is_pub = true
         advance(p)
     }
-    if p.k != .ident {
+    if p.k != .ident && p.k != .unquote {
         if is_pub {
             expected(p, "a declaration name after 'pub'")
         } else {
@@ -257,8 +486,7 @@ top_decl :: fn(p: *Parser) -> u32 {
         }
         return 0
     }
-    name := cur(p)
-    advance(p)
+    name := name_tok(p, "")
     d: u32 = 0
     if p.k == .coloncolon {
         advance(p)
@@ -291,10 +519,10 @@ top_decl :: fn(p: *Parser) -> u32 {
     return d
 }
 
-// TestDecl = "test" STRING [ "(" [ Param ] ")" ] Block .
+// TestDecl = "test" Str [ "(" [ Param ] ")" ] Block .
 test_decl :: fn(p: *Parser) -> u32 {
     advance(p)
-    name := expect(p, .string_lit, "the test name (a string literal)")
+    name := str_tok(p, "the test name (a string literal)")
     prm: u32 = 0
     parens := false
     if p.k == .lparen {
@@ -354,7 +582,7 @@ stmt_list :: fn(p: *Parser) {
 starts_stmt :: fn(k: Tok) -> bool {
     switch k {
     case .lbrace, .kw_if, .kw_while, .kw_for, .kw_parallel, .kw_switch, .kw_return,
-         .kw_break, .kw_continue, .kw_defer, .kw_unsafe, .d_unchecked, .d_insert,
+         .kw_break, .kw_continue, .kw_defer, .kw_unsafe, .d_unchecked,
          .kw_assert, .kw_audit, .d_zone, .d_count:
         return true
     else:
@@ -391,10 +619,7 @@ stmt :: fn(p: *Parser) -> u32 {
         if p.k == .kw_continue { k = .continue_stmt }
         advance(p)
         label: u32 = 0
-        if p.k == .ident {
-            label = cur(p)
-            advance(p)
-        }
+        if p.k == .ident || p.k == .unquote { label = name_tok(p, "") }
         return node(p, k, t, label, 0, 0)
     case .kw_defer:
         advance(p)
@@ -417,11 +642,6 @@ stmt :: fn(p: *Parser) -> u32 {
         advance(p)
         b := block(p)
         return node(p, .unchecked, t, b, 0, 0)
-    case .d_insert:
-        later(p, t, "'#insert' is not supported")
-        advance(p)
-        e := expr(p, false)
-        return node(p, .insert, t, e, 0, 0)
     case .kw_assert, .kw_audit:
         return assert_stmt(p)
     case .d_zone:
@@ -445,11 +665,13 @@ stmt :: fn(p: *Parser) -> u32 {
 
 // ExprList = Expr { "," Expr } [ "," ] ; pushes the expressions.
 expr_list :: fn(p: *Parser) {
-    push(p, expr(p, false))
-    while p.k == .comma && !p.failed {
+    while true {
+        e := expr(p, false)
+        accept(p, e)
+        push(p, e)
+        if p.k != .comma || p.failed { break }
         advance(p)
         if !starts_expr(p.k) { break }
-        push(p, expr(p, false))
     }
 }
 
@@ -464,8 +686,8 @@ is_assign_op :: fn(k: Tok) -> bool {
     }
 }
 
-// SimpleStmt = ExprList [ SimpleTail ] (the cover grammar; shapes checked
-// here, spec syn.simple.shape).
+// SimpleStmt = ExprList [ SimpleTail | Block ] (the cover grammar; shapes
+// checked here, spec syn.simple.shape).
 simple_stmt :: fn(p: *Parser) -> u32 {
     from := mark(p)
     expr_list(p)
@@ -480,7 +702,7 @@ simple_stmt :: fn(p: *Parser) -> u32 {
     case .define:
         for i in from..p.stack.n {
             e := p.stack.items[i]
-            if kind_of(p, e) != .ident {
+            if !is_name(p, e) {
                 shape(p, 211, first_tok(p, e), "the left side of ':=' must be identifiers")
                 break
             }
@@ -550,11 +772,21 @@ simple_stmt :: fn(p: *Parser) -> u32 {
             v := expr(p, false)
             return node_op(p, .op_assign, op, t, first, v)
         }
-        // an expression statement: exactly one expression, a call
-        if count != 1 || kind_of(p, first) != .call {
+        // an expression statement: exactly one expression, a call (or a
+        // macro invocation, #insert or unquote)
+        k := kind_of(p, first)
+        if count != 1 || k != .call && k != .macro_call && k != .insert && k != .unquote {
             shape(p, 210, first_tok(p, first), "only a call can be used as a statement")
         }
         p.stack.n = from
+        if p.k == .lbrace {
+            // ExprList Block: a trailing block argument of an invocation
+            if count != 1 || k != .macro_call {
+                fail(p, "a block can follow only a macro invocation")
+                return 0
+            }
+            p.t.nodes.items[first].c = block(p)
+        }
         return node(p, .expr_stmt, first_tok(p, first), first, 0, 0)
     }
 }
@@ -565,7 +797,7 @@ single_left :: fn(p: *Parser, from: int, count: int, what: string) -> u32 {
     first := p.stack.items[from]
     if count > 1 {
         shape(p, 212, first_tok(p, p.stack.items[from + 1]), "only one name may be declared here")
-    } else if kind_of(p, first) != .ident {
+    } else if !is_name(p, first) {
         shape(p, 213, first_tok(p, first), "the left side must be a name")
     }
     p.stack.n = from
@@ -576,7 +808,7 @@ single_left :: fn(p: *Parser, from: int, count: int, what: string) -> u32 {
 cond :: fn(p: *Parser) -> u32 {
     e := expr(p, false)
     if p.k != .define || p.failed { return e }
-    if kind_of(p, e) != .ident {
+    if !is_name(p, e) {
         shape(p, 214, first_tok(p, e), "the left side of ':=' in a condition must be a name")
     }
     advance(p)
@@ -622,11 +854,11 @@ for_head :: fn(p: *Parser) -> u32 {
         is_ref = true
         advance(p)
     }
-    n1 := expect(p, .ident, "a loop variable name")
+    n1 := name_tok(p, "a loop variable name")
     n2: u32 = 0
     if p.k == .comma {
         advance(p)
-        n2 = expect(p, .ident, "a second loop variable name")
+        n2 = name_tok(p, "a second loop variable name")
     }
     _ = expect(p, .kw_in, "'in'")
     seq := expr(p, false)
@@ -706,8 +938,8 @@ parallel_stmt :: fn(p: *Parser) -> u32 {
     return node(p, .parallel_stmt, t, pool, head, rec)
 }
 
-// SwitchStmt = "switch" Expr "{" { CaseClause } "}" .
-// CaseClause = ( "case" ExprList | "else" ) ":" StmtList .
+// SwitchStmt = "switch" Expr "{" { Unquote [ ";" ] } { CaseClause } "}" .
+// The leading unquotes are list splices of cases (syn.unquote.list).
 switch_stmt :: fn(p: *Parser) -> u32 {
     t := cur(p)
     if !enter(p) { return 0 }
@@ -715,28 +947,18 @@ switch_stmt :: fn(p: *Parser) -> u32 {
     operand := expr(p, false)
     _ = expect(p, .lbrace, "'{' after the switch operand")
     from := mark(p)
-    while !p.failed && (p.k == .kw_case || p.k == .kw_else) {
-        ct := cur(p)
-        values: u32 = 0
-        is_else := p.k == .kw_else
-        advance(p)
-        if !is_else {
-            f2 := mark(p)
-            if !starts_expr(p.k) {
-                expected(p, "a case value")
-                break
-            }
-            expr_list(p)
-            values = list(p, f2)
+    while !p.failed && p.k == .unquote {
+        u := unquote(p)
+        if u == 0 { break }
+        if !is_splice(p, u) {
+            fail_at(p, p.t.nodes.items[u].tok + 1, "only list splices $(..e) of cases can come before the cases")
+            break
         }
-        _ = expect(p, .colon, "':' after the case")
-        f3 := mark(p)
-        stmt_list(p)
-        body := list(p, f3)
-        c := node(p, .case_clause, ct, values, body, 0)
-        if is_else { set_flags(p, c, ast.ELSE) }
-        push(p, c)
+        accept(p, u)
+        push(p, u)
+        if p.k == .semi { advance(p) }
     }
+    while !p.failed && (p.k == .kw_case || p.k == .kw_else) { push(p, case_clause(p)) }
     clauses := list(p, from)
     if p.k != .rbrace {
         expected(p, "'case', 'else' or '}'")
@@ -748,7 +970,31 @@ switch_stmt :: fn(p: *Parser) -> u32 {
     return node(p, .switch_stmt, t, operand, clauses, 0)
 }
 
-// AssertStmt = ( "assert" | "audit" ) "(" Expr [ "," STRING { "," Expr } ] [ "," ] ")" .
+// CaseClause = ( "case" ExprList | "else" ) ":" StmtList .
+case_clause :: fn(p: *Parser) -> u32 {
+    ct := cur(p)
+    values: u32 = 0
+    is_else := p.k == .kw_else
+    advance(p)
+    if !is_else {
+        f2 := mark(p)
+        if !starts_expr(p.k) {
+            expected(p, "a case value")
+            return 0
+        }
+        expr_list(p)
+        values = list(p, f2)
+    }
+    _ = expect(p, .colon, "':' after the case")
+    f3 := mark(p)
+    stmt_list(p)
+    body := list(p, f3)
+    c := node(p, .case_clause, ct, values, body, 0)
+    if is_else { set_flags(p, c, ast.ELSE) }
+    return c
+}
+
+// AssertStmt = ( "assert" | "audit" ) "(" Expr [ "," Str { "," Expr } ] [ "," ] ")" .
 assert_stmt :: fn(p: *Parser) -> u32 {
     t := cur(p)
     is_audit := p.k == .kw_audit
@@ -759,9 +1005,8 @@ assert_stmt :: fn(p: *Parser) -> u32 {
     from := mark(p)
     if p.k == .comma {
         advance(p)
-        if p.k == .string_lit {
-            msg = cur(p)
-            advance(p)
+        if p.k == .string_lit || p.k == .unquote {
+            msg = str_tok(p, "")
             while p.k == .comma && !p.failed {
                 advance(p)
                 if p.k == .rparen { break }

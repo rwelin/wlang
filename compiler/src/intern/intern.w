@@ -20,11 +20,12 @@ pub KEYWORDS :: [31]string.{
 pub NUM_KEYWORDS : u32 : 31
 
 // The known directive names (spec §2.6), ids NUM_KEYWORDS+1 ….
-pub DIRECTIVES :: [8]string.{
+pub DIRECTIVES :: [11]string.{
     "run", "foreign", "zone", "count", "unchecked", "insert", "system", "export",
+    "quote", "tag", "lint",
 }
 pub FIRST_DIRECTIVE : u32 : 32
-pub LAST_DIRECTIVE : u32 : 39
+pub LAST_DIRECTIVE : u32 : 42
 
 pub FNV_BASIS : u32 : 0x811c9dc5
 pub FNV_PRIME : u32 : 0x01000193
@@ -141,9 +142,9 @@ rehash :: fn(t: *Interner) {
 test "keywords come first, names are unique" (sys: *System) {
     t := init(sys.alloc)
     defer release(&t)
-    assert(count(&t) == cast(int, NUM_KEYWORDS) + 8)
+    assert(count(&t) == cast(int, NUM_KEYWORDS) + 11)
     assert(name(&t, 1) == "assert" && name(&t, 31) == "worker")
-    assert(name(&t, FIRST_DIRECTIVE) == "run" && name(&t, LAST_DIRECTIVE) == "export")
+    assert(name(&t, FIRST_DIRECTIVE) == "run" && name(&t, LAST_DIRECTIVE) == "lint")
     src := [9]u8.{ 'x', ' ', 'f', 'o', 'r', ' ', 'x', 'y', 'x' }
     b := src[..]
     x1 := intern(&t, b, 0, 1, hash_bytes(b[0..1]))
@@ -174,5 +175,5 @@ test "growth keeps every id" (sys: *System) {
         id := intern(&t, b, 0, 3, hash_bytes(b))
         assert(id == ids[i])
     }
-    assert(count(&t) == cast(int, NUM_KEYWORDS) + 8 + 2000)
+    assert(count(&t) == cast(int, NUM_KEYWORDS) + 11 + 2000)
 }

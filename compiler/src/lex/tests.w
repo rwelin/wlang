@@ -63,6 +63,13 @@ test "longest match" (sys: *System) {
     check_kinds(a, "x::y", "identifier '::' identifier AUTO end of file")
 }
 
+test "code-as-data tokens" (sys: *System) {
+    a := sys.alloc
+    check_kinds(a, "@m.f(x)\n", "'@' identifier '.' identifier '(' identifier ')' AUTO end of file")
+    check_kinds(a, "$(..x) $y", "'$(' '..' identifier ')' '$' identifier AUTO end of file")
+    check_kinds(a, "#quote #tag #lint", "'#quote' '#tag' '#lint' end of file")
+}
+
 test "literal values" (sys: *System) {
     a := sys.alloc
     names := intern.init(a)
@@ -94,6 +101,14 @@ test "lexical errors" (sys: *System) {
     assert(c == 110)
     c, o = first_error(a, "$for")
     assert(c == 108)
+    c, o = first_error(a, "x @ y")
+    assert(c == 109 && o == 2)
+    c, o = first_error(a, "@1")
+    assert(c == 109 && o == 0)
+    c, o = first_error(a, "x :: @if")
+    assert(c == 109 && o == 5)
+    c, o = first_error(a, "$ (x)")
+    assert(c == 108 && o == 0)
     c, o = first_error(a, "#bogus")
     assert(c == 106)
     bom: [4]u8

@@ -79,7 +79,8 @@ overrides), for `run`, `test` and `dump-ir`.
 
 `check` loads the root module and everything it imports (§11), then
 reports per spec §0.4: if any file has a lexical or syntax error, only
-those (first per file); else the [later] constructs (E0001) if any; else
+those (first per file); else the first [later] construct of each file
+(E0001, `v0.later.report`) if any; else
 the checker's diagnostics, first per unit. Diagnostics are sorted by
 (display path, line, column, code) and deduplicated.
 
@@ -130,7 +131,7 @@ The compiler follows design.md §12: data-oriented, flat arrays indexed by
   are computed only for diagnostics (lazy line table per file).
 - **Interning.** Every identifier is interned once while lexing (FNV-1a,
   open addressing, `u64` slots holding hash and id). Keywords and
-  directives are pre-interned with ids 1…39, so the lexer turns a name into
+  directives are pre-interned with ids 1…42, so the lexer turns a name into
   a keyword by comparing its id.
 - **Arenas.** Short-lived strings (messages, paths) go to an arena that is
   released at the end of the command.
@@ -184,7 +185,7 @@ as `name :: import "name"`.
   register allocation; the whole conformance suite passes natively (except
   `#foreign`), and w1 built natively builds itself identically.
 
-#### Code as data (M0–M7, planned)
+#### Code as data (M0 done; M1–M7 planned)
 
 Macros, tags and lints (spec §24, §6.6, §13.7–§13.11, §18.10–§18.13;
 design `docs/design.md` §8a, rationale `docs/macros-decision.md`). The full
@@ -192,7 +193,7 @@ plan, with every conformance test to add, is design.md §16.1; in short:
 
 | M | Scope | Conformance tests | Stays [later] |
 |---|---|---|---|
-| **M0** (stage0 and w1) | lexer: `@` (E0109), `$(`, `#quote`/`#tag`/`#lint`; parser: invocations (operand, statement with trailing block, top level), quotes, unquotes and list splices, tags, `#lint`, `#insert` as operand; shape checks E0222–E0225; E0001 at every new construct | `21-v0/later_*` per construct and the LL(1) cases; E0109; `02-lexical/at_sign` → E0109; `03-syntax` E0222–E0225, E0201 for `f() {` | all semantics |
+| **M0** (done; w1 only, stage0 is frozen) | lexer: `@` (E0109), `$(`, `#quote`/`#tag`/`#lint`; parser: invocations (operand, statement with trailing block, top level), quotes, unquotes and list splices, tags, `#lint`, `#insert` as operand; shape checks E0222–E0225; E0001 at the first [later] construct of each file (D2); `w1 dump-ast` shows the new nodes | `21-v0/later_*` per construct and the LL(1) cases; E0109; `02-lexical/at_sign` → E0109; `03-syntax` E0222–E0225, E0201 for `f() {` | all semantics |
 | **M1** | compile-time-only functions (§13.9; E0424 retired), `type_info` and accessors, `offset_of` | `13-comptime/type_info_*`, compile-time-only cases (E0485 at `main`, E0486, E0906, `?type`); updated `05-types/type_no_runtime`, `type_runtime_field`, `12-generics/fn_type_param_not_comptime` | `code` |
 | **M2** | `code`, quotes, `std/ast`, `#insert`/`@` in expression and statement position, trailing blocks, hygiene, location rule, E0911/E0920–E0922/E0924/E0925/E0990/E0991, `std/check` | `24-code/` (conversions, round trip, mapping and `ast.format` goldens, `source`, `parse_*`), `24-macro/` (categories, callee, arguments, failures, hygiene, locations, limits), `18-library/check_*` | module scope, tags, lints |
 | **M3** | module-scope invocations, waiting lookups, hidden declarations (E0923), generated tests, `#tag` (E0912), tag queries, `ast.doc`, `ast.decl_of`; `std/enums`, `std/derive`, `@json.derive`, `@flags.derive`, `@soa.derive` | `24-macro/` phasing (forward references, waiting `m.X`, E0907 cycles, E0302, E0004, per-instantiation), hidden names; `06-declarations/tag_*`; standard-macro tests | lints; `#system` arguments (with the compile-time `System`) |

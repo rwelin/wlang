@@ -296,22 +296,19 @@ std_root :: fn(sys: *System, o: *Options, ma: *Allocator) -> string {
     return load.join(ma, d, "../../std")
 }
 
-// v0.later.syntactic: if some file contains a [later] construct recognised
-// from the syntax alone, E0001 at every one of them and nothing else.
-// Returns whether there was one.
+// v0.later.report: if some file contains a [later] construct recognised
+// from the syntax alone, E0001 at the first one of each such file and
+// nothing else.  Returns whether there was one.
 syntactic_laters :: fn(p: *load.Program, ds: *diag.Diags, a: *Allocator, ma: *Allocator) -> bool {
     any_ := false
     for fi in 0..p.files.n {
         f := &p.files.items[fi]
-        for j in 0..f.parsed.later.n {
-            l := f.parsed.later.items[j]
-            if l.checked { continue }
-            any_ = true
-            b := str.builder(ma)
-            _ = str.append(&b, l.what)
-            _ = str.append(&b, " by this v0 implementation")
-            diag.add(ds, a, fi, cast(int, f.lexed.toks.items[l.tok].pos), 1, str.finish(&b))
-        }
+        if f.parsed.later == 0 { continue }
+        any_ = true
+        b := str.builder(ma)
+        _ = str.append(&b, f.parsed.later_what)
+        _ = str.append(&b, " by this v0 implementation")
+        diag.add(ds, a, fi, cast(int, f.lexed.toks.items[f.parsed.later].pos), 1, str.finish(&b))
     }
     return any_
 }

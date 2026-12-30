@@ -10,12 +10,20 @@
 // Layout per kind (fields not mentioned are 0).  "tok" is the token the
 // node is located at for diagnostics unless `first_token` says otherwise.
 //
+// A name (spec §3.1 `Name`, `Str`) is a token: an IDENT or STRING, or,
+// inside a quote, the `$(` of an unquote, whose node `unquote_at` finds.
+// "tags" is the list of the `#tag` expressions applying to the item
+// (decl.tag.form), 0 for none.
+//
 //   file         a = list of top-level declarations
-//   const_decl   tok = name; a = declared type (0); b = value     flags PUB
+//   const_decl   tok = name; a = declared type (0); b = value; c = tags   flags PUB
 //                (module or block constant: X :: e, X : T : e)
 //   var_decl     tok = name; a = type (0 for `:=` forms is never used); b = init (0)
 //   test_decl    tok = name STRING; a = param (0); b = block       flags PARENS
-//   insert       tok = #insert; a = expr                [later] (decl or stmt)
+//   insert       tok = #insert; a = expr                [later] (operand or decl)
+//   macro_call   tok = '@'; a = the path (ident, or select of a path);
+//                b = list of arguments; c = trailing block (0)   [later]
+//   lint_decl    tok = #lint; a = expr                  [later]
 //   block        tok = '{'; a = list of statements; b = token of the '}'
 //   if_stmt      tok = if; a = condition (expr or cond_bind); b = then block;
 //                c = else (if_stmt, block or 0)
@@ -62,11 +70,11 @@
 //   result       tok = name; a = type     (a named result)
 //   contract     tok = requires/ensures; a = expr          flags AUDIT, ENSURES
 //   struct_type  tok = struct; a = list of field
-//   field        tok = name; a = type      flags PUB
+//   field        tok = name; a = type; b = tags     flags PUB
 //   enum_type    tok = enum; a = backing type (0); b = list of member
-//   member       tok = name; a = value (0)
+//   member       tok = name; a = value (0); b = tags
 //   union_type   tok = union; a = list of variant
-//   variant      tok = name; a = payload type (0)
+//   variant      tok = name; a = payload type (0); b = tags
 //   distinct_type tok; a = operand
 //   import_expr  tok = import; a = path STRING token
 //   error_expr   tok = error; a = message STRING token
@@ -74,6 +82,8 @@
 //   system       tok = #system                             [later]
 //   foreign      tok = #foreign; a = name STRING token; b = type
 //   export_expr  tok = #export; a = name STRING token; b = fn_expr   [later]
+//   quote        tok = #quote; a = expr, or (flag LIST) list of items   [later]
+//   unquote      tok = '$('; a = expr           flags SPLICE (`$(..e)`)   [later]
 //   unary        tok = operator; op = its token kind (- ! ~ &); a = operand
 //   ptr_type     tok = '*'; a = element
 //   opt_type     tok = '?'; a = element
@@ -91,7 +101,7 @@ lex :: import "lex"
 
 pub Kind :: enum u8 {
     null
-    file; const_decl; var_decl; test_decl; insert
+    file; const_decl; var_decl; test_decl; insert; macro_call; lint_decl
     block; if_stmt; cond_bind; while_stmt; for_stmt; for_head; parallel_stmt; worker_clause; reduction
     labeled; switch_stmt; case_clause; return_stmt; break_stmt; continue_stmt
     defer_stmt; unsafe_block; unchecked; assert_stmt; zone_stmt; count_stmt
@@ -100,7 +110,7 @@ pub Kind :: enum u8 {
     paren; implicit_sel; composite; field_init; dollar
     fn_expr; param; result; contract
     struct_type; field; enum_type; member; union_type; variant
-    distinct_type; import_expr; error_expr; run; system; foreign; export_expr
+    distinct_type; import_expr; error_expr; run; system; foreign; export_expr; quote; unquote
     unary; ptr_type; opt_type; slice_type; array_type
     binary; call; spread; index; slice_expr; select; deref
 }
@@ -118,6 +128,8 @@ pub RESULTS_PAREN : u16 : 256   // fn_expr: results in parentheses
 pub RESULTS_NAMED : u16 : 512   // fn_expr: named results
 pub DOLLAR        : u16 : 1024  // param: $name
 pub VARIADIC      : u16 : 2048  // param: name: ..T
+pub SPLICE        : u16 : 4096  // unquote: a list splice $(..e)
+pub LIST          : u16 : 8192  // quote: #quote { items }
 
 pub Node :: struct {
     pub kind:  Kind
@@ -133,6 +145,7 @@ pub Ast :: struct {
     pub nodes: vec.Vec(Node)
     pub extra: vec.Vec(u32)
     pub root:  u32              // the file node
+    pub unquotes: vec.Vec(u32)  // the unquote nodes, in the order of their tokens
 }
 
 pub init :: fn(a: *Allocator, size_hint: int) -> Ast {
@@ -147,6 +160,23 @@ pub init :: fn(a: *Allocator, size_hint: int) -> Ast {
 pub release :: fn(t: *Ast, a: *Allocator) {
     vec.free(&t.nodes, a)
     vec.free(&t.extra, a)
+    vec.free(&t.unquotes, a)
+}
+
+// The unquote node whose `$(` is token tok (a name that is an unquote).
+// `unquotes` is sorted by token in a file without syntax errors: an
+// unquote's operand contains no unquote (syn.unquote.where).
+pub unquote_at :: fn(t: *Ast, tok: u32) -> u32 {
+    lo := 0
+    hi := t.unquotes.n
+    while lo < hi {
+        mid := (lo + hi) / 2
+        n := t.unquotes.items[mid]
+        nt := t.nodes.items[n].tok
+        if nt == tok { return n }
+        if nt < tok { lo = mid + 1 } else { hi = mid }
+    }
+    return 0
 }
 
 pub add :: fn(t: *Ast, a: *Allocator, n: Node) -> u32 {

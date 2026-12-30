@@ -100,6 +100,8 @@ test disagree (w1 follows the test).
 
 ### G9 — E0001: every [later] construct, or the first per declaration (RESOLVED)
 
+*Superseded* (milestone M0, simplicity audit D2): `v0.later.report` replaces `v0.later.syntactic`, `v0.later.checked` and `v0.later.order`; the syntactic [later] constructs are reported at the first of each file only.
+
 - **Rule:** `v0.parse.full` ("reports E0001 for each [later] construct").
 - **Question:** stage0 reports only the first [later] construct of a
   function (`parallel(p) {…}` followed by `#unchecked {}` in the same body

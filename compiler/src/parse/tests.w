@@ -86,3 +86,30 @@ test "statements" (sys: *System) {
     // an expression statement must be a call
     check_tree(a, "f :: fn() { x + 1 }", "error E0210 at 12")
 }
+
+test "code as data: invocations, quotes, unquotes, tags" (sys: *System) {
+    a := sys.alloc
+    check_tree(a, "@m.d(T, ..xs)", "(macro (select m d) [T (spread xs)] _)\n")
+    check_tree(a, "f :: fn() { @z(\"p\") { g() } }",
+        "(const f _ (fn [] [] [] (block [(expr (macro z [\"p\"] (block [(expr (call g []))])))])))\n")
+    check_tree(a, "x :: #insert C + 1", "(const x _ (binary + (insert C) 1))\n")
+    check_tree(a, "q :: #quote { $(n) :: $(v); $(..s); case .$(m): }",
+        "(const q _ (quote [(const (unquote n) _ (unquote v)) (expr (unquote .. s)) (case [(dotname (unquote m))] [])]))\n")
+    check_tree(a, "q :: #quote(fn($(..ps), $(x): int) {})",
+        "(const q _ (quote (fn [(unquote .. ps) (param (unquote x) int)] [] [] (block []))))\n")
+    check_tree(a, "#tag t\nX :: 1", "(const X _ 1 #tag [t])\n")
+    check_tree(a, "S :: struct { #tag 1; x: int; $(..f) }", "error E0222 at 30")
+    check_tree(a, "E :: enum { #tag 1; a }", "(const E _ (enum _ [(member a _ #tag [1])]))\n")
+    check_tree(a, "#lint l", "(lint l)\n")
+}
+
+test "code as data: shape errors" (sys: *System) {
+    a := sys.alloc
+    check_tree(a, "x :: $(y)", "error E0222 at 5")
+    check_tree(a, "x :: #quote(#quote(1))", "error E0223 at 12")
+    check_tree(a, "#tag t", "error E0224 at 0")
+    check_tree(a, "#tag t\ntest \"x\" {}", "error E0224 at 0")
+    check_tree(a, "x :: #quote(f($(..y) + 1))", "error E0225 at 16")
+    check_tree(a, "f :: fn() { g() {} }", "error E0201 at 16")
+    check_tree(a, "x :: #quote { switch v { $(c) } }", "error E0201 at 27")
+}

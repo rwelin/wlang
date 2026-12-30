@@ -38,9 +38,10 @@ pub Tok :: enum u8 {
     kw_unsafe; kw_while; kw_worker
     // directives, in the order of intern.DIRECTIVES
     d_run; d_foreign; d_zone; d_count; d_unchecked; d_insert; d_system; d_export
+    d_quote; d_tag; d_lint
     // punctuation (spec §2.7)
     lparen; rparen; lbrack; rbrack; lbrace; rbrace
-    comma; semi; colon; coloncolon; define; assign; dollar
+    comma; semi; colon; coloncolon; define; assign; dollar; unquote; at
     dot; dotdot; dotstar; dotbrace; arrow; question
     plus; minus; star; slash; percent; plus_wrap; minus_wrap; star_wrap
     amp; pipe; caret; tilde; bang; shl; shr; andand; oror
@@ -309,6 +310,40 @@ text_byte :: fn(l: *Lexer, b: []u8, i: int) -> int {
     return k
 }
 
+// `$` or `@` at b[i] (token kind k), which must be immediately followed
+// by an identifier that is not a keyword (lex.token.dollar, lex.token.at;
+// error `code` at the sigil otherwise); emits both tokens and returns the
+// position after the identifier.
+sigil_name :: fn(l: *Lexer, b: []u8, i: int, k: Tok, code: int) -> int {
+    n := len(b)
+    if i + 1 >= n || !is_letter(b[i + 1]) {
+        if k == .at {
+            error_at(l, code, i, "'@' must be immediately followed by the macro's name")
+        } else {
+            error_at(l, code, i, "'$' must be immediately followed by an identifier or '('")
+        }
+        return i + 1
+    }
+    j := i + 1
+    h := intern.FNV_BASIS
+    while j < n && is_alnum(b[j]) {
+        h = (h ^ cast(u32, b[j])) *% intern.FNV_PRIME
+        j += 1
+    }
+    id := intern.intern(l.names, b, i + 1, j, h)
+    if id <= intern.NUM_KEYWORDS {
+        if k == .at {
+            error_at(l, code, i, "'@' must be followed by the macro's name, not a keyword")
+        } else {
+            error_at(l, code, i, "'$' must be followed by an identifier, not a keyword")
+        }
+        return j
+    }
+    put(l, k, 0, i, 0)
+    put(l, .ident, 0, i + 1, id)
+    return j
+}
+
 // Lexes the file `b`.  Identifiers are interned in `names`.
 pub lex :: fn(b: []u8, names: *intern.Interner, a: *Allocator) -> Lexed {
     out := Lexed.{}
@@ -434,26 +469,19 @@ pub lex :: fn(b: []u8, names: *intern.Interner, a: *Allocator) -> Lexed {
                 continue
             }
         case '$':
-            if i + 1 < n && is_letter(b[i + 1]) {
-                j := i + 1
-                h := intern.FNV_BASIS
-                while j < n && is_alnum(b[j]) {
-                    h = (h ^ cast(u32, b[j])) *% intern.FNV_PRIME
-                    j += 1
-                }
-                id := intern.intern(names, b, i + 1, j, h)
-                if id <= intern.NUM_KEYWORDS {
-                    error_at(l, 108, i, "'$' must be followed by an identifier, not a keyword")
-                    continue
-                }
-                put(l, .dollar, 0, i, 0)
-                put(l, .ident, 0, i + 1, id)
-                i = j
+            if i + 1 < n && b[i + 1] == '(' {
+                k = .unquote        // lex.token.unquote
+                i += 2
+            } else {
+                i = sigil_name(l, b, i, .dollar, 108)
                 semi_ok = true
                 semi_pos = i
                 continue
             }
-            error_at(l, 108, i, "'$' must be immediately followed by an identifier")
+        case '@':
+            i = sigil_name(l, b, i, .at, 109)    // lex.token.at
+            semi_ok = true
+            semi_pos = i
             continue
         case '(':
             k = .lparen
@@ -971,6 +999,9 @@ pub kind_name :: fn(k: Tok) -> string {
     case .d_insert: return "'#insert'"
     case .d_system: return "'#system'"
     case .d_export: return "'#export'"
+    case .d_quote: return "'#quote'"
+    case .d_tag: return "'#tag'"
+    case .d_lint: return "'#lint'"
     case .lparen: return "'('"
     case .rparen: return "')'"
     case .lbrack: return "'['"
@@ -984,6 +1015,8 @@ pub kind_name :: fn(k: Tok) -> string {
     case .define: return "':='"
     case .assign: return "'='"
     case .dollar: return "'$'"
+    case .unquote: return "'$('"
+    case .at: return "'@'"
     case .dot: return "'.'"
     case .dotdot: return "'..'"
     case .dotstar: return "'.*'"

@@ -10,7 +10,7 @@ pub starts_expr :: fn(k: Tok) -> bool {
     case .ident, .int_lit, .float_lit, .char_lit, .string_lit, .kw_true, .kw_false, .kw_none,
          .lparen, .dot, .dotbrace, .dollar, .kw_fn, .kw_unsafe, .kw_struct, .kw_enum, .kw_union,
          .kw_distinct, .kw_import, .kw_error, .d_run, .d_system, .d_foreign, .d_export,
-         .minus, .bang, .tilde, .amp, .star, .question, .lbrack:
+         .at, .d_insert, .d_quote, .unquote, .minus, .bang, .tilde, .amp, .star, .question, .lbrack:
         return true
     else:
         return false
@@ -116,22 +116,7 @@ suffixes :: fn(p: *Parser, x: u32, tc: bool, plain_only: bool) -> u32 {
         t := cur(p)
         switch p.k {
         case .lparen:
-            advance(p)
-            from := mark(p)
-            while p.k != .rparen && !p.failed {
-                if p.k == .dotdot {
-                    st := cur(p)
-                    advance(p)
-                    push(p, node(p, .spread, st, expr(p, false), 0, 0))
-                } else {
-                    push(p, expr(p, false))
-                }
-                if p.k != .comma { break }
-                advance(p)
-            }
-            args := list(p, from)
-            _ = expect(p, .rparen, "',' or ')'")
-            e = node(p, .call, t, e, args, 0)
+            e = node(p, .call, t, e, arg_list(p), 0)
         case .lbrack:
             advance(p)
             if p.k == .dotdot {
@@ -155,8 +140,8 @@ suffixes :: fn(p: *Parser, x: u32, tc: bool, plain_only: bool) -> u32 {
             }
         case .dot:
             advance(p)
-            name := expect(p, .ident, "a name after '.'")
-            e = node(p, .select, name, e, 0, 0)
+            nm := name_tok(p, "a name after '.'")
+            e = node(p, .select, nm, e, 0, 0)
         case .dotstar:
             advance(p)
             e = node(p, .deref, t, e, 0, 0)
@@ -170,6 +155,46 @@ suffixes :: fn(p: *Parser, x: u32, tc: bool, plain_only: bool) -> u32 {
     return e
 }
 
+// "(" [ ArgList ] ")" ; Arg = [ ".." ] Expr : the list of arguments.
+arg_list :: fn(p: *Parser) -> u32 {
+    advance(p)
+    from := mark(p)
+    while p.k != .rparen && !p.failed {
+        if p.k == .dotdot {
+            st := cur(p)
+            advance(p)
+            push(p, node(p, .spread, st, expr(p, false), 0, 0))
+        } else {
+            e := expr(p, false)
+            accept(p, e)
+            push(p, e)
+        }
+        if p.k != .comma { break }
+        advance(p)
+    }
+    args := list(p, from)
+    _ = expect(p, .rparen, "',' or ')'")
+    return args
+}
+
+// MacroCall = "@" IDENT { "." IDENT } "(" [ ArgList ] ")" .
+macro_call :: fn(p: *Parser) -> u32 {
+    t := cur(p)
+    later(p, t, "macro invocations are not supported")
+    advance(p)
+    path := leaf(p, .ident)     // the lexer puts an IDENT after '@'
+    while p.k == .dot && !p.failed {
+        advance(p)
+        nm := expect(p, .ident, "a name after '.'")
+        path = node(p, .select, nm, path, 0, 0)
+    }
+    if p.k != .lparen {
+        expected(p, "'(' after the macro's name")
+        return 0
+    }
+    return node(p, .macro_call, t, path, arg_list(p), 0)
+}
+
 // Literal = ".{" [ ElemList ] "}" ; Elem = Expr [ "=" Expr ] .
 composite :: fn(p: *Parser, ty: u32) -> u32 {
     t := cur(p)
@@ -179,12 +204,14 @@ composite :: fn(p: *Parser, ty: u32) -> u32 {
     while p.k != .rbrace && !p.failed {
         e := expr(p, false)
         if p.k == .assign && !p.failed {
-            if kind_of(p, e) != .ident {
+            if !is_name(p, e) {
                 shape(p, 217, first_tok(p, e), "a field name in a literal must be an identifier")
             }
             advance(p)
             v := expr(p, false)
             e = node(p, .field_init, first_tok(p, e), v, 0, 0)
+        } else {
+            accept(p, e)
         }
         push(p, e)
         if p.k != .comma { break }
@@ -221,8 +248,8 @@ operand :: fn(p: *Parser, tc: bool) -> u32 {
         return node(p, .paren, t, e, 0, 0)
     case .dot:
         advance(p)
-        name := expect(p, .ident, "a name after '.'")
-        return node(p, .implicit_sel, t, name, 0, 0)
+        nm := name_tok(p, "a name after '.'")
+        return node(p, .implicit_sel, t, nm, 0, 0)
     case .dotbrace:
         return composite(p, 0)
     case .dollar:
@@ -273,9 +300,6 @@ operand :: fn(p: *Parser, tc: bool) -> u32 {
         if !enter(p) { return 0 }
         ty := unary(p, true)
         leave(p)
-        if is_variadic_fn(p, ty) && !p.failed {
-            vec.push(&p.out.later, p.a, Later.{ tok = t, what = "C variadic functions are not supported", checked = true })
-        }
         return node(p, .foreign, t, s, ty, 0)
     case .d_export:
         later(p, t, "'#export' is not supported")
@@ -287,32 +311,45 @@ operand :: fn(p: *Parser, tc: bool) -> u32 {
         }
         f := fn_expr(p, tc, false)
         return node(p, .export_expr, t, s, f, 0)
+    case .at:
+        return macro_call(p)
+    case .d_insert:
+        later(p, t, "'#insert' is not supported")
+        advance(p)
+        if !enter(p) { return 0 }
+        x := unary(p, tc)
+        leave(p)
+        return node(p, .insert, t, x, 0, 0)
+    case .d_quote:
+        return quote(p)
+    case .unquote:
+        return unquote(p)
     else:
         expected(p, "an expression")
         return 0
     }
 }
 
-// Is n a function type with a variadic parameter (a C variadic function in
-// #foreign, [later])?
-is_variadic_fn :: fn(p: *Parser, n: u32) -> bool {
-    if n == 0 || kind_of(p, n) != .fn_expr { return false }
-    params := p.t.nodes.items[n].a
-    for i in 0..ast.list_len(p.t, params) {
-        prm := ast.list_at(p.t, params, i)
-        if (p.t.nodes.items[prm].flags & ast.VARIADIC) != 0 { return true }
-    }
-    return false
+// A list splice as an item of a parameter, field, member or variant list:
+// an item that begins with `$(` is one if `..` follows, and otherwise a
+// Name (syn.unquote.list).  0 if the item is not a splice.
+splice_item :: fn(p: *Parser) -> u32 {
+    if p.k != .unquote || peek(p) != .dotdot { return 0 }
+    u := unquote(p)
+    accept(p, u)
+    return u
 }
 
-// Param = [ "$" ] IDENT ":" [ ".." ] TypeExpr .
+// Param = [ "$" ] Name ":" [ ".." ] TypeExpr | Unquote .
 param :: fn(p: *Parser) -> u32 {
+    u := splice_item(p)
+    if u != 0 { return u }
     flags: u16 = 0
     if p.k == .dollar {
         flags |= ast.DOLLAR
         advance(p)
     }
-    name := expect(p, .ident, "a parameter name")
+    name := name_tok(p, "a parameter name")
     _ = expect(p, .colon, "':' after the parameter name")
     if p.k == .dotdot {
         flags |= ast.VARIADIC
@@ -406,9 +443,10 @@ result_list :: fn(p: *Parser) -> (list: u32, named: bool) {
         ty := expr(p, true)
         r := ty
         named := false
+        if p.k != .colon { accept(p, ty) }
         if p.k == .colon {
             named = true
-            if kind_of(p, ty) != .ident {
+            if !is_name(p, ty) {
                 shape(p, 219, first_tok(p, ty), "a result name must be an identifier")
             }
             advance(p)
@@ -447,41 +485,18 @@ contract :: fn(p: *Parser) -> u32 {
     return n
 }
 
-// StructType = "struct" "{" FieldList "}" ; Field = [ "pub" ] IDENT ":" TypeExpr .
+// StructType = "struct" "{" FieldList "}" .
 struct_type :: fn(p: *Parser) -> u32 {
     t := cur(p)
     advance(p)
     if !enter(p) { return 0 }
     _ = expect(p, .lbrace, "'{' after 'struct'")
-    from := mark(p)
-    need_sep := false
-    while !p.failed {
-        if p.k == .semi {
-            advance(p)
-            need_sep = false
-            continue
-        }
-        if need_sep || p.k == .rbrace { break }
-        flags: u16 = 0
-        if p.k == .kw_pub {
-            flags = ast.PUB
-            advance(p)
-        }
-        name := expect(p, .ident, "a field name")
-        _ = expect(p, .colon, "':' after the field name")
-        ty := expr(p, true)
-        f := node(p, .field, name, ty, 0, 0)
-        set_flags(p, f, flags)
-        push(p, f)
-        need_sep = true
-    }
-    fields := list(p, from)
-    _ = expect(p, .rbrace, "';', a new line or '}'")
+    fields := items(p, .field)
     leave(p)
     return node(p, .struct_type, t, fields, 0, 0)
 }
 
-// EnumType = "enum" [ TypeExpr ] "{" MemberList "}" ; Member = IDENT [ "=" Expr ] .
+// EnumType = "enum" [ TypeExpr ] "{" MemberList "}" .
 enum_type :: fn(p: *Parser, tc: bool) -> u32 {
     t := cur(p)
     advance(p)
@@ -489,37 +504,27 @@ enum_type :: fn(p: *Parser, tc: bool) -> u32 {
     backing: u32 = 0
     if p.k != .lbrace { backing = expr(p, true) }
     _ = expect(p, .lbrace, "'{'")
-    from := mark(p)
-    need_sep := false
-    while !p.failed {
-        if p.k == .semi {
-            advance(p)
-            need_sep = false
-            continue
-        }
-        if need_sep || p.k == .rbrace { break }
-        name := expect(p, .ident, "a member name")
-        v: u32 = 0
-        if p.k == .assign {
-            advance(p)
-            v = expr(p, false)      // syn.type_ctx.reset: member values reset the flag
-        }
-        push(p, node(p, .member, name, v, 0, 0))
-        need_sep = true
-    }
-    members := list(p, from)
-    _ = expect(p, .rbrace, "';', a new line or '}'")
+    members := items(p, .member)
     leave(p)
     return node(p, .enum_type, t, backing, members, 0)
 }
 
-// UnionType = "union" "{" VariantList "}" ; Variant = IDENT [ ":" TypeExpr ] .
+// UnionType = "union" "{" VariantList "}" .
 union_type :: fn(p: *Parser) -> u32 {
     t := cur(p)
     advance(p)
     if !enter(p) { return 0 }
     _ = expect(p, .lbrace, "'{' after 'union'")
+    variants := items(p, .variant)
+    leave(p)
+    return node(p, .union_type, t, variants, 0, 0)
+}
+
+// FieldList, MemberList or VariantList (k: field, member or variant) and
+// the closing '}': [ Item ] { ";" [ Item ] }, Item = X | TagItem.
+items :: fn(p: *Parser, k: ast.Kind) -> u32 {
     from := mark(p)
+    tg := Tags.{}
     need_sep := false
     while !p.failed {
         if p.k == .semi {
@@ -528,17 +533,51 @@ union_type :: fn(p: *Parser) -> u32 {
             continue
         }
         if need_sep || p.k == .rbrace { break }
-        name := expect(p, .ident, "a variant name")
-        ty: u32 = 0
-        if p.k == .colon {
-            advance(p)
-            ty = expr(p, true)
-        }
-        push(p, node(p, .variant, name, ty, 0, 0))
         need_sep = true
+        if p.k == .d_tag {
+            tag_item(p, &tg)
+            continue
+        }
+        n := splice_item(p)
+        if n == 0 { n = item(p, k) }
+        tagged(p, &tg, n)
+        push(p, n)
     }
-    variants := list(p, from)
+    tags_end(p, &tg)
+    l := list(p, from)
     _ = expect(p, .rbrace, "';', a new line or '}'")
-    leave(p)
-    return node(p, .union_type, t, variants, 0, 0)
+    return l
+}
+
+// Field = [ "pub" ] Name ":" TypeExpr ; Member = Name [ "=" Expr ] ;
+// Variant = Name [ ":" TypeExpr ] .
+item :: fn(p: *Parser, k: ast.Kind) -> u32 {
+    if k == .field {
+        flags: u16 = 0
+        if p.k == .kw_pub {
+            flags = ast.PUB
+            advance(p)
+        }
+        nm := name_tok(p, "a field name")
+        _ = expect(p, .colon, "':' after the field name")
+        f := node(p, .field, nm, expr(p, true), 0, 0)
+        set_flags(p, f, flags)
+        return f
+    }
+    if k == .member {
+        nm := name_tok(p, "a member name")
+        v: u32 = 0
+        if p.k == .assign {
+            advance(p)
+            v = expr(p, false)      // syn.type_ctx.reset: member values reset the flag
+        }
+        return node(p, .member, nm, v, 0, 0)
+    }
+    nm := name_tok(p, "a variant name")
+    ty: u32 = 0
+    if p.k == .colon {
+        advance(p)
+        ty = expr(p, true)
+    }
+    return node(p, .variant, nm, ty, 0, 0)
 }

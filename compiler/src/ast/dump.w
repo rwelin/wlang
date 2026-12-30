@@ -4,8 +4,9 @@
 //
 //   (const x (binary + (int 1) (ident y)))
 //
-// Absent children print as `_`, token children as their text, lists as
-// `[...]`.
+// Absent children print as `_`, token children as their text (a name
+// that is an unquote as its node), lists as `[...]`, the tags of an item
+// (if any) as `#tag [...]` after its other children.
 str    :: import "std/str"
 intern :: import "intern"
 
@@ -54,6 +55,8 @@ wtok :: fn(d: *Dumper, t: u32) {
         w(d, "\"")
         w(d, lex.string_value(d.lx, t))
         w(d, "\"")
+    case .unquote:
+        dnode(d, unquote_at(d.t, t))
     else:
         w(d, lex.kind_name(tk.kind))
     }
@@ -95,6 +98,12 @@ klist :: fn(d: *Dumper, l: u32) {
     wlist(d, l)
 }
 
+ktags :: fn(d: *Dumper, l: u32) {
+    if l == 0 { return }
+    w(d, " #tag ")
+    wlist(d, l)
+}
+
 dnode :: fn(d: *Dumper, n: u32) {
     if n == 0 {
         w(d, "_")
@@ -133,13 +142,23 @@ dnode :: fn(d: *Dumper, n: u32) {
         ktok(d, x.tok)
         kid(d, x.a)
         kid(d, x.b)
+        if x.kind == .const_decl { ktags(d, x.c) }
     case .test_decl:
         ktok(d, x.tok)
         flag(d, x, PARENS, "()")
         kid(d, x.a)
         kid(d, x.b)
-    case .insert, .defer_stmt, .unsafe_block, .unchecked, .paren, .distinct_type, .run, .spread,
-         .deref, .ptr_type, .opt_type, .slice_type, .expr_stmt:
+    case .insert, .lint_decl, .defer_stmt, .unsafe_block, .unchecked, .paren, .distinct_type, .run,
+         .spread, .deref, .ptr_type, .opt_type, .slice_type, .expr_stmt:
+        kid(d, x.a)
+    case .macro_call:
+        kid(d, x.a)
+        klist(d, x.b)
+        kid(d, x.c)
+    case .quote:
+        if (x.flags & LIST) != 0 { klist(d, x.a) } else { kid(d, x.a) }
+    case .unquote:
+        flag(d, x, SPLICE, "..")
         kid(d, x.a)
     case .block:
         klist(d, x.a)
@@ -203,9 +222,13 @@ dnode :: fn(d: *Dumper, n: u32) {
     case .composite:
         kid(d, x.a)
         klist(d, x.b)
-    case .field_init, .result, .member, .variant:
+    case .field_init, .result:
         ktok(d, x.tok)
         kid(d, x.a)
+    case .member, .variant:
+        ktok(d, x.tok)
+        kid(d, x.a)
+        ktags(d, x.b)
     case .fn_expr:
         flag(d, x, UNSAFE, "unsafe")
         flag(d, x, FN_TYPE, "type")
@@ -228,6 +251,7 @@ dnode :: fn(d: *Dumper, n: u32) {
         flag(d, x, PUB, "pub")
         ktok(d, x.tok)
         kid(d, x.a)
+        ktags(d, x.b)
     case .enum_type:
         kid(d, x.a)
         klist(d, x.b)
@@ -260,6 +284,8 @@ kind_label :: fn(k: Kind) -> string {
     case .var_decl: return "var"
     case .test_decl: return "test"
     case .insert: return "insert"
+    case .macro_call: return "macro"
+    case .lint_decl: return "lint"
     case .block: return "block"
     case .if_stmt: return "if"
     case .cond_bind: return "bind"
@@ -315,6 +341,8 @@ kind_label :: fn(k: Kind) -> string {
     case .system: return "system"
     case .foreign: return "foreign"
     case .export_expr: return "export"
+    case .quote: return "quote"
+    case .unquote: return "unquote"
     case .unary: return "unary"
     case .ptr_type: return "ptr"
     case .opt_type: return "opt"
