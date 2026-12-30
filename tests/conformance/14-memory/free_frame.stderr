@@ -1,2 +1,2 @@
 trap: bad free: free of a reference to a local (frame header)
-  at std/mem/mem.w:76:14 in std/mem.free(i64)
+  at std/mem/mem.w:88:14 in std/mem.free(i64)

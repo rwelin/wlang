@@ -37,7 +37,7 @@ pub build :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Option
     a := sys.alloc
     if o.target == "linux-aarch64" { return build_native(sys, prog, c, o) }
     co := cgen.Options.{ audits = o.audits, instrument = o.instrument, trace_out = o.trace_out,
-        summary_out = o.summary_out, tests = o.tests, all = o.all, lib = o.lib }
+        summary_out = o.summary_out, tests = o.tests, lib = o.lib }
     r := cgen.generate(prog, c, &co, a)
     if r.msg != "" {
         b := str.builder(a)
@@ -74,7 +74,7 @@ pub build :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Option
 build_native :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options) -> int {
     a := sys.alloc
     no := native.Options.{ audits = o.audits, instrument = o.instrument, trace_out = o.trace_out,
-        summary_out = o.summary_out, tests = o.tests, all = o.all }
+        summary_out = o.summary_out, tests = o.tests }
     r := native.generate(prog, c, &no, a)
     if r.msg != "" {
         b := str.builder(a)
@@ -91,7 +91,7 @@ build_native :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Opt
     defer vec.free_slice(a, r.bin)
     path := o.out
     if path == "" { path = default_name(a, o.prog, "") }
-    err := fs.write_all(sys.fs, path, r.bin)
+    err := write_executable(sys.fs, path, r.bin)
     if err != ok {
         b := str.builder(a)
         _ = str.append(&b, "w1: cannot write ")
@@ -105,6 +105,16 @@ build_native :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Opt
         return 1
     }
     return 0
+}
+
+// fs.write_all, but the file becomes executable (core.fs.executable).
+write_executable :: fn(f: *fs.Fs, path: string, bytes: []u8) -> Error {
+    file, err := fs.open(f, path, .write_executable)
+    if err != ok { return err }
+    err = fs.write(f, file, bytes)
+    cerr := fs.close(f, file)
+    if err != ok { return err }
+    return cerr
 }
 
 // NAME.c for the program path DIR/NAME or DIR/NAME.w.
@@ -130,7 +140,8 @@ sources :: fn(prog: *load.Program, a: *Allocator) -> []source.Source {
     return srcs
 }
 
-// w dump-ir: the root module's functions and tests (--all: every module's).
+// w dump-ir: the root module's functions and tests (--all: every module's
+// functions and the selected tests, test.decl.selected).
 pub dump_ir :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options) -> int {
     a := sys.alloc
     m := ir.init(a, &c.tt)
@@ -154,7 +165,6 @@ pub dump_ir :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Opti
         _ = io.write_str(sys.stdout, str.finish(&b))
     }
     for i in 0..c.tests.n {
-        if !o.all && prog.files.items[c.test_files.items[i]].module != 0 { continue }
         g := lower.test_func(&lw, i)
         _ = lower.lower(&lw, g)
         b := str.builder(&ma)
@@ -245,7 +255,6 @@ pub run_tests :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Op
     out: vec.Vec(u8)
     defer vec.free(&out, a)
     for i in 0..c.tests.n {
-        if prog.files.items[c.test_files.items[i]].module != 0 { continue }
         g := lower.test_func(&lw, i)
         out.n = 0
         interp.ap(&out, a, m.funcs.items[cast(int, g)].name)

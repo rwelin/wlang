@@ -14,6 +14,11 @@ pub System :: struct {
     // [later] random, threads, net, ui
 }
 
+// [later] The System's thread pool (spec §15, std.thread.pool); a stub.
+pub ThreadPool :: struct {
+    workers: int
+}
+
 // The detail type of a function whose last result is a plain `Error`
 // (spec §10.5, err.detail.form); also a universe alias.
 pub NoDetail :: struct {}
@@ -22,6 +27,9 @@ pub Allocator :: struct {
     pub data:  any
     pub alloc: unsafe fn(data: any, size: int, align: int) -> (raw.Block, Error)
     pub free:  unsafe fn(data: any, block: raw.Block)
+    // Optional (core.alloc.resize): grows or shrinks block to new_size bytes
+    // in place; false if it cannot (block is then unchanged).
+    pub resize: ?unsafe fn(data: any, block: raw.Block, new_size: int) -> bool
 }
 
 pub Reader :: struct {
@@ -36,7 +44,9 @@ pub Writer :: struct {
 }
 
 pub File     :: struct { pub handle: u64 }
-pub OpenMode :: enum { read; write_create; append }
+// write_executable is write_create, and the file becomes executable
+// (spec core.fs.executable).
+pub OpenMode :: enum { read; write_create; append; write_executable }
 
 // The detail of every fallible Fs member (spec §10.5, core.fs.detail).
 pub FsOp     :: enum { open; close; read; write; size; remove; list_dir }

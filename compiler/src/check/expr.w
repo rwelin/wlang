@@ -164,7 +164,7 @@ expr2 :: fn(c: *Checker, n: u32, expected: u32) -> Opnd {
         if o.mode == .type_ { return o }
         o = rvalue(c, o, nd.a)
         if o.mode == .err { return o }
-        if !absorbing(c, o.ty) && has_refs(c, o.ty) && o.ty != T_STRING {
+        if !absorbing(c, o.ty) && has_refs(c, o.ty) && o.ty != T_STRING && o.ty != types.T_BYTES {
             err_at(c, 906, nd.a, "a compile-time value containing references cannot be used at run time")
             return err_opnd()
         }
@@ -666,7 +666,7 @@ ct_value :: fn(c: *Checker, o: Opnd, n: u32, what: string) -> (u32, bool) {
     if o.val != 0 { return o.val, true }
     if needs_ct(c, n) {
         // executed at compile time (ct.where.positions)
-        if !absorbing(c, o.ty) && has_refs(c, o.ty) && o.ty != T_STRING {
+        if !absorbing(c, o.ty) && has_refs(c, o.ty) && o.ty != T_STRING && o.ty != types.T_BYTES {
             err_at(c, 906, n, "a compile-time value containing references cannot be used at run time")
             return 0, false
         }
@@ -1315,6 +1315,7 @@ slice_expr :: fn(c: *Checker, n: u32, nd: ast.Node) -> Opnd {
         rt = bt
     case .string:
         rt = T_STRING
+        if types.base(&c.tt, t) == types.T_BYTES { rt = types.T_BYTES }   // type.bytes.slice: no boundary checks
         if known(b.val) { length = cast(i64, len(val_str(c, b.val))) }
     case .ptr:
         pt := elem_of(c, bt)
@@ -1363,6 +1364,9 @@ slice_expr :: fn(c: *Checker, n: u32, nd: ast.Node) -> Opnd {
                     return err_opnd()
                 }
                 return value_opnd(T_STRING, str_val_bytes(c, s[cast(int, l)..cast(int, h)]))
+            }
+            if known(b.val) && rt == types.T_BYTES {
+                return value_opnd(rt, retype(c, str_val_bytes(c, val_str(c, b.val)[cast(int, l)..cast(int, h)]), rt))
             }
         } else if lk && (l < 0 || l > length) {
             _ = trap_at(c, n, .bounds)

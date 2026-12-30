@@ -18,7 +18,6 @@ W_STD=$HERE/../std; export W_STD
 set -e
 cd "$HERE"
 "$W1" build --target=linux-aarch64 -o "$DIR/w1n" src
-chmod +x "$DIR/w1n"
 "$DIR/w1n" build --target=linux-aarch64 -o "$DIR/w1n2" src
 cmp "$DIR/w1n" "$DIR/w1n2"
 "$W1" build --target=c -o "$DIR/w1n_ref.c" src

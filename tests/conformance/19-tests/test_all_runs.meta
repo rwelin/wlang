@@ -1,0 +1,3 @@
+rules: test.decl.selected test.run.select
+kind: test
+flags: --all

@@ -26,3 +26,9 @@ pub make_string  :: unsafe fn(b: Block, n: int) -> string { panic("std stub: raw
 pub block_of     :: unsafe fn(p: *$T) -> Block { panic("std stub: raw.block_of") }
 pub slice_block  :: unsafe fn(s: []$T) -> Block { panic("std stub: raw.slice_block") }
 pub string_block :: unsafe fn(s: string) -> Block { panic("std stub: raw.string_block") }
+
+// std.raw.syscall: a Linux system call on the linux targets (the native
+// backend makes it one instruction); elsewhere it panics.
+pub syscall :: unsafe fn(n: int, a0: int, a1: int, a2: int, a3: int, a4: int, a5: int) -> int {
+    panic("raw.syscall is available only on the linux targets")
+}

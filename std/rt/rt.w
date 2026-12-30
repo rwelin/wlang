@@ -22,9 +22,9 @@ flt  :: import "std/rt/flt"
 
 // ---- intrinsics ---------------------------------------------------------------------------
 
-// A Linux system call: svc #0 with x8 = n and x0..x5 = the arguments;
-// returns x0 (a negative errno on failure).
-syscall :: fn(n: int, a0: int, a1: int, a2: int, a3: int, a4: int, a5: int) -> int { return 0 }
+// The other intrinsics (Linux system calls are raw.syscall, spec
+// std.raw.syscall: svc #0 with x8 = n and x0..x5 = the arguments, returning
+// x0, a negative errno on failure).
 // TPIDR_EL0.
 tp :: fn() -> uint { return 0 }
 set_tp :: fn(p: uint) { }
@@ -40,6 +40,7 @@ info :: fn() -> uint { return 0 }
 // ---- system calls -------------------------------------------------------------------------
 
 SYS_UNLINKAT    :: 35
+SYS_FCHMOD      :: 52
 SYS_OPENAT      :: 56
 SYS_CLOSE       :: 57
 SYS_GETDENTS64  :: 61
@@ -60,14 +61,17 @@ SYS_MPROTECT    :: 226
 
 AT_FDCWD :: -100
 
-sys1 :: fn(n: int, a: int) -> int { return syscall(n, a, 0, 0, 0, 0, 0) }
-sys2 :: fn(n: int, a: int, b: int) -> int { return syscall(n, a, b, 0, 0, 0, 0) }
-sys3 :: fn(n: int, a: int, b: int, c: int) -> int { return syscall(n, a, b, c, 0, 0, 0) }
-sys4 :: fn(n: int, a: int, b: int, c: int, d: int) -> int { return syscall(n, a, b, c, d, 0, 0) }
+sys1 :: fn(n: int, a: int) -> int { unsafe { return raw.syscall(n, a, 0, 0, 0, 0, 0) } }
+sys2 :: fn(n: int, a: int, b: int) -> int { unsafe { return raw.syscall(n, a, b, 0, 0, 0, 0) } }
+sys3 :: fn(n: int, a: int, b: int, c: int) -> int { unsafe { return raw.syscall(n, a, b, c, 0, 0, 0) } }
+sys4 :: fn(n: int, a: int, b: int, c: int, d: int) -> int { unsafe { return raw.syscall(n, a, b, c, d, 0, 0) } }
+sys6 :: fn(n: int, a: int, b: int, c: int, d: int, e: int, f: int) -> int {
+    unsafe { return raw.syscall(n, a, b, c, d, e, f) }
+}
 
 // Fresh zeroed memory (a multiple of 64 KiB); 0 when out of memory.
 map :: fn(n: int) -> uint {
-    r := syscall(SYS_MMAP, 0, round(n, 65536), 3, 0x22, -1, 0)
+    r := sys6(SYS_MMAP, 0, round(n, 65536), 3, 0x22, -1, 0)
     if r < 0 && r > -4096 { return 0 }
     return cast(uint, r)
 }
@@ -76,7 +80,7 @@ unmap :: fn(p: uint, n: int) { _ = sys2(SYS_MUNMAP, cast(int, p), round(n, 65536
 
 // Grows the mapping at p from n to m bytes (it may move); 0 when out of memory.
 remap :: fn(p: uint, n: int, m: int) -> uint {
-    r := syscall(SYS_MREMAP, cast(int, p), round(n, 65536), round(m, 65536), 1, 0, 0)
+    r := sys6(SYS_MREMAP, cast(int, p), round(n, 65536), round(m, 65536), 1, 0, 0)
     if r < 0 && r > -4096 { return 0 }
     return cast(uint, r)
 }

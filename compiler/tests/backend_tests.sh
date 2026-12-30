@@ -38,7 +38,7 @@ build() {
         (cd "$dir" && "$W1" build --target=c -o "$out.c" "$@") &&
             $CC -std=c89 -pedantic-errors $FLAGS -o "$out" "$out.c" -lm
     else
-        (cd "$dir" && "$W1" build --target=linux-aarch64 -o "$out" "$@") && chmod +x "$out"
+        (cd "$dir" && "$W1" build --target=linux-aarch64 -o "$out" "$@")
     fi
 }
 

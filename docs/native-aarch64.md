@@ -46,9 +46,9 @@ value of a foreign function, in reachable code) is not built
 `w1: cannot build PROG: #foreign functions are not supported on the
 linux-aarch64 target (mem.target.native_foreign)` and exits with status 1.
 
-The output file is written with `fs.write_all` (mode 0666 minus the umask):
-it must be made executable (`chmod +x`) before running, because the
-v0 `Fs` capability cannot set permissions.
+The output file is opened with `OpenMode.write_executable`
+(`core.fs.executable`): mode 0666 minus the umask, plus an execute bit for
+each read bit, so it can be run directly.
 
 ## 2. The executable
 
@@ -230,10 +230,11 @@ arguments (site index and the values in scratch registers) and calls the
 runtime function, which never returns. The success path carries nothing
 but the compare and branch.
 
-**Runtime intrinsics.** These `std/rt` functions have placeholder bodies;
-the code generator compiles their calls inline (recognised by IR function
-identity, `native.INTR_NAMES`): `syscall(n, a0..a5) -> int` (`svc #0`,
-x8 = n), `tp()`/`set_tp(p)` (`TPIDR_EL0`), `fp()` (the calling
+**Runtime intrinsics.** These `std/rt` functions (and `raw.syscall`) have
+placeholder bodies; the code generator compiles their calls inline
+(recognised by IR function identity, `native.INTR_NAMES`):
+`raw.syscall(n, a0..a5) -> int` (spec `std.raw.syscall`; `svc #0`, x8 =
+n; std modules outside `std/rt` may use it too), `tp()`/`set_tp(p)` (`TPIDR_EL0`), `fp()` (the calling
 function's x29), `info()` (the address of the program info table),
 `ctx_save(buf) -> int` / `ctx_restore(buf, v)` (a `setjmp`/`longjmp`
 pair: `buf` receives sp, x29, a resume address, x19–x28, d8–d15;

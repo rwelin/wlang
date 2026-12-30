@@ -8,7 +8,24 @@ have real implementations in W, run by the stage-0 interpreter (`w run`,
 (`Collector`, `writer_sink`), `c`, `proc`, `time`. Capabilities
 (`System`, allocators, files, clock, process) are provided by the host
 (`stage0/src/host.c`, see `docs/ir.md` §7.4); `std/raw` functions are
-interpreter intrinsics.
+interpreter intrinsics; `raw.syscall` is a native intrinsic only (spec
+`std.raw.syscall`), for OS layers that select it with
+`if build_option("target") == "linux-aarch64"` (`ct.build.target`).
+
+`bits` (`clz`, `ctz`, `popcount`, `rotl`, `rotr`, `bswap`, generic over
+the unsigned types) and `math` (`floor`, `ceil`, `trunc`, `round`,
+`round_even`, `copysign`, `sqrt`, `fma`, `is_nan`, `is_inf`, `INF`) are
+plain W with exact IEEE results (spec §18.4 `std.math.exact`), so every
+backend gives the same bits.
+
+Capabilities grow through optional members (`core.cap.optional`): the
+first is `Allocator.resize`, which the arena implements for its last
+block and `mem.grow` tries before copying. `Fs.open` with
+`.write_executable` creates an executable file (`core.fs.executable`), and
+every runtime maps failures the same way (`core.fs.errors`).
+
+std does not use the `bytes` type (spec §5.22) yet: stage0 compiles std
+and has no `bytes`.
 
 `diag.collector_free` is part of spec §18.4.
 
@@ -59,5 +76,7 @@ pub hash_string :: fn(s: string) -> u64
 ```
 
 The hash function is a compile-time parameter so that lookups are direct
-calls and stay pure (usable in contracts).  `mem`, `list`, `map` and `pool`
-have `test` blocks; `make test` runs them with `w test std/<module>`.
+calls and stay pure (usable in contracts).  `mem`, `list`, `map`, `pool`, `bits`
+and `math` have `test` blocks; `make test` runs them with
+`w test std/<module>`. The tests of an imported module are not checked
+(`test.decl.selected`), so they cost nothing in other builds.

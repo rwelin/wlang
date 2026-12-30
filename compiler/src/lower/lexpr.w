@@ -40,7 +40,9 @@ val_reg :: fn(l: *Lowerer, v: u32, t: u32) -> u32 {
         return kint(l, t, err_of(l, x.bits))
     case .str_:
         if bkind(l, t) != .string { return blob_val(l, v, t) }
-        return kstr(l, l.c.vbytes.items[cast(int, x.a)..cast(int, x.a + x.b)])
+        st := T_STRING
+        if types.base(l.tt, t) == types.T_BYTES { st = types.T_BYTES }
+        return kstr(l, l.c.vbytes.items[cast(int, x.a)..cast(int, x.a + x.b)], st)
     case .fn_:
         return kfunc(l, t, func_of(l, cast(int, x.bits)))
     case .opt_none:
@@ -678,7 +680,7 @@ slice_expr :: fn(l: *Lowerer, n: u32, nd: ast.Node) -> u32 {
     hi := ln
     if nd.c != 0 { hi = expr(l, nd.c) }
     emit(l, Ins.{ op = .chkslice, ty = T_INT, a = lo, b = hi, c = ln, site = site(l, .bounds, tok, 0) })
-    if k == .string {
+    if k == .string && types.base(l.tt, bt) != types.T_BYTES {
         if nd.b != 0 { emit(l, Ins.{ op = .chkstrb, ty = T_STRING, a = base, b = lo, site = site(l, .strb, tok, 0) }) }
         if nd.c != 0 { emit(l, Ins.{ op = .chkstrb, ty = T_STRING, a = base, b = hi, site = site(l, .strb, tok, 0) }) }
     }
@@ -961,7 +963,10 @@ call_m :: fn(l: *Lowerer, n: u32, mode: int) -> u32 {
     if direct >= 0 {
         cf := l.c.fns.items[direct]
         mp := modpath(l, cf.module)
-        if mp == "std/raw" && cf.sym != 0 { return raw_call(l, n, nd, ir.raw_intrin(sym_name(l, cf.sym))) }
+        if mp == "std/raw" && cf.sym != 0 {
+            k := ir.raw_intrin(sym_name(l, cf.sym))
+            if k != .none_ { return raw_call(l, n, nd, k) }   // raw.syscall is a call (std.raw.syscall)
+        }
         if cf.flags & check.F_FOREIGN != 0 { return foreign_call(l, n, nd, ct, cf) }
     } else {
         fnreg = expr(l, nd.a)

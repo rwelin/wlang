@@ -43,7 +43,7 @@ if only the C89 library is available). w1 finds `std/` through `--std DIR`,
 this tree finds it). `w1 build --target=c -o prog.c prog/` writes a program
 as one C89 file; compile it with `cc -std=c89 -o prog prog.c -lm`. On
 aarch64 Linux, `w1 build --target=linux-aarch64 -o prog prog/` writes an
-executable directly (`chmod +x prog`; see `docs/native-aarch64.md`).
+executable directly (see `docs/native-aarch64.md`).
 
 ## Testing
 

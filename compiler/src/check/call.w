@@ -955,11 +955,58 @@ builtin_call :: fn(c: *Checker, n: u32, nd: ast.Node, id: u32, expected: u32) ->
         if o.mode == .err { return o }
         if o.mode == .place { o.mode = .value }
         return o
+    case .build_option:
+        if !nargs(c, nd, 1) { return err_opnd() }
+        an := arg_n(c, nd, 0)
+        o := expr_to(c, an, T_STRING)
+        if o.mode == .err { return o }
+        if o.val == V_DEFER || absorbing(c, o.ty) { return value_opnd(T_STRING, V_DEFER) }
+        if o.val == 0 && needs_ct(c, an) {
+            v, okv := ct_eval_expr(c, an, T_STRING, first_tok(c, an))
+            if !okv { return err_opnd() }
+            o.val = v
+            c.a_val[an] = v
+        }
+        if o.val == 0 {
+            err_at(c, 486, an, "the build option's name must be known at compile time")
+            return err_opnd()
+        }
+        v := option_value(c, val_str(c, o.val))
+        if v == "?" {
+            err_at(c, 913, an, "not a build option (instrument, audit, target)")
+            return err_opnd()
+        }
+        return value_opnd(T_STRING, str_val(c, v))
     else:
         // type_info, offset_of
         err(c, 1, first_tok(c, n), "type_info and offset_of are not supported by v0")
         return err_opnd()
     }
+}
+
+// ct.build.option: the value of build option name, "?" if there is none.
+option_value :: fn(c: *Checker, name: []u8) -> string {
+    if bytes_is(name, "instrument") {
+        if c.opt.instrument { return "zones" }
+        return "off"
+    }
+    if bytes_is(name, "audit") {
+        if c.opt.audits { return "on" }
+        return "off"
+    }
+    if bytes_is(name, "target") {
+        if c.opt.target == "" { return "interp" }
+        return c.opt.target
+    }
+    return "?"
+}
+
+bytes_is :: fn(b: []u8, s: string) -> bool {
+    if len(b) != len(s) { return false }
+    for i in 0..len(b) {
+        if b[i] != s[i] { return false }
+    }
+    return true
 }
 
 bitcast_class :: fn(k: types.Kind) -> int {
@@ -1042,6 +1089,7 @@ type_cycle :: fn(c: *Checker, t: u32) {
 
 // The TypeKind member index of t (ct.typekind.def).
 kind_index :: fn(c: *Checker, t: u32) -> int {
+    if types.base(&c.tt, t) == types.T_BYTES { return 17 }
     switch bkind(c, t) {
     case .boolean: return 0
     case .i8, .i16, .i32, .i64, .u8, .u16, .u32, .u64: return 1
@@ -1071,6 +1119,10 @@ cast_op :: fn(c: *Checker, n: u32, nd: ast.Node, t: u32, o: Opnd, a: u32) -> Opn
     // distinct T <-> T
     if tkind(c, t) == .distinct_t && elem_of(c, t) == o.ty || tkind(c, o.ty) == .distinct_t && elem_of(c, o.ty) == t {
         return value_opnd(t, retype(c, o.val, t))
+    }
+    // bytes (expr.conv.bytes)
+    if types.base(&c.tt, t) == types.T_BYTES || types.base(&c.tt, o.ty) == types.T_BYTES {
+        return bytes_cast(c, n, t, o, a)
     }
     fi := types.is_integer_kind(fk)
     ti := types.is_integer_kind(tk)
@@ -1156,6 +1208,36 @@ cast_op :: fn(c: *Checker, n: u32, nd: ast.Node, t: u32, o: Opnd, a: u32) -> Opn
         return err_opnd()
     }
     return value_opnd(t, int_val(c, t, x.bits))
+}
+
+// cast to or from bytes: from a string (a view), from a comptime-known
+// [N]u8 (static data), between bytes and []u8 in unsafe code (a view).
+bytes_cast :: fn(c: *Checker, n: u32, t: u32, o: Opnd, a: u32) -> Opnd {
+    ft := types.base(&c.tt, o.ty)
+    tt := types.base(&c.tt, t)
+    u8s := types.slice(&c.tt, types.T_U8)
+    if tt == types.T_BYTES && ft == T_STRING { return value_opnd(t, retype(c, o.val, t)) }
+    if tt == types.T_BYTES && tkind(c, ft) == .array && elem_of(c, ft) == types.T_U8 {
+        if o.val == V_DEFER { return value_opnd(t, V_DEFER) }
+        if !known(o.val) {
+            err_at(c, 486, a, "the array must be known at compile time")
+            return err_opnd()
+        }
+        start := c.vbytes.n
+        for i in 0..cast(int, types.get(&c.tt, ft).len) {
+            ev := agg_elem(c, o.val, i, types.T_U8)
+            vec.push(&c.vbytes, c.a, truncate(u8, c.vals.items[ev].bits))
+        }
+        return value_opnd(t, new_val(c, Val.{ kind = .str_, ty = t, a = cast(u32, start), b = cast(u32, c.vbytes.n - start) }))
+    }
+    if tt == types.T_BYTES && ft == u8s || tt == u8s && ft == types.T_BYTES {
+        if c.fc.unsafe_lvl == 0 {
+            err(c, 702, first_tok(c, n), "a cast between bytes and []u8 is permitted only in unsafe code")
+            return err_opnd()
+        }
+        return value_opnd(t, 0)
+    }
+    return bad_arg(c, a, msg_types(c, "cast cannot convert", o.ty, " to ", t))
 }
 
 // Value v with type t (for distinct conversions).

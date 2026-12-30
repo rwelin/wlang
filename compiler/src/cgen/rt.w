@@ -1641,9 +1641,9 @@ w_File w_rt_open(w_any data, w_slice path, w_u32 mode, w_u32 *err) {
     size_t i;
     (void)data;
     r.handle = W_IU(0);
-    if (!p || mode > 2) { free(p); *err = w_err(W_E_INVAL); return r; }
+    if (!p || mode > 3) { free(p); *err = w_err(W_E_INVAL); return r; }
     errno = 0;
-    f = fopen(p, mode == 0 ? "rb" : mode == 1 ? "wb" : "ab");
+    f = fopen(p, mode == 0 ? "rb" : mode == 2 ? "ab" : "wb");
     if (!f) { *err = w_errno_err(errno); free(p); return r; }
 #ifndef W_NO_POSIX
     {
@@ -1654,6 +1654,23 @@ w_File w_rt_open(w_any data, w_slice path, w_u32 mode, w_u32 *err) {
             *err = w_err(W_E_ISDIR);
             return r;
         }
+        /* core.fs.executable: executable by everyone who may read it */
+        if (mode == 3 && fstat(fileno(f), &st) == 0)
+            (void)fchmod(fileno(f), st.st_mode | (st.st_mode & 0444) >> 2);
+    }
+#else
+    if (mode == 0) {
+        /* C89 library only: a directory opens for reading but cannot be read */
+        int c;
+        errno = 0;
+        c = getc(f);
+        if (c == EOF && ferror(f)) {
+            fclose(f);
+            free(p);
+            *err = errno ? w_errno_err(errno) : w_err(W_E_ISDIR);
+            return r;
+        }
+        if (c != EOF) ungetc(c, f); else clearerr(f);
     }
 #endif
     free(p);
@@ -1801,7 +1818,12 @@ static w_u32 w_read_dir(const char *p, char ***names, size_t *n) {
     }
     fclose(f);
     remove(tmp);
-    return rc == 0 ? 0 : w_err(W_E_NOTFOUND);
+    if (rc == 0) return 0;
+    /* core.fs.errors: an existing file is not a directory */
+    errno = 0;
+    f = fopen(p, "rb");
+    if (f) { fclose(f); return w_err(W_E_NOTDIR); }
+    return errno ? w_errno_err(errno) : w_err(W_E_NOTFOUND);
 #endif
 }
 w_slice w_rt_list(w_any data, w_ref a, w_slice path, w_u32 *err) {
@@ -1973,7 +1995,7 @@ static w_ref w_make_system(int testing, int argc, char **argv) {
         memcpy(s.addr, &args, 24);
     }
     f[0] = (w_fnptr)w_rt_alloc; f[1] = (w_fnptr)w_rt_free;
-    c = w_cap(40, w_host_obj(W_O_ALLOC, testing ? 2 : 1), f, 2);
+    c = w_cap(48, w_host_obj(W_O_ALLOC, testing ? 2 : 1), f, 2);     /* resize stays none */
     memcpy(s.addr + 24, &c, 16);
     f[0] = (w_fnptr)w_rt_read;
     c = w_cap(32, w_host_obj(W_O_STDIN, 0), f, 1);

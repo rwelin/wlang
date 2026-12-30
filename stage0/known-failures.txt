@@ -29,6 +29,15 @@ c-asan  17-traps/stack_overflow.w  ASan's own stack bookkeeping warns on the dee
 *       03-syntax/unquote_in_unquote.w  stage0 is frozen: no code-as-data syntax (M0)
 *       03-syntax/unquote_name_outside_quote.w  stage0 is frozen: no code-as-data syntax (M0)
 *       03-syntax/unquote_outside_quote.w  stage0 is frozen: no code-as-data syntax (M0)
+*       05-types/bytes_cast_unsafe.w  stage0 is frozen: no bytes type (type.bytes.form)
+*       05-types/bytes_no_string.w  stage0 is frozen: no bytes type (type.bytes.form)
+*       05-types/bytes_not_assignable.w  stage0 is frozen: no bytes type (type.bytes.form)
+*       05-types/bytes_ops.w  stage0 is frozen: no bytes type (type.bytes.form)
+*       05-types/bytes_to_string.w  stage0 is frozen: no bytes type (type.bytes.form)
+*       08-statements/if_static.w  stage0 is frozen: no build_option (ct.build.option), it reports E0001
+*       13-comptime/build_option_unknown.w  stage0 is frozen: no build_option (ct.build.option), it reports E0001
+*       13-comptime/build_option_values.w  stage0 is frozen: no build_option (ct.build.option), it reports E0001
+*       19-tests/test_unselected_unchecked/  stage0 is frozen: it checks every test declaration, not only the selected ones (test.decl.selected)
 *       21-v0/later_features.w  stage0 is frozen: E0001 at every syntactic [later] construct, not the first per file (v0.later.report)
 *       21-v0/later_first_per_file/  stage0 is frozen: E0001 at every syntactic [later] construct, not the first per file (v0.later.report)
 *       21-v0/later_insert_expr.w  stage0 is frozen: '#insert' is a statement, not an operand (M0)

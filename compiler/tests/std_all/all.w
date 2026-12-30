@@ -1,5 +1,6 @@
 // Imports every std module, so that `w1 check --lib` checks all of std
 // (make check-self).
+bits_ :: import "std/bits"
 c_ :: import "std/c"
 core_ :: import "std/core"
 diag_ :: import "std/diag"
@@ -8,6 +9,7 @@ fs_ :: import "std/fs"
 io_ :: import "std/io"
 list_ :: import "std/list"
 map_ :: import "std/map"
+math_ :: import "std/math"
 mem_ :: import "std/mem"
 pool_ :: import "std/pool"
 proc_ :: import "std/proc"

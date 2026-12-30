@@ -352,6 +352,14 @@ if it fails. The results that can cross into the program are numbers, <code>bool
 strings, function values and aggregates of these. Pointers and slices can't cross, because compile-time memory isn't reachable from the program.</p>
 <p>A trap during compile-time execution becomes a compile error, with the compile-time call stack:</p>""",
 ex("cttrap.w", [("w1", ["check", "cttrap.w"])]),
+"""<h3>Embedding binary data: <code>bytes</code></h3>
+<p>A <code>string</code> must be valid UTF-8, so binary data (a font, an icon, test vectors) needs another immutable view:
+<code>bytes</code>. It has a string's layout and checks, but no UTF-8 invariant: <code>b[i]</code> is a <code>u8</code> you cannot assign,
+slicing needs no boundary check, and <code>for</code> yields bytes. <code>cast(bytes, s)</code> views a string for free, and
+<code>cast(bytes, a)</code> of a compile-time-known <code>[N]u8</code> puts the array into the program's read-only data,
+which is how data computed at compile time is embedded. Views between <code>bytes</code> and <code>[]u8</code> need <code>unsafe</code>,
+because the <code>[]u8</code> could write what the <code>bytes</code> promises is constant. <code>bytes</code> is implemented in w1 only (spec §5.22).</p>""",
+ex("embed.w", [("w1", ["run", "embed.w"])]),
 """<h3><code>#insert</code> and the compile-time System """ + LATER + """</h3>
 <p><code>#insert e</code> will splice a compile-time-known string into the program as declarations or statements, and
 <code>#system</code> will give code inside <code>#run</code> a sandboxed <code>System</code> whose file reads are recorded for caching.
@@ -415,13 +423,20 @@ section("native", "The native target",
 executable: no assembler, no linker, no libc. The runtime (allocator, traps, files, the trap reports) is itself written in W
 (<code>std/rt</code>), on raw Linux system calls. The checks are the same as on the other backends, and so are the trap reports.</p>""",
 ex("native.w", [("w1", ["build", "--target=linux-aarch64", "-o", "fib", "native.w"]),
-                ("sh", ["chmod", "+x", "fib"]),
                 ("sh", ["file", "fib"]),
                 ("exe", ["./fib"])]),
-"""<p>(The <code>chmod</code> is needed because the <code>Fs</code> capability has no way to set file modes yet.)
+"""<p>The output is executable straight away: the driver opens it with <code>OpenMode.write_executable</code>.
 Code generation is deliberately simple for now (linear-scan register allocation and a few local combinations).
 <code>#foreign</code> is not available on this target yet: it needs dynamic linking and the C ABI at the boundary.
-An x86-64 backend is """ + LATER + """.</p>""",
+An x86-64 backend is """ + LATER + """.</p>
+<h3>Code per target</h3>
+<p><code>build_option("target")</code> is a compile-time string (<code>"linux-aarch64"</code>, <code>"c"</code> or <code>"interp"</code>), and an
+<code>if</code> whose condition is known at compile time keeps only the branch it selects, although both are checked on every target.
+This is how the library's OS layers choose between <code>raw.syscall</code> on native Linux and <code>#foreign</code> POSIX calls on the C target.
+The bit and float operations of <code>std/bits</code> and <code>std/math</code> are plain W with exact IEEE results, so they print the same bits everywhere:</p>""",
+ex("target.w", [("w1", ["run", "target.w"]),
+                ("w1", ["build", "--target=linux-aarch64", "-o", "target", "target.w"]),
+                ("exe", ["./target"])]),
 )
 
 section("concurrency", "Concurrency " + "[later]",
@@ -518,7 +533,8 @@ section("status", "Implemented today vs planned",
 <li>the native linux-aarch64 backend: own A64 encoder and ELF writer, runtime in W</li>
 <li>traps and their exact reports, <code>test</code> blocks with leak checking</li>
 <li><code>#zone</code>/<code>#count</code>, <code>--trace-out</code>, <code>--profile-summary</code></li>
-<li>std: <code>core mem str io fs fmt time proc diag raw c pool list map</code></li>
+<li>std: <code>core mem str io fs fmt time proc diag raw c pool list map bits math</code></li>
+<li><code>bytes</code>, binary data embedded from compile time; <code>build_option("target")</code> and code per target</li>
 <li>self-hosting and the C89 bootstrap</li>
 </ul></td><td>
 <ul>

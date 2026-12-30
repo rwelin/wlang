@@ -91,8 +91,8 @@ and no `main` (`w_lib_init`, `w_lib_system`, `w_lib_flush` for a C host).
 baked into the program. `--target=linux-aarch64`
 ([docs/native-aarch64.md](../docs/native-aarch64.md)) writes a static ELF
 executable (default name: the program's name) with w1's own code
-generator, encoder and ELF writer and the runtime in W (`std/rt`); `chmod
-+x` it before running (the v0 `Fs` cannot set permissions). `#foreign` is
+generator, encoder and ELF writer and the runtime in W (`std/rt`); the
+file is executable (`OpenMode.write_executable`, `core.fs.executable`). `#foreign` is
 rejected on this target (`mem.target.native_foreign`); `--lib` is not
 supported.
 

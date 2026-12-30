@@ -1,0 +1,5 @@
+plain has resize: false
+plain: 3 5 6 moved true
+refusing: 4 5 7 asked 1
+arena: 10 1 2 moved false
+arena, not last: 2 3 moved true

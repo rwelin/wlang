@@ -39,7 +39,6 @@ pub Options :: struct {
     pub trace_out:   string
     pub summary_out: string
     pub tests:       bool       // the test runner instead of main
-    pub all:         bool       // --test --all: the tests of every non-std module
 }
 
 pub Result :: struct {
@@ -337,17 +336,20 @@ pub generate :: fn(prog: *load.Program, c: *check.Checker, o: *Options, a: *Allo
     vec.push(&g.slist, a, 0)
     errs: [10]u32
     lower.core_errors(&lw, &errs)
-    // the runtime
+    // the runtime; raw.syscall is the intrinsic syscall
+    rawm := -1
     for i in 0..prog.modules.n {
         if prog.modules.items[i].path == "std/rt" { g.rtm = i }
+        if prog.modules.items[i].path == "std/raw" { rawm = i }
     }
     if g.rtm < 0 { return Result.{ msg = "the runtime module std/rt is missing" } }
     for fi in 0..c.fns.n {
         f := c.fns.items[fi]
-        if f.module != g.rtm || f.sym == 0 || f.outer >= 0 { continue }
+        if f.module != g.rtm && f.module != rawm || f.sym == 0 || f.outer >= 0 { continue }
         if f.flags & (check.F_GENERIC | check.F_FOREIGN) != 0 || f.flags & check.F_DONE == 0 { continue }
         nm := intern.name(c.names, c.syms.items[f.sym].name)
         for k in 0..N_RT {
+            if f.module != g.rtm { break }
             if RT_NAMES[k] == nm { g.rtf[k] = lower.func_of(&lw, fi) }
         }
         for k in 1..N_INTR {
@@ -372,12 +374,6 @@ pub generate :: fn(prog: *load.Program, c: *check.Checker, o: *Options, a: *Allo
     defer vec.free(&tests, a)
     if o.tests {
         for i in 0..c.tests.n {
-            md := prog.files.items[c.test_files.items[i]].module
-            if o.all {
-                if prog.modules.items[md].std { continue }
-            } else if md != 0 {
-                continue
-            }
             t := lower.test_func(&lw, i)
             vec.push(&tests, a, t)
             queue(&g, t)

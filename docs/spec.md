@@ -101,7 +101,7 @@ A W program is a set of **modules** (§11). A module is a directory of `.w` sour
 
 - [lex.ws.separate] Space, tab and LF separate tokens. LF is significant for semicolon insertion (§2.11).
 - [lex.comment.line] A comment starts with `//` and extends to the end of the line. There are no block comments. [lex.comment.lf] A comment does not hide the line's LF from semicolon insertion.
-- [lex.comment.doc] [later] The **doc comment** of a module-scope constant declaration, a field, an enum member or a union variant is the text of the maximal run of lines directly above the item's first token — above its `#tag` items (§6.6), if it has any — that each consist of optional spaces and tabs followed by a comment, with no other line between them and the item. Each line contributes the comment's text after `//`, with one leading space removed if present; the lines are joined with LF. An item without such lines has no doc comment. A doc comment has no meaning; it is observable only through `ast.doc` (§24.3) and `std/lint`.
+- [lex.comment.doc] The **doc comment** of a module-scope constant declaration, a field, an enum member or a union variant is the text of the maximal run of lines directly above the item's first token — above its `#tag` items (§6.6), if it has any — that each consist of optional spaces and tabs followed by a comment, with no other line between them and the item. Each line contributes the comment's text after `//`, with one leading space removed if present; the lines are joined with LF. An item without such lines has no doc comment. A doc comment has no meaning in the language: programs cannot observe it ([later] except through `ast.doc`, §24.3, and `std/lint`); tools such as the library reference generator read it.
 
 ### 2.3 Tokens
 
@@ -466,6 +466,7 @@ Variant     = Name [ ":" TypeExpr ] | Unquote .
 | `rune` | 4 | 4 | yes | U+0000 | — |
 | `Error` | 4 | 4 | yes | `ok` | — |
 | `string` | 24 | 8 | yes | `""` | `len` = all ones |
+| `bytes` [later] | 24 | 8 | yes | empty | `len` = all ones |
 | `[]T` | 24 | 8 | yes | empty | `len` = all ones |
 | `*T` | 16 | 8 | **no** | — | `addr` = 0 |
 | `any` | 24 | 8 | **no** | — | `addr` = 0 |
@@ -649,6 +650,15 @@ Variant     = Name [ ":" TypeExpr ] | Unquote .
   - for an enum with no zero member it is the first member;
   - for structs, arrays and unions it is built element-wise (unions: first variant with a poison payload).
 - Definite initialisation rules are in §6.5.
+
+### 5.22 `bytes` [later]
+
+- [type.bytes.form] `bytes` is a predeclared type: an immutable view of a sequence of bytes, with no UTF-8 invariant. Its representation is that of `string` (§5.1, §14.2), but it is a different type from `string` and from `[]u8`: no value of either is assignable to `bytes` (E0450), and conversions are explicit (`expr.conv.bytes`). `type_kind(bytes)` is `.bytes_value` (`ct.typekind.def`). *(It serves binary data that must not be copied or written: embedded tables, fonts and test vectors, and decoder input that may come from a string.)*
+- [type.bytes.ops] `len(b)` is the byte length (`int`). `b[i]` is the byte at `i` (`u8`, bounds-checked); like a string's bytes it is not a place, so it cannot be assigned (E0477) or addressed (E0478). The bytes behind a `bytes` value are never written through any safe-code reference.
+- [type.bytes.slice] `b[lo..hi]` is a `bytes` view of the same bytes; it traps (`bounds`) unless `0 ≤ lo ≤ hi ≤ len(b)`. There is no boundary check.
+- [type.bytes.iter] `for x in b` iterates the bytes (`u8`); `for x, i in b` also binds the index (§8.6). `for &x` is an error (E0522).
+- [type.bytes.eq] `==` and `!=` compare contents byte-wise. There are no other operators on `bytes` (E0446).
+- *Note:* the zero value is the empty view; `?bytes` has the niche of `?string`. A comptime-known `bytes` is materialised like a string (`ct.materialise.ok`), which is how binary data is embedded: `FONT :: cast(bytes, #run load_font())`, where `load_font` returns an `[N]u8`.
 
 ## 6. Declarations and scope [v0]
 
@@ -849,11 +859,15 @@ The primary location of E0471–E0475 is the first token of the literal (the typ
 | | `bool` → integer | `0` / `1` |
 | | `distinct T` ↔ `T` | no check |
 | | `rawptr` ↔ `uint` | **unsafe only** (E0702) |
+| | `string` → `bytes` [later] | a view of the same bytes; no check |
+| | `[N]u8` → `bytes` [later] | the array must be comptime-known (E0486); its bytes become static data (§14.4) |
+| | `bytes` ↔ `[]u8` [later] | a view of the same bytes; **unsafe only** (E0702) |
 | `truncate(T, x)` | integer → narrower or equal integer | keeps the low bits |
 | `bitcast(T, x)` | between `f32`/`i32`/`u32`, or between `f64`/`i64`/`u64` | reinterprets bits |
 | `to_any(p)` | `*T` → `any` | references `p.*`; records `type_id(T)` |
 | `from_any(T, a)` | `any` → `*T` | traps (`any type`) if the recorded type id is not `type_id(T)` |
 
+- [expr.conv.bytes] [later] The `bytes` rows: `cast(bytes, s)` of a string costs nothing and keeps `s`'s allocation alive like any view. A `bytes` made from a `[]u8` must not be written through the slice while the view is in use, and a `[]u8` made from a `bytes` must not be written through at all; both are therefore unsafe. There is no cast from `bytes` to `string`, since the bytes may not be valid UTF-8 (E0467); a validating view belongs in `std/str`.
 - [expr.conv.cast_identity] `cast(T, x)` where `x` already has type `T` is permitted and is the identity. *(It also covers the `distinct` row.)*
 
 ### 7.10 Evaluation order
@@ -886,7 +900,8 @@ The following transformations are always permitted because they cannot change ob
 3. [opt.inline.allowed] **Inlining** is always permitted. There are no inlining attributes ([later] possibly `#inline` / `#noinline` hints). [opt.inline.reports] An inlined call must preserve the trap report — kind, message, source location and function name; a `requires` violation still reports the clause and blames the call site, an `ensures` violation blames the callee — and the order of observable effects.
 4. [opt.trap.motion] **Trap motion.** Checks may be moved, merged, hoisted out of loops or removed when proven to pass, and a trap may be raised earlier or later than its source position, but never across an observable effect, and the report is always that of the trap source-order execution would raise first. Precisely: if executing the program in source order performs effects `e1 … en` and then traps with report `R`, the optimised program performs exactly `e1 … en` (with the same arguments) and then traps with report `R`; if source order does not trap, neither does the optimised program. So a value that would have trapped (an overflowed integer, an out-of-bounds index) can never reach an effect.
 5. [opt.assert.facts] **Asserts as facts.** After `assert(c)` (and an enabled `audit`, `requires` or `ensures`) the optimiser may assume `c` (§16). Disabled audits are never assumed.
-6. [opt.check.dominated] **Redundant generation checks.** A generation check may be removed when an earlier check of the same reference's header and generation dominates it with no intervening operation that can change a generation (a call that may free or reset, or a frame exit).
+6. [opt.ct.branchfree] [later] **No new branches on data.** An optimisation never turns integer code without branches or data-dependent memory accesses into code with them (true of the v0 backends), and the constant-time intrinsics of `std/crypto/ct` ([later]: `ct.select`, `ct.eq`) are lowered without branches; this is what constant-time library code relies on (std-plan L10; the TLS design note decides the rest).
+7. [opt.check.dominated] **Redundant generation checks.** A generation check may be removed when an earlier check of the same reference's header and generation dominates it with no intervening operation that can change a generation (a call that may free or reset, or a frame exit).
 
 ## 8. Statements [v0]
 
@@ -915,6 +930,7 @@ Discard explicitly with `_` (`_ = io.write_str(w, s)`, `n, _ := f()`).
 
 - [stmt.if.bool] In `if c { … } else if d { … } else { … }`, `c` and `d` must be `bool` (E0503 at the condition).
 - [stmt.if.unwrap] In `if v := e { … } else { … }`, `e` must have type `?T` (E0504 at `e`); if it holds a value, `v: T` (a copy, immutable) is bound in the then-block. It is not visible in `else`.
+- [stmt.if.static] When the condition of an `if` (or of an `else if`) is comptime-known (§13.2), only the branch it selects is part of the program: the other branches are checked like any code, but nothing in them is **reachable** — they are never executed, and what they use does not count as used for `mem.target.native_foreign` and `std.raw.syscall`. This is how code is selected per target (`build_option("target")`, `ct.build.target`): `if build_option("target") == "linux-aarch64" { … } else { … }` checks both versions on every target and builds only one.
 - [stmt.while.loop] `while c { … }` repeats while `c` is true (`c` is `bool`, E0503). [stmt.while.unwrap] `while v := e { … }` evaluates `e` (type `?T`, E0504) before each iteration and runs the body with `v` bound while it holds a value. An infinite loop is `while true { … }`.
 
 ### 8.5 Labels, `break`, `continue`
@@ -937,7 +953,7 @@ Discard explicitly with `_` (`_ = io.write_str(w, s)`, `n, _ := f()`).
 
 - [stmt.for.range_types] Range bounds must be integers of the same type after literal typing (E0524 at the offending bound). A range loop has only one binding (E0523 at the second).
 - [stmt.for.seq_types] Any other sequence type is an error (E0521 at the sequence expression).
-- [stmt.for.ref] `for &x` requires a slice, `*[N]T` or array place (E0522 at the sequence expression); it is an error on ranges and strings.
+- [stmt.for.ref] `for &x` requires a slice, `*[N]T` or array place (E0522 at the sequence expression); it is an error on ranges, strings and `bytes`.
 - [stmt.for.once] The range bounds, the slice or string header, or the address of the array place, are evaluated **once** before the first iteration; assignments to the source variable inside the loop do not change the iteration. An array that is not a place (a constant, a call result) is evaluated once into a hidden temporary.
 - [stmt.for.bindings] Bindings are immutable and are fresh in each iteration. `_` may be used for either binding.
 - [stmt.for.checks] Element access performs the usual checks at each iteration (generation; bounds are implied by the loop); a trap there is located at the first token of the sequence expression.
@@ -1286,7 +1302,7 @@ pub Writer :: struct {
 
 ### 13.3 Results that cross into the program [v0]
 
-- [ct.materialise.ok] A compile-time value used at runtime is **materialised** into the program's read-only static data. Permitted: numbers, `bool`, `rune`, enums, `Error`, `string` (the bytes are placed in static data, §14.4), function values, and arrays/structs/optionals/unions of these.
+- [ct.materialise.ok] A compile-time value used at runtime is **materialised** into the program's read-only static data. Permitted: numbers, `bool`, `rune`, enums, `Error`, `string` and `bytes` [later] (the bytes are placed in static data, §14.4), function values, and arrays/structs/optionals/unions of these.
 - [ct.materialise.refs] Values containing `*T`, `[]T`, `any` or `rawptr` cannot be materialised (E0906 at the first token of the compile-time expression), and `type` values exist only at compile time (E0485).
 - [ct.materialise.no_memory] Memory allocated during a compile-time evaluation is not reachable from the program.
 
@@ -1313,7 +1329,7 @@ pub Writer :: struct {
 ### 13.7 Type introspection
 
 - [ct.introspect.v0] [v0] `size_of(T)`, `align_of(T)`, `type_name(T) -> string` (the canonical name), `type_id(T) -> u32`, `type_kind(T) -> TypeKind`, `is_zeroable(T) -> bool`, `is_c_compatible(T) -> bool`, `type_of(e) -> type` (`e` is checked but not evaluated).
-- [ct.typekind.def] `TypeKind :: enum { boolean; integer; float; rune; string; array; slice; pointer; optional; record; enumeration; tagged; function; error_value; any_value; raw_pointer; type_value }` (`record` = struct, `tagged` = union). For a `distinct` type, `type_kind` reports the kind of its base. [later] With §24, `TypeKind` gains a last member `code_value`, the kind of `code`; `StaticId` (§13.11) has kind `record`.
+- [ct.typekind.def] `TypeKind :: enum { boolean; integer; float; rune; string; array; slice; pointer; optional; record; enumeration; tagged; function; error_value; any_value; raw_pointer; type_value; bytes_value }` (`record` = struct, `tagged` = union; `bytes_value` [later] is the kind of `bytes`, §5.22). For a `distinct` type, `type_kind` reports the kind of its base. [later] With §24, `TypeKind` gains a member `code_value` after `bytes_value`, the kind of `code`; `StaticId` (§13.11) has kind `record`.
 - [ct.typeinfo] [later] **Type information.** `type_info(T)` describes the type `T` in full, with these universe types:
 
   ```
@@ -1376,9 +1392,12 @@ pub Writer :: struct {
   |---|---|---|
   | `"instrument"` | `"off"`, `"zones"`, `"functions"` | `--instrument` (§23.4); `"off"` for `w check` |
   | `"audit"` | `"on"`, `"off"` | the build mode and `--audit` (§20.1) |
+  | `"target"` | `"c"`, `"linux-aarch64"`, `"interp"` | `--target` for `w build` (§20.2); `"interp"` when the program is not built for a target (`w run`, `w test` and `w check` of an implementation that interprets) |
+
+- [ct.build.target] A program may select code per target with `build_option("target")` and a comptime-known `if` (`stmt.if.static`), e.g. a capability implemented with `raw.syscall` on native Linux, with `#foreign` POSIX calls on the `c` target and portably elsewhere. Each version must have the same observable behaviour (`build.mode.same_behaviour`); only how it is achieved may differ. An implementation that runs `w run` by building and executing the program for a target (rather than interpreting) reports that target.
 
 - [ct.build.input] The value of a build option is an input of every evaluation that reads it (`ct.deterministic`): a result cached across builds (§13.5) is reused only for the same value.
-- *Note:* build options exist so that library macros can generate different code per build, as the language's instrumentation statements did (`std/prof`, §23.9). They are deliberately few: everything else that differs between builds (`release`, the target) must not change observable behaviour (`build.mode.same_behaviour`). Build programs (§20.2) may add options later.
+- *Note:* build options exist so that library macros can generate different code per build, as the language's instrumentation statements did (`std/prof`, §23.9). They are deliberately few: everything else that differs between builds (`release`, and the target, whose option selects implementations, not behaviour) must not change observable behaviour (`build.mode.same_behaviour`). Build programs (§20.2) may add options later.
 
 ### 13.11 Static registries [later]
 
@@ -1484,6 +1503,7 @@ Allocators are capabilities (§18.3) implemented with `unsafe` code. Every alloc
 - [mem.alloc.i5] **I5 Shape.** A block returned by `alloc(size, align)` satisfies: `header` is 8-aligned and holds a live `gen` (≠ 0, ≠ retired); `addr` is aligned to `align`; `[addr, addr + size)` lies inside the header's region; `addr + size − header ≤ 2³² − 1`; the memory is not referenced by any other live block (except arena chunks).
 - [mem.alloc.arena] **Arenas** obtain chunks (each with one header) from a parent allocator and hand out interior blocks under the chunk's header. `free` of an object is a no-op; **reset** bumps each chunk header's `gen`, invalidating every pointer into the arena at once, and then reuses the chunks.
 - [mem.free.checks] **`mem.free`** (the safe entry point) traps (`bad free`) if the reference is stale, or if its header has `STATIC` or `FRAME`; the allocator's `free` traps (`bad free`) if the block is not the start of an allocation it made.
+- [core.alloc.resize] **Resizing.** `resize(data, block, new_size)` (where the allocator has it, `core.cap.optional`) either changes the block's size to `new_size` in place — same `addr` and `header`, the first `min(block.size, new_size)` bytes unchanged, I1–I5 holding for the block with its new size — and returns `true`, or does nothing and returns `false`. `block` must be live and have the `addr` and `header` `alloc` returned and the size of the last `alloc` or successful `resize`. `mem.grow` uses it before falling back to allocate, copy and free, so a slice that grows in place keeps its address. The arena (`mem.arena_allocator`) resizes the block it handed out last, within its chunk; the runtime's allocator and `mem.tracking` provide no `resize`.
 - [mem.alloc.nozero] An allocator's `alloc` need not zero memory: the safe `mem` functions always initialise what they hand out.
 
 ### 14.9 Unsafe code [v0]
@@ -1539,7 +1559,7 @@ The `c` backend is a general-purpose backend: its output is portable **strict C8
 
 ## 15. Concurrency [later]
 
-There are two structured concurrency constructs, both fork-join and both executed by a thread pool capability: the **parallel loop** (§15.1) and the **task block** (§15.4). Each body or task is a **parallel region**. Long-lived concurrency (threads that outlive a statement, channels, messages) does not exist yet (`design.md` §15). Errors in this section are located at the first token of the offending expression or statement.
+There are two structured concurrency constructs, both fork-join and both executed by a thread pool capability: the **parallel loop** (§15.1) and the **task block** (§15.4). Each body or task is a **parallel region**. [par.longlived] Long-lived concurrency (threads that outlive a statement, channels, messages) does not exist yet (`design.md` §15): programs use poll loops, fork-join batches and explicit state machines, and the model is to be decided as a language question before the standard library needs background work (std-plan L8). Errors in this section are located at the first token of the offending expression or statement.
 
 ### 15.1 Parallel loops
 
@@ -1564,6 +1584,7 @@ Within a parallel region, a **captured** variable is a variable or parameter dec
 3. [par.shared.own_slot] **Own-slot writes.** A captured slice `out` may be written as `out[k] = e`, `out[k] op= e`, or `out[k].f… = e` (field and array selections only, no further dereference), where `k` is the loop's index binding (`i` in `for i in a..b`, or `i` in `for x, i in out`) used unmodified. Inside the loop `out` may be used only as `out[k]`. The element type `E` of `out` may be **any** type, provided no *other* captured variable's type can reach a `[]E` or `*E` through references (treating `any` as reaching every type). If the check fails, `E` must be **tear-free** (built only from integers, floats, `bool`, `rune`, enums, `Error`, function values, and arrays/structs/optionals of these). Values stored into `out[k]` are no longer constrained after the statement. Any violation is E0553.
 4. [par.shared.pure_only] **Shared values flow only into pure code.** A shared value of mutable-reference type may be read in place, bound to a region local (which becomes shared), compared, passed to `len`, stored into an own slot, and passed as an argument to a **pure** function. It may not be passed to an impure function, stored anywhere else, or used as a `for &x` sequence (E0554). Shared values of other types are immutable and may be used freely.
 5. [par.reduce.rules] **Reductions.** A variable named in a `reduce` clause must be a local declared outside the loop. In the body it may appear only as `total op= e` (for `+ * & | ^`) or `total = min(total, e)` / `total = max(total, e)`. Permitted types: integers and floats (`& | ^` integers only). Any violation is E0555.
+   [par.shared.own_chunk] **Own chunks.** In `for k in 0..m` a captured slice `out` may also be used as the exclusive argument `out[k*G .. min((k+1)*G, n)]` (written exactly so, with `G` and `n` loop-invariant locals, constants or captured integers, and `k` unmodified), passed to any function, pure or not, if its element type is plain data (no mutable references, `par.shared.def`). The subslices of different iterations are disjoint by construction, so no run-time check is needed; inside the loop `out` may be used only in this form. Any violation is E0553.
    [par.reduce.semantics] Each chunk accumulates into a private copy initialised to the identity (`0` for `+ | ^`, `1` for `*`, all ones for `&`, the type's maximum for `min`, minimum for `max`); after the loop, `total = total op p0 op p1 … op p_last` in chunk order, deterministic regardless of thread count and scheduling. Integer overflow in a partial or the combination traps (`overflow`).
 6. [par.shared.atomics] **Atomics.** A shared reference to an `Atomic(T)` may be passed to the atomic operations of §15.6, which are the only shared writes permitted besides own slots.
 7. [par.shared.worker] **The worker context** (§15.3) and values allocated through it are not shared.
@@ -1775,6 +1796,8 @@ pub System :: struct {
 
 [core.cap.form] Every capability is a struct of a `data: any` plus function values. The library wraps each in plain functions (`io.write_str(w, s)` calls `w.write_str(w.data, s)`).
 
+[core.cap.optional] Capabilities grow without breaking the capabilities programs build themselves: a member added to a capability type after its first version has an optional function type `?fn(…)` (zeroable, so a composite literal may leave it out, and its zero value `none` means "not provided"). The library's wrapper of such a member returns `Unsupported` (or, where the member is an optimisation, does the work another way) when it is `none`; the runtime's capabilities may provide it or not. `Allocator.resize` is the first such member.
+
 ```
 pub Allocator :: struct {
     pub data:  any
@@ -1782,6 +1805,9 @@ pub Allocator :: struct {
     pub alloc: unsafe fn(data: any, size: int, align: int) -> (raw.Block, Error)
     // block was returned by this allocator's alloc and is still live.
     pub free:  unsafe fn(data: any, block: raw.Block)
+    // Optional (core.alloc.resize): block (as returned by alloc, or with the
+    // size of its last successful resize) gets new_size >= 0 bytes in place.
+    pub resize: ?unsafe fn(data: any, block: raw.Block, new_size: int) -> bool
 }
 
 pub Reader :: struct {
@@ -1798,7 +1824,7 @@ pub Writer :: struct {
 }
 
 pub File     :: struct { pub handle: u64 }
-pub OpenMode :: enum { read; write_create; append }
+pub OpenMode :: enum { read; write_create; append; write_executable }
 
 // The detail type of a plain Error result (§10.5).
 pub NoDetail :: struct {}
@@ -1846,7 +1872,23 @@ pub Unsupported      :: error "operation not supported"
 ```
 
 - [core.writer.str] Writers have separate byte and string entry points so that writing a `string` never requires viewing its bytes as a mutable `[]u8`.
+- [core.stream.error] `Reader.read` and `Writer.write` return a plain `Error`: a stream over a capability whose members have details (a file, [later] a socket) keeps the last detail in its own state, and the library that builds the stream offers it (e.g. [later] `net.stream_detail`). There is no detail union in `std/core`.
 - [core.fs.detail] When a member of the runtime's `Fs` fails, its detail has `op` set to the member (`.open` for `open`, …) and `path` set to the path argument for `open`, `remove` and `list_dir` (`""` for the others). `os` is implementation-defined (an OS error number, or 0 where the implementation has none); programs and conformance tests must not depend on it.
+- [core.fs.modes] `open` with `.read` opens an existing file for reading; `.write_create` creates the file, or truncates an existing one, for writing; `.append` creates it if needed and writes at its end; `.write_executable` is `.write_create`, and the file is executable afterwards (`core.fs.executable`).
+- [core.fs.executable] After a successful `open` with `.write_executable`, the file may be executed by everyone who may read it (on POSIX systems: an execute bit is added for each read bit of the file's mode; the read bits of a new file follow the system's defaults, e.g. the umask). On a system without execute permissions the mode is `.write_create`.
+- [core.fs.errors] When a member of the runtime's `Fs` fails, its error is the first that applies of:
+
+  | condition | error |
+  |---|---|
+  | the path contains a NUL byte, or the `File` is not open (never returned by `open`, or closed) | `InvalidArgument` |
+  | the path, or a directory on it, does not exist — in every `OpenMode`, and for `remove` and `list_dir` | `NotFound` |
+  | a component of the path before the last is not a directory, or `list_dir`'s path names a file that is not a directory | `NotDirectory` |
+  | `open`'s path names a directory (in every mode) | `IsDirectory` |
+  | the system denies the access | `PermissionDenied` |
+  | `list_dir`'s allocator fails, or the system is out of memory | `OutOfMemory` |
+  | any other failure | `IoFailure` |
+
+  The mapping is the same in every implementation and backend (on POSIX systems: `ENOENT` → `NotFound`, `ENOTDIR` → `NotDirectory`, `EISDIR` → `IsDirectory`, `EACCES` and `EPERM` → `PermissionDenied`, `ENOMEM` → `OutOfMemory`, `EINVAL` → `InvalidArgument`, anything else → `IoFailure`). `remove` removes a file or an empty directory.
 - [core.alloc.runtime] The runtime's `alloc` honours the allocator contract (§14.8) and traps `bad free` (`mem.free.checks`) on double, interior, static and frame frees and on blocks it did not allocate.
 
 ### 18.4 Core library signatures [v0]
@@ -1862,7 +1904,8 @@ pub make       :: fn($T: type, a: *Allocator, n: int) -> ([]T, Error)
                       requires is_zeroable(T)
 pub make_fill  :: fn(a: *Allocator, n: int, v: $T) -> ([]T, Error)  requires n >= 0
 pub grow       :: fn(a: *Allocator, s: []$T, n: int, fill: T) -> ([]T, Error)  requires n >= len(s)
-                      // new allocation of length n: copies s, fills the rest, frees s on success
+                      // length n, the rest filled: in place if a.resize can (core.alloc.resize),
+                      // else a new allocation that copies s and frees it on success
 pub free       :: fn(a: *Allocator, p: *$T)
 pub free_slice :: fn(a: *Allocator, s: []$T)          // s must start its allocation; empty s is a no-op
 pub copy       :: fn(dst: []$T, src: []T)             requires len(dst) >= len(src)
@@ -1963,7 +2006,36 @@ pub cstring :: fn(a: *Allocator, s: string) -> ([]u8, Error)
 pub addr :: unsafe fn(b: []u8) -> rawptr
 ```
 
-- [std.fmt.write_any] `fmt.write_any` (and so `print` and `append`) formats: signed integers of every width in decimal (`write_int`), unsigned integers of every width in decimal (`write_uint`), `f64` with `trap.format.float` (`write_float`), `f32` by converting it to `f64` first, `string` verbatim, `rune` as its UTF-8 encoding, `bool` as `true`/`false`, `Error` as `error_name(e)`, and any other type as `<` + `any_type_name(a)` + `>`.
+[std.bits.api] `std/bits`: bit operations on every unsigned integer type `T` (`u8`, `u16`, `u32`, `u64`, `uint`); W is the bit width of `T`. All are pure.
+
+```
+pub is_unsigned :: fn($T: type) -> bool           // the constraint of the functions below
+pub clz      :: fn(x: $T) -> int   requires is_unsigned(T)   // zero bits above the highest one bit; W for 0
+pub ctz      :: fn(x: $T) -> int   requires is_unsigned(T)   // zero bits below the lowest one bit; W for 0
+pub popcount :: fn(x: $T) -> int   requires is_unsigned(T)   // one bits
+pub rotl     :: fn(x: $T, k: int) -> T  requires is_unsigned(T)  // rotate left by k mod W (k may be negative)
+pub rotr     :: fn(x: $T, k: int) -> T  requires is_unsigned(T)  // rotl(x, -k)
+pub bswap    :: fn(x: $T) -> T     requires is_unsigned(T)   // the bytes in reverse order
+```
+
+[std.math.api] `std/math`: exact operations on `f64`. All are pure.
+
+```
+pub INF        :: 1.0 / 0.0                            // +infinity
+pub is_nan     :: fn(x: f64) -> bool
+pub is_inf     :: fn(x: f64) -> bool                   // +inf or -inf
+pub copysign   :: fn(x: f64, y: f64) -> f64            // |x| with the sign bit of y
+pub floor      :: fn(x: f64) -> f64                    // largest integer <= x
+pub ceil       :: fn(x: f64) -> f64                    // smallest integer >= x
+pub trunc      :: fn(x: f64) -> f64                    // toward zero
+pub round      :: fn(x: f64) -> f64                    // nearest; halfway cases away from zero
+pub round_even :: fn(x: f64) -> f64                    // nearest; halfway cases to even
+pub sqrt       :: fn(x: f64) -> f64                    // correctly rounded
+pub fma        :: fn(x: f64, y: f64, z: f64) -> f64    // x * y + z with one rounding
+```
+
+- [std.math.exact] Each `std/math` function returns the IEEE 754 result of its operation (roundToIntegral for the rounding functions, `squareRoot`, `fusedMultiplyAdd`, `copySign`) in round-to-nearest-even: `sqrt` and `fma` are correctly rounded (`fma` rounds the exact `x * y + z` once, including into the subnormal range and to ±inf on overflow), the rounding functions are exact. The sign of a zero result is IEEE's: the rounding functions keep the sign of `x` (`floor(-0.0)` and `ceil(-0.5)` are `-0.0`), `sqrt(-0.0)` is `-0.0`, `fma` returns `-0.0` for an exact zero result only when `x * y` is a negative zero and `z` is `-0.0` (an exact cancellation gives `+0.0`). A NaN operand, `sqrt` of a number below zero, and `fma` of an infinity times zero give a NaN (its payload is unspecified, as for arithmetic, `type.float.ieee`); infinities propagate as in IEEE. The result is the same in compile-time evaluation, interpreters and every target. For `f32`, `cast(f32, math.sqrt(cast(f64, x)))` and the rounding functions through `f64` are exact `f32` operations (an `f64` square root rounded to `f32` is correctly rounded).
+- [std.fmt.write_any] `fmt.write_any` (and so `print` and `append`) formats: signed integers of every width in decimal (`write_int`), unsigned integers of every width in decimal (`write_uint`), `f64` with `trap.format.float` (`write_float`), `f32` by converting it to `f64` first, `string` verbatim, `rune` as its UTF-8 encoding, `bool` as `true`/`false`, `Error` as `error_name(e)`, and any other type as `<` + `any_type_name(a)` + `>`. Only the number of arguments is checked at compile time (by the `requires` clause); their types are not ([later] `@fmt.print` interpolation, §18.13, expands to typed `write_*` calls and so checks them).
 - [std.fs.detail] `fs.open`, `close`, `read`, `write` and `list_dir` forward the capability's detail (`core.fs.detail`). When `fs.read_all` fails, `op` is the step that failed (`.open`, `.size` or `.read`; a failed allocation, and a file that ends early with `IoFailure`, report `.read`), `path` is its path argument, and `os` is that step's. `fs.write_all` is the same with the steps `.open`, `.write` and `.close`.
 - [std.fs.show] `fs.show(w, err, d)` writes `OP PATH: MSG` to `w`, where OP is the member name of `d.op` (`open`, `list_dir`, …), PATH is `d.path` and MSG is `error_message(err)`; when `d.path` is empty, PATH and the space before it are left out. It writes no newline and does not include `d.os` (which is implementation-defined); it returns the writer's error.
 - [std.str.utf8_detail] When `str.from_bytes` or `str.view_bytes` fails with `InvalidUtf8`, the detail's `offset` is the byte offset in `b` of the first byte of the first sequence that is not well-formed UTF-8.
@@ -2004,7 +2076,11 @@ pub slice_block  :: unsafe fn(s: []$T) -> Block                      // traps (s
 pub string_block :: unsafe fn(s: string) -> Block
 ```
 
-[later] `raw.syscall(n: int, a0 … a5: uint) -> int` on native Linux targets.
+```
+pub syscall      :: unsafe fn(n: int, a0: int, a1: int, a2: int, a3: int, a4: int, a5: int) -> int
+```
+
+- [std.raw.syscall] `raw.syscall(n, a0, …, a5)` performs Linux system call number `n` with the six arguments and returns the kernel's result (a negative errno on failure) on the `linux-*` targets; on every other target (and at compile time) calling it traps (`panic`). Code that uses it selects it per target (`stmt.if.static`, `ct.build.target`). It is meant for the library's OS layers: std modules may use it, but never in a public API.
 
 ### 18.6 Generational handles (`std/pool`) [v0]
 
@@ -2068,7 +2144,9 @@ pub hash_string :: fn(s: string) -> u64                                    // pu
 
 ### 18.9 [later] Other standard modules
 
-`std/thread` (`Pool`), `std/atomic` (§15.6), `std/math`, `std/json`, `std/net`, `std/http`, `std/png`, `std/deflate`, `std/hash`, `std/font`, `std/ui` (`ui.begin(sys.ui, alloc)` … widgets … `ui.end()`, per-frame arena). See `design.md` §10 and §14.
+[std.thread.pool] The thread-pool capability is one type: `core.ThreadPool` (the type of `System.threads`, §18.2), re-exported as `thread.Pool :: core.ThreadPool`; §15 writes `*thread.Pool`.
+
+`std/thread` (`Pool`, `Scratch`), `std/atomic` (§15.6), `std/math`, `std/json`, `std/net`, `std/http`, `std/png`, `std/deflate`, `std/hash`, `std/font`, `std/ui` (`ui.begin(sys.ui, alloc)` … widgets … `ui.end()`, per-frame arena). See `design.md` §10 and §14.
 
 ### 18.10 `std/ast` [later]
 
@@ -2360,6 +2438,7 @@ test "divmod" {
 ```
 
 - [test.decl.form] `test STRING [ "(" [ name: *System ] ")" ] Block` at module scope. [test.decl.param] The parameter, if present, must have type `*System` (E0005 at the parameter). [test.decl.unique] Test names are unique within a module (E0004 at the second test's name). Tests are not callable and not exported.
+- [test.decl.selected] The **selected** tests of a build are those of the root module and, with `--all` (`w test`, `w build --test`), those of every project module (`mod.package`). Only the declarations of selected tests are checked (their headers and bodies are units, §0.4, with E0004 and E0005 among their rules); the test declarations of every other module, in particular of `std`, are parsed (their lexical and syntax errors are reported, §0.4) but not checked, and contribute nothing to the program. So importing a module never costs the checking of its tests.
 - [test.run.select] `w test <dir|file.w>` builds the program with tests enabled (test build mode, §20) and runs every test of the root module in source order (files in sorted order); with `--all`, of every project module, modules in canonical-path order.
 - [test.run.isolated] A trapping test fails without stopping the run; the next test runs with a fresh frame region and call stack. (An implementation may run each test in a child process.)
 - [test.run.pass] A test **passes** if it returns without trapping and, when it took `sys`, without leaking.
@@ -3327,7 +3406,7 @@ hash :: fn(s: string) -> u64 { … }
 
 ## Appendix A. Universe scope
 
-**Types:** `bool` `i8` `i16` `i32` `i64` `int` `u8` `u16` `u32` `u64` `uint` `f32` `f64` `rune` `string` `Error` `rawptr` `any` `type` `TypeKind`; aliases `System`, `Allocator`, `NoDetail` (from `std/core`). [later] `code` (§24.1); `TypeInfo`, `IntInfo`, `ArrayInfo`, `EnumInfo`, `FnInfo`, `FieldInfo`, `MemberInfo`, `VariantInfo` (§13.7); `StaticId` (§13.11).
+**Types:** `bool` `i8` `i16` `i32` `i64` `int` `u8` `u16` `u32` `u64` `uint` `f32` `f64` `rune` `string` `Error` `rawptr` `any` `type` `TypeKind`, `bytes` [later] (§5.22); aliases `System`, `Allocator`, `NoDetail` (from `std/core`). [later] `code` (§24.1); `TypeInfo`, `IntInfo`, `ArrayInfo`, `EnumInfo`, `FnInfo`, `FieldInfo`, `MemberInfo`, `VariantInfo` (§13.7); `StaticId` (§13.11).
 
 **Constants:** `ok` (keywords `true`, `false`, `none` are literals).
 
@@ -3335,7 +3414,7 @@ hash :: fn(s: string) -> u64 { … }
 
 | Builtin | Signature / meaning | v0 |
 |---|---|---|
-| `len(x)` | `int`: arrays, `*[N]T`, slices, strings | v0 |
+| `len(x)` | `int`: arrays, `*[N]T`, slices, strings; `bytes` [later] | v0 |
 | `cast(T, x)`, `truncate(T, x)`, `bitcast(T, x)` | §7.9 | v0 |
 | `to_any(p)`, `from_any(T, a)`, `any_is(a, T)`, `any_id(a)`, `any_type_name(a)` | §5.16, §12.5 | v0 |
 | `is_c_compatible(T)` | `bool`, §14.12 | v0 |
@@ -3560,7 +3639,7 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0519 | malformed union case | the case item | `stmt.switch.union` |
 | E0520 | malformed type-switch case | the case item | `stmt.switch.any` |
 | E0521 | `for` over a type that cannot be iterated | the sequence expression | `stmt.for.seq_types` |
-| E0522 | `for &x` over a range, string or non-place array | the sequence expression | `stmt.for.ref` |
+| E0522 | `for &x` over a range, string, `bytes` or non-place array | the sequence expression | `stmt.for.ref` |
 | E0523 | range loop with two bindings | the second binding | `stmt.for.range_types` |
 | E0524 | range bounds not integers of one type | the offending bound | `stmt.for.range_types` |
 | E0525 | `:=` declares no new variable | the first left expression | `stmt.define.new` |

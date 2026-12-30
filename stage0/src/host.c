@@ -7,6 +7,7 @@
  * Everything uses C89 stdio; directory listing and clocks go through
  * osdir.h (the POSIX hook).
  */
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,6 +37,40 @@ static U32 err_id(int e)
 static void set_err(U8 *r, int e)
 {
     set_reg_w(r, w_k(e < 0 ? 0 : (unsigned long)err_id(e)));
+}
+
+/* core.fs.errors: the core error of a failed OS call with errno e */
+static int errno_err(int e)
+{
+#ifdef ENOENT
+    if (e == ENOENT)
+        return E_NOTFOUND;
+#endif
+#ifdef EACCES
+    if (e == EACCES)
+        return E_PERM;
+#endif
+#ifdef EPERM
+    if (e == EPERM)
+        return E_PERM;
+#endif
+#ifdef EISDIR
+    if (e == EISDIR)
+        return E_ISDIR;
+#endif
+#ifdef ENOTDIR
+    if (e == ENOTDIR)
+        return E_NOTDIR;
+#endif
+#ifdef EINVAL
+    if (e == EINVAL)
+        return E_INVAL;
+#endif
+#ifdef ENOMEM
+    if (e == ENOMEM)
+        return E_OOM;
+#endif
+    return E_IO;
 }
 
 /* ---- argument helpers ---- */
@@ -175,12 +210,16 @@ static void h_open(Interp *I, U8 **a, U8 **r)
         set_err(r[1], E_IO);
         return;
     }
-    f = fopen(path, mode == 0 ? "rb" : mode == 1 ? "wb" : "ab");
-    free(path);
+    errno = 0;
+    f = fopen(path, mode == 0 ? "rb" : mode == 2 ? "ab" : "wb");
     if (!f) {
-        set_err(r[1], mode == 0 ? E_NOTFOUND : E_IO);
+        set_err(r[1], errno_err(errno));
+        free(path);
         return;
     }
+    if (mode == 3)
+        os_make_executable(path);
+    free(path);
     I->files[i] = f;
     wr64(r[0], w_k(i));
     set_err(r[1], -1);
@@ -254,7 +293,8 @@ static void h_remove(Interp *I, U8 **a, U8 **r)
         set_err(r[0], E_INVAL);
         return;
     }
-    set_err(r[0], remove(path) ? E_NOTFOUND : -1);
+    errno = 0;
+    set_err(r[0], remove(path) ? errno_err(errno) : -1);
     free(path);
 }
 
@@ -304,8 +344,10 @@ static void h_list_dir(Interp *I, U8 **a, U8 **r)
         return;
     }
     if (!os_is_dir(path)) {
-        FILE *f = fopen(path, "rb");
-        set_err(r[1], f ? E_NOTDIR : E_NOTFOUND);
+        FILE *f;
+        errno = 0;
+        f = fopen(path, "rb");
+        set_err(r[1], f ? E_NOTDIR : errno_err(errno));
         if (f)
             fclose(f);
         free(path);
@@ -505,7 +547,7 @@ void host_system(Interp *I, int argc, char **argv, int test, U8 *sysref)
         host_ref(m + sys, arr);
         wr64(m + sys + 16, w_k((unsigned long)argc));
     }
-    c = cap_new(I, 40, sys, 24);
+    c = cap_new(I, 48, sys, 24);     /* resize (offset 40) stays none */
     put_data(I, c, HO_ALLOC, test ? I->owner : 0);
     m = I->segs[SEG_HOST].mem;
     put_fn(m + c + 24, HFN_ALLOC);

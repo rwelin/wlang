@@ -1110,6 +1110,40 @@ static w_u32 w_err(int e)
     return e < 0 ? 0 : w_err_core[e];
 }
 
+/* core.fs.errors: the core error of a failed OS call with errno e */
+static w_u32 w_errno_err(int e)
+{
+#ifdef ENOENT
+    if (e == ENOENT)
+        return w_err(W_E_NOTFOUND);
+#endif
+#ifdef EACCES
+    if (e == EACCES)
+        return w_err(W_E_PERM);
+#endif
+#ifdef EPERM
+    if (e == EPERM)
+        return w_err(W_E_PERM);
+#endif
+#ifdef EISDIR
+    if (e == EISDIR)
+        return w_err(W_E_ISDIR);
+#endif
+#ifdef ENOTDIR
+    if (e == ENOTDIR)
+        return w_err(W_E_NOTDIR);
+#endif
+#ifdef EINVAL
+    if (e == EINVAL)
+        return w_err(W_E_INVAL);
+#endif
+#ifdef ENOMEM
+    if (e == ENOMEM)
+        return w_err(W_E_OOM);
+#endif
+    return w_err(W_E_IO);
+}
+
 static w_u32 w_host_kind(w_any d, w_u32 *val, w_u32 site)
 {
     W_CHKGEN(d, site);
@@ -1232,6 +1266,14 @@ static int w_os_is_dir(const char *path)
     return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
 }
 
+/* core.fs.executable: executable by everyone who may read it */
+static void w_os_make_executable(const char *path)
+{
+    struct stat st;
+    if (stat(path, &st) == 0)
+        chmod(path, st.st_mode | (st.st_mode & 0444) >> 2);
+}
+
 static int w_os_list_dir(const char *dir, char ***names, w_u32 *n)
 {
     DIR *d = opendir(dir);
@@ -1316,6 +1358,11 @@ static int w_run_ls(const char *opts, const char *dir, char ***names, w_u32 *n)
     fclose(f);
     remove(tmp);
     return rc == 0;
+}
+
+static void w_os_make_executable(const char *path)
+{
+    (void)path;
 }
 
 static int w_os_is_dir(const char *path)
@@ -1408,12 +1455,16 @@ static w_file w_rt_open(w_any data, w_slice path, w_u32 mode, w_u32 *err)
         *err = w_err(W_E_IO);
         return r;
     }
-    f = fopen(p, mode == 0 ? "rb" : mode == 1 ? "wb" : "ab");
-    free(p);
+    errno = 0;
+    f = fopen(p, mode == 0 ? "rb" : mode == 2 ? "ab" : "wb");
     if (!f) {
-        *err = w_err(mode == 0 ? W_E_NOTFOUND : W_E_IO);
+        *err = w_errno_err(errno);
+        free(p);
         return r;
     }
+    if (mode == 3)
+        w_os_make_executable(p);
+    free(p);
     w_files_open[i] = f;
     r.handle = W_ZEXT(i);
     *err = 0;
@@ -1488,7 +1539,8 @@ static w_u32 w_rt_remove(w_any data, w_slice path)
     (void)data;
     if (!p)
         return w_err(W_E_INVAL);
-    r = remove(p) ? w_err(W_E_NOTFOUND) : 0;
+    errno = 0;
+    r = remove(p) ? w_errno_err(errno) : 0;
     free(p);
     return r;
 }
@@ -1548,8 +1600,10 @@ static w_slice w_rt_list_dir(w_any data, w_ref a, w_slice path, w_u32 *err)
         return r;
     }
     if (!w_os_is_dir(p)) {
-        FILE *f = fopen(p, "rb");
-        *err = w_err(f ? W_E_NOTDIR : W_E_NOTFOUND);
+        FILE *f;
+        errno = 0;
+        f = fopen(p, "rb");
+        *err = f ? w_err(W_E_NOTDIR) : w_errno_err(errno);
         if (f)
             fclose(f);
         free(p);
@@ -1773,7 +1827,7 @@ static w_ref w_make_system(int argc, char **argv, int test, w_u32 owner)
         s.len = W_OFSIZE((size_t)argc);
         memcpy(sys, &s, 24);
     }
-    c = w_cap_new(sys, 24, 40, W_HO_ALLOC, test ? owner : 0);
+    c = w_cap_new(sys, 24, 48, W_HO_ALLOC, test ? owner : 0);     /* resize stays none */
     w_put_fn(c + 24, (w_fnptr)w_rt_alloc);
     w_put_fn(c + 32, (w_fnptr)w_rt_free);
     c = w_cap_new(sys, 40, 32, W_HO_STDIN, 0);

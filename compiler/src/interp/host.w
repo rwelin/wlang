@@ -74,7 +74,7 @@ make_system :: fn(it: *Interp, args: []string, testing: bool) -> u64 {
     aobj := host_obj(it, O_ALLOC, akind)
     if testing { it.host.test_alloc = truncate(u32, aobj) }
     afns := [2]u32.{ H_ALLOC, H_FREE }
-    host_ref(it, s + 24, cap(it, 40, aobj, afns[..]))
+    host_ref(it, s + 24, cap(it, 48, aobj, afns[..]))     // resize stays none
     rfns := [1]u32.{ H_READ }
     host_ref(it, s + 40, cap(it, 32, host_obj(it, O_STDIN, 0), rfns[..]))
     wfns := [2]u32.{ H_WRITE, H_WSTR }
