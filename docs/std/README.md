@@ -19,7 +19,10 @@ module's tests named "example: …", run by `make std-test`, in which
 | [`std/c`](c.md) | C interop helpers: the C types of the LP64 targets as aliases, and conversions for calling `#foreign` functions |
 | [`std/check`](check.md) | test assertions that show their operands |
 | [`std/core`](core.md) | the capabilities of `System` and the core errors |
+| [`std/derive`](derive.md) | equality and hashing of a type, declared at module scope by macros |
 | [`std/diag`](diag.md) | diagnostic sinks, for tools that report several diagnostics per call, such as compilers and linters |
+| [`std/enums`](enums.md) | functions over an enum type, declared at module scope by macros |
+| [`std/flags`](flags.md) | bit sets over an enum type, declared at module scope by a macro |
 | [`std/fmt`](fmt.md) | formatted output |
 | [`std/fs`](fs.md) | files and directories, through the `Fs` capability (`sys.fs`) |
 | [`std/io`](io.md) | byte streams |
@@ -31,6 +34,7 @@ module's tests named "example: …", run by `make std-test`, in which
 | [`std/pool`](pool.md) | values addressed by generational handles, the recommended way to build linked structures |
 | [`std/proc`](proc.md) | the process's environment, through the `Process` capability (`sys.process`) |
 | [`std/raw`](raw.md) | memory access below the safe language, for allocators, runtimes and C interop |
+| [`std/soa`](soa.md) | the struct-of-arrays form of a struct type, declared at module scope by a macro |
 | [`std/str`](str.md) | strings |
 | [`std/thread`](thread.md) | [later] threads |
 | [`std/time`](time.md) | clocks, through the `Clock` capability (`sys.clock`) |

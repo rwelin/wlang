@@ -101,7 +101,7 @@ A W program is a set of **modules** (§11). A module is a directory of `.w` sour
 
 - [lex.ws.separate] Space, tab and LF separate tokens. LF is significant for semicolon insertion (§2.11).
 - [lex.comment.line] A comment starts with `//` and extends to the end of the line. There are no block comments. [lex.comment.lf] A comment does not hide the line's LF from semicolon insertion.
-- [lex.comment.doc] The **doc comment** of a module-scope constant declaration, a field, an enum member or a union variant is the text of the maximal run of lines directly above the item's first token — above its `#tag` items (§6.6), if it has any — that each consist of optional spaces and tabs followed by a comment, with no other line between them and the item. Each line contributes the comment's text after `//`, with one leading space removed if present; the lines are joined with LF. An item without such lines has no doc comment. A doc comment has no meaning in the language: programs cannot observe it ([later] except through `ast.doc`, §24.3, and `std/lint`); tools such as the library reference generator read it.
+- [lex.comment.doc] The **doc comment** of a module-scope constant declaration, a field, an enum member or a union variant is the text of the maximal run of lines directly above the item's first token — above its `#tag` items (§6.6), if it has any — that each consist of optional spaces and tabs followed by a comment, with no other line between them and the item. Each line contributes the comment's text after `//`, with one leading space removed if present; the lines are joined with LF. An item without such lines has no doc comment. A doc comment has no meaning in the language: programs cannot observe it except through `ast.doc` (§24.3) and ([later]) `std/lint`; tools such as the library reference generator read it.
 
 ### 2.3 Tokens
 
@@ -714,7 +714,7 @@ v0 uses declaration-site rules only; no flow analysis.
 
 [decl.init.guarantee] These rules guarantee that no value of a non-zeroable type is ever observed uninitialised. [later] Flow-sensitive definite assignment may relax rule 1.
 
-### 6.6 Tags [later]
+### 6.6 Tags [v0]
 
 ```
 #tag lints.no_alloc
@@ -729,7 +729,7 @@ Point :: struct {
 
 - [decl.tag.form] `#tag e` (`TagItem`, `syn.tag.target`) applies to the item that follows it: a module-scope constant declaration, a field, an enum member or a union variant (in a quote, also to such an item of the quote). Several tags may apply to one item; their order is kept.
 - [decl.tag.value] `e` is evaluated at compile time like a constant initialiser (§13.1), as part of the unit of the item's declaration (for a field, member or variant: the unit of the declaration whose type expression contains it). Its type must be materialisable (§13.3) and not compile-time-only (`ct.only.types`) (E0912 at `e`).
-- [decl.tag.inert] Tags do not affect the meaning of the program. They are observable only through `ast.type_tag`, `ast.field_tag`, `ast.member_tag`, `ast.variant_tag` (§24.3), `lint.tag` and `lint.has_tag` (§24.8), each of which yields the value of the first tag of the item whose value has the requested type, or `none`.
+- [decl.tag.inert] Tags do not affect the meaning of the program. They are observable only through `ast.type_tag`, `ast.field_tag`, `ast.member_tag`, `ast.variant_tag` (§24.3) and ([later]) `lint.tag` and `lint.has_tag` (§24.8), each of which yields the value of the first tag of the item whose value has the requested type, or `none`.
 - *Note:* the idiom for a marker tag is a constant of an empty struct type, `pub no_alloc :: NoAlloc.{}`; a tag with data is a struct value built by a function, `json.name("label")`. Nothing runs because of a tag: macros (§24.4) and lints (§24.8) read tags when they are invoked.
 
 ## 7. Expressions [v0]
@@ -2188,7 +2188,7 @@ pub hash_string :: fn(s: string) -> u64                                    // pu
 
 ### 18.10 `std/ast` [v0]
 
-The normative interface of code values (§24.3, `code.ast.normative`). Every function is pure (`fn.contract.pure`) and compile-time-only (`ct.only.fn`). `doc`, `decl_of` and the tag queries are [later]. `Value` has an internal field (the implementation's value), so a `value` node is made only by `ast.value` and unquotes (`code.quote.convert`); `ast.valid` is false for a `Value` built otherwise. The comment of each `Node` variant gives the production it represents (`code.ast.map`) and, in parentheses, its category or the category of its children where that is not `expr`.
+The normative interface of code values (§24.3, `code.ast.normative`). Every function is pure (`fn.contract.pure`) and compile-time-only (`ct.only.fn`). `Value` has an internal field (the implementation's value), so a `value` node is made only by `ast.value` and unquotes (`code.quote.convert`); `ast.valid` is false for a `Value` built otherwise. The comment of each `Node` variant gives the production it represents (`code.ast.map`) and, in parentheses, its category or the category of its children where that is not `expr`.
 
 ```
 // std/ast — code as data (§24)
@@ -2427,18 +2427,21 @@ pub now       :: fn() -> Stamp
 pub record    :: fn(kind: EventKind, id: StaticId, at: Stamp, amount: int)
 ```
 
-### 18.13 Standard macros [later]
+### 18.13 Standard macros [v0]
 
-Library macros (§24.4) for code that depends on the structure of a type or on the source text of an argument. Each declares exactly the names written at the invocation (plus hidden helpers, `macro.hyg.hidden`), and fails (E0921, at the invocation unless stated) when its type argument is not of the kind it needs.
+Library macros (§24.4) for code that depends on the structure of a type or on the source text of an argument. Each module-scope macro declares exactly the names written at the invocation (plus hidden helpers, `macro.hyg.hidden`), none of them `pub`, and fails (E0921, at the invocation unless stated) when its type argument is not of the kind it needs. `std/json` is [later] (with the module itself).
 
 ```
 // std/enums
-pub to_string   :: fn($E: type, name: code) -> code     // name :: fn(v: E) -> string
-pub from_string :: fn($E: type, name: code) -> code     // name :: fn(s: string) -> ?E
+pub to_string   :: fn($E: type, name: code) -> (code, Error(ast.Failure))   // name :: fn(v: E) -> string
+pub from_string :: fn($E: type, name: code) -> (code, Error(ast.Failure))   // name :: fn(s: string) -> ?E
+pub NotAnEnum   :: error "the type is not an enum type"
 // std/derive
 pub eq   :: fn($T: type, name: code) -> (code, Error(ast.Failure))    // name :: fn(a: T, b: T) -> bool
 pub hash :: fn($T: type, name: code) -> (code, Error(ast.Failure))    // name :: fn(v: T) -> u64
-// std/json
+pub combine :: fn(h: u64, x: u64) -> u64                              // (h ^ x) *% 1099511628211
+pub Unsupported :: error "the type has a part without equality or hash"
+// std/json [later]
 pub derive :: fn($T: type, encode: code, decode: code) -> (code, Error(ast.Failure))
                 // encode :: fn(w: *io.Writer, v: T) -> Error;  decode :: fn(p: *json.Parser, v: *T) -> Error
 pub Name :: struct { pub name: string }
@@ -2446,11 +2449,14 @@ pub name :: fn(s: string) -> Name                        // #tag json.name("key"
 // std/flags
 pub derive :: fn($E: type, set: code, bit: code) -> (code, Error(ast.Failure))
                 // set :: distinct uN;  bit :: fn(e: E) -> set
+pub NotAnEnum      :: error "the type is not an enum type"
+pub TooManyMembers :: error "the enum has more than 64 members"
 // std/soa
 pub derive :: fn($T: type, s: code, make: code, free: code, get: code, set: code) -> (code, Error(ast.Failure))
                 // s :: struct { pub len: int; pub F: []FT for each field F: FT of T }
                 // make :: fn(a: *Allocator, n: int) -> (s, Error);  free :: fn(a: *Allocator, v: s)
                 // get :: fn(v: *s, i: int) -> T;  set :: fn(v: *s, i: int, x: T)
+pub NotAStruct :: error "the type is not a struct type with zeroable fields"
 // std/check [v0]
 pub eq       :: fn(a: code, b: code) -> code             // @check.eq(a, b)
 pub ne       :: fn(a: code, b: code) -> code             // @check.ne(a, b)
@@ -2460,11 +2466,11 @@ pub table    :: fn(f: code, rows: ..code) -> (code, Error(ast.Failure))   // @ch
 pub NotARow  :: error "a row of check.table must be a literal .{…}"
 ```
 
-- [std.macro.enums] [later] `@enums.to_string(E, name)` declares `name`, which returns the name of its argument's member (an exhaustive `switch`); `@enums.from_string(E, name)` declares `name`, which returns the member with that name, or `none`. `E` must be an enum type.
-- [std.macro.derive] [later] `@derive.eq(T, name)` declares a pure `name` that is true iff the two values are equal field by field (in declaration order, with `==` for fields whose type supports it, and with the derived or generic equality of `std/derive` for arrays, structs and optionals of such fields); `@derive.hash(T, name)` declares a pure `name` that combines the fields' hashes (`map.hash_string` for strings, `map.hash_int` for integers, enums and `bool`, §18.8) in declaration order, so that equal values have equal hashes. A field whose type has neither is a failure at the invocation.
-- [std.macro.json] [later] `@json.derive(T, encode, decode)` declares `encode`, which writes a struct value of `T` as one JSON object with the fields in declaration order, each keyed by its name or by the `json.Name` tag of the field, and `decode`, which reads such an object (in any key order; unknown keys are skipped). Internal fields are included exactly when the invocation is in `T`'s module (`macro.hyg.access`).
-- [std.macro.flags] [later] `@flags.derive(E, set, bit)` declares `set` as `distinct uN`, the smallest of `u8`, `u16`, `u32`, `u64` with at least one bit per member of `E`, and `bit`, which maps the k-th member (declaration order, from 0) to the value with only bit k set. An enum with more than 64 members is a failure.
-- [std.macro.soa] [later] `@soa.derive(T, s, make, free, get, set)` declares the struct-of-arrays type `s` of the struct type `T` (a `pub len` and one `pub` slice per field of `T`, with the field's name) and functions that allocate it for `n` elements (zero values; `T`'s fields must be zeroable), free it, and read and write element `i` (`requires 0 <= i && i < v.len`).
+- [std.macro.enums] `@enums.to_string(E, name)` declares `name`, which returns the name of its argument's member (an exhaustive `switch`); `@enums.from_string(E, name)` declares `name`, which returns the member with that name, or `none`. `E` must be an enum type (`NotAnEnum` otherwise).
+- [std.macro.derive] `@derive.eq(T, name)` declares a pure `name` that is true iff the two values are equal field by field (in declaration order, with `==` for parts whose type supports it, element by element for arrays, field by field for structs, and for optionals both `none` or both present with equal payloads; a `distinct` type as its base type); `@derive.hash(T, name)` declares a pure `name` that starts from 14695981039346656037 and combines (`derive.combine`) the hashes of the parts in the same order (`map.hash_string` for strings, `map.hash_int` for integers, enums, runes and `bool`, §18.8; for an optional 0 when `none`, else 1 and the payload's), so that equal values have equal hashes. A part whose type has neither (slices, unions, functions, `any`; for `hash` also floats, pointers and `Error`) is a failure at the invocation (`Unsupported`).
+- [std.macro.json] [later] (with `std/json`) `@json.derive(T, encode, decode)` declares `encode`, which writes a struct value of `T` as one JSON object with the fields in declaration order, each keyed by its name or by the `json.Name` tag of the field, and `decode`, which reads such an object (in any key order; unknown keys are skipped). Internal fields are included exactly when the invocation is in `T`'s module (`macro.hyg.access`).
+- [std.macro.flags] `@flags.derive(E, set, bit)` declares `set` as `distinct uN`, the smallest of `u8`, `u16`, `u32`, `u64` with at least one bit per member of `E`, and `bit`, which maps the k-th member (declaration order, from 0) to the value with only bit k set. A type that is not an enum (`NotAnEnum`) and an enum with more than 64 members (`TooManyMembers`) are failures.
+- [std.macro.soa] `@soa.derive(T, s, make, free, get, set)` declares the struct-of-arrays type `s` of the struct type `T` (a `pub len` and one `pub` slice per field of `T`, with the field's name) and functions that allocate it for `n` elements (zero values, with `mem.make`; on `OutOfMemory` nothing stays allocated), free it (`mem.free_slice`), and read and write element `i` (`requires 0 <= i && i < v.len`). A type that is not a struct, or has a field that is not zeroable, is a failure (`NotAStruct`).
 - [std.macro.check] [v0] `@check.eq(a, b)`, `@check.ne(a, b)`, `@check.near(a, b, tol)` and `@check.contains(xs, x)` are statements that evaluate their operands once each, left to right, and trap `assert` unless `a == b`, `a != b`, `abs(a - b) <= tol` (floats) or some element of the slice or array `xs` equals `x`, respectively. The trap is located at the invocation (`macro.loc.rule`) and its message is `check.eq(A, B): VA != VB`, `check.ne(A, B): both are VA`, `check.near(A, B, T): VA and VB differ by more than VT` or `check.contains(XS, X): VX not found`, where A, B, T, XS, X are the operands' text (`ast.text`) and VA, VB, VT, VX their values formatted by `trap.format.values`; its `condition:` line is the canonical text of the generated condition (`trap.report.condition`). The operands' types must be formattable (E0612 at the invocation).
 - [std.macro.table] [v0] `@check.table(f, R1, …, Rn)` is the statements `f(E1); …; f(En)`, where `Ei` are the elements of the composite literal `Ri` (written `.{…}`, without a type); each call is located at its row (`ast.with_pos`). A row that is not such a literal is a failure (`check.NotARow`, E0921 at the row).
 
@@ -2581,7 +2587,7 @@ v0 is what every conforming v0 implementation — first the C89 prototype compil
 - Code as data (§24): `code`, quotes and unquotes, `std/ast` (§18.10, without `doc`, `decl_of` and the tag queries), `#insert` and macro invocations in expression and statement position with trailing blocks, hygiene, locations in spliced code; `std/check` (§18.13).
 - Library (§18): `std/core`, `std/mem` (runtime heap, arena, tracking), `std/str`, `std/io`, `std/fs`, `std/fmt`, `std/time`, `std/proc`, `std/diag`, `std/raw`, `std/c`, `std/pool`, `std/list`, `std/map`, `std/meta`.
 
-**[later]:** parallel loops, task blocks, worker contexts, atomics and threads (§15); `#unchecked`; code as data at module scope (module-scope invocations and `InsertDecl`, hidden declarations), `ast.decl_of` and the tag queries, tags, lints, `std/lint` and the standard macros other than `std/check` (§6.6, §24, §18.10–§18.13); build options and static registries (§13.10–§13.11); instrumentation as library macros, `std/prof` (§23.9); `#system` and the compile-time System; error-return traces; `switch` on strings; flow-sensitive definite assignment; untagged unions, `#export`, C variadic functions, dynamic imports on native targets, threads in the `c` target; `raw.syscall`; the native aarch64/x86-64 backends; generic function values; property-based tests; cross-build caching; build programs; `random`/`threads`/`net`/`ui` capabilities and their libraries; function instrumentation, the sampling profiler, compiler profiling and the profiling allocator (§23.4–§23.8).
+**[later]:** parallel loops, task blocks, worker contexts, atomics and threads (§15); `#unchecked`; lints, `std/lint` and `@json.derive` (§24.8, §18.11, §18.13); build options and static registries (§13.10–§13.11); instrumentation as library macros, `std/prof` (§23.9); `#system` and the compile-time System; error-return traces; `switch` on strings; flow-sensitive definite assignment; untagged unions, `#export`, C variadic functions, dynamic imports on native targets, threads in the `c` target; `raw.syscall`; the native aarch64/x86-64 backends; generic function values; property-based tests; cross-build caching; build programs; `random`/`threads`/`net`/`ui` capabilities and their libraries; function instrumentation, the sampling profiler, compiler profiling and the profiling allocator (§23.4–§23.8).
 ## 22. Examples
 
 This section is informative. Every example is valid W (the [later] ones once their features exist). Each code block is preceded by a comment `<!-- example: NAME -->`; `tools/extract_examples.sh` extracts the blocks to `tests/conformance/22-examples/spec/NAME`, and the conformance tests that name the example (`example:` key) begin with it verbatim.
@@ -3310,7 +3316,7 @@ lex :: @prof.zoned("lex", fn(src: string) -> int { … })
 
 Macros compute syntax as ordinary compile-time W code. `code` values are immutable syntax trees, built with quotes and `std/ast` (§18.10) and decoded one level at a time into the plain union `ast.Node`; a **macro** is an ordinary module-scope function that returns `code`, invoked with the marked syntax `@m(args)`; its result is spliced in place of the invocation and checked there, with hygienic names. **Tags** attach inert compile-time values to declarations (§6.6), and **lints** are W functions that read the checked program and report diagnostics (§24.8). Nothing here changes existing code silently: every expansion is visible at its invocation, and a program that uses none of `@`, `#insert`, `#quote`, `#tag` and `#lint` is compiled as before.
 
-In v0, invocations and `#insert` are in expression and statement position; module-scope invocations and `InsertDecl` (§24.6 `macro.phase.module`), hidden declarations, `ast.decl_of` and the tag queries, tags (§6.6) and lints (§24.8) are [later].
+In v0, invocations and `#insert` are in expression, statement and module-scope position (§24.6 `macro.phase.module`); lints (§24.8) are [later].
 
 ```
 check :: import "std/check"
@@ -3376,8 +3382,8 @@ q4 := #quote { case .$(m): return $(m) }    // case clauses
   For codes without `type_ref` and `value` nodes, `ast.parse_expr` or `ast.parse_list` of the canonical text gives an equal tree.
 - [code.ast.parse] `ast.parse_expr(s)` and `ast.parse_list(s)` parse `s` as an `Expr`, respectively a `QuoteList`, under §2–§3 (as a file that consists of `s`). On failure they return `ast.SyntaxError` with the detail `ParseDetail.{offset, message}` (`offset` a byte offset into `s`; the message is not normative); this is not a compile error. The identifiers of the result have use-site context.
 - [code.ast.positions] No `std/ast` function reveals a source position. `ast.with_pos(c, like)` is `c` with `like`'s position (`macro.loc.rule`).
-- [code.ast.decl_of] [later] `ast.decl_of(T)` is the code of the constant declaration whose initialiser created the nominal type `T` (for a type created by a type-function instantiation, `generic.typefn.created`, the type function's declaration), or absent for other types.
-- [code.ast.tags] [later] `ast.type_tag(T, Tag)` reads the tags (`decl.tag.inert`) of the declaration `ast.decl_of(T)`; `ast.field_tag(T, i, Tag)`, `ast.member_tag(T, i, Tag)` and `ast.variant_tag(T, i, Tag)` those of the i-th field, member or variant of `T` (`requires` as for `field_info`, `member_info`, `variant_info`). `ast.doc(c)` is the doc comment (`lex.comment.doc`) of a declaration, field, member or variant of program text, and `none` otherwise.
+- [code.ast.decl_of] `ast.decl_of(T)` is the code of the constant declaration whose initialiser created the nominal type `T` (for a type created by a type-function instantiation, `generic.typefn.created`, the type function's declaration), or absent for other types.
+- [code.ast.tags] `ast.type_tag(T, Tag)` reads the tags (`decl.tag.inert`) of the declaration `ast.decl_of(T)`; `ast.field_tag(T, i, Tag)`, `ast.member_tag(T, i, Tag)` and `ast.variant_tag(T, i, Tag)` those of the i-th field, member or variant of `T` (`requires` as for `field_info`, `member_info`, `variant_info`). `ast.doc(c)` is the doc comment (`lex.comment.doc`) of a declaration, field, member or variant of program text, and `none` otherwise.
 
 ### 24.4 Splicing and invocations
 
@@ -3398,7 +3404,7 @@ err := @fmtx.print(sys.stdout, "x = {x}\n") // expression position (a user macro
 - [macro.splice.category] The result, or the value of an `#insert` operand, must suit the position (E0922 at the invocation):
   - in an `Operand` position (including type positions) it must be an expression;
   - in statement position (the entire expression of an expression statement) it may be absent (nothing is spliced), an expression (an expression statement; `stmt.expr.call` applies), a statement, or a list of statements and local constant declarations; a list's items replace the statement in its statement list, in order, and no scope is opened;
-  - [later] at module scope (an `InsertDecl` or a `MacroCall` item) it may be absent, a declaration (`const_decl`, `test_decl`, `insert`, `macro_call`), or a list of declarations.
+  - at module scope (an `InsertDecl` or a `MacroCall` item) it may be absent, a declaration (`const_decl`, `test_decl`, `insert`, `macro_call`), or a list of declarations.
 - [macro.splice.check] The spliced code is checked as if it were written in place of the invocation, with its identifiers resolved by §24.5. The restrictions of §3 that `ast.valid` does not cover apply to it, with their codes, located by `macro.loc.rule`; they are errors of the invocation's unit, not syntax errors of a file (`diag.report.syntax_first` does not apply to them).
 - [macro.splice.once] Each invocation and `#insert` is expanded as if exactly once per build, and once per instantiation when it occurs in the body of a generic function or type function (`ct.once`). Expansions are isolated and deterministic (`ct.isolated`, `ct.deterministic`); the meaning of a program does not depend on the order in which they are performed.
 - [macro.splice.nested] A spliced result may contain further invocations and `#insert`s; they are expanded in turn. Their nesting is bounded (`limit.macro.depth`, E0990 at the invocation that exceeds it), and so is the number of nodes in one result (`limit.macro.nodes`, E0991 at the invocation).
@@ -3417,12 +3423,12 @@ err := @fmtx.print(sys.stdout, "x = {x}\n") // expression position (a user macro
 - [macro.hyg.nested] An identifier made by `ast.ident` or `ast.parse_*` while evaluating an invocation that is itself in spliced code takes the context and mark of that invocation's callee name (the `B` of `@B`), instead of use-site context of the outermost invocation.
 - [macro.hyg.unique] The uniqueness rules `decl.shadow.local`, `decl.unique.module`, `decl.unique.params` and `decl.scope.labels` compare identifiers that have the same name, context and mark; identifiers of different contexts never conflict. (Two `@check.eq` in one block each declare their own `left`.)
 - [macro.hyg.access] Visibility (§11.4) of a declaration named by an identifier, and of a field, member or variant named by a selection or literal element, is checked from the module of the name's context: M for quote context, the invoking module for use-site and fresh context. E0315 for a composite literal is checked from the module in which the literal's node was written (M for nodes of a quote, otherwise the invoking module).
-- [macro.hyg.hidden] [later] A module-scope declaration whose name has quote or fresh context is a **hidden declaration** of the invoking module: only identifiers with the same context and mark can refer to it. It may not be `pub` (E0923 at the invocation). Its canonical and display names (`type.name.canonical`, `fn.name.display`) use `NAME@K` for its name, where K numbers from 1 the expansions of the module that declare hidden declarations, in the order of their locations (`macro.loc.rule`; ties in nesting pre-order).
+- [macro.hyg.hidden] A module-scope declaration whose name has quote or fresh context is a **hidden declaration** of the invoking module: only identifiers with the same context and mark can refer to it. It may not be `pub` (E0923 at the invocation). Its canonical and display names (`type.name.canonical`, `fn.name.display`) use `NAME@K` for its name, where K numbers from 1 the expansions of the module that declare hidden declarations, in the order of their locations (`macro.loc.rule`; ties in nesting pre-order).
 
 ### 24.6 Phasing
 
-- [macro.phase.module] [later] Every module-scope invocation and `InsertDecl` is a unit (§0.4) of the declaration phase, and so is each declaration it splices. For ordering (`decl.unique.module`, `diag.format.order`, `test.run.select`, `ct.cycle.report`) a spliced declaration is located at the invocation, and the declarations of one expansion follow their order in the result.
-- [macro.phase.lookup] [later] A lookup of a name in the module scope of module M (an unqualified name that no block scope declares, or a selection `m.X` of M) that finds neither a declaration of M nor a universe name, while M has module-scope invocations that are not yet expanded, is decided only after they have been expanded; then E0301 or E0312 applies. *Note:* a lookup that finds a name never waits: universe names cannot be redeclared (E0303) and module scopes have no shadowing, so a hit cannot change later.
+- [macro.phase.module] Every module-scope invocation and `InsertDecl` is a unit (§0.4) of the declaration phase, and so is each declaration it splices. For ordering (`decl.unique.module`, `diag.format.order`, `test.run.select`, `ct.cycle.report`) a spliced declaration is located at the invocation, and the declarations of one expansion follow their order in the result.
+- [macro.phase.lookup] A lookup of a name in the module scope of module M (an unqualified name that no block scope declares, or a selection `m.X` of M) that finds neither a declaration of M nor a universe name, while M has module-scope invocations that are not yet expanded, is decided only after they have been expanded; then E0301 or E0312 applies. *Note:* a lookup that finds a name never waits: universe names cannot be redeclared (E0303) and module scopes have no shadowing, so a hit cannot change later.
 - [macro.phase.body] An invocation in a function body, test body or constant initialiser is expanded when checking reaches it (in checking order, `diag.report.per_unit`), and its result is checked at that point. Macros cannot observe the types of their argument syntax.
 - [macro.phase.cycle] If an expansion needs, for evaluating its call (the callee's body, its non-code arguments, `type_info` and its accessors, `ast.decl_of`, tag and doc queries), a declaration, type or name that can be produced or completed only after that expansion, the program is in error (E0907, reported by `ct.cycle.report` at the first invocation of the cycle).
 
@@ -3766,12 +3772,12 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0907 | compile-time evaluation depends on its own result | the compile-time expression | `ct.cycle`, `ct.typeinfo.complete` |
 | E0910 | [later] `#system` outside a `#run` operand or a non-`code` macro argument | `#system` | `ct.system.where` |
 | E0911 | `#insert` operand not of type `code` (nor a call returning `(code, Error(D))`) | the operand | `macro.insert.operand` |
-| E0912 | [later] tag value of a type that is not materialisable or is compile-time-only | the tag expression | `decl.tag.value` |
+| E0912 | tag value of a type that is not materialisable or is compile-time-only | the tag expression | `decl.tag.value` |
 | E0913 | [later] `build_option` of a name that is not a build option | the argument | `ct.build.option` |
 | E0920 | invocation callee not a module-scope function returning `code` or `(code, Error(D))` | the callee's last name | `macro.call.callee` |
 | E0921 | macro returned an error (expansion failed) | `macro.fail.report` | `macro.fail.report` |
 | E0922 | expansion result does not suit its position | the invocation | `macro.splice.category` |
-| E0923 | [later] `pub` hidden declaration | the invocation | `macro.hyg.hidden` |
+| E0923 | `pub` hidden declaration | the invocation | `macro.hyg.hidden` |
 | E0924 | unquote operand of a type not allowed in its position | the operand | `code.quote.convert`, `code.quote.splice` |
 | E0925 | trailing block for a parameter that is not of type `code` | the `{` | `macro.call.block` |
 | E0990 | macro expansion nesting limit exceeded | the invocation | `limit.macro.depth`, `macro.splice.nested` |

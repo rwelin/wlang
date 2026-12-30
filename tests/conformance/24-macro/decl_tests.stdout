@@ -1,0 +1,5 @@
+test "first" ... ok
+test "generated 1" ... ok
+test "generated 2" ... ok
+test "last" ... ok
+4 passed, 0 failed

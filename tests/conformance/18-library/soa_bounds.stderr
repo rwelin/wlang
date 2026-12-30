@@ -1,0 +1,4 @@
+trap: requires: precondition failed
+  at soa_bounds.w:5:1 in main.v_get
+  condition: 0 <= i && i < v.len
+  called from soa_bounds.w:8:9

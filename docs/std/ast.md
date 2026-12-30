@@ -21,7 +21,7 @@ x := 3
 assert(@square(x + 1) == 16)
 ```
 
-Declarations: [`VERSION`](#version) · [`UnOp`](#unop) · [`BinOp`](#binop) · [`AssignOp`](#assignop) · [`Category`](#category) · [`Node`](#node) · [`Value`](#value) · [`Composite`](#composite) · [`FieldInit`](#fieldinit) · [`Unary`](#unary) · [`Binary`](#binary) · [`Call`](#call) · [`Index`](#index) · [`Slice`](#slice) · [`Select`](#select) · [`Fn`](#fn) · [`ArrayType`](#arraytype) · [`EnumType`](#enumtype) · [`Foreign`](#foreign) · [`MacroCall`](#macrocall) · [`If`](#if) · [`While`](#while) · [`For`](#for) · [`Switch`](#switch) · [`Case`](#case) · [`Labeled`](#labeled) · [`Parallel`](#parallel) · [`Assert`](#assert) · [`Zone`](#zone) · [`Count`](#count) · [`Assign`](#assign) · [`OpAssign`](#opassign) · [`VarDecl`](#vardecl) · [`ConstDecl`](#constdecl) · [`TestDecl`](#testdecl) · [`Param`](#param) · [`Result`](#result) · [`Contract`](#contract) · [`Field`](#field) · [`Member`](#member) · [`Variant`](#variant) · [`node`](#node-1) · [`make`](#make) · [`valid`](#valid) · [`category`](#category-1) · [`present`](#present) · [`absent`](#absent) · [`equal`](#equal) · [`children`](#children) · [`count`](#count-1) · [`at`](#at) · [`list`](#list) · [`push`](#push) · [`concat`](#concat) · [`is_name`](#is_name) · [`ident`](#ident) · [`fresh`](#fresh) · [`name`](#name) · [`value`](#value-1) · [`int_lit`](#int_lit) · [`float_lit`](#float_lit) · [`char_lit`](#char_lit) · [`string_lit`](#string_lit) · [`source`](#source) · [`format`](#format) · [`text`](#text) · [`join`](#join) · [`SyntaxError`](#syntaxerror) · [`ParseDetail`](#parsedetail) · [`parse_expr`](#parse_expr) · [`parse_list`](#parse_list) · [`with_pos`](#with_pos) · [`Failure`](#failure)
+Declarations: [`VERSION`](#version) · [`UnOp`](#unop) · [`BinOp`](#binop) · [`AssignOp`](#assignop) · [`Category`](#category) · [`Node`](#node) · [`Value`](#value) · [`Composite`](#composite) · [`FieldInit`](#fieldinit) · [`Unary`](#unary) · [`Binary`](#binary) · [`Call`](#call) · [`Index`](#index) · [`Slice`](#slice) · [`Select`](#select) · [`Fn`](#fn) · [`ArrayType`](#arraytype) · [`EnumType`](#enumtype) · [`Foreign`](#foreign) · [`MacroCall`](#macrocall) · [`If`](#if) · [`While`](#while) · [`For`](#for) · [`Switch`](#switch) · [`Case`](#case) · [`Labeled`](#labeled) · [`Parallel`](#parallel) · [`Assert`](#assert) · [`Zone`](#zone) · [`Count`](#count) · [`Assign`](#assign) · [`OpAssign`](#opassign) · [`VarDecl`](#vardecl) · [`ConstDecl`](#constdecl) · [`TestDecl`](#testdecl) · [`Param`](#param) · [`Result`](#result) · [`Contract`](#contract) · [`Field`](#field) · [`Member`](#member) · [`Variant`](#variant) · [`node`](#node-1) · [`make`](#make) · [`valid`](#valid) · [`category`](#category-1) · [`present`](#present) · [`absent`](#absent) · [`equal`](#equal) · [`children`](#children) · [`count`](#count-1) · [`at`](#at) · [`list`](#list) · [`push`](#push) · [`concat`](#concat) · [`is_name`](#is_name) · [`ident`](#ident) · [`fresh`](#fresh) · [`name`](#name) · [`value`](#value-1) · [`int_lit`](#int_lit) · [`float_lit`](#float_lit) · [`char_lit`](#char_lit) · [`string_lit`](#string_lit) · [`source`](#source) · [`format`](#format) · [`text`](#text) · [`join`](#join) · [`SyntaxError`](#syntaxerror) · [`ParseDetail`](#parsedetail) · [`parse_expr`](#parse_expr) · [`parse_list`](#parse_list) · [`with_pos`](#with_pos) · [`Failure`](#failure) · [`decl_of`](#decl_of) · [`doc`](#doc) · [`type_tag`](#type_tag) · [`field_tag`](#field_tag) · [`member_tag`](#member_tag) · [`variant_tag`](#variant_tag)
 
 ## `VERSION`
 
@@ -801,4 +801,71 @@ pub Failure :: struct { pub at: code; pub note: string }
 
 The detail of a macro's failure: E0921 is reported at `at` (if
 present) with the note (spec macro.fail.report).
+
+## `decl_of`
+
+```w
+pub decl_of :: fn(t: type) -> code
+```
+
+Returns the code of the constant declaration whose value created the
+nominal type t (for a type made by a type function, the type
+function's declaration), or absent for other types (spec
+code.ast.decl_of).
+
+Pure.
+
+## `doc`
+
+```w
+pub doc :: fn(c: code) -> ?string
+```
+
+Returns the doc comment (spec lex.comment.doc) of c, a declaration,
+field, member or variant of program text, or none.
+
+Pure.
+
+## `type_tag`
+
+```w
+pub type_tag :: fn(t: type, $Tag: type) -> ?Tag
+```
+
+Returns the value of the first tag of type t's declaration whose value
+has type Tag (spec code.ast.tags), or none.
+
+Pure.
+
+## `field_tag`
+
+```w
+pub field_tag :: fn(t: type, i: int, $Tag: type) -> ?Tag
+```
+
+Returns the value of the first tag of field i of struct type t whose
+value has type Tag, or none; i must be a field index, as for
+`field_info`.
+
+Pure.
+
+## `member_tag`
+
+```w
+pub member_tag :: fn(t: type, i: int, $Tag: type) -> ?Tag
+```
+
+The same for member i of enum type t.
+
+Pure.
+
+## `variant_tag`
+
+```w
+pub variant_tag :: fn(t: type, i: int, $Tag: type) -> ?Tag
+```
+
+The same for variant i of union type t.
+
+Pure.
 

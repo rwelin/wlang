@@ -4,3 +4,7 @@
 ast
 check
 meta
+derive
+enums
+flags
+soa

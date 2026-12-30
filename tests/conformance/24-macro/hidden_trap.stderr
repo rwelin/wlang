@@ -1,0 +1,3 @@
+trap: assert: assertion failed
+  at hidden_trap.w:12:1 in main.check_@2
+  condition: x > 0

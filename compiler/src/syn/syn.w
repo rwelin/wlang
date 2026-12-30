@@ -257,6 +257,14 @@ pub category :: fn(s: *Store, h: u32) -> Category {
     return kind_category(nd(tree(s, e.tree), e.idx).kind)
 }
 
+// The kind of the expression of expression statement h (null if h is
+// not one).
+pub stmt_expr_kind :: fn(s: *Store, h: u32) -> Kind {
+    if kind_of(s, h) != .expr_stmt { return .null }
+    tr := tree(s, s.ents.items[h].tree)
+    return nd(tr, nd(tr, s.ents.items[h].idx).a).kind
+}
+
 // The kind of node handle h (null for absent and lists).
 pub kind_of :: fn(s: *Store, h: u32) -> Kind {
     if h == 0 { return .null }

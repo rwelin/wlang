@@ -1,0 +1,2 @@
+Pair Box Id false false
+Pair :: struct { a: int; b: int }

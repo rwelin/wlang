@@ -549,10 +549,11 @@ suits :: fn(c: *Checker, h: u32, pos: int) -> bool {
     }
 }
 
-// Can code h be a module-scope item (a declaration, an invocation or an
-// #insert)?
+// Can code h be a module-scope item: a declaration, an invocation or an
+// #insert (in a quote list, an expression statement of one)?
 top_item :: fn(s: *syn.Store, h: u32) -> bool {
     k := syn.kind_of(s, h)
+    if k == .expr_stmt { k = syn.stmt_expr_kind(s, h) }
     return k == .const_decl || k == .test_decl || k == .macro_call || k == .insert
 }
 
@@ -610,6 +611,10 @@ expand_decl :: fn(c: *Checker, s: u32) {
         for x in ast.list_items(c.t, sp.root) { vec.push(&items, c.a, x) }
     } else {
         vec.push(&items, c.a, sp.root)
+    }
+    for j in 0..items.n {
+        // an invocation written as a statement of a quote list
+        if node(c, items.items[j]).kind == .expr_stmt { items.items[j] = node(c, items.items[j]).a }
     }
     // the file's list with the items after the invocation
     rl := c.t.nodes.items[c.t.root].a
