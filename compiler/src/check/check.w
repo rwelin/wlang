@@ -297,6 +297,8 @@ Unit :: struct {
     file:  int
     pub err: bool   // an error has been recorded
     std:   bool
+    soft:  bool     // every error recorded so far leaves the checking intact (soft_code)
+    nerr:  int      // the errors reported
 }
 
 // ---- per-file annotations ---------------------------------------------------
@@ -640,11 +642,27 @@ name_str :: fn(c: *Checker, id: u32) -> string { return intern.name(c.names, id)
 // unit already has one (diag.report.per_unit).
 err :: fn(c: *Checker, code: int, t: u32, msg: string) {
     u := &c.units.items[c.unit]
-    if u.err { return }
+    // after errors that cannot cascade, the unit's later errors are
+    // reported too (diag.report.per_unit asks for the first only), up to
+    // MAX_UNIT_ERRORS
+    if u.err && (!u.soft || u.nerr >= MAX_UNIT_ERRORS) { return }
+    u.soft = (!u.err || u.soft) && soft_code(code)
     u.err = true
+    u.nerr += 1
     m := msg
     if c.cur_inst > 0 { m = inst_chain(c, msg) }
     diag.add(c.ds, c.a, c.file, tok_pos(c, t), code, m)
+}
+
+MAX_UNIT_ERRORS :: 10
+
+// Is an error with this code one after which the unit's checking is
+// unaffected: every name declared and every type known?
+soft_code :: fn(code: int) -> bool {
+    switch code {
+    case 501, 502, 516, 527, 608, 612: return true
+    else: return false
+    }
 }
 
 // The same at node n's first token.
@@ -1687,6 +1705,7 @@ lookup :: fn(c: *Checker, t: u32) -> u32 {
     if s == 0 {
         if miss_silent(c, name) {
             c.units.items[c.unit].err = true
+            c.units.items[c.unit].soft = false
             return 0
         }
         err(c, 301, t, msg_name(c, "undefined name", name, ""))

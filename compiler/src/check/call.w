@@ -1552,17 +1552,30 @@ violated_msg :: fn(c: *Checker, r: ConstCall, f: Func, e: u32) -> string {
         l, okl := ceval(c, xn.a, r, f)
         rv, okr := ceval(c, xn.b, r, f)
         if okl && okr {
-            _ = str.append(&b, "\n    ")
-            syn.write_node(c.a, c.names, &c.tt, syn.file_tree(c.prog, c.file), xn.a, &b)
-            _ = str.append(&b, " is ")
-            write_ct_val(c, l, &b)
-            _ = str.append(&b, ", ")
-            syn.write_node(c.a, c.names, &c.tt, syn.file_tree(c.prog, c.file), xn.b, &b)
-            _ = str.append(&b, " is ")
-            write_ct_val(c, rv, &b)
+            sep := "\n    "
+            if !is_literal(c, xn.a) {
+                _ = str.append(&b, sep)
+                syn.write_node(c.a, c.names, &c.tt, syn.file_tree(c.prog, c.file), xn.a, &b)
+                _ = str.append(&b, " is ")
+                write_ct_val(c, l, &b)
+                sep = ", "
+            }
+            if !is_literal(c, xn.b) {
+                _ = str.append(&b, sep)
+                syn.write_node(c.a, c.names, &c.tt, syn.file_tree(c.prog, c.file), xn.b, &b)
+                _ = str.append(&b, " is ")
+                write_ct_val(c, rv, &b)
+            }
         }
     }
     return str.finish(&b)
+}
+
+is_literal :: fn(c: *Checker, n: u32) -> bool {
+    switch node(c, n).kind {
+    case .int_lit, .float_lit, .char_lit, .string_lit, .true_lit, .false_lit, .none_lit: return true
+    else: return false
+    }
 }
 
 // A call of function fi with constant arguments inside a constant-argument

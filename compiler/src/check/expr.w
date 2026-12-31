@@ -1110,6 +1110,7 @@ select :: fn(c: *Checker, n: u32, nd: ast.Node) -> Opnd {
         if s == 0 {
             if module_silent(c, cast(int, b.x)) {
                 c.units.items[c.unit].err = true
+                c.units.items[c.unit].soft = false
                 return err_opnd()
             }
             err(c, 312, nd.tok, msg_name(c, "the module has no declaration", name, ""))

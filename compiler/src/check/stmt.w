@@ -991,7 +991,7 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
         }
         if !exhaustive {
             err(c, 516, nd.tok, missing_cases(c, k, bt, &seen))
-            return false
+            return all_term     // as if exhaustive: no E0513 follows from it (soft_code)
         }
     }
     return all_term
