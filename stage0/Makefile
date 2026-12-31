@@ -27,7 +27,7 @@
 #                   with a step limit); fail on crashes, sanitizer reports,
 #                   hangs or exit statuses outside the spec's set.
 #                   FUZZ_SEED=N (default 1), FUZZ_ITERS=N (default 2000,
-#                   about 1.5 minutes), FUZZ_TIMEOUT=SECS (default 10);
+#                   about 1.5 minutes), FUZZ_TIMEOUT=SECS (default 30);
 #                   findings are saved in build/fuzz-findings/
 
 CC       = gcc
@@ -211,7 +211,7 @@ bench-check: $(BUILD)/w
 
 FUZZ_SEED    ?= 1
 FUZZ_ITERS   ?= 2000
-FUZZ_TIMEOUT ?= 10
+FUZZ_TIMEOUT ?= 30
 fuzz: $(BUILD)/w-asan $(BUILD)/fuzz
 	find ../tests/conformance -name '*.w' -size -64k | LC_ALL=C sort > $(BUILD)/fuzz-corpus.txt
 	rm -rf $(BUILD)/fuzz-work

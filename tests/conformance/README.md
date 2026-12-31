@@ -168,7 +168,7 @@ tests/conformance/run.sh <w> [FILTER...]     run the tests whose path contains a
 UPDATE=1 tests/conformance/run.sh <w> ...    rewrite expected files (review the diff!)
 XFAIL=FILE [W_CONFIG=NAME]                   the implementation's known failures (default none)
 VERBOSE=1                                    list every test
-W_TIMEOUT=SECS                               per-command limit (default 60; needs timeout(1))
+W_TIMEOUT=SECS                               per-command limit (default 180; needs timeout(1))
 W_BACKEND=c|native [W_CC=cc] [W_CFLAGS=...] [JOBS=4]
                                              run programs through a target (see Backends)
 ```

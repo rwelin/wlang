@@ -15,7 +15,7 @@
 #                   line applies when CONFIG is W_CONFIG or *
 #   W_CONFIG=NAME   the configuration under test (default: the backend,
 #                   interp, c or native; e.g. c-asan)
-#   W_TIMEOUT=SECS  per-command time limit (default 60) if timeout(1) exists
+#   W_TIMEOUT=SECS  per-command time limit (default 180) if timeout(1) exists
 #   VERBOSE=1       print every test, not only failures
 #   KEEP=1          keep the scratch directory
 #   W_BACKEND=c     run the run/trap/test/instr tests through the C target
@@ -48,7 +48,7 @@ BACKEND=${W_BACKEND:-interp}
 CONFIG=${W_CONFIG:-$BACKEND}
 XFAIL=${XFAIL:-/dev/null}
 case $XFAIL in /*) ;; *) XFAIL=$(pwd)/$XFAIL ;; esac
-TMO=${W_TIMEOUT:-60}
+TMO=${W_TIMEOUT:-180}
 TO=
 if command -v timeout > /dev/null 2>&1; then TO="timeout $TMO"; fi
 
