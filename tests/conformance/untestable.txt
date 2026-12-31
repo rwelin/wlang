@@ -36,6 +36,7 @@ trap.kinds.ub          undefined behaviour may or may not trap
 mem.target.frame_pointers  native targets are [later]; frame pointers are not observable behaviour
 ffi.memory.c           the v0 #foreign functions available to tests (abs, strlen, memcpy, memset, puts, putchar) return no C memory
 trap.report.backtrace  the backtrace is optional and not observable; the runner removes it (README, Normalisation)
+trap.report.expansion  the lines are optional and not observable; the runner removes them (README, Normalisation)
 std.map.order          the key order is unspecified
 instr.buffer.runtime   the buffer is unreachable by construction; there is nothing a program can do to observe it
 instr.ordering         timestamps and the attribution of work near zone boundaries are not observable
