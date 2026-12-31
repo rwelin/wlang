@@ -213,7 +213,7 @@ pub CtStatus :: enum u8 { ok; trap; steps; need; foreign; whole; refs; incomplet
 
 pub CtQuery :: struct {
     pub kind:  CtKind
-    pub file:  int          // expr: the expression's file and node
+    pub file:  int          // expr: the expression's file and node; macro: the invocation's
     pub node:  u32
     pub ty:    u32          // the result type
     pub fn_:   int          // call: the function and one value per parameter

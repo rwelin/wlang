@@ -392,7 +392,7 @@ invoke :: fn(c: *Checker, n: u32, nd: ast.Node, stmt_pos: bool) -> (u32, bool) {
         return 0, false
     }
     if variadic { vec.push(&vals, c.a, code_list_val(c, types.param(&c.tt, ft, np - 1), vec.view(&rest))) }
-    q := CtQuery.{ kind = .macro, file = c.file, fn_ = fi, args = vec.view(&vals), ty = types.T_CODE }
+    q := CtQuery.{ kind = .macro, file = c.file, node = n, fn_ = fi, args = vec.view(&vals), ty = types.T_CODE }
     v, okv := ct_run(c, &q, nd.tok, false)
     if !okv { return 0, false }
     return failed(c, v, nd.tok)

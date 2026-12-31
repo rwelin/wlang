@@ -68,6 +68,15 @@ pub format :: fn(s: *Store, h: u32) -> string {
     return x
 }
 
+// The tags of an item (list l), each an item `#tag E;` before it.
+tags :: fn(p: *Printer, l: u32) {
+    for i in 0..ast.list_len(p.tr.t, l) {
+        sp(p, "#tag")
+        node(p, ast.list_at(p.tr.t, l, i))
+        tight(p, ";")
+    }
+}
+
 // The items of list l, separated by sep ("; " or ", ").
 items :: fn(p: *Printer, l: u32, sep: string) {
     for i in 0..ast.list_len(p.tr.t, l) {
@@ -288,6 +297,7 @@ node :: fn(p: *Printer, n: u32) {
         sp(p, "struct")
         braced(p, x.a)
     case .field:
+        tags(p, x.b)
         if x.flags & ast.PUB != 0 { sp(p, "pub") }
         name(p, x.tok)
         tight(p, ":")
@@ -297,6 +307,7 @@ node :: fn(p: *Printer, n: u32) {
         node(p, x.a)
         braced(p, x.b)
     case .member:
+        tags(p, x.b)
         name(p, x.tok)
         if x.a != 0 {
             sp(p, "=")
@@ -306,6 +317,7 @@ node :: fn(p: *Printer, n: u32) {
         sp(p, "union")
         braced(p, x.a)
     case .variant:
+        tags(p, x.b)
         name(p, x.tok)
         if x.a != 0 {
             tight(p, ":")
@@ -429,6 +441,7 @@ node :: fn(p: *Printer, n: u32) {
             node(p, x.b)
         }
     case .const_decl:
+        tags(p, x.c)
         if x.flags & ast.PUB != 0 { sp(p, "pub") }
         name(p, x.tok)
         if x.a != 0 {

@@ -166,6 +166,16 @@ pub raise :: fn(it: *Interp, k: u32) -> bool {
                 caller := it.m.funcs.items[cast(int, it.frames.items[i - 1].f)]
                 name := ""
                 if caller.flags & ir.IRF_THUNK == 0 { name = caller.name }
+                if caller.flags & ir.IRF_THUNK != 0 && len(caller.name) > 0 && caller.name[0] == '@' {
+                    // a macro's thunk (lower.macro_thunk): its call is the invocation
+                    b := str.builder(a)
+                    _ = str.append(&b, "the expansion of ")
+                    _ = str.append(&b, caller.name)
+                    _ = str.append(&b, " at ")
+                    _ = str.append(&b, cl)
+                    free_text(it, cl)
+                    cl = str.finish(&b)
+                }
                 report.called_from(&w, cl, name)
                 free_text(it, cl)
             }

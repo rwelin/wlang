@@ -1,0 +1,5 @@
+#tag 5; Y :: struct { #tag 'c'; f: int }
+#tag "doc"; #tag 7; X :: struct { #tag 1; f: int; g: bool }
+E :: enum { #tag 2; a; b }
+U :: union { #tag 3; v: int; empty }
+true

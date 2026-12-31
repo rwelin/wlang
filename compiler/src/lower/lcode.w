@@ -122,14 +122,20 @@ capture :: fn(l: *Lowerer, rl: u32, d: u32) {
 
 // A nullary IR function calling macro fi with the constant arguments
 // args (one per parameter; a `..code` parameter's is an array) and
-// returning its code; a failure is recorded (capture).
-pub macro_thunk :: fn(l: *Lowerer, fi: int, args: []u32) -> u32 {
+// returning its code, for invocation n of file file; a failure is recorded
+// (capture).  The thunk is named `@P` after the invocation's path and its
+// call is located at the invocation, so that a trap report's frames end
+// with "called from the expansion of @P at …" (interp raise).
+pub macro_thunk :: fn(l: *Lowerer, fi: int, args: []u32, file: int, n: u32) -> u32 {
     cf := l.c.fns.items[fi]
-    f := ir.new_func(l.m, ir.Func.{ cfn = -1, tst = -1, flags = ir.IRF_THUNK | ir.IRF_BUSY, name = clone_str(l, "<compile time>"),
-        file = cf.file, nres = 1 })
-    thunk_begin(l, f, cf.file, types.T_CODE)
-    fe := node(l, cf.node)
-    l.stmt_tok = fe.tok
+    tr := syn.file_tree(l.c.prog, file)
+    b := str.builder(l.a)
+    _ = str.append(&b, "@")
+    path_text(l, tr, tr.t.nodes.items[n].a, &b)
+    f := ir.new_func(l.m, ir.Func.{ cfn = -1, tst = -1, flags = ir.IRF_THUNK | ir.IRF_BUSY, name = str.finish(&b),
+        file = file, nres = 1 })
+    thunk_begin(l, f, file, types.T_CODE)
+    l.stmt_tok = tr.t.nodes.items[n].tok
     ft := cf.ty
     if cf.flags & check.F_INST != 0 { ft = cf.rty }     // an instantiation: its runtime parameters
     np := types.nparams(l.tt, ft)
@@ -170,6 +176,16 @@ pub macro_thunk :: fn(l: *Lowerer, fi: int, args: []u32) -> u32 {
         capture(l, rl, d)
     }
     return thunk_end(l, f, v)
+}
+
+// Appends the text of invocation path p of tree tr (`a.b.c`) to b.
+path_text :: fn(l: *Lowerer, tr: syn.Tr, p: u32, b: *str.Builder) {
+    x := tr.t.nodes.items[p]
+    if x.kind == .select {
+        path_text(l, tr, x.a, b)
+        _ = str.append(b, ".")
+    }
+    _ = str.append(b, intern_name(l, intern.base(l.c.names, tr.lx.toks.items[x.tok].aux)))
 }
 
 // A nullary IR function evaluating call n of file fi (an #insert operand

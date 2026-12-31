@@ -90,7 +90,7 @@ eval_cb :: fn(ctx: any, c: *check.Checker, q: *check.CtQuery) -> check.CtStatus 
     switch q.kind {
     case .expr: g = lower.thunk(lw, q.file, q.node, q.ty)
     case .call: g = lower.call_thunk(lw, q.fn_, q.args, q.ty)
-    case .macro: g = lower.macro_thunk(lw, q.fn_, q.args)
+    case .macro: g = lower.macro_thunk(lw, q.fn_, q.args, q.file, q.node)
     else: g = lower.macro_expr_thunk(lw, q.file, q.node)
     }
     it.steps = q.steps

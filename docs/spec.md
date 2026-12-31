@@ -3577,6 +3577,7 @@ q4 := #quote { case .$(m): return $(m) }    // case clauses
   - there is no space after `(` `[` `.{` `.` `$` `@`, a prefix operator or a type prefix (`*` `?` `[]` `[N]`), or the `..` of a spread, a variadic parameter, a slice or a range;
   - there is no space before the `(` of a call, an invocation, `fn`, `assert` or `audit`, the `[` of an index or slice, `)` `]` `,` `;` `.*` `.{`, the `.` of a selection, the `..` of a slice or a range, and the `:` of a field, parameter, result, variant, case or label;
   - a block, a body and the braces of a `struct`, `enum`, `union` or `switch` are `{ I1; I2 }` (items separated by `;`), empty ones `{}`; a list literal is `.{a, b}`; a list code is its items separated by `, ` (expressions) or `; `;
+  - each tag of a declaration, field, member or variant is written as an item `#tag E;` before it, in order (`#tag 1; X :: struct { #tag 2; f: int }`);
   - integers are decimal, floats as stored, characters and strings as in `type.name.ct_value`; a `type_ref` is its type's canonical name and a `value` node the canonical form of its value (`type.name.ct_value`);
   - the operand of a `binary` that has lower precedence (on the right: lower or equal precedence) than the operator, a `binary` operand of a `unary`, and a `unary` or `binary` base of a call, index, slice, selection, dereference or literal, is written in parentheses when it is not a `paren` node.
 
