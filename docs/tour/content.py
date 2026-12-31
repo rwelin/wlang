@@ -404,7 +404,9 @@ conflicts with) a name at the call site, so the <code>tmp</code> that <code>swap
 the operands' source and their values:</p>""",
 ex("checks.w", [("w1", ["test", "checks.w"])]),
 """<p>Errors and traps in generated code point at the <code>@</code> that produced it (or at the argument's own text, when the
-construct came from there).</p>
+construct came from there). w1 adds notes: the position in the quote that wrote the construct and the chain of
+invocations (<code>in the expansion of @m at …</code>); <code>w1 expand</code> prints what each invocation turned into, and
+<code>--trace-ct</code> and <code>--lint-trace</code> show compile-time evaluations and a lint's queries.</p>
 <h3>Macros at module scope</h3>
 <p>An invocation can also stand at module scope, where its result is declarations. That is how W derives code from a type:
 <code>std/enums</code>, <code>std/derive</code> (equality, hashing), <code>std/flags</code> and <code>std/soa</code> declare exactly the

@@ -245,4 +245,109 @@ compiler: "no allocation in this module", "every handler is tagged
 with a route", "this function stays pure". They are W code, so they are
 tested and reviewed like the rest of the program.
 
+## When a macro goes wrong
+
+An error in code that a macro wrote is reported at the invocation,
+because that is the place in your program that you can change. The
+notes under the source line say which part of the macro wrote the code,
+and through which invocations it got there:
+
+<!-- example: 12-macros/wrong.w -->
+```w
+fmt :: import "std/fmt"
+
+// Two mistakes: the quote adds a string to a number, and it uses
+// sys, which is not a name where the macro is defined.
+report :: fn(e: code) -> code {
+    return #quote(fmt.print(sys.stdout, "%\n", "result: " + $(e)))
+}
+
+first :: fn(sys: *System) {
+    _ = @report(6 * 7)
+}
+
+main :: fn(sys: *System) -> int {
+    first(sys)
+    return 0
+}
+```
+
+<!-- output: 12-macros/wrong.out -->
+```console
+$ w1 check wrong.w
+wrong.w:10:9: error[E0301]: undefined name 'sys' (written in a quote of module main, so it resolves in the code the quote wrote and in that module, not at the invocation; pass the name as an argument, or make it with ast.ident)
+        _ = @report(6 * 7)
+            ^
+  written by the quote at wrong.w:6:29
+  in the expansion of @report at wrong.w:10:9
+[exit status 1]
+$ w1 check --explain-expansion wrong.w
+wrong.w:10:9: error[E0301]: undefined name 'sys' (written in a quote of module main, so it resolves in the code the quote wrote and in that module, not at the invocation; pass the name as an argument, or make it with ast.ident)
+        _ = @report(6 * 7)
+            ^
+  written by the quote at wrong.w:6:29
+  in the expansion of @report at wrong.w:10:9
+  the code of the expansion of @report at wrong.w:10:9:
+    fmt.print(sys.stdout, "%\n", "result: " + 6 * 7)
+              ^^^^^^^^^^
+[exit status 1]
+```
+
+Read the notes from the top:
+
+```
+wrong.w:10:9: error[E0301]: ...           where: the invocation in your code
+  written by the quote at wrong.w:6:29    what: the token the quote wrote
+  in the expansion of @report at ...      how: the invocations, innermost first
+  the code of the expansion of @report    (--explain-expansion) the code it
+    fmt.print(sys.stdout, ...)            made, with ^ under the construct
+              ^^^^^^^^^^
+```
+
+The message explains the mistake: `sys` in the quote means `sys` where
+`report` is defined, and there is none (hygiene, above). The fix is to
+pass the writer as an argument. With that fixed, the checker would
+report the second mistake, `"result: " + 42`, in the same way. `w1
+expand` shows what each invocation turns into, without running the
+program:
+
+<!-- example: 12-macros/right.w -->
+```w
+fmt :: import "std/fmt"
+
+// Fixed: the writer is an argument, and the value is a separate
+// argument of print.
+report :: fn(out: code, e: code) -> code {
+    return #quote(fmt.print($(out), "result: %\n", $(e)))
+}
+
+main :: fn(sys: *System) -> int {
+    _ = @report(sys.stdout, 6 * 7)
+    return 0
+}
+```
+
+<!-- output: 12-macros/right.out -->
+```console
+$ w1 expand right.w
+@report at right.w:10:9:
+  fmt.print(sys.stdout, "result: %\n", 6 * 7)
+$ w1 run right.w
+result: 42
+```
+
+More tools for macros and lints:
+
+- A macro that fails on purpose returns an error: the diagnostic names
+  the macro and the error, `@enums.to_string failed:
+  std/enums.NotAnEnum (the type is not an enum type): main.Point`.
+- `w1 expand --at 10:9 right.w` shows one invocation and the ones nested
+  in it, and `--depth N` limits the nesting.
+- `w1 check --trace-ct` prints a line for each compile-time evaluation:
+  which macro or `#run`, where, and how many steps it took.
+- `w1 check --lint-trace=must_be_pure` prints each question a lint asks
+  its `View`, with the answer, and each report it makes.
+- A trap at run time in code a macro wrote ends with the same `in the
+  expansion of` lines.
+
 Next: [13. Building programs and profiling](13-building.md).

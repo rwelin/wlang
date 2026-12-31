@@ -1,0 +1,17 @@
+$ w1 check wrong.w
+wrong.w:10:9: error[E0301]: undefined name 'sys' (written in a quote of module main, so it resolves in the code the quote wrote and in that module, not at the invocation; pass the name as an argument, or make it with ast.ident)
+        _ = @report(6 * 7)
+            ^
+  written by the quote at wrong.w:6:29
+  in the expansion of @report at wrong.w:10:9
+[exit status 1]
+$ w1 check --explain-expansion wrong.w
+wrong.w:10:9: error[E0301]: undefined name 'sys' (written in a quote of module main, so it resolves in the code the quote wrote and in that module, not at the invocation; pass the name as an argument, or make it with ast.ident)
+        _ = @report(6 * 7)
+            ^
+  written by the quote at wrong.w:6:29
+  in the expansion of @report at wrong.w:10:9
+  the code of the expansion of @report at wrong.w:10:9:
+    fmt.print(sys.stdout, "%\n", "result: " + 6 * 7)
+              ^^^^^^^^^^
+[exit status 1]

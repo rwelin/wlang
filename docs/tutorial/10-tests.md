@@ -134,6 +134,8 @@ test "average rounds down" ... FAIL
 trap: assert: check.eq(average(xs[..]), -2): -1 != -2
   at mistakes.w:20:5 in test "average rounds down"
   condition: left == right
+  written by the quote at std/check/check.w:48:9
+  in the expansion of @check.eq at mistakes.w:20:5
 test "forgot to free" ... FAIL
 leak: 1 allocation was not freed
   80 bytes allocated at mistakes.w:24:16 in test "forgot to free"

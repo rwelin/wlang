@@ -1,0 +1,5 @@
+$ w1 expand right.w
+@report at right.w:10:9:
+  fmt.print(sys.stdout, "result: %\n", 6 * 7)
+$ w1 run right.w
+result: 42
