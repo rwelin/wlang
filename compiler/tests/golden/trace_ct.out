@@ -1,0 +1,4 @@
+$ w1 check --trace-ct trace_ct.w
+ct: expr trace_ct.w:4:11: needs the body of main.square checked first, 1 step
+ct: expr trace_ct.w:4:11 (run 2): ok, 1 step
+ct: @twice trace_ct.w:8:12: ok, 1 step

@@ -21,6 +21,10 @@
 #                     trap, test, instr tests) without any diagnostic
 #   make check-self   w1 check accepts the compiler sources and all of std
 #                     (tests/std_all.sh: a library importing every std module)
+#   make golden       w1's own outputs that the spec leaves to the
+#                     implementation (human diagnostics and their notes,
+#                     w1 expand, --trace-ct, --lint-trace): the transcripts of
+#                     tests/golden (tests/golden.sh; --update rewrites them)
 #   make test-c       the C target (w1 build --target=c): the conformance
 #                     tests that run a program with W_BACKEND=c, the std
 #                     tests and the compiler's own tests as C programs (gcc
@@ -107,6 +111,9 @@ parse-all: build/w1
 check-valid: build/w1
 	sh tests/check_valid.sh build/w1
 
+golden: build/w1
+	sh tests/golden.sh build/w1
+
 check-self: build/w1
 	sh tests/std_all.sh build/std_all
 	build/w1 check src
@@ -169,4 +176,4 @@ bench-native: self-native
 clean:
 	rm -rf build
 
-.PHONY: all unit conformance parse-all check-valid check-self test-c test-c-smoke test-c-emul test-c-asan test-native self-native self bootstrap-fresh bench bench-native clean
+.PHONY: all unit conformance parse-all check-valid check-self golden test-c test-c-smoke test-c-emul test-c-asan test-native self-native self bootstrap-fresh bench bench-native clean

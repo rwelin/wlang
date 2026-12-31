@@ -1,0 +1,30 @@
+$ w1 check --lint-trace=must_be_pure lint_trace.w
+lint: run #lint must_be_pure (lint_trace.w:21:1) on module main
+lint:   items(main) = 10
+lint:   item(main, 0) = `ast :: import "std/ast"` at lint_trace.w:2:1
+lint:   item(main, 1) = `diag :: import "std/diag"` at lint_trace.w:3:1
+lint:   item(main, 2) = `lint :: import "std/lint"` at lint_trace.w:4:1
+lint:   item(main, 3) = `fmt :: import "std/fmt"` at lint_trace.w:5:1
+lint:   item(main, 4) = `Pure :: struct {}` at lint_trace.w:7:1
+lint:   item(main, 5) = `NotPure :: error "a function tagged Pure has effects"` at lint_trace.w:8:1
+lint:   item(main, 6) = `must_be_pure :: lint.Lint.{run = run}` at lint_trace.w:10:1
+lint:   item(main, 7) = `run :: fn(v: *lint.View, a: *Allocator, d: *diag.Sink) { ...` at lint_trace.w:12:1
+lint:   item(main, 8) = `#tag Pure.{}; log :: fn(out: *fmt.Writer) { _ = fmt.print...` at lint_trace.w:24:1
+lint:   item(main, 9) = `main :: fn(sys: *System) -> int { return 0 }` at lint_trace.w:26:1
+lint:   path(0) = main
+lint:   tag(`ast :: import "std/ast"` at lint_trace.w:2:1, main.Pure) = none
+lint:   tag(`diag :: import "std/diag"` at lint_trace.w:3:1, main.Pure) = none
+lint:   tag(`lint :: import "std/lint"` at lint_trace.w:4:1, main.Pure) = none
+lint:   tag(`fmt :: import "std/fmt"` at lint_trace.w:5:1, main.Pure) = none
+lint:   tag(`Pure :: struct {}` at lint_trace.w:7:1, main.Pure) = none
+lint:   tag(`NotPure :: error "a function tagged Pure has effects"` at lint_trace.w:8:1, main.Pure) = none
+lint:   tag(`must_be_pure :: lint.Lint.{run = run}` at lint_trace.w:10:1, main.Pure) = none
+lint:   tag(`run :: fn(v: *lint.View, a: *Allocator, d: *diag.Sink) { ...` at lint_trace.w:12:1, main.Pure) = none
+lint:   tag(`#tag Pure.{}; log :: fn(out: *fmt.Writer) { _ = fmt.print...` at lint_trace.w:24:1, main.Pure) = main.Pure.{}
+lint:   is_pure(`#tag Pure.{}; log :: fn(out: *fmt.Writer) { _ = fmt.print...` at lint_trace.w:24:1) = false
+lint:   position(`log` at lint_trace.w:24:1) = lint_trace.w:24:1
+lint:   emit(main.NotPure at lint_trace.w:24:1: log is not pure)
+lint:   tag(`main :: fn(sys: *System) -> int { return 0 }` at lint_trace.w:26:1, main.Pure) = none
+lint_trace.w:24:1: warning[main.NotPure]: log is not pure
+    log :: fn(out: *fmt.Writer) { _ = fmt.print(out, "x\n") }
+    ^

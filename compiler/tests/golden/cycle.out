@@ -1,0 +1,6 @@
+$ w1 check cycle.w
+cycle.w:5:1: error[E0907]: the compile-time evaluation needs a type whose definition depends on its result
+    @derive.eq(Q, q_eq)
+    ^
+  'Nope' is not declared yet: the declaration of Q (cycle.w:4:1) looks it up, which waits for the module's expansions (one might declare it), and an expansion needs Q
+[exit status 1]

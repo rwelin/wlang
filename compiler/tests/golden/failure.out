@@ -1,0 +1,8 @@
+$ w1 check failure.w
+failure.w:13:1: error[E0921]: @enums.to_string failed: std/enums.NotAnEnum (the type is not an enum type): main.Point
+    @enums.to_string(Point, point_name)
+    ^
+failure.w:15:51: error[E0921]: @name_of failed: main.NotAName (not a name): pass a name
+    main :: fn(sys: *System) -> int { return @name_of(1 + 2) }
+                                                      ^
+[exit status 1]

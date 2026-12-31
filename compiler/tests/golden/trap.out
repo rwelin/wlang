@@ -1,0 +1,14 @@
+$ w1 run trap.w
+trap: division: division by zero
+  at trap.w:7:17 in main.main
+  in the expansion of @div at trap.w:3:48
+  in the expansion of @mid at trap.w:7:12
+[exit status 134]
+$ w1 check ct_trap.w
+ct_trap.w:7:42: error[E0901]: compile-time trap: assert: assertion failed
+  at ct_trap.w:3:5 in main.boom
+  condition: false
+  called from the expansion of @boom at ct_trap.w:7:42
+    main :: fn(sys: *System) -> int { return @boom(0) }
+                                             ^
+[exit status 1]

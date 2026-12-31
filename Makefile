@@ -57,7 +57,7 @@
 #                      compiler/tests/c_smoke.txt as C compiled with gcc -O0
 #                      -Wall -Wextra -Werror
 #   w1-unit            w1's unit tests on its interpreter
-#   w1-parse-all, w1-check-valid, w1-check-self, bootstrap-fresh
+#   w1-parse-all, w1-check-valid, w1-check-self, w1-golden, bootstrap-fresh
 #   std-test-interp    the std tests on w1's interpreter (the C and native
 #                      targets run them in test-c* and test-native)
 #   std-docs-fresh, rule-ids (tools/rule_ids.sh), coverage
@@ -136,7 +136,7 @@ MAKE_W1     = $(MAKE) -C compiler
 
 # (longest first: make starts them in this order)
 CHECK_OK = w1-test-native w1-conformance w1-test-c-smoke \
-           w1-parse-all w1-check-valid w1-check-self bootstrap-fresh \
+           w1-parse-all w1-check-valid w1-check-self w1-golden bootstrap-fresh \
            std-test-interp std-docs-fresh rule-ids coverage tutorial-check \
            w1-unit std-os-interp std-os-c std-os-native
 
@@ -233,7 +233,7 @@ $(OK)/extract-examples: Makefile $(SPEC) $(TOOL_DEPS) $(CONF_DEPS) | $(OK)
 	$(END)
 
 # w1 (compiler/build/w1 and the tests of compiler/Makefile)
-W1_CHECKS = conformance unit parse-all check-valid check-self test-c-smoke test-c \
+W1_CHECKS = conformance unit parse-all check-valid check-self golden test-c-smoke test-c \
             test-c-emul test-c-asan test-native self-native
 $(addprefix $(OK)/w1-,$(W1_CHECKS)): $(W1_IN) compiler/build/w1 | $(OK)
 	$(BEGIN)

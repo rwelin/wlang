@@ -1,0 +1,28 @@
+$ w1 expand expand.w
+@gen at expand.w:12:1 (K=1):
+  helper@1 :: fn(x: int) -> int { return x * 2 }
+  f :: fn() -> int { return helper@1(@twice(21)) }
+  @twice at expand.w:6:48:
+    21 + 21
+@gen at expand.w:13:1 (K=2):
+  helper@2 :: fn(x: int) -> int { return x * 2 }
+  g :: fn() -> int { return helper@2(@twice(21)) }
+  @twice at expand.w:6:48:
+    21 + 21
+@none_ at expand.w:14:1 (K=3):
+  (nothing)
+@none_ at expand.w:17:5:
+  {}
+$ w1 expand --at 13:1 expand.w
+@gen at expand.w:13:1 (K=2):
+  helper@2 :: fn(x: int) -> int { return x * 2 }
+  g :: fn() -> int { return helper@2(@twice(21)) }
+  @twice at expand.w:6:48:
+    21 + 21
+$ w1 expand --at expand.w:12:1 --depth 1 expand.w
+@gen at expand.w:12:1 (K=1):
+  helper@1 :: fn(x: int) -> int { return x * 2 }
+  f :: fn() -> int { return helper@1(@twice(21)) }
+$ w1 expand --at 1:1 expand.w
+w1: no expansion at 1:1
+[exit status 1]

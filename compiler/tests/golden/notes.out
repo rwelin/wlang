@@ -1,0 +1,48 @@
+$ w1 check notes.w
+notes.w:10:30: error[E0445]: the operands have different types string and i64
+    a :: fn() -> string { return @label(21) }
+                                 ^
+  written by the quote at notes.w:5:46
+  in the expansion of @label at notes.w:10:30
+notes.w:11:34: error[E0445]: the operands have different types i64 and string
+    b :: fn() -> int { return @outer(5) }
+                                     ^
+  in the expansion of @inner at notes.w:7:50
+  in the expansion of @outer at notes.w:11:27
+notes.w:12:29: error[E0301]: undefined name 'sys' (written in a quote of module main, so it resolves in the code the quote wrote and in that module, not at the invocation; pass the name as an argument, or make it with ast.ident)
+    c :: fn(sys: *System) { _ = @say(1) }
+                                ^
+  written by the quote at notes.w:8:54
+  in the expansion of @say at notes.w:12:29
+[exit status 1]
+$ w1 check --explain-expansion notes.w
+notes.w:10:30: error[E0445]: the operands have different types string and i64
+    a :: fn() -> string { return @label(21) }
+                                 ^
+  written by the quote at notes.w:5:46
+  in the expansion of @label at notes.w:10:30
+  the code of the expansion of @label at notes.w:10:30:
+    "n = " + 21
+    ^^^^^^^^^^^
+notes.w:11:34: error[E0445]: the operands have different types i64 and string
+    b :: fn() -> int { return @outer(5) }
+                                     ^
+  in the expansion of @inner at notes.w:7:50
+  in the expansion of @outer at notes.w:11:27
+  the code of the expansion of @inner at notes.w:7:50:
+    5 + "s"
+    ^^^^^^^
+notes.w:12:29: error[E0301]: undefined name 'sys' (written in a quote of module main, so it resolves in the code the quote wrote and in that module, not at the invocation; pass the name as an argument, or make it with ast.ident)
+    c :: fn(sys: *System) { _ = @say(1) }
+                                ^
+  written by the quote at notes.w:8:54
+  in the expansion of @say at notes.w:12:29
+  the code of the expansion of @say at notes.w:12:29:
+    fmt.print(sys.stdout, "%\n", 1)
+              ^^^^^^^^^^
+[exit status 1]
+$ w1 check --diag-format=codes notes.w
+notes.w:10:30: E0445
+notes.w:11:34: E0445
+notes.w:12:29: E0301
+[exit status 1]
