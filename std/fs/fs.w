@@ -275,8 +275,10 @@ pub temp_dir :: fn(f: *Fs, r: *Random, a: *Allocator, parent: string) -> (string
         if e == ok && len(parent) > 0 && parent[len(parent) - 1] != '/' { e = str.append(&b, "/") }
         if e == ok { e = str.append(&b, "w-") }
         for x in rb {
-            if e == ok { e = str.append_rune(&b, hex_digit(x >> 4)) }
-            if e == ok { e = str.append_rune(&b, hex_digit(x & 15)) }
+            hi := cast(int, x >> 4)
+            lo := cast(int, x & 15)
+            if e == ok { e = str.append(&b, HEX[hi..hi + 1]) }
+            if e == ok { e = str.append(&b, HEX[lo..lo + 1]) }
         }
         if e != ok {
             str.builder_release(&b)
@@ -291,10 +293,7 @@ pub temp_dir :: fn(f: *Fs, r: *Random, a: *Allocator, parent: string) -> (string
     return _, AlreadyExists, Detail.{ op = .mkdir, path = parent }
 }
 
-hex_digit :: fn(x: u8) -> rune {
-    if x < 10 { return cast(rune, '0' + x) }
-    return cast(rune, 'a' + x - 10)
-}
+HEX :: "0123456789abcdef"
 
 // Returns the names of the entries of the directory at path, in a new
 // allocation from a.

@@ -6,3 +6,6 @@ c-asan  17-traps/stack_overflow.w     ASan's own stack bookkeeping warns on the 
 native  03-syntax/foreign_type_ctx.w  calls #foreign functions: not supported on linux-aarch64 (mem.target.native_foreign)
 native  14-memory/foreign_call.w      calls #foreign functions: not supported on linux-aarch64 (mem.target.native_foreign)
 native  22-examples/run_22_10.w       calls #foreign functions: not supported on linux-aarch64 (mem.target.native_foreign)
+c-emul  18-library/fs_helpers.w            -DW_NO_POSIX: no mkdir, stat or rename in C89 (the members fail with Unsupported, core.fs.errors)
+c-emul  18-library/fs_stat_mkdir_rename.w  -DW_NO_POSIX: no mkdir, stat or rename in C89 (the members fail with Unsupported, core.fs.errors)
+c-emul  18-library/proc_spawn.w            -DW_NO_POSIX: no processes in C89 (spawn fails with Unsupported, core.proc.spawn)
