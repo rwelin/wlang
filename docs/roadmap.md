@@ -35,10 +35,6 @@ Planning documents and what retires them:
 
 - **MX: macro fixes and diagnosability, with debugger D0** (item 1 of
   "Next" below, started 2026-12-31).
-- **E1: language ergonomics.** The `else` clause on bindings and call
-  statements, `$` inference from the expected type (single-result
-  functions), repeated identical imports, clearer E0516/E0608/E0485/E0446
-  messages, later errors reported after errors that cannot cascade.
 
 ## Next
 

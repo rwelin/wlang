@@ -21,12 +21,12 @@ x := 3
 assert(@square(x + 1) == 16)
 ```
 
-Declarations: [`VERSION`](#version) · [`UnOp`](#unop) · [`BinOp`](#binop) · [`AssignOp`](#assignop) · [`Category`](#category) · [`Node`](#node) · [`Value`](#value) · [`Composite`](#composite) · [`FieldInit`](#fieldinit) · [`Unary`](#unary) · [`Binary`](#binary) · [`Call`](#call) · [`Index`](#index) · [`Slice`](#slice) · [`Select`](#select) · [`Fn`](#fn) · [`ArrayType`](#arraytype) · [`EnumType`](#enumtype) · [`Foreign`](#foreign) · [`MacroCall`](#macrocall) · [`If`](#if) · [`While`](#while) · [`For`](#for) · [`Switch`](#switch) · [`Case`](#case) · [`Labeled`](#labeled) · [`Parallel`](#parallel) · [`Assert`](#assert) · [`Assign`](#assign) · [`OpAssign`](#opassign) · [`VarDecl`](#vardecl) · [`ConstDecl`](#constdecl) · [`TestDecl`](#testdecl) · [`Param`](#param) · [`Result`](#result) · [`Contract`](#contract) · [`Field`](#field) · [`Member`](#member) · [`Variant`](#variant) · [`node`](#node-1) · [`make`](#make) · [`valid`](#valid) · [`category`](#category-1) · [`present`](#present) · [`absent`](#absent) · [`equal`](#equal) · [`children`](#children) · [`count`](#count) · [`at`](#at) · [`list`](#list) · [`push`](#push) · [`concat`](#concat) · [`is_name`](#is_name) · [`ident`](#ident) · [`fresh`](#fresh) · [`name`](#name) · [`value`](#value-1) · [`int_lit`](#int_lit) · [`float_lit`](#float_lit) · [`char_lit`](#char_lit) · [`string_lit`](#string_lit) · [`source`](#source) · [`format`](#format) · [`text`](#text) · [`join`](#join) · [`SyntaxError`](#syntaxerror) · [`ParseDetail`](#parsedetail) · [`parse_expr`](#parse_expr) · [`parse_list`](#parse_list) · [`with_pos`](#with_pos) · [`Failure`](#failure) · [`decl_of`](#decl_of) · [`doc`](#doc) · [`type_tag`](#type_tag) · [`field_tag`](#field_tag) · [`member_tag`](#member_tag) · [`variant_tag`](#variant_tag)
+Declarations: [`VERSION`](#version) · [`UnOp`](#unop) · [`BinOp`](#binop) · [`AssignOp`](#assignop) · [`Category`](#category) · [`Node`](#node) · [`Value`](#value) · [`Composite`](#composite) · [`FieldInit`](#fieldinit) · [`Unary`](#unary) · [`Binary`](#binary) · [`Call`](#call) · [`Index`](#index) · [`Slice`](#slice) · [`Select`](#select) · [`Fn`](#fn) · [`ArrayType`](#arraytype) · [`EnumType`](#enumtype) · [`Foreign`](#foreign) · [`MacroCall`](#macrocall) · [`If`](#if) · [`While`](#while) · [`For`](#for) · [`Switch`](#switch) · [`Case`](#case) · [`Labeled`](#labeled) · [`Parallel`](#parallel) · [`Assert`](#assert) · [`Assign`](#assign) · [`OrElse`](#orelse) · [`OpAssign`](#opassign) · [`VarDecl`](#vardecl) · [`ConstDecl`](#constdecl) · [`TestDecl`](#testdecl) · [`Param`](#param) · [`Result`](#result) · [`Contract`](#contract) · [`Field`](#field) · [`Member`](#member) · [`Variant`](#variant) · [`node`](#node-1) · [`make`](#make) · [`valid`](#valid) · [`category`](#category-1) · [`present`](#present) · [`absent`](#absent) · [`equal`](#equal) · [`children`](#children) · [`count`](#count) · [`at`](#at) · [`list`](#list) · [`push`](#push) · [`concat`](#concat) · [`is_name`](#is_name) · [`ident`](#ident) · [`fresh`](#fresh) · [`name`](#name) · [`value`](#value-1) · [`int_lit`](#int_lit) · [`float_lit`](#float_lit) · [`char_lit`](#char_lit) · [`string_lit`](#string_lit) · [`source`](#source) · [`format`](#format) · [`text`](#text) · [`join`](#join) · [`SyntaxError`](#syntaxerror) · [`ParseDetail`](#parsedetail) · [`parse_expr`](#parse_expr) · [`parse_list`](#parse_list) · [`with_pos`](#with_pos) · [`Failure`](#failure) · [`decl_of`](#decl_of) · [`doc`](#doc) · [`type_tag`](#type_tag) · [`field_tag`](#field_tag) · [`member_tag`](#member_tag) · [`variant_tag`](#variant_tag)
 
 ## `VERSION`
 
 ```w
-pub VERSION :: 2
+pub VERSION :: 3
 ```
 
 The version of the node set (spec code.ast.normative).
@@ -128,6 +128,7 @@ pub Node :: union {
     assign:        Assign               // left = right
     op_assign:     OpAssign             // place op= value
     var_decl:      VarDecl              // Name : T [= e]
+    or_else:       OrElse               // s else [err [, detail]] body
     const_decl:    ConstDecl            // [pub] Name [: T] :: e
     test_decl:     TestDecl             // test "name" [(param)] body
     case_clause:   Case                 // case values: body / else:
@@ -331,6 +332,16 @@ pub Assign    :: struct { pub left: code; pub right: code }
 ```
 
 The sides of `:=` and `=` (lists).
+
+## `OrElse`
+
+```w
+pub OrElse    :: struct { pub stmt: code; pub err: code; pub detail: code; pub body: code }
+```
+
+A statement with an else clause: stmt is a `define` or `assign` with
+one value, or an `expr_stmt` of a call; err and detail are idents or
+absent.
 
 ## `OpAssign`
 
