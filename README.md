@@ -32,6 +32,7 @@ machine with nothing but a C89 compiler can build W.
 | `docs/spec.md` | the normative language specification (rule IDs `[area.rule]`) |
 | `docs/ir.md` | the IR and interpreter (informative, shared by both compilers) |
 | `docs/design.md` | rationale, implementation notes, decision log |
+| `docs/roadmap.md` | the planned milestones and the planning documents (`docs/plans/`) they need |
 | `docs/native-aarch64.md` | the linux-aarch64 target: executable layout, calling convention, frames, runtime |
 | `std/` | the standard library (W sources; [README](std/README.md)) |
 | `docs/std/` | the standard library reference, generated from `std/` |

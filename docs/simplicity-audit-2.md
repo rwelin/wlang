@@ -6,6 +6,9 @@
 > (3) one value-formatting rule: enum member names and f32 at its own precision (L2);
 > (4) fmt wrappers as function values (P1).
 > Cleanup milestones CL6 to CL14 proceed as proposed in section 11.
+> **Status:** the order of the milestones is kept in `docs/roadmap.md`. Each
+> milestone deletes its part of this audit when it lands (CL6 is done), and
+> CL14 deletes the file.
 
 Date: 2026-12-31. Read-only audit of `main` at c4cba11 (after S1 and the
 tutorial; M7 and S2 are in flight in other worktrees). Commands run:
