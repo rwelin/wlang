@@ -262,7 +262,7 @@ MatUse :: struct {
     tok:  u32
 }
 
-// A call that must be pure (contracts, asserts, #count values).
+// A call that must be pure (contracts and asserts).
 PureReq :: struct {
     unit: int
     file: int
@@ -333,7 +333,7 @@ FnCtx :: struct {
     loops:      int     // first loop of this function in `loops`
     defers:     int     // defer nesting depth
     unsafe_lvl: int     // unsafe-context nesting depth
-    pure_mode:  int     // > 0 in a contract, assert or #count value
+    pure_mode:  int     // > 0 in a contract or assert
     ct:         bool    // a type function or one with a compile-time-only signature (ct.only.body)
     in_test:    bool    // a test body
     in_ensures: bool
@@ -1807,7 +1807,7 @@ purity :: fn(c: *Checker) {
         if nm != 0 {
             err(c, 602, r.tok, msg_name(c, "a contract or assert can only call pure functions;", nm, " is impure"))
         } else {
-            err(c, 602, r.tok, "a contract, assert or #count value can only call pure functions")
+            err(c, 602, r.tok, "a contract or assert can only call pure functions")
         }
     }
 }

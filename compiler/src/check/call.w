@@ -78,7 +78,7 @@ call :: fn(c: *Checker, n: u32, nd: ast.Node, expected: u32) -> Opnd {
     }
     // the call's own conditions come before the arguments (expr.call.order)
     if f.flags & O_DIRECT == 0 && c.fc.pure_mode > 0 {
-        err(c, 603, first_tok(c, n), "a contract, assert or #count value cannot call through a function value")
+        err(c, 603, first_tok(c, n), "a contract or assert cannot call through a function value")
         return err_opnd()
     }
     if types.is_unsafe_fn(&c.tt, ft) && c.fc.unsafe_lvl == 0 {
@@ -967,7 +967,7 @@ builtin_call :: fn(c: *Checker, n: u32, nd: ast.Node, id: u32, expected: u32) ->
         return value_opnd(T_STRING, v)
     case .panic:
         if c.fc.pure_mode > 0 {
-            err(c, 604, first_tok(c, n), "a contract, assert or #count value cannot call panic")
+            err(c, 604, first_tok(c, n), "a contract or assert cannot call panic")
             return err_opnd()
         }
         impure(c)
