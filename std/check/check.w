@@ -91,18 +91,26 @@ pub contains :: fn(xs: code, x: code) -> code {
     }
 }
 
-// A row of `@check.table` is not a literal `.{…}`.
+// A row of `@check.table` is not a literal `.{…}` without a type and
+// without element names.
 pub NotARow :: error "a row of check.table must be a literal .{…}"
 
 // Calls f once per row: `@check.table(f, .{a1, b1}, .{a2, b2})` is
 // `f(a1, b1); f(a2, b2)`, each call located at its row, so a check that
 // fails inside f is reported there.
 //
-// Errors: `NotARow` at a row that is not a literal `.{…}`.
+// Errors: `NotARow` at a row that is not a literal `.{…}` (without a
+// type and without element names).
 pub table :: fn(f: code, rows: ..code) -> (code, Error(ast.Failure)) {
     calls := ast.list()
     for row in rows {
         if lit := ast.node(row).composite {
+            if ast.category(lit.type) != .absent { return ast.absent(), NotARow, ast.Failure.{ at = row, note = "expected .{…} without a type" } }
+            for i in 0..ast.count(lit.elems) {
+                if ast.node(ast.at(lit.elems, i)).field_init != none {
+                    return ast.absent(), NotARow, ast.Failure.{ at = row, note = "expected .{…} without element names" }
+                }
+            }
             call := ast.with_pos(#quote($(f)($(..lit.elems))), row)
             calls = ast.concat(calls, #quote { $(call) })
         } else {

@@ -1,0 +1,2 @@
+rules: macro.fail.report macro.loc.rule
+kind: compile-error

@@ -1,0 +1,2 @@
+stmt_expr_noncall.w:9:5: E0210
+stmt_expr_noncall.w:12:13: E0210

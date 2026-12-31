@@ -326,6 +326,8 @@ invoke :: fn(c: *Checker, n: u32, nd: ast.Node, stmt_pos: bool) -> (u32, bool) {
     ft := o.ty
     fi := -1
     if o.mode == .value && o.flags & O_DIRECT != 0 { fi = cast(int, o.y) }
+    ps := c.a_sym[nd.a]
+    if ps != 0 && c.syms.items[ps].flags & S_LOCAL != 0 { fi = -1 }      // a local constant (macro.call.callee)
     dollar: vec.Vec(bool)
     defer vec.free(&dollar, c.a)
     if o.mode == .generic {
@@ -572,7 +574,8 @@ expand_stmt :: fn(c: *Checker, n: u32) -> bool {
     if !ok_ || root == 0 { return false }
     nd := node(c, root)
     if nd.kind == .expr_stmt && !simple_call(c, nd.a) {
-        err(c, 922, node(c, n).tok, "an expression spliced as a statement must be a call")
+        // stmt.expr.call, located by macro.loc.rule
+        err_at(c, 210, nd.a, "an expression spliced as a statement must be a call")
         return false
     }
     return stmt(c, root)
