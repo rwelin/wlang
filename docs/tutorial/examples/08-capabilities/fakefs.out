@@ -1,0 +1,4 @@
+$ w1 test fakefs.w
+test "counts the lines of a file" ... ok
+test "a missing file is NotFound, with the path" ... ok
+2 passed, 0 failed

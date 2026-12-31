@@ -1,0 +1,7 @@
+$ w1 run arena.w
+4 words, the first has 3 letters
+2 words, the first has 5 letters
+3 words, the first has 3 letters
+trap: stale: reference expects generation 1, heap header has generation 4
+  at arena.w:42:38 in main.main
+[exit status 134]

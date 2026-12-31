@@ -1,0 +1,5 @@
+$ w1 run mixed.w
+mixed.w:4:12: error[E0445]: the operands have different types i32 and i64
+        sum := small + big
+               ^
+[exit status 1]

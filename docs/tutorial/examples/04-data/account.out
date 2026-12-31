@@ -1,0 +1,7 @@
+$ w1 run account.w
+Ada: 70
+trap: requires: precondition failed
+  at account.w:10:14 in main.withdraw
+  condition: amount <= a.balance
+  called from account.w:20:5
+[exit status 134]

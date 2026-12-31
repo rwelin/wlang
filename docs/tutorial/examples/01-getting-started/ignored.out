@@ -1,0 +1,5 @@
+$ w1 run ignored.w
+ignored.w:4:5: error[E0501]: the call's Error result is ignored (assign it to '_' to discard it)
+        io.write_str(sys.stdout, "hello, world\n")
+        ^
+[exit status 1]

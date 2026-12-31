@@ -1,0 +1,6 @@
+$ w1 run basics.w
+x * 7 = 42
+x > 5 && x % 2 == 0 = true
+x = 8
+tmp = 2
+y = 1

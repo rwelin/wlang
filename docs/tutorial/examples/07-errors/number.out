@@ -1,0 +1,5 @@
+$ w1 run number.w
+"1234" is 1234
+skipping an empty input
+"12x4": not a decimal digit (main.BadDigit)
+"99999999999999999999": number too large (main.TooLarge)

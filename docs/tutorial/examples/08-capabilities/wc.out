@@ -1,0 +1,6 @@
+$ printf 'one two\nthree\n' | w1 run wc.w
+2 3 14 -
+$ w1 run wc.w sonnet.txt missing.txt
+2 15 83 sonnet.txt
+wc: open missing.txt: not found
+[exit status 1]

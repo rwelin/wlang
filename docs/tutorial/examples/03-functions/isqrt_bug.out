@@ -1,0 +1,6 @@
+$ w1 run isqrt_bug.w
+isqrt(0) = 0
+trap: ensures: postcondition failed
+  at isqrt_bug.w:5:14 in main.isqrt
+  condition: r * r <= n && (r + 1) * (r + 1) > n
+[exit status 134]

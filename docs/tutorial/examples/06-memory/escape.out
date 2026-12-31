@@ -1,0 +1,5 @@
+$ w1 run escape.w
+taking the address of a local is fine
+trap: stale: reference expects generation 1, frame header has generation 2 (the local's frame has ended)
+  at escape.w:11:5 in main.main
+[exit status 134]

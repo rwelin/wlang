@@ -1,0 +1,5 @@
+$ w1 run nonil.w
+nonil.w:7:9: error[E0330]: a variable without initialiser needs a zeroable type; main.Node is not
+        n : Node
+            ^
+[exit status 1]

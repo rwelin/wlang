@@ -1,0 +1,298 @@
+# 6. Memory
+
+W has no garbage collector. You allocate memory from an allocator and
+free it yourself, as in C. Unlike C, a mistake doesn't corrupt memory:
+using freed memory, or a local whose function has returned, is caught
+at the access and reported as a trap. This chapter shows how to manage
+memory in W, and what happens when you get it wrong.
+
+## Allocators
+
+Memory comes from an **allocator**, a capability of type `*Allocator`.
+`main` gets the program's heap as `sys.alloc`, and a function that
+allocates takes an allocator as a parameter, so the signature tells you
+it allocates. The standard library follows this rule strictly: a std
+function allocates only if it takes an `a: *Allocator`.
+
+<!-- example: 06-memory/heap.w -->
+```w
+fmt  :: import "std/fmt"
+list :: import "std/list"
+mem  :: import "std/mem"
+
+Point :: struct { x: int; y: int }
+
+main :: fn(sys: *System) -> int {
+    out := sys.stdout
+
+    // One value on the heap. mem.new takes the initial value.
+    p, err := mem.new(sys.alloc, Point.{ x = 1, y = 2 })
+    if err != ok {
+        return 1
+    }
+    defer mem.free(sys.alloc, p)
+
+    // A slice of 8 zeroed ints.
+    xs, err2 := mem.make(int, sys.alloc, 8)
+    if err2 != ok {
+        return 1
+    }
+    defer mem.free_slice(sys.alloc, xs)
+    for &x, i in xs {
+        x.* = i * i
+    }
+
+    // A growable array; it keeps its allocator, and release frees it.
+    squares := list.init(int, sys.alloc)
+    defer list.release(&squares)
+    for x in xs {
+        if x % 2 == 0 {
+            if list.push(&squares, x) != ok {
+                return 1
+            }
+        }
+    }
+    _ = fmt.print(out, "p = (%, %), xs[7] = %\n", p.x, p.y, xs[7])
+    _ = fmt.print(out, "% even squares, the last is %\n",
+                  list.count(&squares), list.get(&squares, list.count(&squares) - 1))
+    return 0
+}
+```
+
+<!-- output: 06-memory/heap.out -->
+```console
+$ w1 run heap.w
+p = (1, 2), xs[7] = 49
+4 even squares, the last is 36
+```
+
+- `mem.new(a, v)` allocates one value and initialises it with `v`; it
+  returns a `*T`.
+- `mem.make(T, a, n)` allocates a zeroed slice of `n` elements; it
+  returns a `[]T`. (`int` is passed as an ordinary argument: types are
+  values, chapter 11.)
+- Allocation can fail, so both return an `Error` (`mem.OutOfMemory`)
+  that you must handle.
+- `mem.free` and `mem.free_slice` give the memory back.
+- `list.List(T)` stores the allocator it was made with, so freeing it
+  is `list.release(&l)`. The standard library is consistent about these
+  names: `release` for objects that keep their allocator, `free(a, v)`
+  for values that don't.
+
+## `defer`
+
+`defer s` runs `s` when the enclosing **block** is left, by any path:
+the end of the block, `break`, `continue` or `return`. Several defers
+run in reverse order. Writing the `free` right after the allocation
+that it undoes is the W idiom: you can see at a glance that every
+allocation is paired, and no early return can skip it.
+
+<!-- example: 06-memory/defer.w -->
+```w
+fmt :: import "std/fmt"
+
+main :: fn(sys: *System) -> int {
+    out := sys.stdout
+    for i in 0..2 {
+        defer _ = fmt.print(out, "  leave iteration %\n", i)
+        defer _ = fmt.print(out, "  (deferred second, runs first)\n")
+        _ = fmt.print(out, "iteration %\n", i)
+        if i == 1 {
+            _ = fmt.print(out, "  returning early\n")
+            return 0
+        }
+    }
+    return 0
+}
+```
+
+<!-- output: 06-memory/defer.out -->
+```console
+$ w1 run defer.w
+iteration 0
+  (deferred second, runs first)
+  leave iteration 0
+iteration 1
+  returning early
+  (deferred second, runs first)
+  leave iteration 1
+```
+
+The scope is the block, not the function (unlike Go's `defer`): the
+deferred prints of the loop body run at the end of each iteration.
+A `defer` costs nothing at run time; the compiler copies the deferred
+statement to each exit path.
+
+## Checked references
+
+Every pointer and slice in W carries, besides the address, the
+*generation* of the memory it refers to. Each allocation has a small
+header holding its current generation; freeing the allocation increases
+it. Each access through a reference compares the two, which takes a
+handful of instructions, and traps if they differ:
+
+<!-- example: 06-memory/uaf.w -->
+```w
+fmt :: import "std/fmt"
+mem :: import "std/mem"
+
+Node :: struct { value: int; next: ?*Node }
+
+main :: fn(sys: *System) -> int {
+    n, err := mem.new(sys.alloc, Node.{ value = 42 })
+    if err != ok {
+        return 1
+    }
+    alias := n
+    _ = fmt.print(sys.stdout, "value = %\n", alias.value)
+    mem.free(sys.alloc, n)
+    _ = fmt.print(sys.stdout, "value = %\n", alias.value)    // use after free
+    return 0
+}
+```
+
+<!-- output: 06-memory/uaf.out -->
+```console
+$ w1 run uaf.w
+value = 42
+trap: stale: reference expects generation 1, heap header has generation 2
+  at uaf.w:14:46 in main.main
+[exit status 134]
+```
+
+`alias` is a copy of `n`, and both went stale at the moment of the
+`mem.free`. So did every pointer into the middle of the node, and every
+slice of it: they all share the allocation's header. An allocator never
+hands out memory again under a generation an old reference could
+expect, so a stale reference can't read a newer object by accident.
+
+The trap report has the same shape as every other: the kind (`stale`),
+what was found (`heap header has generation 2`), and the exact position,
+line 14, column 46: `alias.value`.
+
+Safe W code can't make a reference any other way than from an
+allocation or a variable: there is no pointer arithmetic, no conversion
+from integers to pointers, and no untagged union. That's why checking
+generations is enough.
+
+## References to locals
+
+C forbids returning the address of a local; Rust proves you don't. W
+allows it, and checks it:
+
+<!-- example: 06-memory/escape.w -->
+```w
+fmt :: import "std/fmt"
+
+counter :: fn() -> *int {
+    n := 0
+    return &n          // allowed: the reference is checked
+}
+
+main :: fn(sys: *System) -> int {
+    p := counter()
+    _ = fmt.print(sys.stdout, "taking the address of a local is fine\n")
+    p.* += 1           // but counter's frame is gone
+    return 0
+}
+```
+
+<!-- output: 06-memory/escape.out -->
+```console
+$ w1 run escape.w
+taking the address of a local is fine
+trap: stale: reference expects generation 1, frame header has generation 2 (the local's frame has ended)
+  at escape.w:11:5 in main.main
+[exit status 134]
+```
+
+A local whose address is taken is **boxed**: it lives in the thread's
+*frame region*, an area with its own headers, and the generation of the
+function's frame header is increased when the function returns. A
+reference that outlives the frame is simply stale. This needs no escape
+analysis and no lifetime annotations, and locals whose address is never
+taken stay in registers as usual. (A recursion so deep that the frame
+region runs out traps too, with the kind `frame region`.)
+
+## Arenas
+
+Freeing many small objects one by one is slow and easy to get wrong. An
+**arena** hands out memory from large chunks and frees it all at once.
+It is just another allocator, so any code that takes an `*Allocator`
+can use one:
+
+<!-- example: 06-memory/arena.w -->
+```w
+fmt  :: import "std/fmt"
+list :: import "std/list"
+mem  :: import "std/mem"
+
+// Collects the lengths of the words of a line, in memory from a.
+word_lengths :: fn(a: *Allocator, line: string) -> (list.List(int), Error) {
+    lengths := list.init(int, a)
+    n := 0
+    for c in line {
+        if c == ' ' {
+            if n > 0 {
+                err := list.push(&lengths, n)
+                if err != ok { return _, err }
+            }
+            n = 0
+        } else {
+            n += 1
+        }
+    }
+    if n > 0 {
+        err := list.push(&lengths, n)
+        if err != ok { return _, err }
+    }
+    return lengths, ok
+}
+
+main :: fn(sys: *System) -> int {
+    lines := [_]string.{ "the quick brown fox", "jumps over", "the lazy dog" }
+    ar := mem.arena(sys.alloc, 4096)
+    defer mem.arena_release(&ar)
+    a := mem.arena_allocator(&ar)
+
+    first : []int
+    for line, i in lines {
+        lengths, err := word_lengths(&a, line)
+        if err != ok { return 1 }
+        _ = fmt.print(sys.stdout, "% words, the first has % letters\n",
+                      list.count(&lengths), list.get(&lengths, 0))
+        if i == 0 { first = list.items(&lengths) }
+        mem.arena_reset(&ar)       // frees everything from this line at once
+    }
+    _ = fmt.print(sys.stdout, "%\n", first[0])
+    return 0
+}
+```
+
+<!-- output: 06-memory/arena.out -->
+```console
+$ w1 run arena.w
+4 words, the first has 3 letters
+2 words, the first has 5 letters
+3 words, the first has 3 letters
+trap: stale: reference expects generation 1, heap header has generation 4
+  at arena.w:42:38 in main.main
+[exit status 134]
+```
+
+`word_lengths` knows nothing about arenas. Freeing a single object in an
+arena does nothing, and `mem.arena_reset` increases the generation of
+every chunk, which invalidates every reference into the arena at once:
+`first` still pointed into the first line's list, and its use is caught.
+The standard library's allocating functions are all written to be
+correct when `free` does nothing, so they work in an arena.
+
+`mem.tracking(parent)` is another allocator you can wrap around any
+other: it counts live blocks and bytes. The tests of chapter 10 use the
+same idea to find leaks.
+
+For linked data structures such as graphs, `std/pool` stores values in
+slots and hands out compact *handles* instead of pointers: a removed
+object's handle is detected the same way, by its generation.
+
+Next: [7. Errors](07-errors.md).

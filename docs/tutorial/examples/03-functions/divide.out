@@ -1,0 +1,8 @@
+$ w1 run divide.w
+17 = 5 * 3 + 2
+17 = 3 * 5 + 2
+trap: requires: precondition failed
+  at divide.w:5:14 in main.divmod
+  condition: b != 0
+  called from divide.w:13:17
+[exit status 134]

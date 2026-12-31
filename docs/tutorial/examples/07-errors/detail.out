@@ -1,0 +1,5 @@
+$ w1 run detail.w
+"1234" is 1234
+"": empty number
+"12x4": byte 2: not a decimal digit ('x')
+77 ok

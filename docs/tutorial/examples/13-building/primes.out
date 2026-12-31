@@ -1,0 +1,7 @@
+$ w1 run primes.w
+4 primes below 10
+168 primes below 1000
+9592 primes below 100000
+trap: bounds: index 3 out of range for length 3
+  at primes.w:28:12 in main.main
+[exit status 134]

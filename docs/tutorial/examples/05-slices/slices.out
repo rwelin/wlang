@@ -1,0 +1,8 @@
+$ w1 run slices.w
+a = 1 4 6 8 5
+b = 1 2 3 4 5
+len(mid) = 3, mid[0] = 4
+tail has 2 elements, the last is 5
+trap: bounds: index 2 out of range for length 2
+  at slices.w:23:41 in main.main
+[exit status 134]

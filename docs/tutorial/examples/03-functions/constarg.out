@@ -1,0 +1,5 @@
+$ w1 run constarg.w
+constarg.w:8:13: error[E0608]: the call's comptime-known arguments violate a requires clause of the callee
+        q, r := divmod(17, 0)
+                ^
+[exit status 1]

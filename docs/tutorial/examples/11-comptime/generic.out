@@ -1,0 +1,9 @@
+$ w1 run generic.w
+41 0.5
+second then first
+main.Stack(string, 2) has 56 bytes
+trap: requires: precondition failed
+  at generic.w:26:14 in main.push(string, 2)
+  condition: s.count < N
+  called from generic.w:51:5
+[exit status 134]

@@ -1,0 +1,7 @@
+$ w1 run audit.w
+trap: assert: input must be sorted
+  at audit.w:13:5 in main.main
+  condition: is_sorted(xs[..])
+[exit status 134]
+$ w1 run --release audit.w
+ok

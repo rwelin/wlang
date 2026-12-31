@@ -1,0 +1,5 @@
+$ w1 check --lib forward.w
+forward.w:25:12: error[E0512]: the call's detail type main.LengthDetail differs from the function's detail type main.Detail
+        return check_length(s, 6)
+               ^
+[exit status 1]

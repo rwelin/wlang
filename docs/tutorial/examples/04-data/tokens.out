@@ -1,0 +1,8 @@
+$ w1 run tokens.w
+parenthesis
+number 2
+operator +
+number 3
+parenthesis
+operator *
+number 4

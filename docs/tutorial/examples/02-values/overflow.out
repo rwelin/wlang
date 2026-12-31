@@ -1,0 +1,10 @@
+$ w1 run overflow.w
+h=4 v=3 fits=false
+level 210
+level 220
+level 230
+level 240
+level 250
+trap: overflow: result of + does not fit in u8
+  at overflow.w:11:9 in main.main
+[exit status 134]

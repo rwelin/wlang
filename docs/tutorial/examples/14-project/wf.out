@@ -1,0 +1,28 @@
+$ w1 run wf -n 5 lear.txt
+5 a
+5 pussy
+4 are
+4 the
+4 you
+(67 words)
+$ printf 'to be or not to be\n' | w1 run wf -n 3
+2 be
+2 to
+1 not
+(6 words)
+$ w1 run wf -n 3 lear.txt latin1.txt missing.txt
+wf: latin1.txt: byte 3: invalid UTF-8
+wf: open missing.txt: not found
+5 a
+5 pussy
+4 are
+(67 words)
+[exit status 1]
+$ w1 run wf -n x
+usage: wf [-n N] [FILE...]
+[exit status 2]
+$ w1 test --all wf
+test "words are runs of letters" ... ok
+test "counting ignores case" ... ok
+test "top sorts by count, then alphabetically" ... ok
+3 passed, 0 failed

@@ -1,0 +1,19 @@
+$ w1 test mistakes.w
+test "average of three" ... ok
+test "average rounds down" ... FAIL
+trap: assert: check.eq(average(xs[..]), -2): -1 != -2
+  at mistakes.w:20:5 in test "average rounds down"
+  condition: left == right
+test "forgot to free" ... FAIL
+leak: 1 allocation was not freed
+  80 bytes allocated at mistakes.w:24:16 in test "forgot to free"
+--- output
+made 10 ints
+---
+test "empty input" ... FAIL
+trap: requires: precondition failed
+  at mistakes.w:6:14 in main.average
+  condition: len(xs) > 0
+  called from mistakes.w:32:9
+1 passed, 3 failed
+[exit status 1]

@@ -1,0 +1,4 @@
+$ w1 test roman.w
+test "single numerals" ... ok
+test "subtractive forms" ... ok
+2 passed, 0 failed

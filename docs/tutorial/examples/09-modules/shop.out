@@ -1,0 +1,4 @@
+$ w1 run shop
+take 3 apples: no error
+take 3 apples: not enough items in stock
+apples left: 2, pears left: 2

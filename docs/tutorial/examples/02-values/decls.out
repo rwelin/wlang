@@ -1,0 +1,2 @@
+$ w1 run decls.w
+count=333 ratio=0.75 total=666 letter=W done=false mask=240

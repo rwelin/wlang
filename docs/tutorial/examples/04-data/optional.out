@@ -1,0 +1,10 @@
+$ w1 run optional.w
+7 is at 3
+4 is not prime
+1
+2
+3
+after 1 comes 2
+trap: unwrap: unwrap of none
+  at optional.w:37:45 in main.main
+[exit status 134]

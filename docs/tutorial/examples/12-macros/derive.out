@@ -1,0 +1,4 @@
+$ w1 run derive.w
+main.Score player=Ada points=42 won=true
+hearts
+spades

@@ -1,0 +1,6 @@
+$ w1 run layers.w
+3,4: (3, 4)
+34: expected x,y
+3,: y: empty number
+3,4x: a typo? y, byte 1: not a decimal digit
+a,4: a typo? x, byte 0: not a decimal digit

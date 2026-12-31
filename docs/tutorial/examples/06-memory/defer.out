@@ -1,0 +1,8 @@
+$ w1 run defer.w
+iteration 0
+  (deferred second, runs first)
+  leave iteration 0
+iteration 1
+  returning early
+  (deferred second, runs first)
+  leave iteration 1

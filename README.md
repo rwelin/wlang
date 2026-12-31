@@ -14,6 +14,9 @@ machine with nothing but a C89 compiler can build W.
 
 ## Documentation
 
+- [docs/tutorial](docs/tutorial/README.md): the tutorial, which teaches
+  W step by step by building programs; every example is checked by
+  `make tutorial-check`.
 - [docs/tour](docs/tour/README.md): a guided tour of the language with
   examples that run when the page is built (`make tour`).
 - [docs/std](docs/std/README.md): the standard library reference, one page

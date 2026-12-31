@@ -1,0 +1,4 @@
+$ w1 run collatz.w
+below 30, 27 takes the most steps: 111
+steps mod 4: zero odd odd two odd zero zero
+5² + 12² = 13²

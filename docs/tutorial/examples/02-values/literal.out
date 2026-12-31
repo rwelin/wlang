@@ -1,0 +1,5 @@
+$ w1 run literal.w
+literal.w:2:14: error[E0440]: the literal does not fit in u8
+        b : u8 = 300
+                 ^
+[exit status 1]

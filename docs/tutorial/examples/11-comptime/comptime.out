@@ -1,0 +1,4 @@
+$ w1 run comptime.w
+25 primes below 100; 97 is prime: true
+fib(25) = 75025
+fib(20) = 6765

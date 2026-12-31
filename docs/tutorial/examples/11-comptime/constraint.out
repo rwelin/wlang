@@ -1,0 +1,5 @@
+$ w1 check constraint.w
+constraint.w:14:10: error[E0607]: the compile-time arguments violate a requires clause of the generic
+        s := largest(names[..])
+             ^
+[exit status 1]

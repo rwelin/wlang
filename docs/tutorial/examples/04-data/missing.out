@@ -1,0 +1,5 @@
+$ w1 run missing.w
+missing.w:4:5: error[E0516]: the switch is not exhaustive and has no else clause
+        switch op {
+        ^
+[exit status 1]

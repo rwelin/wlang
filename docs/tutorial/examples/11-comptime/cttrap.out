@@ -1,0 +1,7 @@
+$ w1 check cttrap.w
+cttrap.w:9:12: error[E0901]: compile-time trap: bounds: index 8 out of range for length 8
+  at cttrap.w:4:9 in main.table
+  called from cttrap.w:9:12
+    SQUARES :: table(10)
+               ^
+[exit status 1]

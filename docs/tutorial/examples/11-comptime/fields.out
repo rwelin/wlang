@@ -1,0 +1,5 @@
+$ w1 run fields.w
+24 bytes, 10 of them padding
+the largest field is stamp
+stamp is at offset 16
+field 1: length u32 at offset 4

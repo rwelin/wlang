@@ -1,0 +1,5 @@
+$ w1 run sum.w
+sum(): 0
+sum(1, 2, 3): 6
+total: 247
+mean: 82

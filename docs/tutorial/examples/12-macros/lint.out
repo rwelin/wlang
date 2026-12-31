@@ -1,0 +1,11 @@
+$ w1 run lint.w
+lint.w:29:1: warning[main.NotPure]: logged_area is not pure
+    logged_area :: fn(out: *fmt.Writer, w: int, h: int) -> int {
+    ^
+area of 4 x 5
+26
+$ w1 run --lint=deny lint.w
+lint.w:29:1: error[main.NotPure]: logged_area is not pure
+    logged_area :: fn(out: *fmt.Writer, w: int, h: int) -> int {
+    ^
+[exit status 1]

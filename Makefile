@@ -24,6 +24,8 @@
 #                          default build/bin/w1)
 #   make std-test          the std tests (unit tests and examples) on w1's
 #                          interpreter, the C target and the native target
+#   make tutorial-check    the tutorial's examples run as its transcripts say
+#                          (docs/tutorial/check.sh; part of check)
 #   make std-docs          regenerate the std reference docs/std from std's doc
 #                          comments (tools/stddoc); make std-docs-fresh checks
 #                          that it is up to date (part of check)
@@ -50,7 +52,8 @@
 #   check-valid, check-self, and bootstrap-fresh; the std tests on w1's
 #   interpreter (std-test-interp; the C and native targets run them in
 #   test-c and test-native) and std-docs-fresh
-#   tools/rule_ids.sh and tools/coverage.sh
+#   tools/rule_ids.sh and tools/coverage.sh; the tutorial's examples
+#   (tutorial-check, docs/tutorial/check.sh)
 #
 # check-all: everything check does, and
 #   stage0 `make test-asan` and `make test-emul` (the same tests on the
@@ -111,7 +114,7 @@ MAKE_W1     = $(MAKE) -C compiler
 
 CHECK_OK = w1-test-c w1-test-native w1-conformance stage0-test \
            w1-parse-all w1-check-valid w1-check-self bootstrap-fresh \
-           std-test-interp std-docs-fresh rule-ids coverage
+           std-test-interp std-docs-fresh rule-ids coverage tutorial-check
 
 check:
 	$(PAR) cc-cache-prune w1-bin $(OK)/stage0-test
@@ -127,7 +130,8 @@ CHECK_ALL_OK = w1-test-c-asan stage0-test-c-asan boot-emul-O2 w1-test-c-emul \
                w1-test-native stage0-fuzz stage0-test-asan w1-self w1-unit \
                w1-check-asan w1-conformance stage0-test stage0-test-emul \
                w1-parse-all w1-check-valid w1-check-self bootstrap-fresh \
-               std-test-interp std-docs-fresh rule-ids coverage extract-examples
+               std-test-interp std-docs-fresh rule-ids coverage extract-examples \
+               tutorial-check
 # the bootstrap compilers check-all builds in its first step (while w1 is
 # compiled); the others are built by their checks
 BOOT_EARLY = native-O0 emul-O0 c89only
@@ -246,6 +250,16 @@ $(OK)/std-docs-fresh: $(W1_IN) $(DOC_DEPS) compiler/build/w1 | $(OK)
 	sh tools/std_docs.sh --check compiler/build/w1
 	$(END)
 
+# the tutorial: its examples run as their transcripts say, and its
+# Markdown shows them exactly (docs/tutorial/check.sh, interpreter only)
+TUT_DEPS := $(shell find docs/tutorial -type f)
+$(OK)/tutorial-check: $(W1_IN) $(TUT_DEPS) compiler/build/w1 | $(OK)
+	$(BEGIN)
+	W1=compiler/build/w1 sh docs/tutorial/check.sh
+	$(END)
+tutorial-check: w1-bin
+	$(MAKE) CHECK_PHASE=run $(OK)/tutorial-check
+
 std-test: w1-bin
 	sh tools/std_test.sh compiler/build/w1 interp build/std-test
 	CC="sh $(CURDIR)/tools/cc_cached.sh $(CC)" sh tools/std_test.sh compiler/build/w1 c build/std-test "-O2 -Wall -Wextra -Werror"
@@ -255,7 +269,7 @@ std-docs: w1-bin
 std-docs-fresh: w1-bin
 	$(MAKE) CHECK_PHASE=run $(OK)/std-docs-fresh
 
-.PHONY: std-test std-docs std-docs-fresh
+.PHONY: std-test std-docs std-docs-fresh tutorial-check
 
 # ---- bootstrap ----------------------------------------------------------
 

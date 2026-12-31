@@ -1,0 +1,10 @@
+$ w1 run strings.w
+10 bytes, 8 runes
+G at byte 0
+r at byte 1
+ü at byte 2
+ß at byte 4
+s[0] is the byte 71
+before the comma: "Grüße"
+equal: true, starts with "Gr": true
+item 1, item 2, item 3 (22 bytes)

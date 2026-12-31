@@ -1,0 +1,6 @@
+$ w1 run greet.w Ada Grace
+hello, Ada!
+hello, Grace!
+$ w1 run greet.w
+usage: greet NAME...
+[exit status 2]

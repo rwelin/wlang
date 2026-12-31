@@ -16,5 +16,6 @@ drift from what the compiler does.
 
 Update the tour whenever a user-visible feature lands. It is an informative
 introduction; the normative reference is `docs/spec.md`, and the standard
-library's reference is `docs/std/` (generated from std's doc comments). A
-full tutorial is still to come.
+library's reference is `docs/std/` (generated from std's doc comments). To
+learn W step by step, by building programs, read the
+[tutorial](../tutorial/README.md).

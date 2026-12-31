@@ -1,0 +1,6 @@
+$ w1 run boundary.w
+first 1 bytes: G
+first 2 bytes: Gr
+trap: string boundary: index 3 is not on a code point boundary
+  at boundary.w:6:60 in main.main
+[exit status 134]
