@@ -179,8 +179,8 @@ pub lint_expansion :: fn(c: *Checker, h: u32) -> u32 {
     return syn.view(store(c), f, x.root)
 }
 
-// lint.type_of: the checked type of expression h (0: none).
-pub lint_type_of :: fn(c: *Checker, h: u32) -> u32 {
+// lint.expr_type: the checked type of expression h (0: none).
+pub lint_expr_type :: fn(c: *Checker, h: u32) -> u32 {
     f, n := view_of(c, h)
     if f < 0 { return 0 }
     k := syn.kind_category(fnode(c, f, n).kind)

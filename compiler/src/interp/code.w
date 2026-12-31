@@ -248,7 +248,7 @@ lint_op :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
         w64(fp, lo(it, c, 0), bitcast(u64, q.ri))
     case syn.L_PATH, syn.L_MODULE_OF:
         set_str(it, fp, lo(it, c, 0), q.rs)
-    case syn.L_TYPE_OF, syn.L_DENOTED:
+    case syn.L_EXPR_TYPE, syn.L_DENOTED:
         w64(fp, lo(it, c, 0), cast(u64, q.rt))
         w64(fp, lo(it, c, 1), b2u(q.rt != 0))
     case syn.L_TARGET:

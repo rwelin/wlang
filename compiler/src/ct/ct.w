@@ -292,7 +292,7 @@ lint_cb :: fn(ctx: any, q: *interp.LintQ) {
     case syn.L_PATH:
         if q.i >= 0 && q.i < cast(i64, c.prog.modules.n) { q.rs = c.prog.modules.items[cast(int, q.i)].path }
     case syn.L_EXPANSION: q.rh = check.lint_expansion(c, q.h)
-    case syn.L_TYPE_OF: q.rt = check.lint_type_of(c, q.h)
+    case syn.L_EXPR_TYPE: q.rt = check.lint_expr_type(c, q.h)
     case syn.L_DENOTED: q.rt = check.lint_denoted(c, q.h)
     case syn.L_TARGET: q.ri, q.rh, q.rs = check.lint_target(c, q.h)
     case syn.L_CALLEE: q.rh = check.lint_callee(c, q.h)

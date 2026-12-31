@@ -1357,7 +1357,7 @@ pub L_ITEMS : u32 : 65
 pub L_ITEM : u32 : 66
 pub L_PATH : u32 : 67
 pub L_EXPANSION : u32 : 68
-pub L_TYPE_OF : u32 : 69
+pub L_EXPR_TYPE : u32 : 69
 pub L_DENOTED : u32 : 70
 pub L_TARGET : u32 : 71
 pub L_CALLEE : u32 : 72
