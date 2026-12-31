@@ -433,15 +433,15 @@ pub alias :: fn(s: *Store, name: u32, ctx: u32) -> u32 {
 
 // A map from u64 keys to non-zero u32 values (open addressing; a slot
 // holds key + 1, 0 is empty).
-Map :: struct {
+pub Map :: struct {
     keys: []u64
     vals: []u32
     used: int
 }
 
-map_init :: fn(a: *Allocator) -> Map { return Map.{ keys = vec.make(u64, a, 256), vals = vec.make(u32, a, 256) } }
+pub map_init :: fn(a: *Allocator) -> Map { return Map.{ keys = vec.make(u64, a, 256), vals = vec.make(u32, a, 256) } }
 
-map_release :: fn(m: *Map, a: *Allocator) {
+pub map_release :: fn(m: *Map, a: *Allocator) {
     vec.free_slice(a, m.keys)
     vec.free_slice(a, m.vals)
 }
@@ -454,14 +454,14 @@ map_slot :: fn(keys: []u64, key: u64) -> int {
 }
 
 // The value of key (0: none).
-map_get :: fn(m: *Map, key: u64) -> u32 {
+pub map_get :: fn(m: *Map, key: u64) -> u32 {
     i := map_slot(m.keys, key)
     if m.keys[i] == 0 { return 0 }
     return m.vals[i]
 }
 
 // Adds key (not in m) with value v.
-map_put :: fn(m: *Map, a: *Allocator, key: u64, v: u32) {
+pub map_put :: fn(m: *Map, a: *Allocator, key: u64, v: u32) {
     i := map_slot(m.keys, key)
     m.keys[i] = key + 1
     m.vals[i] = v

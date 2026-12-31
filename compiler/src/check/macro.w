@@ -626,16 +626,22 @@ expand_decl :: fn(c: *Checker, s: u32) {
     grown(c)
     fi := c.file
     at := tok_pos(c, sy.tok)
-    k: u32 = 0
+    j := 0
     for d in vec.view(&items) {
         nd := node(c, d)
         switch nd.kind {
         case .const_decl:
-            declare_generated(c, fi, m, d, nd, sy.tok, &k)
+            declare_generated(c, fi, m, d, nd, s)
         case .test_decl:
             if test_selected(c, m) { test_header(c, declare_test(c, fi, m, d, nd, at)) }
         case .macro_call, .insert:
-            declare_invocation(c, fi, m, d, nd)
+            // a nested invocation: K.J (macro.hyg.hidden)
+            j += 1
+            b := str.builder(c.ma)
+            _ = str.append(&b, c.kpaths.items[cast(int, sy.aux) - 1])
+            _ = str.append(&b, ".")
+            _ = str.append_int(&b, cast(i64, j))
+            declare_invocation(c, fi, m, d, nd, str.finish(&b))
         else:
         }
         set_file(c, fi)
@@ -644,9 +650,9 @@ expand_decl :: fn(c: *Checker, s: u32) {
 }
 
 // Declares generated constant d of module m (decl.unique.module,
-// macro.hyg.hidden); inv is the invocation's token and *k its K (0: not
-// assigned yet).
-declare_generated :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node, inv: u32, k: *u32) {
+// macro.hyg.hidden), spliced by the expansion of invocation symbol xs.
+declare_generated :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node, xs: u32) {
+    inv := c.syms.items[xs].tok
     name := tok_name(c, nd.tok)
     u := new_unit(c, fi)
     flags: u16 = 0
@@ -661,12 +667,7 @@ declare_generated :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node, inv:
             err(c, 923, inv, msg_name(c, "the hidden declaration", name, " (its name comes from a quote or ast.fresh) cannot be pub"))
             c.syms.items[s].flags |= S_ERR
         }
-        if k.* == 0 {
-            c.nhidden[m] += 1
-            k.* = c.nhidden[m]
-        }
-        vec.push(&c.hidden, c.a, s)
-        vec.push(&c.hidden, c.a, k.*)
+        syn.map_put(&c.hidden, c.a, cast(u64, s), xs)
     }
     prev := scope_find(c, m, name)
     if prev == 0 {
@@ -696,14 +697,11 @@ declare_generated :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node, inv:
     scope_replace(c, prev, s)
 }
 
-// The K of hidden declaration s (macro.hyg.hidden), 0 if it is not one.
-pub hidden_k :: fn(c: *Checker, s: u32) -> u32 {
-    i := 0
-    while i < c.hidden.n {
-        if c.hidden.items[i] == s { return c.hidden.items[i + 1] }
-        i += 2
-    }
-    return 0
+// The K of hidden declaration s (macro.hyg.hidden), "" if it is not one.
+pub hidden_k :: fn(c: *Checker, s: u32) -> string {
+    xs := syn.map_get(&c.hidden, cast(u64, s))
+    if xs == 0 { return "" }
+    return c.kpaths.items[cast(int, c.syms.items[xs].aux) - 1]
 }
 
 // The name of module-scope symbol s for display and canonical names:
@@ -713,11 +711,11 @@ pub sym_display :: fn(c: *Checker, s: u32) -> string {
     nm := name_str(c, sy.name)
     if !intern.is_alias(c.names, sy.name) || sy.flags & S_LOCAL != 0 { return nm }
     k := hidden_k(c, s)
-    if k == 0 { return nm }
+    if k == "" { return nm }
     b := str.builder(c.ma)
     _ = str.append(&b, nm)
     _ = str.append(&b, "@")
-    _ = str.append_int(&b, cast(i64, k))
+    _ = str.append(&b, k)
     return str.finish(&b)
 }
 

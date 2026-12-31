@@ -436,8 +436,9 @@ pub Checker :: struct {
     pend:   []int               // per module: its module-scope invocations not yet expanded (macro.phase.lookup)
     pbad:   []bool              // per module: one of them failed (misses are silent, diag.report.cascade)
     npend:  int                 // the sum of pend
-    hidden: vec.Vec(u32)        // hidden declarations (macro.hyg.hidden): (symbol, K) pairs
-    nhidden: []u32              // per module: the expansions that declared hidden declarations
+    hidden: syn.Map             // hidden declaration (macro.hyg.hidden) → its invocation's symbol
+    kpaths: vec.Vec(string)     // the K of module-scope invocations (macro.hyg.hidden; Sym.aux - 1)
+    ninv:   []u32               // per module: its module-scope invocations written in program text
     pub tags: vec.Vec(Tag)      // tag values (decl.tag.value)
     orig_nodes: []u32           // per file: its number of nodes before any splice
     // lints (lint.w)
@@ -511,7 +512,8 @@ run :: fn(c: *Checker) {
     }
     c.pend = vec.make(int, a, p.modules.n)
     c.pbad = vec.make(bool, a, p.modules.n)
-    c.nhidden = vec.make(u32, a, p.modules.n)
+    c.ninv = vec.make(u32, a, p.modules.n)
+    c.hidden = syn.map_init(a)
     declare_universe(c)
     for m in 0..p.modules.n { declare_module(c, m) }
     // the universe aliases System and Allocator (core.system.def)
@@ -557,8 +559,9 @@ pub release :: fn(c: *Checker) {
     vec.free_slice(a, c.exp_tab)
     vec.free_slice(a, c.pend)
     vec.free_slice(a, c.pbad)
-    vec.free_slice(a, c.nhidden)
-    vec.free(&c.hidden, a)
+    vec.free_slice(a, c.ninv)
+    syn.map_release(&c.hidden, a)
+    vec.free(&c.kpaths, a)
     vec.free(&c.tags, a)
     vec.free(&c.statics, a)
     vec.free_slice(a, c.orig_nodes)
@@ -871,7 +874,10 @@ declare_module :: fn(c: *Checker, m: int) {
             } else if nd.kind == .test_decl && test_selected(c, m) {
                 declare_test(c, fi, m, d, nd, tok_pos(c, nd.tok))
             } else if nd.kind == .macro_call || nd.kind == .insert {
-                declare_invocation(c, fi, m, d, nd)
+                c.ninv[m] += 1
+                b := str.builder(c.ma)
+                _ = str.append_int(&b, cast(i64, c.ninv[m]))
+                declare_invocation(c, fi, m, d, nd, str.finish(&b))
             } else if nd.kind == .lint_decl {
                 declare_lint(c, fi, m, d, nd)
             }
@@ -879,10 +885,12 @@ declare_module :: fn(c: *Checker, m: int) {
     }
 }
 
-// A module-scope invocation or InsertDecl: a unit of the declaration phase.
-declare_invocation :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node) {
+// A module-scope invocation or InsertDecl: a unit of the declaration
+// phase; k is its K (macro.hyg.hidden).
+declare_invocation :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node, k: string) {
     u := new_unit(c, fi)
-    s := new_sym(c, Sym.{ kind = .expand, file = fi, node = d, tok = nd.tok, module = m, unit = u })
+    vec.push(&c.kpaths, c.a, k)
+    s := new_sym(c, Sym.{ kind = .expand, file = fi, node = d, tok = nd.tok, module = m, unit = u, aux = cast(u32, c.kpaths.n) })
     c.ann.items[fi].sym[d] = s
     c.pend[m] += 1
     c.npend += 1
