@@ -25,6 +25,8 @@ pub Exp :: struct {
     lo:    u32
     hi:    u32
     depth: int
+    ilo:   int          // module scope: its items are c.items[ilo..ihi]
+    ihi:   int
 }
 
 // The instantiation whose annotations are active (0: none).
@@ -64,6 +66,7 @@ exp_find :: fn(c: *Checker, file: int, node: u32, inst: int) -> int {
 
 exp_add :: fn(c: *Checker, e: Exp) {
     vec.push(&c.exps, c.a, e)
+    vec.push(&c.fexps[e.file], c.a, cast(u32, c.exps.n - 1))
     if c.exps.n * 2 > len(c.exp_tab) {
         old := c.exp_tab
         k := 2 * len(old)
@@ -86,13 +89,27 @@ exp_slot :: fn(c: *Checker, j: int) {
 // The nesting of the expansion that node n of the current file was
 // spliced by (0: program text).
 depth_of :: fn(c: *Checker, n: u32) -> int {
-    i := c.exps.n - 1
-    while i >= 0 {
-        e := c.exps.items[i]
-        if e.file == c.file && n >= e.lo && n < e.hi { return e.depth }
-        i -= 1
+    i := exp_of_node(c, c.file, n)
+    if i < 0 { return 0 }
+    return c.exps.items[i].depth
+}
+
+// The expansion that spliced node n of file f (-1: program text): the
+// node ranges of a file's expansions are disjoint and increasing (an
+// expansion splices all of its nodes before anything in them is
+// expanded), so a binary search finds it.
+pub exp_of_node :: fn(c: *Checker, f: int, n: u32) -> int {
+    xs := vec.view(&c.fexps[f])
+    lo := 0
+    hi := len(xs)
+    while lo < hi {
+        mid := (lo + hi) / 2
+        if c.exps.items[cast(int, xs[mid])].lo <= n { lo = mid + 1 } else { hi = mid }
     }
-    return 0
+    if lo == 0 { return -1 }
+    e := cast(int, xs[lo - 1])
+    if n < c.exps.items[e].hi { return e }
+    return -1
 }
 
 // ---- names (macro.hyg.resolve) -------------------------------------------------------------------
@@ -137,21 +154,78 @@ wait :: fn(c: *Checker, m: int, name: u32) -> u32 {
     md := c.prog.modules.items[m]
     for pass in 0..2 {
         for fi in md.first..md.first + md.count {
-            t := &c.prog.files.items[fi].parsed.tree
-            i := 0
-            while c.pend[m] > 0 && i < ast.list_len(t, t.nodes.items[t.root].a) {
-                s := c.ann.items[fi].sym[ast.list_at(t, t.nodes.items[t.root].a, i)]
-                if s != 0 && c.syms.items[s].kind == .expand && c.syms.items[s].state == cast(u8, pass) {
-                    resolve(c, s)       // state 1: being expanded, a cycle
-                    if pass == 1 { return 0 }
-                }
-                i += 1
-            }
+            sv := save(c)
+            stop := walk_items(c, fi, 0, -1, pass)
+            restore(c, sv)
+            if stop { return 0 }
         }
         x := scope_find(c, m, name)
         if x != 0 || c.pend[m] == 0 { return x }
     }
     return 0
+}
+
+// Walks the module-scope items of file fi in order, each followed by the
+// items its expansion spliced (macro.phase.module): the file's list (ilo
+// -1), or the spliced items c.items[ilo..ihi].  With pass -1 it resolves
+// every item; with pass 0 or 1 (wait) the invocations in that state, while
+// the module has pending ones; true: stop (pass 1 found a cycle).
+walk_items :: fn(c: *Checker, fi: int, ilo: int, ihi: int, pass: int) -> bool {
+    t := &c.prog.files.items[fi].parsed.tree
+    rl := t.nodes.items[t.root].a
+    n := ihi - ilo
+    if ihi < 0 { n = ast.list_len(t, rl) }
+    m := c.prog.files.items[fi].module
+    for i in 0..n {
+        if pass >= 0 && c.pend[m] == 0 { return false }
+        d: u32 = 0
+        if ihi < 0 { d = ast.list_at(t, rl, i) } else { d = c.items.items[ilo + i] }
+        s := c.ann.items[fi].sym[d]
+        if s == 0 { continue }
+        sy := c.syms.items[s]
+        if pass < 0 {
+            resolve(c, s)
+            set_file(c, fi)
+        } else if sy.kind == .expand && sy.state == cast(u8, pass) {
+            resolve(c, s)       // state 1: being expanded, a cycle
+            set_file(c, fi)
+            if pass == 1 { return true }
+        }
+        if c.syms.items[s].kind == .expand {
+            x := exp_find(c, fi, d, 0)
+            if x >= 0 && c.exps.items[x].ihi > c.exps.items[x].ilo {
+                if walk_items(c, fi, c.exps.items[x].ilo, c.exps.items[x].ihi, pass) { return true }
+            }
+        }
+    }
+    return false
+}
+
+// After the declaration phase: the item list of file fi with the items
+// spliced by module-scope expansions after their invocations, in order
+// (made once: splicing only recorded them).
+pub file_items :: fn(c: *Checker, fi: int) {
+    if c.fexps[fi].n == 0 { return }
+    t := &c.prog.files.items[fi].parsed.tree
+    out: vec.Vec(u32)
+    defer vec.free(&out, c.a)
+    flat_items(c, fi, t.nodes.items[t.root].a, 0, -1, &out)
+    t.nodes.items[t.root].a = syn.file_list(store(c), fi, vec.view(&out))
+}
+
+flat_items :: fn(c: *Checker, fi: int, rl: u32, ilo: int, ihi: int, out: *vec.Vec(u32)) {
+    t := &c.prog.files.items[fi].parsed.tree
+    n := ihi - ilo
+    if ihi < 0 { n = ast.list_len(t, rl) }
+    for i in 0..n {
+        d: u32 = 0
+        if ihi < 0 { d = ast.list_at(t, rl, i) } else { d = c.items.items[ilo + i] }
+        vec.push(out, c.a, d)
+        k := t.nodes.items[d].kind
+        if k != .macro_call && k != .insert { continue }
+        x := exp_find(c, fi, d, 0)
+        if x >= 0 && c.exps.items[x].ihi > c.exps.items[x].ilo { flat_items(c, fi, rl, c.exps.items[x].ilo, c.exps.items[x].ihi, out) }
+    }
 }
 
 // Is a miss in the scope of the module of name (the current one, or an
@@ -607,30 +681,25 @@ expand_decl :: fn(c: *Checker, s: u32) {
         c.syms.items[s].flags |= S_ERR
         return
     }
-    exp_add(c, Exp.{ file = c.file, node = n, inst = 0, root = sp.root, list = sp.list, lo = lo, hi = cast(u32, c.t.nodes.n), depth = depth })
-    if sp.root == 0 { return }
-    items: vec.Vec(u32)
-    defer vec.free(&items, c.a)
+    // the items follow the invocation in the file (walk_items, file_items)
+    ilo := c.items.n
     if sp.list {
-        for x in ast.list_items(c.t, sp.root) { vec.push(&items, c.a, x) }
-    } else {
-        vec.push(&items, c.a, sp.root)
+        for x in ast.list_items(c.t, sp.root) { vec.push(&c.items, c.a, x) }
+    } else if sp.root != 0 {
+        vec.push(&c.items, c.a, sp.root)
     }
-    for j in 0..items.n {
+    for j in ilo..c.items.n {
         // an invocation written as a statement of a quote list
-        if node(c, items.items[j]).kind == .expr_stmt { items.items[j] = node(c, items.items[j]).a }
+        if node(c, c.items.items[j]).kind == .expr_stmt { c.items.items[j] = node(c, c.items.items[j]).a }
     }
-    // the file's list with the items after the invocation
-    rl := c.t.nodes.items[c.t.root].a
-    i := 0
-    while i < ast.list_len(c.t, rl) && ast.list_at(c.t, rl, i) != n { i += 1 }
-    nl := syn.insert_items(store(c), c.file, rl, i, vec.view(&items))
-    c.t.nodes.items[c.t.root].a = nl
-    grown(c)
+    ihi := c.items.n
+    exp_add(c, Exp.{ file = c.file, node = n, inst = 0, root = sp.root, list = sp.list, lo = lo, hi = cast(u32, c.t.nodes.n),
+        depth = depth, ilo = ilo, ihi = ihi })
     fi := c.file
     at := tok_pos(c, sy.tok)
     j := 0
-    for d in vec.view(&items) {
+    for ii in ilo..ihi {
+        d := c.items.items[ii]
         nd := node(c, d)
         switch nd.kind {
         case .const_decl:
@@ -769,7 +838,7 @@ eval_tags :: fn(c: *Checker, l: u32, key: u32, which: u8, idx: int) {
         }
         v, okv := ct_value(c, o, e, "a tag's value must be known at compile time")
         if !okv || v <= V_DEFER { continue }
-        vec.push(&c.tags, c.a, Tag.{ ty = key, which = which, idx = idx, val = v })
+        tag_add(c, Tag.{ ty = key, which = which, idx = idx, val = v })
     }
 }
 
@@ -808,8 +877,34 @@ pub tag_value :: fn(c: *Checker, t: u32, which: int, i: int, tt: u32) -> u32 {
     key := t
     if which == 0 { key = decl_sym(c, t) }
     if key == 0 { return 0 }
-    for x in vec.view(&c.tags) {
-        if x.ty == key && cast(int, x.which) == which && x.idx == i && c.vals.items[x.val].ty == tt { return x.val }
+    return tag_find(c, key, cast(u8, which), i, tt)
+}
+
+// The key of the tags of item which/idx of key (Tag.ty) in c.tag_first.
+tag_key :: fn(key: u32, which: u8, idx: int) -> u64 {
+    return cast(u64, key) << 32 | cast(u64, which) << 28 | cast(u64, idx) & 0xFFF_FFFF
+}
+
+tag_add :: fn(c: *Checker, x: Tag) {
+    vec.push(&c.tags, c.a, x)
+    k := tag_key(x.ty, x.which, x.idx)
+    j := syn.map_get(&c.tag_first, k)
+    if j == 0 {
+        syn.map_put(&c.tag_first, c.a, k, cast(u32, c.tags.n))
+        return
+    }
+    while c.tags.items[cast(int, j) - 1].next != 0 { j = c.tags.items[cast(int, j) - 1].next }
+    c.tags.items[cast(int, j) - 1].next = cast(u32, c.tags.n)
+}
+
+// The value of the first tag of item which/idx of key whose value has
+// type tt, or 0.
+pub tag_find :: fn(c: *Checker, key: u32, which: u8, idx: int, tt: u32) -> u32 {
+    j := syn.map_get(&c.tag_first, tag_key(key, which, idx))
+    while j != 0 {
+        x := c.tags.items[cast(int, j) - 1]
+        if x.ty == key && x.which == which && x.idx == idx && c.vals.items[x.val].ty == tt { return x.val }
+        j = x.next
     }
     return 0
 }

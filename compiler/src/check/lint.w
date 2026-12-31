@@ -298,10 +298,7 @@ pub lint_is_pure :: fn(c: *Checker, h: u32) -> bool {
 pub lint_tag :: fn(c: *Checker, h: u32, tt: u32) -> u32 {
     s := decl_symbol(c, h)
     if s == 0 { return 0 }
-    for x in vec.view(&c.tags) {
-        if x.ty == s && x.which == 0 && c.vals.items[x.val].ty == tt { return x.val }
-    }
-    return 0
+    return tag_find(c, s, 0, 0, tt)
 }
 
 // lint.loc: the display path, line and column of h (macro.loc.rule); code
@@ -321,11 +318,14 @@ pub lint_position :: fn(c: *Checker, h: u32) -> (string, i64, i64) {
 
 // lint.report: a lint diagnostic named name at file:line:col.
 pub lint_emit :: fn(c: *Checker, name: string, file: string, line: i64, col: i64, msg: string) {
-    fi := -1
-    for i in 0..c.prog.files.n {
-        if c.prog.files.items[i].src.display == file {
-            fi = i
-            break
+    fi := c.lrun.file      // most reports are about the linted module's files
+    if fi < 0 || c.prog.files.items[fi].src.display != file {
+        fi = -1
+        for i in 0..c.prog.files.n {
+            if c.prog.files.items[i].src.display == file {
+                fi = i
+                break
+            }
         }
     }
     diag.add_lint(c.ds, c.a, fi, copy(c, file), cast(int, line), cast(int, col), copy(c, name), copy(c, msg), c.lrun.deny)

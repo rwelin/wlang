@@ -289,6 +289,7 @@ pub Tag :: struct {
     pub which: u8
     pub idx:   int
     pub val:   u32
+    next:      u32          // the next tag of the same item + 1 (0: none)
 }
 
 // ---- units ----------------------------------------------------------------
@@ -432,6 +433,8 @@ pub Checker :: struct {
     // code values (spec §24)
     code:   ?*syn.Store         // created on first use
     pub exps: vec.Vec(Exp)      // expansions (macro.w)
+    fexps:  []vec.Vec(u32)      // per file: its expansions, in order (their nodes are lo..hi, increasing)
+    items:  vec.Vec(u32)        // the items spliced at module scope (Exp.ilo..ihi)
     exp_tab: []u32
     pend:   []int               // per module: its module-scope invocations not yet expanded (macro.phase.lookup)
     pbad:   []bool              // per module: one of them failed (misses are silent, diag.report.cascade)
@@ -440,6 +443,7 @@ pub Checker :: struct {
     kpaths: vec.Vec(string)     // the K of module-scope invocations (macro.hyg.hidden; Sym.aux - 1)
     ninv:   []u32               // per module: its module-scope invocations written in program text
     pub tags: vec.Vec(Tag)      // tag values (decl.tag.value)
+    tag_first: syn.Map          // an item (tag_key) → its first tag + 1
     orig_nodes: []u32           // per file: its number of nodes before any splice
     // lints (lint.w)
     lints:  vec.Vec(LintUse)
@@ -497,6 +501,7 @@ run :: fn(c: *Checker) {
     c.cur_inst = -1
     vec.push(&c.insts, a, Inst.{ gen = -1, fn_ = -1 })
     c.orig_nodes = vec.make(u32, a, p.files.n)
+    c.fexps = vec.make(vec.Vec(u32), a, p.files.n)
     c.litems_m = -1
     for i in 0..p.files.n {
         f := &p.files.items[i]
@@ -514,6 +519,7 @@ run :: fn(c: *Checker) {
     c.pbad = vec.make(bool, a, p.modules.n)
     c.ninv = vec.make(u32, a, p.modules.n)
     c.hidden = syn.map_init(a)
+    c.tag_first = syn.map_init(a)
     declare_universe(c)
     for m in 0..p.modules.n { declare_module(c, m) }
     // the universe aliases System and Allocator (core.system.def)
@@ -522,6 +528,8 @@ run :: fn(c: *Checker) {
     t0 := now(c)
     // module-scope declarations, in module and file order
     for fi in 0..p.files.n { resolve_file(c, fi) }
+    // every module-scope expansion is done: the files' item lists
+    for fi in 0..p.files.n { file_items(c, fi) }
     t1 := now(c)
     // function and test bodies (instantiations queue more jobs)
     k := run_jobs(c, 0)
@@ -563,8 +571,12 @@ pub release :: fn(c: *Checker) {
     syn.map_release(&c.hidden, a)
     vec.free(&c.kpaths, a)
     vec.free(&c.tags, a)
+    syn.map_release(&c.tag_first, a)
     vec.free(&c.statics, a)
     vec.free_slice(a, c.orig_nodes)
+    for i in 0..len(c.fexps) { vec.free(&c.fexps[i], a) }
+    vec.free_slice(a, c.fexps)
+    vec.free(&c.items, a)
     vec.free(&c.lints, a)
     vec.free(&c.litems, a)
     vec.free(&c.test_at, a)
@@ -1196,16 +1208,7 @@ enter :: fn(c: *Checker, f: int, u: int, m: int) -> Saved {
 // list, macro.phase.module).
 resolve_file :: fn(c: *Checker, fi: int) {
     set_file(c, fi)
-    i := 0
-    while i < ast.list_len(c.t, c.t.nodes.items[c.t.root].a) {
-        d := ast.list_at(c.t, c.t.nodes.items[c.t.root].a, i)
-        s := c.ann.items[fi].sym[d]
-        if s != 0 {
-            resolve(c, s)
-            set_file(c, fi)
-        }
-        i += 1
-    }
+    _ = walk_items(c, fi, 0, -1, -1)
 }
 
 // Resolves module-scope symbol s (its type and value) if not done yet.
