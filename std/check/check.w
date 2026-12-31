@@ -8,11 +8,43 @@
 // Errors: `NotARow` (a failure of `@check.table`).
 ast :: import "std/ast"
 
-// Checks that a == b: `@check.eq(sum(xs), 6)`.
-pub eq :: fn(a: code, b: code) -> code {
+// Is e an untyped literal: an integer, float or character literal, or a
+// unary `-` or `~` or parentheses of one?  Such an operand takes the type
+// of the other operand (`@check.eq(x, 1)` with `x: u8`).
+untyped :: fn(e: code) -> bool {
+    n := ast.node(e)
+    if n.int_lit != none || n.float_lit != none || n.char_lit != none { return true }
+    if p := n.paren { return untyped(p) }
+    if u := n.unary { return (u.op == .neg || u.op == .bit_not) && untyped(u.operand) }
+    return false
+}
+
+// The declarations `left := a` and `right := b`, an untyped literal
+// declared with the other operand's type.
+operands :: fn(a: code, b: code) -> code {
+    if untyped(b) && !untyped(a) {
+        return #quote {
+            left := $(a)
+            right : type_of(left) = $(b)
+        }
+    }
+    if untyped(a) && !untyped(b) {
+        // a literal has no effects: declaring it second is not observable
+        return #quote {
+            right := $(b)
+            left : type_of(right) = $(a)
+        }
+    }
     return #quote {
         left := $(a)
         right := $(b)
+    }
+}
+
+// Checks that a == b: `@check.eq(sum(xs), 6)`.
+pub eq :: fn(a: code, b: code) -> code {
+    return #quote {
+        $(operands(a, b))
         assert(left == right, "check.eq(%, %): % != %", $(ast.text(a)), $(ast.text(b)), left, right)
     }
 }
@@ -20,8 +52,7 @@ pub eq :: fn(a: code, b: code) -> code {
 // Checks that a != b: `@check.ne(id(p), id(q))`.
 pub ne :: fn(a: code, b: code) -> code {
     return #quote {
-        left := $(a)
-        right := $(b)
+        $(operands(a, b))
         assert(left != right, "check.ne(%, %): both are %", $(ast.text(a)), $(ast.text(b)), left)
     }
 }
@@ -29,10 +60,11 @@ pub ne :: fn(a: code, b: code) -> code {
 // Checks that floats a and b differ by at most tol:
 // `@check.near(mean(xs), 2.5, 1e-9)`.
 pub near :: fn(a: code, b: code, tol: code) -> code {
+    t := #quote { tolerance := $(tol) }
+    if untyped(tol) { t = #quote { tolerance : type_of(left) = $(tol) } }
     return #quote {
-        left := $(a)
-        right := $(b)
-        tolerance := $(tol)
+        $(operands(a, b))
+        $(t)
         diff := left - right
         if diff < 0 { diff = -diff }
         assert(diff <= tolerance, "check.near(%, %, %): % and % differ by more than %",
@@ -43,9 +75,11 @@ pub near :: fn(a: code, b: code, tol: code) -> code {
 // Checks that some element of the slice or array xs equals x:
 // `@check.contains(names, "main")`.
 pub contains :: fn(xs: code, x: code) -> code {
+    it := #quote { item := $(x) }
+    if untyped(x) { it = #quote { item : type_of(items[0]) = $(x) } }
     return #quote {
         items := $(xs)
-        item := $(x)
+        $(it)
         found := false
         for e in items {
             if e == item {
