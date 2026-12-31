@@ -3641,7 +3641,7 @@ err := @fmtx.print(sys.stdout, "x = {x}\n") // expression position (a user macro
 
 - [macro.loc.direct] A source position is *direct* if it lies in program text outside every `Quote`.
 - [macro.loc.rule] The **location** of a construct of spliced code is the position of its first token if that position is direct and in the file of the invocation; such positions come from program text (macro arguments, `ast.decl_of`) and from `ast.with_pos` with a node that has a direct position. Otherwise (a position in a quote, none, or one in another file, e.g. from `ast.decl_of` of a type of another module) it is the location of the invocation (its `@`, or its `#insert`) whose expansion contains the construct, by this rule applied to that invocation if it is itself spliced. This location is the primary location (`diag.loc.primary`) of every diagnostic about the construct, and its location in trap reports (`trap.loc.generated`).
-- *Note:* human-readable diagnostics should show the chain of invocations and the position in the quote that wrote the construct (`in the expansion of @json.derive at shapes.w:12:1, written by the quote at std/json/derive.w:41:13`). An implementation may provide a command that prints each expansion in canonical form (`w expand`).
+- *Note:* human-readable diagnostics should show the chain of invocations and the position in the quote that wrote the construct (`in the expansion of @json.derive at shapes.w:12:1, written by the quote at std/json/derive.w:41:13`). An implementation may provide a command that prints each expansion in canonical form (`w expand`); trap reports may carry the same lines (`trap.report.expansion`).
 
 ### 24.8 Lints [v0]
 

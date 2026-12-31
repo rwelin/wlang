@@ -50,6 +50,8 @@ w1 lex <file.w>                                        token dump
 w1 dump-ast <file.w>                                   syntax tree as s-expressions
 w1 build [--cc=CC] -o OUT [--release] [flags] <dir|file.w>
                                                        an executable: OUT.c, then CC (else $CC, else cc)
+w1 expand [--at [PATH:]L:C] [--depth N] [flags] <dir|file.w>
+                                                       check (--lib), then each macro expansion
 w1 build --target=c [-o OUT.c] [--test [--all] | --lib] [flags] <dir|file.w>
                                                        the program as one strict-C89 file
 w1 build --target=linux-aarch64 [-o OUT] [--test [--all]] [flags] <dir|file.w>
@@ -73,6 +75,28 @@ the checker's diagnostics, first per unit. Diagnostics are sorted by
   into declarations / bodies / purity+contracts+main) and the numbers of
   instantiations and compile-time evaluations; `run --stats` also the
   interpreter's instruction count and throughput.
+
+Macro diagnosis (spec §24.7; `tests/golden` has an example of each):
+
+- A human diagnostic in spliced code has notes after its source line:
+  `written by the quote at Q:L:C` and the invocations whose expansions
+  contain it, innermost first (`in the expansion of @m at F:L:C`). A trap
+  report ends with the same lines (`trap.report.expansion`, on every
+  backend: the site table carries them).
+- `--explain-expansion` adds the code of the innermost expansion to those
+  notes, in canonical text, with carets under the construct.
+- `w1 expand` prints each expansion in canonical text (an item per line),
+  nested ones indented under the one whose code contains them; a module-scope
+  one shows its `K` and hidden names print as `NAME@K` (`macro.hyg.hidden`).
+  Without `--at`, the expansions written in std modules are left out; `--at`
+  selects the invocation at that position, `--depth N` shows N levels.
+- `--trace-ct` writes a line per run of a compile-time evaluation to stderr
+  when it ends: what (`@m`, `#insert`, `call f`, `expr`), where, its status
+  and its steps; `(run N)` marks a run again after checking a body it
+  needed; a line is indented by the evaluations still running.
+- `--lint-trace=NAME` writes the queries of the `#lint` whose operand is
+  NAME (or ends in `.NAME`; `*`: every lint) and their answers, and each
+  report it emits.
 
 `run` and `test` take the flags of `check` plus `--instrument=zones`,
 `--trace-out=PATH` and `--profile-summary=PATH|-` (spec §23). `run` exits
@@ -150,12 +174,12 @@ shared with the native runtime).
 | `load` | root module files, imports, std and project modules, the module graph, import cycles |
 | `types` | type table: hash-consed structural types, nominal types, layout and its status (§5, §14) |
 | `check` | declarations, name resolution, typing, constants, contracts and purity, statements; generics (`generic.w`); compile-time execution from the checker's side (`ctexec.w`); macro expansion and tags (`macro.w`); lints (`lint.w`) |
-| `syn` | the code store of `code` values (spec §24): views of program text, synthetic nodes, lists, decoding, canonical text, splicing |
+| `syn` | the code store of `code` values (spec §24): views of program text, synthetic nodes, lists, decoding, canonical text, splicing, the origin of each synthetic token (where a quote wrote it) |
 | `ir` | the IR of docs/ir.md: module tables, instructions, sites, blobs; `dump.w` (§6); `opt.w`: operand tables, integer helpers, the cleanup `ir.clean` (§9.1) |
 | `lower` | checked tree → IR (ir.md §5), on demand per function |
 | `interp` | IR interpreter (ir.md §7): `w1 run`, `w1 test`, compile-time execution |
-| `ct` | compile-time execution behind `check.CtHooks`: the compile-time IR module, thunks, results → checker values |
-| `driver` | the commands (§20.2): `driver.w` options, front end (load, parse, check) and dispatch; `run.w` `run`, `test`, `dump-ir`; `build.w` `build`; `debug.w` `lex`, `dump-ast`, `--stats` |
+| `ct` | compile-time execution behind `check.CtHooks`: the compile-time IR module, thunks, results → checker values, the event hook `ct.Events` (`--trace-ct`) |
+| `driver` | the commands (§20.2): `driver.w` options, front end (load, parse, check) and dispatch; `run.w` `run`, `test`, `dump-ir`; `build.w` `build`; `debug.w` `lex`, `dump-ast`, `--stats`; `expand.w` `expand`, `--trace-ct` |
 | `backend` | what both targets need of the whole program (ir.md §9): the reachable functions (lowered on demand, cleaned), address-taken functions, recursive components of the call graph, the site table and its texts |
 | `cgen` | IR → C89 (the C target); `rt.w` is `rt/` embedded |
 | `native` | IR → A64 machine code and a static ELF (the linux-aarch64 target): `a64.w` encoder, `func.w` code generation, `ra.w` register allocation, `elf.w`, `native.w` (tables, linking) |
@@ -555,6 +579,11 @@ programs on the native target.
 - **check-self**: `w1 check` on `src/` and on `build/std_all`
   (a library importing every std module, written by `tests/std_all.sh`,
   checked with `--lib`).
+- **golden**: `make golden` (`tests/golden.sh`) runs the transcripts of
+  [tests/golden](tests/golden): w1's own outputs that the spec leaves to the
+  implementation, which the conformance suite cannot test (human
+  diagnostics and their notes, `w1 expand`, `--trace-ct`, `--lint-trace`);
+  `--update` rewrites them.
 - **parse-all**: `make parse-all` lexes and parses every `.w` file of the
   suite and checks the lexical/syntax diagnostics are exactly the expected
   ones (none for all files except those whose test expects an E01xx/E02xx

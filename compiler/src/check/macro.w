@@ -9,6 +9,16 @@
 // (file, invocation node, instantiation): lowering follows it
 // (`expansion`).  Hygiene is in the names: identifiers of a quote become
 // alias names (intern.alias) when spliced, resolved by `alias_scope`.
+//
+// Where spliced code came from: each expansion records its parent and
+// its synthetic tokens; syn.origin gives the token a quote wrote one from.
+// The notes of human diagnostics (exp_notes) and of trap reports
+// (tok_notes) follow them:
+//
+//   t.w:9:5: error[E0445]: ...           at the invocation (macro.loc.rule)
+//     written by the quote at m.w:3:20   syn.origin of the token
+//     in the expansion of @inner at ...  exp_of_tok, then each parent
+//     in the expansion of @outer at t.w:9:5
 
 MAX_DEPTH :: 64              // limit.macro.depth
 MAX_NODES :: 1048576         // limit.macro.nodes
