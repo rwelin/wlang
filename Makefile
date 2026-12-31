@@ -2,7 +2,7 @@
 # description of the checks; the READMEs point here.
 #
 #   make check             the quick check for everyday changes: see "check"
-#                          below (Raspberry Pi 5, from a clean tree: about 8
+#                          below (Raspberry Pi 5, from a clean tree: about 6
 #                          minutes of CPU time)
 #   make check-all         everything: see "check-all" below (from a clean
 #                          tree: about 3 hours of CPU time; much less after a

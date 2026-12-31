@@ -72,7 +72,7 @@ The header of the top-level [Makefile](Makefile) is the one description
 of the checks: what each covers, which run in `check` and which only in
 `check-all`, the time limits, the stamps (a check runs again only when a
 file it depends on changed) and the C compiler cache. On a Raspberry Pi 5,
-from a clean tree, `make check` takes about 20 minutes of CPU time and
+from a clean tree, `make check` takes about 6 minutes of CPU time and
 `make check-all` about 3 hours (the wall time depends on the cores and on
 what else the machine runs). After changing
 `compiler/src` or `std`, run `make bootstrap-update` and commit
