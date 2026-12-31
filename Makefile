@@ -2,7 +2,7 @@
 # description of the checks; the READMEs point here.
 #
 #   make check             the quick check for everyday changes: see "check"
-#                          below (Raspberry Pi 5, from a clean tree: about 20
+#                          below (Raspberry Pi 5, from a clean tree: about 8
 #                          minutes of CPU time)
 #   make check-all         everything: see "check-all" below (from a clean
 #                          tree: about 3 hours of CPU time; much less after a
@@ -40,7 +40,7 @@
 # The compilers: build/bin/w1 is built from bootstrap/w1.c; it builds
 # compiler/build/w1 from compiler/src, the w1 every check uses. stage0,
 # the frozen C89 prototype, is kept as an optional differential tester:
-# the checks run its plain `make test` (on its interpreter) and the stage0
+# check-all runs its plain `make test` (on its interpreter) and the stage0
 # route of the bootstrap (stage0 → w1 → bootstrap/w1.c), not its other
 # configurations (sanitizers, emulated integers, its C target, fuzzing,
 # benchmarks: stage0/Makefile, by hand). To use a new language feature in
@@ -48,14 +48,14 @@
 # bootstrap/w1.c; then use it.
 #
 # check (CHECK_OK; the targets of compiler/Makefile are described there):
-#   stage0-test        stage0 `make test` (golden tests, the conformance
-#                      suite on its interpreter, eval-consts,
-#                      instrumentation, std tests)
 #   w1-conformance     the conformance suite on w1's interpreter, every test
-#   w1-test-c-O0       the C target (compiler test-c-O0): the tests that run
-#                      a program, the std tests and w1's unit tests, as C
-#                      compiled with gcc -O0 -Wall -Wextra -Werror
-#   w1-test-native     the same on the native target
+#   w1-test-native     the native target (compiler test-native): the tests
+#                      that run a program, the std tests and w1's unit tests,
+#                      as native executables
+#   w1-test-c-smoke    the C target, a smoke test (compiler test-c-smoke):
+#                      the few tests and std modules of
+#                      compiler/tests/c_smoke.txt as C compiled with gcc -O0
+#                      -Wall -Wextra -Werror
 #   w1-unit            w1's unit tests on its interpreter
 #   w1-parse-all, w1-check-valid, w1-check-self, bootstrap-fresh
 #   std-test-interp    the std tests on w1's interpreter (the C and native
@@ -63,12 +63,16 @@
 #   std-docs-fresh, rule-ids (tools/rule_ids.sh), coverage
 #   (tools/coverage.sh), tutorial-check
 #
-# check-all (CHECK_ALL_OK): everything check does, with w1-test-c (gcc -O2)
-# in place of w1-test-c-O0, and
+# check-all (CHECK_ALL_OK): everything check does, and
+#   w1-test-c          the C target (compiler test-c): as w1-test-native, the
+#                      tests as C compiled with gcc -O2 -Wall -Wextra -Werror
 #   w1-test-c-emul     the C target with -DW_EMULATE_I64 -DW_NO_POSIX
 #   w1-test-c-asan     the C target with ASan + UBSan
 #   w1-self-native     w1 built natively builds itself, writes the same C
 #   boot-native-O2, boot-c89only, boot-stage0   bootstrap-check
+#   stage0-test        stage0 `make test` (golden tests, the conformance
+#                      suite on its interpreter, eval-consts,
+#                      instrumentation, std tests)
 #   extract-examples   spec section 22 matches the tests
 #   tour-check         the tour's commands exit as expected
 #
@@ -93,9 +97,9 @@
 #
 # The checks run in parallel: CHECK_JOBS make jobs (default: the number of
 # processors), and the conformance runners on the C and native targets
-# build JOBS programs at a time each (default: 2 for check, whose two
-# backend suites outlast the other checks; 1 for check-all, which keeps
-# the processors busy with several suites at once). The two multiply:
+# build JOBS programs at a time each (default: 2 for check, whose native
+# suite outlasts the other checks; 1 for check-all, which keeps the
+# processors busy with several suites at once). The two multiply:
 # keep CHECK_JOBS x JOBS near the number of processors, as more jobs only
 # make them compete. The output of each
 # check is printed as one block when it finishes. The C compiler runs on
@@ -129,13 +133,13 @@ MAKE_W1     = $(MAKE) -C compiler
 # ---- the quick check ----------------------------------------------------
 
 # (longest first: make starts them in this order)
-CHECK_OK = w1-test-c-O0 w1-test-native w1-conformance stage0-test \
+CHECK_OK = w1-test-native w1-conformance w1-test-c-smoke \
            w1-parse-all w1-check-valid w1-check-self bootstrap-fresh \
            std-test-interp std-docs-fresh rule-ids coverage tutorial-check \
            w1-unit
 
 # the first step of check and check-all, while compiler/build/w1 is built
-FIRST = cc-cache-prune w1-bin $(OK)/stage0-test
+FIRST = cc-cache-prune w1-bin
 
 check:
 	$(PAR) $(FIRST)
@@ -144,13 +148,15 @@ check:
 
 # ---- everything ---------------------------------------------------------
 
-# (longest first) and CHECK_OK, whose C suite runs at -O2 here
+# (longest first) and CHECK_OK; stage0-test runs in the first step (it
+# needs nothing else: see below)
 CHECK_ALL_ONLY = w1-test-c-asan w1-test-c-emul boot-c89only boot-native-O2 \
-                 w1-test-c boot-stage0 w1-self-native tour-check extract-examples
-CHECK_ALL_OK = $(CHECK_ALL_ONLY) $(filter-out w1-test-c-O0,$(CHECK_OK))
+                 w1-test-c boot-stage0 w1-self-native tour-check extract-examples \
+                 stage0-test
+CHECK_ALL_OK = $(CHECK_ALL_ONLY) $(CHECK_OK)
 
 check-all:
-	$(PAR) $(FIRST)
+	$(PAR) $(FIRST) $(OK)/stage0-test
 	$(PAR) CHECK_PHASE=run JOBS=$(or $(JOBS),1) check-all-run
 	@echo "check-all: all checks passed"
 
@@ -167,9 +173,9 @@ check-all-run: $(addprefix $(OK)/,$(CHECK_ALL_OK))
 # ---- builds shared by several checks ------------------------------------
 #
 # check and check-all run in two steps: first (FIRST) the executables
-# several checks use are built: stage0's by one sub-make (several
-# sub-makes must not build the same files at once), then its test; in
-# parallel build/bin/w1 and with it compiler/build/w1. Then the checks run
+# several checks use are built: build/bin/w1 and with it compiler/build/w1;
+# for check-all in parallel stage0's, by one sub-make (several sub-makes
+# must not build the same files at once), then its test. Then the checks run
 # (CHECK_PHASE=run), started in the order of CHECK_OK or CHECK_ALL_OK, as
 # everything they share is built.
 
@@ -225,7 +231,7 @@ $(OK)/extract-examples: Makefile $(SPEC) $(TOOL_DEPS) $(CONF_DEPS) | $(OK)
 	$(END)
 
 # w1 (compiler/build/w1 and the tests of compiler/Makefile)
-W1_CHECKS = conformance unit parse-all check-valid check-self test-c-O0 test-c \
+W1_CHECKS = conformance unit parse-all check-valid check-self test-c-smoke test-c \
             test-c-emul test-c-asan test-native self-native
 $(addprefix $(OK)/w1-,$(W1_CHECKS)): $(W1_IN) compiler/build/w1 | $(OK)
 	$(BEGIN)

@@ -3,8 +3,12 @@
 # target (run.sh W_BACKEND=c|native), the std tests and the compiler's own
 # tests as programs of the target.
 #
-#   compiler/tests/backend_tests.sh <w1> <workdir> c <config> <cflags>
+#   compiler/tests/backend_tests.sh <w1> <workdir> c <config> <cflags> [<list>]
 #   compiler/tests/backend_tests.sh <w1> <workdir> native
+#
+# <list> (e.g. tests/c_smoke.txt, whose header describes the format): only
+# the conformance tests and std modules it names (at least one of each),
+# not the unit tests.
 #
 # c: the generated C is compiled with $CC -std=c89 -pedantic-errors
 # <cflags> -lm; <config> (c, c-emul or c-asan) selects the known failures
@@ -12,7 +16,7 @@
 # native: only on an aarch64 Linux host (elsewhere it reports a skip); it
 # also checks the rejection of #foreign (mem.target.native_foreign).
 set -u
-W1=$1; WORK=$2; TARGET=$3; CONFIG=${4:-$TARGET}; FLAGS=${5:-}
+W1=$1; WORK=$2; TARGET=$3; CONFIG=${4:-$TARGET}; FLAGS=${5:-}; LIST=${6:-}
 mkdir -p "$WORK"; WORK=$(cd "$WORK" && pwd)
 case $W1 in /*) ;; *) W1=$(pwd)/$W1 ;; esac
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -43,11 +47,27 @@ build() {
 }
 
 status=0
+# the list: conformance tests (as run.sh filters) and std modules, each of
+# which must exist
+TESTS=; MODS=
+if [ -n "$LIST" ]; then
+    for t in $(sed 's/#.*//' "$LIST"); do
+        case $t in
+        std/*) MODS="$MODS ${t#std/}"; [ -d "$HERE/../$t" ] ;;
+        *)     TESTS="$TESTS $t"; [ -e "$HERE/../tests/conformance/$t" ] ;;
+        esac || { echo "FAIL $LIST: no test $t"; status=1; }
+    done
+    # (an empty part would select everything)
+    [ -n "$TESTS" ] && [ -n "$MODS" ] || { echo "FAIL $LIST: needs tests and std modules"; exit 1; }
+fi
 W_BACKEND=$TARGET W_CONFIG=$CONFIG W_CC=$CC W_CFLAGS="$FLAGS" XFAIL=$HERE/known-failures.txt JOBS=${JOBS:-4} \
-    sh "$HERE/../tests/conformance/run.sh" "$W1" || status=1
+    sh "$HERE/../tests/conformance/run.sh" "$W1" $TESTS || status=1
 
-CC=$CC sh "$HERE/../tools/std_test.sh" "$W1" "$TARGET" "$WORK/std" "$FLAGS" || status=1
-if build "$HERE/src" "$WORK/unit" --test --all . && (cd "$HERE/src" && "$WORK/unit") > "$WORK/unit.out" 2>&1; then
+CC=$CC sh "$HERE/../tools/std_test.sh" "$W1" "$TARGET" "$WORK/std" "$FLAGS" $MODS || status=1
+# the compiler's unit tests (not with a list)
+if [ -n "$LIST" ]; then
+    :
+elif build "$HERE/src" "$WORK/unit" --test --all . && (cd "$HERE/src" && "$WORK/unit") > "$WORK/unit.out" 2>&1; then
     echo "compiler unit tests ($TARGET target): $(tail -1 "$WORK/unit.out")"
 else
     echo "FAIL compiler unit tests ($TARGET target)"; tail -20 "$WORK/unit.out" 2>/dev/null; status=1

@@ -1,0 +1,48 @@
+# The C smoke test of `make check` (compiler/Makefile test-c-smoke): a
+# few programs that cover the C target broadly, at a small fraction of the
+# cost of the full C suite (test-c, in check-all). One line per test:
+# a conformance test (a path under tests/conformance) or a std module
+# (std/M, as tools/std_test_modules.sh names it); '#' starts a comment.
+#
+# The rule: one test from each directory of the suite with tests that run
+# a program, a larger one where there is a choice (the cost of a program
+# is mostly its runtime, the same in every program), plus the areas where
+# the C target differs most from the interpreter: traps, floats, strings
+# and UTF-8, generics, comptime values materialised at run time,
+# instrumentation, and the std modules of the float and string runtime.
+00-conformance/nest_type.w
+02-lexical/float_literals.w
+03-syntax/precedence.w
+05-types/enums_unions.w
+05-types/strings.w
+05-types/float_semantics.w
+06-declarations/tag_values.w
+07-expressions/values.w
+07-expressions/cast_float_int_bounds.w
+08-statements/defer_order.w
+08-statements/defer_trap.w
+09-functions/variadic.w
+10-errors/detail_union_chain.w
+11-modules/root_file.w
+12-generics/generics.w
+13-comptime/ct_consts.w
+13-comptime/materialise_ok.w
+14-memory/raw_headers.w
+16-asserts/assert_in_pure_callee.w
+17-traps/overflow_add.w
+17-traps/bounds_index.w
+17-traps/stale_heap.w
+17-traps/stack_overflow.w
+18-library/map_ops.w
+18-library/str_utf8_detail.w
+18-library/fs_errors.w
+19-tests/basic.w
+20-driver/release_checks.w
+22-examples/run_22_7.w
+23-instrumentation/zone_paths.w
+24-code/ast_roundtrip.w
+24-macro/hygiene.w
+A-builtins/minmax_float.w
+std/rt/flt
+std/str
+std/unicode

@@ -515,13 +515,15 @@ programs on the native target.
 - **Conformance**: `make conformance` runs the whole suite
   (`tests/conformance/run.sh build/w1`) on w1's interpreter; `c-run` tests
   go through the C target, as `run.sh` does for every implementation.
-- **C target**: `make test-c`, `test-c-O0`, `test-c-emul`, `test-c-asan`
+- **C target**: `make test-c`, `test-c-emul`, `test-c-asan`
   (`tests/backend_tests.sh`) run the conformance tests that run a program
   with `W_BACKEND=c` (run/trap/test/instr/c-run tests are built with
   `w1 build --target=c` and compiled with `gcc -std=c89 -pedantic-errors
-  -Wall -Wextra -Werror` plus `-O2`, `-O0`, `-O2 -DW_EMULATE_I64
+  -Wall -Wextra -Werror` plus `-O2`, `-O2 -DW_EMULATE_I64
   -DW_NO_POSIX`, or `-O1 -g -fsanitize=address,undefined`), the std tests
-  and the compiler's unit tests as C programs. The check and
+  and the compiler's unit tests as C programs. `make test-c-smoke`, the
+  quick check's, runs only the few tests and std modules of
+  [tests/c_smoke.txt](tests/c_smoke.txt), at `-O0`. The check and
   compile-error tests do not depend on the backend and run only in
   `conformance`.
 - **Native target**: `make test-native` (`tests/backend_tests.sh`) runs the

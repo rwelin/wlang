@@ -84,10 +84,10 @@ w1 is the primary compiler and is developed from the committed bootstrap:
 `build/bin/w1` (from `bootstrap/w1.c`) builds `compiler/build/w1` from
 `compiler/src`, which builds itself. stage0, the hand-written C89
 prototype that first compiled w1, is frozen (bug fixes only) and stays as
-an optional differential tester: the conformance suite runs on its
-interpreter, and w1 built by stage0 must generate the same
-`bootstrap/w1.c` — a differential check of both compilers on w1's own
-sources (`make bootstrap-check`, part of `check-all`). Its other
+an optional differential tester, in `check-all` only: the conformance
+suite runs on its interpreter, and w1 built by stage0 must generate the
+same `bootstrap/w1.c` — a differential check of both compilers on w1's
+own sources (`make bootstrap-check`). Its other
 configurations (sanitizers, its C target, fuzzing, benchmarks) are no
 longer checked. See `docs/design.md` §13
 and decision 65.

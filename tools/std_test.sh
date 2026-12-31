@@ -1,8 +1,9 @@
 #!/bin/sh
 # Runs the tests of every std module that has some (tools/std_test_modules.sh:
-# unit tests and examples) with w1 on one target.
+# unit tests and examples), or of the modules given (e.g. str rt/flt), with
+# w1 on one target.
 #
-#   tools/std_test.sh <w1> interp|c|native <workdir> [<cflags>]
+#   tools/std_test.sh <w1> interp|c|native <workdir> [<cflags> [<module>...]]
 #
 # interp: `w1 test std/<m>`. c: `w1 build --test --target=c`, compiled
 # with $CC (default gcc) -std=c89 -pedantic-errors <cflags> -lm, and run.
@@ -11,6 +12,7 @@
 # each module that fails; exit status 1 if one does.
 set -u
 W1=$1; TARGET=$2; WORK=$3; FLAGS=${4:-}
+shift 3; [ $# -gt 0 ] && shift
 CC=${CC:-gcc}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 case $W1 in /*) ;; *) W1=$(pwd)/$W1 ;; esac
@@ -24,7 +26,8 @@ mkdir -p "$WORK"; WORK=$(cd "$WORK" && pwd)
 ulimit -t "${W_CPU_LIMIT:-120}"
 status=0
 n=0
-for m in $(sh "$ROOT/tools/std_test_modules.sh"); do
+[ $# -gt 0 ] || set -- $(sh "$ROOT/tools/std_test_modules.sh")
+for m in "$@"; do
     o=$WORK/std_$(echo "$m" | tr / _)
     case $TARGET in
     interp) (cd "$WORK" && "$W1" test "$ROOT/std/$m") > "$o.out" 2>&1 ;;

@@ -25,7 +25,9 @@
 #                     tests that run a program with W_BACKEND=c, the std
 #                     tests and the compiler's own tests as C programs (gcc
 #                     -O2 -Wall -Wextra -Werror)
-#   make test-c-O0    the same at -O0 (faster to compile: the quick check's)
+#   make test-c-smoke the quick check's C test: only the conformance tests and
+#                     std modules of tests/c_smoke.txt, at -O0 -Wall -Wextra
+#                     -Werror (no unit tests)
 #   make test-c-emul  the same, generated C compiled with -DW_EMULATE_I64 -DW_NO_POSIX
 #                     (the configuration of a C89-only host)
 #   make test-c-asan  the same, generated C compiled with ASan + UBSan
@@ -120,8 +122,8 @@ src/cgen/rt.w: rt/head.h rt/body.c rt/embed.sh
 test-c: build/w1
 	CC="$(CCW)" sh tests/backend_tests.sh build/w1 build/c c c "-O2 $(CWARN)"
 
-test-c-O0: build/w1
-	CC="$(CCW)" sh tests/backend_tests.sh build/w1 build/c-O0 c c "-O0 $(CWARN)"
+test-c-smoke: build/w1
+	CC="$(CCW)" sh tests/backend_tests.sh build/w1 build/c-smoke c c "-O0 $(CWARN)" tests/c_smoke.txt
 
 test-c-emul: build/w1
 	CC="$(CCW)" sh tests/backend_tests.sh build/w1 build/c-emul c c-emul "-O2 -DW_EMULATE_I64 -DW_NO_POSIX $(CWARN)"
@@ -164,4 +166,4 @@ bench-native: self-native
 clean:
 	rm -rf build
 
-.PHONY: all unit conformance parse-all check-valid check-self test-c test-c-O0 test-c-emul test-c-asan test-native self-native self bootstrap-fresh bench bench-native clean
+.PHONY: all unit conformance parse-all check-valid check-self test-c test-c-smoke test-c-emul test-c-asan test-native self-native self bootstrap-fresh bench bench-native clean
