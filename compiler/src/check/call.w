@@ -26,7 +26,7 @@ call :: fn(c: *Checker, n: u32, nd: ast.Node, expected: u32) -> Opnd {
     switch f.mode {
     case .err: return f
     case .builtin: return builtin_call(c, n, nd, f.x, expected)
-    case .generic: return generic_call(c, n, nd, cast(int, f.x))
+    case .generic: return generic_call(c, n, nd, cast(int, f.x), expected)
     case .variant: return construct(c, n, nd, f.x, f.y)
     case .type_:
         if absorbing(c, f.x) {
@@ -217,6 +217,7 @@ generic_names :: fn(c: *Checker, n: u32, out: *vec.Vec(u32)) {
         if pn.flags & ast.DOLLAR != 0 { vec.push(out, c.a, tok_name(c, pn.tok)) }
         dollar_names(c, pn.a, out)
     }
+    for r in ast.list_items(c.t, fe.b) { dollar_names(c, r, out) }    // generic.infer.expected
 }
 
 dollar_names :: fn(c: *Checker, n: u32, out: *vec.Vec(u32)) {

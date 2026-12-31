@@ -1214,7 +1214,7 @@ lex :: import "front/lexer"
 - [generic.param.ct_type] The type of a `$` value parameter must be `type` or a type whose values can be materialised (§13.3) (E0813 at the type).
 - [generic.param.type_needs_dollar] A parameter of type `type` need not be a `$` parameter: a non-`$` parameter of a compile-time-only type makes the function compile-time-only (`ct.only.fn`, §13.9) instead of generic. (E0424 is retired.)
 - [generic.param.inferred] `x: P` where the type `P` contains `$T` (e.g. `x: $T`, `xs: []$T`, `l: *List($T)`) — `T` is an **inferred** compile-time parameter: it is not passed; it is bound by matching the argument's type against `P`. Each `$T` occurrence in a parameter type declares `T` once; later parameters and the result types refer to it as `T`.
-- [generic.dollar.where] `$` may appear only in a parameter declaration (`$x: T`) or inside the type of a parameter of a function literal in expression context (E0801 at the `$`).
+- [generic.dollar.where] `$` may appear only in a parameter declaration (`$x: T`), inside the type of a parameter of a function literal in expression context, or inside the result type of a generic function (`generic.infer.expected`) (E0801 at the `$`).
 - [generic.arg.comptime] Arguments for `$` parameters must be comptime-known (§13.2) (E0486).
 - [generic.inst.cache] A function with any `$` parameter is **generic**. Each distinct tuple of compile-time arguments yields one **instantiation**, cached by (function, arguments). Type arguments are compared by identity; value arguments by value (strings by content).
 - [generic.inst.depth] Since every instantiation's body is checked in full, a generic that instantiates itself with ever new compile-time arguments does not terminate; implementations bound the nesting of instantiations (`limit.inst.depth`) and report exceeding it (E0890).
@@ -1233,7 +1233,8 @@ lex :: import "front/lexer"
 - [generic.infer.mismatch] An argument whose type does not match its pattern is an error (E0804 at the argument).
 - [generic.infer.twice] A variable bound twice must bind identical types (E0805 at the argument that binds it the second time).
 - [generic.infer.later] After a parameter's variables are bound, later parameters' types are known and supply expected types to their arguments.
-- [generic.infer.unbound] An unbound variable after all arguments is an error (E0806 at the call).
+- [generic.infer.expected] A `$T` in a result type declares an inferred variable too (`generic.param.inferred`), bound from the call's expected type (`expr.expected.positions`): `new_map :: fn(a: *Allocator) -> map.Map($K, $V, $ops)` called as `m: Counts = new_map(a)`. A function with a `$` in a result type has exactly one result, whose type is a pattern (`generic.infer.order`) (E0803 at the result type). After all arguments, if variables are still unbound and the call has an expected type, the expected type is matched against the result's pattern, which binds the unbound variables. The match binds all or nothing: if the expected type does not match, or it disagrees with a variable the arguments bound, nothing is bound by it. Variables bound by the arguments take precedence: the call's result is then checked against the expected type as usual (`expr.assignable`), so `x: u8 = id(3)` with `id :: fn(x: $T) -> $T` is E0450.
+- [generic.infer.unbound] An unbound variable after all arguments and the expected type is an error (E0806 at the call).
 
 ### 12.3 Type functions
 
@@ -3947,8 +3948,8 @@ The code and primary location are normative (§0.4); the condition column summar
 
 | Code | Condition | Primary location | Rule |
 |---|---|---|---|
-| E0801 | `$` outside a parameter declaration or parameter type | the `$` | `generic.dollar.where` |
-| E0803 | parameter type pattern that cannot be matched | the parameter type | `generic.infer.pattern` |
+| E0801 | `$` outside a parameter declaration, parameter type or generic result type | the `$` | `generic.dollar.where` |
+| E0803 | parameter or result type pattern that cannot be matched; a `$` in the result types of a function with several results | the parameter or result type | `generic.infer.pattern`, `generic.infer.expected` |
 | E0804 | argument type does not match its pattern | the argument | `generic.infer.mismatch` |
 | E0805 | inferred variable bound to two different types | the argument binding it again | `generic.infer.twice` |
 | E0806 | inferred variable left unbound | the call | `generic.infer.unbound`, `fn.variadic.infer` |

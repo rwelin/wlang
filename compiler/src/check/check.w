@@ -1463,14 +1463,17 @@ has_refs :: fn(c: *Checker, t: u32) -> bool {
     }
 }
 
-// Is fn_expr n generic: a $ parameter, a $ in a parameter type, or a
-// `type` result (a type function)?
+// Is fn_expr n generic: a $ parameter, a $ in a parameter or result
+// type, or a `type` result (a type function)?
 is_generic :: fn(c: *Checker, n: u32) -> bool {
     fe := node(c, n)
     for prm in ast.list_items(c.t, fe.a) {
         pn := node(c, prm)
         if pn.flags & ast.DOLLAR != 0 { return true }
         if has_dollar(c, pn.a) { return true }
+    }
+    for r in ast.list_items(c.t, fe.b) {
+        if has_dollar(c, r) { return true }
     }
     return is_typefn(c, n)
 }
@@ -1562,6 +1565,10 @@ generic_signature :: fn(c: *Checker, n: u32) -> bool {
         r := ast.list_at(c.t, fe.b, i)
         if node(c, r).kind == .result { r = node(c, r).a }
         rn := node(c, r)
+        if !valid_pattern(c, r) || has_dollar(c, r) && nr > 1 {
+            err_at(c, 803, r, "this result type cannot be matched against an expected type (a `$` in a result needs a single result)")
+            return false
+        }
         if nr > 1 && rn.kind == .ident && is_type_name(c, rn.tok) {
             t := first_tok(c, ast.list_at(c.t, fe.b, 0))
             if fe.flags & ast.RESULTS_PAREN != 0 { t -= 1 }

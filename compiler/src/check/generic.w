@@ -375,7 +375,7 @@ gen_param_type :: fn(c: *Checker, g: *GenCtx, pn: ast.Node) -> u32 {
 
 // ---- calls -------------------------------------------------------------------------------------------
 
-generic_call :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int) -> Opnd {
+generic_call :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int, expected: u32) -> Opnd {
     gf := c.fns.items[fi]
     if gf.sym != 0 && (c.prog.modules.items[gf.module].path == "std/raw" || c.prog.modules.items[gf.module].path == "std/ast" ||
                        is_lint_tag(c, gf)) {
@@ -393,6 +393,7 @@ generic_call :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int) -> Opnd {
     g := gen_init(c, fi)
     defer gen_free(c, &g)
     if !infer(c, n, nd, &g) { return err_opnd() }
+    from_expected := infer_expected(c, &g, expected)
     for i in 0..g.names.n {
         if g.vals.items[i] == V_DEFER {
             // an argument with an error elsewhere
@@ -400,7 +401,13 @@ generic_call :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int) -> Opnd {
             return unknown_opnd()
         }
         if g.vals.items[i] == 0 {
-            err(c, 806, first_tok(c, n), msg_name(c, "the generic name", g.names.items[i], " cannot be inferred from the arguments"))
+            m := " cannot be inferred from the arguments"
+            if from_expected == 1 {
+                m = " cannot be inferred from the arguments or the expected type"
+            } else if from_expected == 0 {
+                m = " cannot be inferred from the arguments, and the call has no expected type (write the type, e.g. 'x: T = f(…)')"
+            }
+            err(c, 806, first_tok(c, n), msg_name(c, "the generic name", g.names.items[i], m))
             return err_opnd()
         }
     }
@@ -430,6 +437,36 @@ generic_call :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int) -> Opnd {
     if nr == 0 { return Opnd.{ mode = .novalue, flags = O_CALL } }
     if nr == 1 { return Opnd.{ mode = .value, ty = types.result(&c.tt, ft, 0), flags = O_CALL } }
     return Opnd.{ mode = .multi, x = ft, flags = O_CALL }
+}
+
+// generic.infer.expected: after the arguments, the names still unbound
+// are bound by matching the expected type against the single result's
+// pattern (all or nothing: a mismatch, or a disagreement with a name the
+// arguments bound, binds nothing).  Returns -1 if nothing was unbound or
+// a result has no `$`, 0 without an expected type, 1 if the match
+// failed, 2 if it bound.
+infer_expected :: fn(c: *Checker, g: *GenCtx, expected: u32) -> int {
+    unbound := false
+    for i in 0..g.names.n {
+        if g.vals.items[i] == 0 { unbound = true }
+    }
+    gf := c.fns.items[g.fi]
+    gt := &c.prog.files.items[gf.file].parsed.tree
+    fe := gt.nodes.items[gf.node]
+    if !unbound || ast.list_len(gt, fe.b) != 1 { return -1 }
+    if expected == 0 || absorbing(c, expected) { return 0 }
+    saved := vec.make(u32, c.a, g.names.n)
+    defer vec.free_slice(c.a, saved)
+    for i in 0..g.names.n { saved[i] = g.vals.items[i] }
+    sv := gen_enter(c, g)
+    r := ast.list_at(gt, fe.b, 0)
+    if gt.nodes.items[r].kind == .result { r = gt.nodes.items[r].a }
+    m := 1
+    if has_unbound(c, g, r) { m = gen_match(c, g, r, expected) }
+    gen_leave(c, g, sv)
+    if m == 0 { return 2 }
+    for i in 0..g.names.n { gen_bind(c, g, i, saved[i]) }
+    return 1
 }
 
 // Checks the arguments of generic call nd and binds the generic names
