@@ -600,7 +600,9 @@ dollar_arg :: fn(c: *Checker, g: *GenCtx, pn: ast.Node, arg: u32) -> bool {
             err_at(c, 450, arg, "a type is expected for this $ parameter")
             return false
         }
-        if absorbing(c, o.x) {
+        if absorbing(c, o.x) || types.get(&c.tt, o.x).flags & types.F_BAD != 0 {
+            // an erroneous type (its error is reported where it is
+            // defined): the instantiation is not made (diag.report.cascade)
             gen_bind(c, g, i, V_DEFER)
             return true
         }
