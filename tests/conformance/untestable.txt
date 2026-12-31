@@ -51,7 +51,6 @@ E0490 limit.nest.type: as E0290, for nested type definitions
 E0903 limit.ct.heap: v0 compile-time code cannot allocate heap memory
 mem.target.native_foreign  a permission for one target, which an implementation need not provide; w1's native tests check its message (compiler/tests/backend_tests.sh)
 core.fs.executable     no capability can read file permissions; the native-target runners (tests/conformance/run.sh, compiler/tests/backend_tests.sh) execute the files w build writes without chmod
-lex.comment.doc        a doc comment has no meaning in the language; v0 programs cannot observe it (ast.doc is [later])
 core.stream.error      a statement about the shape of the core stream types (already given by their signatures)
 v0.later.syntactic     retired (replaced by v0.later.report)
 v0.later.checked       retired (part of v0.later.report)

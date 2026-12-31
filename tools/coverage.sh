@@ -128,7 +128,9 @@ fi
 # the condition says so
 awk '/^## Appendix C/ { on = 1; next } /^## Appendix D/ { on = 0 } on && /^\| E[0-9][0-9][0-9][0-9] \|/ {
     split($0, c, "|"); code = c[2]; gsub(/ /, "", code); print code "\t" ((c[3] ~ /\[later\]/) ? "later" : "v0") }' "$spec" | sort > "$tmp/codes"
-cat "$suite"/*/*.diag 2>/dev/null | awk '{ print $NF }' | sort -u > "$tmp/usedcodes"
+# (a lint diagnostic has a lint name, a qualified name, instead of a code:
+# diag.lint.format)
+cat "$suite"/*/*.diag 2>/dev/null | awk '$NF !~ /[.]/ { print $NF }' | sort -u > "$tmp/usedcodes"
 cut -f1 "$tmp/codes" > "$tmp/allcodes"
 badc=$(comm -23 "$tmp/usedcodes" "$tmp/allcodes")
 if [ -n "$badc" ]; then

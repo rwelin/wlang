@@ -147,7 +147,8 @@ shared with the native runtime).
 | `parse` | §3: LL(1) recursive descent, type context, shape checks, [later] constructs |
 | `load` | root module files, imports, std and project modules, the module graph, import cycles |
 | `types` | type table: hash-consed structural types, nominal types, layout and its status (§5, §14) |
-| `check` | declarations, name resolution, typing, constants, contracts and purity, statements; generics (`generic.w`); compile-time execution from the checker's side (`ctexec.w`) |
+| `check` | declarations, name resolution, typing, constants, contracts and purity, statements; generics (`generic.w`); compile-time execution from the checker's side (`ctexec.w`); macro expansion and tags (`macro.w`); lints (`lint.w`) |
+| `syn` | the code store of `code` values (spec §24): views of program text, synthetic nodes, lists, decoding, canonical text, splicing |
 | `ir` | the IR of docs/ir.md: module tables, instructions, sites, blobs; `dump.w` (§6); `opt.w`: operand tables, integer helpers, the cleanup `ir.clean` (§9.1) |
 | `lower` | checked tree → IR (ir.md §5), on demand per function |
 | `interp` | IR interpreter (ir.md §7): `w1 run`, `w1 test`, compile-time execution |
@@ -160,7 +161,7 @@ shared with the native runtime).
 
 ### The checker
 
-`src/check/` is one module in eight files: `check.w` (driver, symbols,
+`src/check/` is one module in ten files: `check.w` (driver, symbols,
 declarations, units, resolution, cycles, scopes), `value.w` (constant
 values and exact integer/float arithmetic with traps), `texpr.w` (type
 expressions, signatures, struct/enum/union/distinct definitions and
@@ -169,7 +170,9 @@ operators, selectors, indexing), `call.w` (calls, builtins, composite
 literals, casts, format strings, constant-argument requires), `stmt.w`
 (function bodies, statements, contracts, switch), `generic.w`
 (inference, instantiation, type functions, instantiation names),
-`ctexec.w` (what is executed, the evaluation loop, E09xx).
+`ctexec.w` (what is executed, the evaluation loop, E09xx), `macro.w`
+(invocations, expansion, hygiene, tags), `lint.w` (`#lint`, lint runs and
+the view's queries).
 
 - **Symbols** (`Sym`) are one array for module-scope declarations,
   imports, locals, parameters and universe names; `Func` holds per-function
@@ -275,6 +278,15 @@ afterwards and sees only the checker's values (materialised from
 `check.Val` like any constant: `lower.val_reg`, blobs with string/function
 relocations). Programs without compile-time evaluations never create the
 compile-time module.
+
+**Lints** (`check/lint.w`, decision 77). After the whole program has
+checked without errors (and with `--lint` not `off`), `run_lints` calls
+`std/lint`'s private `run_lint(l, m)` once per distinct `(module, Lint)`
+through the ordinary compile-time call path. The view's queries are
+code-store intrinsics (`syn.LINT_OPS`, executed by `interp/code.w` through
+`ValueHook.lint`, answered by `ct` from the checker's annotations, which
+outlive checking); reports become `diag` entries with a name instead of a
+code, warnings unless denied. Programs without `#lint` pay nothing.
 
 ### IR, lowering and interpreter
 

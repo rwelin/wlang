@@ -37,7 +37,7 @@ takes_value :: fn(name: string) -> bool {
     return name == "--diag-format" || name == "--audit" || name == "--ct-steps" ||
         name == "--target" || name == "-o" || name == "--instrument" || name == "--trace-out" ||
         name == "--profile-summary" || name == "--profile" || name == "--profile-compiler" || name == "--std" ||
-        name == "--cc"
+        name == "--cc" || name == "--lint"
 }
 
 main :: fn(sys: *System) -> int {
@@ -91,7 +91,8 @@ main :: fn(sys: *System) -> int {
         } else if name == "--audit" && value != "on" && value != "off" ||
                   name == "--ct-steps" && !is_number(value) ||
                   name == "--target" && value != "c" && value != "linux-aarch64" && value != "linux-x86_64" ||
-                  name == "--instrument" && value != "off" && value != "zones" && value != "functions" {
+                  name == "--instrument" && value != "off" && value != "zones" && value != "functions" ||
+                  name == "--lint" && value != "on" && value != "off" && value != "deny" {
             _ = fmt.print(sys.stderr, "w1: invalid value '%' for %\n", value, name)
             return 2
         } else if name == "--release" {
@@ -101,6 +102,10 @@ main :: fn(sys: *System) -> int {
             if value == "on" { o.audit_mode = 1 }
         } else if name == "--instrument" {
             o.instrument = value == "zones"
+        } else if name == "--lint" {
+            o.lint = .on
+            if value == "off" { o.lint = .off }
+            if value == "deny" { o.lint = .deny }
         } else if name == "--trace-out" {
             o.trace_out = value
         } else if name == "--profile-summary" {

@@ -8,3 +8,4 @@ derive
 enums
 flags
 soa
+lint

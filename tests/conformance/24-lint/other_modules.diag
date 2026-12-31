@@ -1,0 +1,2 @@
+main.w:10:24: rules.PureCall
+main.w:11:16: rules.ImpureCall

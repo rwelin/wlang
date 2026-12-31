@@ -25,13 +25,16 @@ quote :: fn(l: *Lowerer, n: u32) -> u32 {
     return d
 }
 
-// The operation (syn.OPS) that is the body of function cfn, a function of
-// std/ast that the compiler implements, or 0.
+// The operation (syn.OPS, syn.LINT_OPS) that is the body of function cfn,
+// a function of std/ast or std/lint that the compiler implements, or 0.
 code_op :: fn(l: *Lowerer, cfn: int) -> u32 {
     if cfn < 0 { return 0 }
     cf := l.c.fns.items[cfn]
-    if cf.sym == 0 || modpath(l, cf.module) != "std/ast" { return 0 }
-    return syn.op_of(sym_name(l, cf.sym))
+    if cf.sym == 0 { return 0 }
+    mp := modpath(l, cf.module)
+    if mp == "std/ast" { return syn.op_of(sym_name(l, cf.sym)) }
+    if mp == "std/lint" { return syn.lint_op_of(sym_name(l, cf.sym)) }
+    return 0
 }
 
 // The body of such a function: the operation on its parameters, into its
@@ -58,13 +61,19 @@ value_call :: fn(l: *Lowerer, n: u32, nd: ast.Node) -> u32 {
 }
 
 // A call of a tag query ast.type_tag(t, Tag), field_tag(t, i, Tag) …
-// (which 0 … 3): the operation on (t, i, which) into a ?Tag.
+// (which 0 … 3), or lint.tag(v, d, Tag) (which 4: the tag of the
+// declaration d): the operation on (t or d, i, which) into a ?Tag.
 tag_call :: fn(l: *Lowerer, n: u32, nd: ast.Node, which: int) -> u32 {
     if !l.ct { panic("lower: internal error (tag_call)") }
     regs: vec.Vec(u32)
     defer vec.free(&regs, l.a)
-    vec.push(&regs, l.a, expr(l, list_at(l, nd.b, 0)))
-    if which == 0 {
+    if which == 4 {
+        _ = expr(l, list_at(l, nd.b, 0))      // the view: evaluated, not needed
+        vec.push(&regs, l.a, expr(l, list_at(l, nd.b, 1)))
+    } else {
+        vec.push(&regs, l.a, expr(l, list_at(l, nd.b, 0)))
+    }
+    if which == 0 || which == 4 {
         vec.push(&regs, l.a, kint(l, T_INT, 0))
     } else {
         vec.push(&regs, l.a, expr_to(l, list_at(l, nd.b, 1), T_INT))

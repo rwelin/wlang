@@ -11,6 +11,7 @@
 // - call.w: calls, builtins, composite literals.
 // - stmt.w: statements and function bodies.
 // - value.w: compile-time values and folding arithmetic.
+// - macro.w: quotes, invocations, tags (spec §24); lint.w: lints (§24.8).
 //
 // Order independence (decl.order.module) is demand driven: every
 // module-scope declaration is resolved (type and value) when first
@@ -66,6 +67,7 @@ pub Options :: struct {
     pub ct_steps: i64       // limit.ct.steps (0: the default 10^9)
     pub instrument: bool    // build_option("instrument") is "zones" (else "off")
     pub target:  string     // build_option("target"): "c", "linux-aarch64" or "" (interpreted: "interp")
+    pub lint:    LintMode   // --lint (lint.when, lint.severity)
 }
 
 // Phase times in nanoseconds (with Options.clock).
@@ -77,7 +79,7 @@ pub Times :: struct {
 
 // ---- symbols --------------------------------------------------------------
 
-pub SymKind :: enum u8 { none_; const_; var_; param; binding; module_; builtin; type_; ok_; result_; expand }
+pub SymKind :: enum u8 { none_; const_; var_; param; binding; module_; builtin; type_; ok_; result_; expand; lint_ }
 
 // Symbol flags.
 pub S_PUB     : u16 : 1
@@ -105,6 +107,7 @@ pub Sym :: struct {
 
 // A module-scope invocation or InsertDecl (macro.phase.module) is a symbol
 // of kind `expand` without a name: resolving it expands it (state 2: done).
+// A `#lint` item is one of kind `lint_`: resolving it checks its operand.
 
 // Builtin function ids (Appendix A).
 pub B :: enum u8 {
@@ -429,6 +432,12 @@ pub Checker :: struct {
     hidden: vec.Vec(u32)        // hidden declarations (macro.hyg.hidden): (symbol, K) pairs
     nhidden: []u32              // per module: the expansions that declared hidden declarations
     pub tags: vec.Vec(Tag)      // tag values (decl.tag.value)
+    orig_nodes: []u32           // per file: its number of nodes before any splice
+    // lints (lint.w)
+    lints:  vec.Vec(LintUse)
+    lrun:   LintRun
+    litems: vec.Vec(u32)        // the items of module litems_m: (file, node) pairs
+    litems_m: int
 }
 
 // The store of code values.
@@ -478,9 +487,12 @@ run :: fn(c: *Checker) {
     c.encl = -1
     c.cur_inst = -1
     vec.push(&c.insts, a, Inst.{ gen = -1, fn_ = -1 })
+    c.orig_nodes = vec.make(u32, a, p.files.n)
+    c.litems_m = -1
     for i in 0..p.files.n {
         f := &p.files.items[i]
         n := f.parsed.tree.nodes.n
+        c.orig_nodes[i] = cast(u32, n)
         vec.push(&c.ann, a, Ann.{ ty = vec.make(u32, a, n), sym = vec.make(u32, a, n), val = vec.make(u32, a, n) })
     }
     c.imports = vec.make(int, a, p.files.n + 1)
@@ -512,6 +524,7 @@ run :: fn(c: *Checker) {
     ct_only_fixpoint(c)
     check_main(c)
     clear_generic_ranges(c)
+    run_lints(c)
     c.times = Times.{ decls = t1 - t0, bodies = t2 - t1, rest = now(c) - t2 }
 }
 
@@ -539,6 +552,9 @@ pub release :: fn(c: *Checker) {
     vec.free_slice(a, c.nhidden)
     vec.free(&c.hidden, a)
     vec.free(&c.tags, a)
+    vec.free_slice(a, c.orig_nodes)
+    vec.free(&c.lints, a)
+    vec.free(&c.litems, a)
     vec.free(&c.test_at, a)
     if s := c.code {
         syn.release(s)
@@ -831,6 +847,8 @@ declare_module :: fn(c: *Checker, m: int) {
                 declare_test(c, fi, m, d, nd, tok_pos(c, nd.tok))
             } else if nd.kind == .macro_call || nd.kind == .insert {
                 declare_invocation(c, fi, m, d, nd)
+            } else if nd.kind == .lint_decl {
+                declare_lint(c, fi, m, d, nd)
             }
         }
     }
@@ -1074,6 +1092,8 @@ resolve :: fn(c: *Checker, s: u32) {
     vec.push(&c.resolving, c.a, s)
     if sy.kind == .expand {
         expand_decl(c, s)
+    } else if sy.kind == .lint_ {
+        check_lint(c, s)
     } else {
         const_decl(c, s, false)
         y := c.syms.items[s]

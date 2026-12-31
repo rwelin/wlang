@@ -2,24 +2,33 @@
 //
 // A diagnostic is a code (the number of `Exxxx`, Appendix C), a primary
 // location (a file and a byte offset) and a human-readable message (not
-// normative).  The checker phases add diagnostics in any order; `write`
-// sorts them by (display path, line, column, code) and drops duplicates,
-// as `--diag-format=codes` requires (diag.format.order), and uses the same
-// order for the human format.
+// normative).  A lint diagnostic (spec §24.8) has a lint name instead of
+// a code, a location given as a display path, line and column, and may be
+// a warning.  The checker phases add diagnostics in any order; `write`
+// sorts them by (display path, line, column, code or name) and drops
+// duplicates, as `--diag-format=codes` requires (diag.format.order,
+// diag.lint.format), and uses the same order for the human format.
 io  :: import "std/io"
 str :: import "std/str"
 vec :: import "vec"
 source :: import "source"
 
 pub Diag :: struct {
-    pub file: int       // index into the source table given to `write`
+    pub file: int       // index into the source table given to `write` (lint: -1 if none)
     pub off:  int       // byte offset of the primary location
-    pub code: int       // 201 for E0201
+    pub code: int       // 201 for E0201 (lint: 0)
     pub msg:  string    // message text; owned by whoever made it
+    // a lint diagnostic: its name, location and severity
+    pub name: string
+    pub path: string
+    pub line: int
+    pub col:  int
+    pub warn: bool
 }
 
 pub Diags :: struct {
-    pub list: vec.Vec(Diag)
+    pub list:  vec.Vec(Diag)
+    pub warns: int      // the number of warnings among them
 }
 
 pub Format :: enum { human; codes }
@@ -28,7 +37,18 @@ pub add :: fn(d: *Diags, a: *Allocator, file: int, off: int, code: int, msg: str
     vec.push(&d.list, a, Diag.{ file = file, off = off, code = code, msg = msg })
 }
 
-pub count :: fn(d: *Diags) -> int { return d.list.n }
+// A lint diagnostic named name at line:col of display path (file: its
+// source, -1 if none); a warning unless deny (lint.severity).
+pub add_lint :: fn(d: *Diags, a: *Allocator, file: int, path: string, line: int, col: int, name: string, msg: string, deny: bool) {
+    vec.push(&d.list, a, Diag.{ file = file, code = 0, msg = msg, name = name, path = path, line = line, col = col, warn = !deny })
+    if !deny { d.warns += 1 }
+}
+
+// The number of errors (diag.report.status: warnings do not count).
+pub count :: fn(d: *Diags) -> int { return d.list.n - d.warns }
+
+// The number of diagnostics, warnings included.
+pub total :: fn(d: *Diags) -> int { return d.list.n }
 
 pub release :: fn(d: *Diags, a: *Allocator) { vec.free(&d.list, a) }
 
@@ -38,6 +58,8 @@ Line :: struct {
     line: int
     col:  int
     code: int
+    name: string        // a lint name ("": code)
+    warn: bool
     file: int
     msg:  string
 }
@@ -47,11 +69,28 @@ less :: fn(x: *Line, y: *Line) -> bool {
     if c != 0 { return c < 0 }
     if x.line != y.line { return x.line < y.line }
     if x.col != y.col { return x.col < y.col }
-    return x.code < y.code
+    k := key_compare(x, y)
+    if k != 0 { return k < 0 }
+    return !x.warn && y.warn        // of two equal lines, the error is kept
+}
+
+// Compares the codes or names of x and y as text (an E-code as `Exxxx`).
+key_compare :: fn(x: *Line, y: *Line) -> int {
+    if len(x.name) == 0 && len(y.name) == 0 { return x.code - y.code }
+    bx: [5]u8
+    by: [5]u8
+    return str.compare(key(x, &bx), key(y, &by))
+}
+
+key :: fn(l: *Line, b: *[5]u8) -> string {
+    if len(l.name) > 0 { return l.name }
+    s := ""
+    unsafe { s, _ = str.view_bytes(code_name(l.code, b)) }
+    return s
 }
 
 same_place :: fn(x: *Line, y: *Line) -> bool {
-    return x.path == y.path && x.line == y.line && x.col == y.col && x.code == y.code
+    return x.path == y.path && x.line == y.line && x.col == y.col && key_compare(x, y) == 0
 }
 
 // Stable merge sort of xs, using tmp (same length) as scratch.
@@ -134,6 +173,10 @@ pub write :: fn(d: *Diags, srcs: []source.Source, a: *Allocator, w: *io.Writer, 
     defer vec.free_slice(a, tmp)
     for i in 0..n {
         g := d.list.items[i]
+        if len(g.name) > 0 {
+            lines[i] = Line.{ path = g.path, line = g.line, col = g.col, name = g.name, warn = g.warn, file = g.file, msg = g.msg }
+            continue
+        }
         s := &srcs[g.file]
         l, c := source.line_col(s, a, g.off)
         lines[i] = Line.{ path = s.display, line = l, col = c, code = g.code, file = g.file, msg = g.msg }
@@ -156,16 +199,20 @@ write_one :: fn(l: *Line, srcs: []source.Source, a: *Allocator, w: *io.Writer, f
     if err == ok { err = write_int(w, l.col) }
     if f == .codes {
         if err == ok { err = io.write_str(w, ": ") }
-        if err == ok { err = io.write(w, code_name(l.code, &cn)) }
+        if err == ok { err = io.write_str(w, key(l, &cn)) }
         if err == ok { err = io.write_str(w, "\n") }
         return err
     }
-    if err == ok { err = io.write_str(w, ": error[") }
-    if err == ok { err = io.write(w, code_name(l.code, &cn)) }
+    if l.warn {
+        if err == ok { err = io.write_str(w, ": warning[") }
+    } else {
+        if err == ok { err = io.write_str(w, ": error[") }
+    }
+    if err == ok { err = io.write_str(w, key(l, &cn)) }
     if err == ok { err = io.write_str(w, "]: ") }
     if err == ok { err = io.write_str(w, l.msg) }
     if err == ok { err = io.write_str(w, "\n") }
-    if err != ok { return err }
+    if err != ok || l.file < 0 { return err }
     // the source line and a caret under the column
     text := source.line_text(&srcs[l.file], a, l.line)
     if len(text) == 0 && l.col > 1 { return ok }

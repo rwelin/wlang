@@ -16,7 +16,7 @@ checks :: fn() -> code {
     v1 := ast.valid(ast.Node.paren(ast.ident("x")))
     v2 := ast.valid(ast.Node.paren(stmt))                   // a statement as an operand
     v3 := ast.valid(ast.Node.ident("if"))                    // a keyword
-    v4 := ast.valid(ast.Node.paren(ast.make(ast.Node.ident("_"))))   // _ as an operand
+    v4 := ast.valid(ast.Node.return_stmt(ast.list(ast.make(ast.Node.ident("_")), ast.ident("e"))))   // _ as an operand
     v5 := ast.valid(ast.Node.return_stmt(ast.list(ast.int_lit(1))))
     v6 := ast.valid(ast.Node.return_stmt(ast.int_lit(1)))   // not a list
     v7 := ast.valid(ast.Node.paren(ast.absent()))            // a required child

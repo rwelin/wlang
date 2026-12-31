@@ -1,0 +1,5 @@
+lint_discarded_errors.w:25:1: std/lint.DiscardedError
+lint_discarded_errors.w:28:5: std/lint.DiscardedError
+lint_discarded_errors.w:29:8: std/lint.DiscardedError
+lint_discarded_errors.w:30:8: std/lint.DiscardedError
+lint_discarded_errors.w:34:5: std/lint.DiscardedError

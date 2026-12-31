@@ -398,8 +398,15 @@ names you write at the invocation, and your own macros do the same with <code>ty
 are ordinary ones: they can be used before the invocation, and errors in them point at the <code>@</code>.</p>""",
 ex("derive.w", [("w1", ["run", "derive.w"])]),
 """<p><code>#tag value</code> before a declaration, field, enum member or union variant attaches a constant that macros read with
-<code>ast.type_tag</code> and its siblings; <code>ast.doc</code> reads an item's doc comment and <code>ast.decl_of(T)</code> its declaration.
-Lints (<code>#lint</code>, <code>std/lint</code>) are specified (spec §24.8) but """ + LATER + """.</p>""",
+<code>ast.type_tag</code> and its siblings; <code>ast.doc</code> reads an item's doc comment and <code>ast.decl_of(T)</code> its declaration.</p>
+<h3>Lints</h3>
+<p>A lint is a W function that reads the <em>checked</em> program and reports diagnostics. <code>#lint l</code> enables it for
+its module; after the program has checked without errors, the compiler runs it at compile time with a <code>lint.View</code>,
+whose queries answer with the checker's results: types of expressions, what a name denotes, callees, tags, doc comments,
+purity, expansions. Reports are warnings (the program still runs) unless the lint is <code>lint.deny(l)</code> or you pass
+<code>--lint=deny</code>; <code>--lint=off</code> runs none. <code>std/lint</code> also has two ready ones,
+<code>lint.discarded_errors</code> and <code>lint.documented</code>.</p>""",
+ex("lints.w", [("w1", ["run", "lints.w"]), ("w1", ["run", "--lint=deny", "lints.w"])]),
 )
 
 section("tests", "Tests",
@@ -570,14 +577,14 @@ section("status", "Implemented today vs planned",
 <li><code>#zone</code>/<code>#count</code>, <code>--trace-out</code>, <code>--profile-summary</code></li>
 <li>std: <code>core mem str io fs fmt time proc diag raw c pool list map bits math meta</code></li>
 <li><code>type_info</code> and compile-time-only functions</li>
-<li>code as data: <code>code</code>, quotes, <code>std/ast</code>, macros in expressions, statements and at module scope, <code>#insert</code>, tags, <code>std/check</code>, <code>std/enums derive flags soa</code></li>
+<li>code as data: <code>code</code>, quotes, <code>std/ast</code>, macros in expressions, statements and at module scope, <code>#insert</code>, tags, lints, <code>std/check</code>, <code>std/enums derive flags soa</code>, <code>std/lint</code></li>
 <li><code>bytes</code>, binary data embedded from compile time; <code>build_option("target")</code> and code per target</li>
 <li>self-hosting and the C89 bootstrap</li>
 </ul></td><td>
 <ul>
 <li>the x86-64 backend; <code>#foreign</code> on the native target; an optimiser (SSA, check hoisting)</li>
 <li><code>parallel</code> loops, task blocks, worker contexts, threads, atomics</li>
-<li>lints; <code>#system</code> (the compile-time System), cross-build caching of <code>#run</code></li>
+<li><code>#system</code> (the compile-time System), cross-build caching of <code>#run</code></li>
 <li><code>#unchecked</code> blocks for profiled hot paths</li>
 <li>error-return traces</li>
 <li><code>switch</code> on strings</li>

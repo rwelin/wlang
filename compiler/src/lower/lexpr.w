@@ -984,6 +984,7 @@ call_m :: fn(l: *Lowerer, n: u32, mode: int) -> u32 {
             if nm == "variant_tag" { return tag_call(l, n, nd, 3) }
             return value_call(l, n, nd)
         }
+        if modpath(l, cf.module) == "std/lint" && sym_name(l, cf.sym) == "tag" { return tag_call(l, n, nd, 4) }
         // an instantiation: the checker put its function value on the callee
         iv := l.a_val[nd.a]
         if !known(iv) || l.c.vals.items[iv].kind != .fn_ { panic("lower: internal error (call_m)") }

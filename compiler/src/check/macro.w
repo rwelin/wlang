@@ -21,6 +21,7 @@ pub Exp :: struct {
     pub node:  u32
     pub inst:  int
     pub root:  u32
+    list:  bool         // root is a list (module scope)
     lo:    u32
     hi:    u32
     depth: int
@@ -603,7 +604,7 @@ expand_decl :: fn(c: *Checker, s: u32) {
         c.syms.items[s].flags |= S_ERR
         return
     }
-    exp_add(c, Exp.{ file = c.file, node = n, inst = 0, root = sp.root, lo = lo, hi = cast(u32, c.t.nodes.n), depth = depth })
+    exp_add(c, Exp.{ file = c.file, node = n, inst = 0, root = sp.root, list = sp.list, lo = lo, hi = cast(u32, c.t.nodes.n), depth = depth })
     if sp.root == 0 { return }
     items: vec.Vec(u32)
     defer vec.free(&items, c.a)

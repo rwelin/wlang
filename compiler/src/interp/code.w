@@ -17,6 +17,25 @@ pub ValueHook :: struct {
     // variant_tag): writes the ?Tag value (type ot) into out; false if i
     // is not an index of t's fields, members or variants
     pub tag: fn(ctx: any, t: u32, which: int, i: i64, ot: u32, out: []u8) -> bool
+    // a std/lint query (syn.LINT_OPS), answered by the checker
+    pub lint: fn(ctx: any, q: *LintQ)
+}
+
+// A std/lint query: the operation and its operands (h a code, i and j
+// integers, s the strings), and its results.
+pub LintQ :: struct {
+    pub op: u32
+    pub h:  u32
+    pub i:  i64
+    pub j:  i64
+    pub s:  [3]string
+    // results
+    pub rh: u32         // a code
+    pub rt: u32         // a type (0: none)
+    pub rb: bool
+    pub ri: i64
+    pub rj: i64
+    pub rs: string
 }
 
 // The type of operand i of typed list l.
@@ -183,7 +202,68 @@ code_op :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
             }
         }
     else:
+        if op > syn.LINT_OP { return lint_op(it, x, fp) }
         return internal_trap(it, x, "unknown code operation")
+    }
+    return true
+}
+
+// A std/lint operation (syn.LINT_OPS): the operands of the query by the
+// signature of its function in std/lint, the results back.
+lint_op :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
+    b := x.b
+    c := x.c
+    q := LintQ.{ op = x.a }
+    switch x.a {
+    case syn.L_HEAP:
+        // the allocator of lint runs: the host's (one heap for every
+        // evaluation, ct.isolated; nothing is freed)
+        if it.host.ct_alloc == 0 {
+            afns := [2]u32.{ H_ALLOC, H_FREE }
+            it.host.ct_alloc = cap(it, 48, host_obj(it, O_ALLOC, 1), afns[..])
+        }
+        w64(fp, lo(it, c, 0), it.host.ct_alloc)
+        w64(fp, lo(it, c, 0) + 8, (it.host.ct_alloc & 0xFFFF_FFFF) << 32)
+        return true
+    case syn.L_ITEMS, syn.L_PATH:
+        q.i = bitcast(i64, r64(fp, lo(it, b, 0)))
+    case syn.L_ITEM:
+        q.i = bitcast(i64, r64(fp, lo(it, b, 0)))
+        q.j = bitcast(i64, r64(fp, lo(it, b, 1)))
+    case syn.L_TARGET, syn.L_POSITION:
+        q.h = r32(fp, lo(it, b, 0))
+    case syn.L_EMIT:
+        q.s[0] = get_str(it, fp, lo(it, b, 0))
+        q.s[1] = get_str(it, fp, lo(it, b, 1))
+        q.i = bitcast(i64, r64(fp, lo(it, b, 2)))
+        q.j = bitcast(i64, r64(fp, lo(it, b, 3)))
+        q.s[2] = get_str(it, fp, lo(it, b, 4))
+    else:
+        q.h = r32(fp, lo(it, b, 1))         // (v: *View, c: code)
+    }
+    hook := unwrap(it.value)
+    hook.lint(hook.ctx, &q)
+    switch x.a {
+    case syn.L_ITEMS:
+        w64(fp, lo(it, c, 0), bitcast(u64, q.ri))
+    case syn.L_PATH, syn.L_MODULE_OF:
+        set_str(it, fp, lo(it, c, 0), q.rs)
+    case syn.L_TYPE_OF, syn.L_DENOTED:
+        w64(fp, lo(it, c, 0), cast(u64, q.rt))
+        w64(fp, lo(it, c, 1), b2u(q.rt != 0))
+    case syn.L_TARGET:
+        w64(fp, lo(it, c, 0), bitcast(u64, q.ri))
+        w64(fp, lo(it, c, 1), cast(u64, q.rh))
+        set_str(it, fp, lo(it, c, 2), q.rs)
+    case syn.L_BUILTIN, syn.L_PURE:
+        w64(fp, lo(it, c, 0), b2u(q.rb))
+    case syn.L_POSITION:
+        set_str(it, fp, lo(it, c, 0), q.rs)
+        w64(fp, lo(it, c, 1), bitcast(u64, q.ri))
+        w64(fp, lo(it, c, 2), bitcast(u64, q.rj))
+    case syn.L_EMIT:
+    else:
+        w64(fp, lo(it, c, 0), cast(u64, q.rh))
     }
     return true
 }

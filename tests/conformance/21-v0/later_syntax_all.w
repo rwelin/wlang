@@ -8,7 +8,7 @@ helper :: fn(x: int) -> int { return x }
 
 @derive.all(Point, write_point, ..extra)
 #insert DECLS
-#lint lints.no_alloc
+#lint #system
 #tag no_alloc
 #tag json.name("p")
 pub Point :: struct {

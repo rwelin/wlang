@@ -26,6 +26,7 @@ module's tests named "example: …", run by `make std-test`, in which
 | [`std/fmt`](fmt.md) | formatted output |
 | [`std/fs`](fs.md) | files and directories, through the `Fs` capability (`sys.fs`) |
 | [`std/io`](io.md) | byte streams |
+| [`std/lint`](lint.md) | lints, W functions that read the checked program and report diagnostics |
 | [`std/list`](list.md) | growable arrays |
 | [`std/map`](map.md) | hash maps |
 | [`std/math`](math.md) | exact f64 operations |

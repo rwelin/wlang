@@ -1,0 +1,5 @@
+view_callee.w:50:12: main.Helper
+view_callee.w:50:24: main.Gen
+view_callee.w:50:33: main.Indirect
+view_callee.w:50:40: main.Builtin
+view_callee.w:50:52: main.Indirect

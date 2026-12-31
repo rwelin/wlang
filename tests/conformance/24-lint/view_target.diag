@@ -1,0 +1,7 @@
+view_target.w:46:14: main.Param
+view_target.w:46:18: main.Decl
+view_target.w:47:12: main.Local
+view_target.w:47:16: main.Builtin
+view_target.w:47:20: main.Decl
+view_target.w:47:28: main.Decl
+view_target.w:47:28: main.Module

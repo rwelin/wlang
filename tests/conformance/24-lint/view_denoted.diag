@@ -1,0 +1,4 @@
+view_denoted.w:34:12: main.PtrBytes
+view_denoted.w:34:13: main.Bytes
+view_denoted.w:34:22: main.OptInt
+view_denoted.w:35:8: main.Bytes

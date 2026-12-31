@@ -37,7 +37,7 @@ Contents: 0 Conventions and conformance · 1 Overview · 2 Lexical structure · 
 
 **Codes.** Every compile-time error condition has a code `E` followed by four digits, grouped by area (Appendix C). The code and the primary location are normative; the message text is not.
 
-- [diag.code.one] Each error reported is exactly one code from Appendix C. [later] A lint diagnostic (§24.8) has a lint name instead of a code (`lint.report`). Where several codes could describe the same construct, the more specific code (the one whose condition names the construct) applies.
+- [diag.code.one] Each error reported is exactly one code from Appendix C. A lint diagnostic (§24.8) has a lint name instead of a code (`lint.report`). Where several codes could describe the same construct, the more specific code (the one whose condition names the construct) applies.
 - [diag.loc.primary] Each code specifies its **primary location**: one source position. Unless Appendix C says otherwise, the primary location is the first token of the construct named in the condition. A position is `file:line:column` (§2.1).
 - [diag.loc.path] The *display path* of a source file is its path relative to the project directory (§11.1), with `/` separators and no leading `./`; for a file of the standard library it is `std/` followed by the module path and the file name (`std/str/str.w`). For a single-file program (`mod.root.file`) the project directory is the file's directory, so the file's display path is its file name (`w check dir/f.w` reports `f.w:…`). Diagnostics and trap reports use display paths.
 - [diag.loc.syntax] For E0201 (unexpected token), the primary location is the first token at which the token sequence stops being a prefix of any syntactically valid file (for an automatic `;`, its position is the end of the line on which it was inserted, i.e. the column just after the last token's last byte (`lex.semi.position`); at end of file, the position just after the last byte of the file — after a final line feed that is line N+1, column 1, where N is the number of line feeds in the file).
@@ -54,8 +54,8 @@ Contents: 0 Conventions and conformance · 1 Overview · 2 Lexical structure · 
 
 - [diag.format.codes] With the flag `--diag-format=codes` (accepted by `w check`, `w build`, `w run` and `w test`, §20.2) the compiler writes each diagnostic to standard error as exactly one line `PATH:LINE:COL: CODE` (e.g. `lex/bad.w:3:14: E0124`) and writes nothing else to standard error for diagnostics.
 - [diag.format.order] In that format the lines are sorted by display path (byte-wise), then line, then column, then code, and identical lines are written once (a generic's body error reported for several instantiations is one line).
-- [diag.lint.format] [later] With `--diag-format=codes`, a lint diagnostic (§24.8), warning or error, is written as one line `PATH:LINE:COL: NAME`, where NAME is its lint name (`tools/lints.Allocates`), and is sorted and deduplicated together with the other lines (`diag.format.order`, comparing NAME where the other lines have CODE).
-- [diag.lint.status] [later] A lint diagnostic that is a warning (`lint.severity`) does not change the exit status and does not prevent program output; a lint diagnostic that is an error is an error for `diag.report.status`. `diag.report.per_unit` does not limit lint diagnostics: every report is written.
+- [diag.lint.format] With `--diag-format=codes`, a lint diagnostic (§24.8), warning or error, is written as one line `PATH:LINE:COL: NAME`, where NAME is its lint name (`tools/lints.Allocates`), and is sorted and deduplicated together with the other lines (`diag.format.order`, comparing NAME where the other lines have CODE).
+- [diag.lint.status] A lint diagnostic that is a warning (`lint.severity`) does not change the exit status and does not prevent program output; a lint diagnostic that is an error is an error for `diag.report.status`. `diag.report.per_unit` does not limit lint diagnostics: every report is written.
 - [diag.format.human] Without the flag (`--diag-format=human`, the default) the format is implementation-defined; it should include the message, the source line and, for errors inside instantiations, the instantiation chain.
 
 ### 0.5 Implementation limits
@@ -136,7 +136,7 @@ unsafe    while     worker
 ### 2.6 Directives
 
 - [lex.directive.form] A directive is `#` immediately followed by an identifier; `#` followed by anything else is an error (E0107).
-- [lex.directive.known] The known directives are `#run` [v0], `#foreign` [v0], `#zone` [v0], `#count` [v0], `#unchecked` [later], `#insert` [later], `#system` [later], `#export` [later], `#quote` [later], `#tag` [later], `#lint` [later] (§24, §6.6). Any other directive is an error (E0106 at the `#`). *Note:* `#zone` and `#count` are slated for removal (§23).
+- [lex.directive.known] The known directives are `#run` [v0], `#foreign` [v0], `#zone` [v0], `#count` [v0], `#unchecked` [later], `#insert` [later], `#system` [later], `#export` [later], `#quote` [later], `#tag` [later], `#lint` [v0] (§24, §6.6). Any other directive is an error (E0106 at the `#`). *Note:* `#zone` and `#count` are slated for removal (§23).
 
 ### 2.7 Operators and punctuation
 
@@ -239,13 +239,13 @@ TopDecl     = [ "pub" ] Name ConstRest
             | InsertDecl
             | MacroCall                              [later] (§24.4)
             | TagItem                                [later] (§6.6)
-            | LintDecl .                             [later] (§24.8)
+            | LintDecl .                             (§24.8)
 ConstRest   = "::" Expr
             | ":" TypeExpr ":" Expr .
 TestDecl    = "test" Str [ "(" [ Param ] ")" ] Block .
 InsertDecl  = "#insert" Expr .                       [later] (§24.4)
 TagItem     = "#tag" Expr .                          [later] (§6.6)
-LintDecl    = "#lint" Expr .                         [later] (§24.8)
+LintDecl    = "#lint" Expr .                         (§24.8)
 
 Name        = IDENT | Unquote .                      (Unquote: [later], §24.2)
 Str         = STRING | Unquote .                     (Unquote: [later], §24.2)
@@ -479,7 +479,7 @@ Variant     = Name [ ":" TypeExpr ] | Unquote .
 | `union` | §5.13 | | iff first variant has no payload or a zeroable payload | first variant, zero payload | — |
 | `distinct T` | as `T` | as `T` | as `T` | as `T` | as `T` |
 | `type` | comptime only | | | | |
-| `code` [later] | comptime only (§24.1) | | yes | absent code | — |
+| `code` | comptime only (§24.1) | | yes | absent code | — |
 | `StaticId` [later] | 4 | 4 | yes | no key (§13.11) | — |
 
 - [type.alias.int] `int` is an alias of `i64` and `uint` an alias of `u64` (the same types, not distinct ones).
@@ -729,7 +729,7 @@ Point :: struct {
 
 - [decl.tag.form] `#tag e` (`TagItem`, `syn.tag.target`) applies to the item that follows it: a module-scope constant declaration, a field, an enum member or a union variant (in a quote, also to such an item of the quote). Several tags may apply to one item; their order is kept.
 - [decl.tag.value] `e` is evaluated at compile time like a constant initialiser (§13.1), as part of the unit of the item's declaration (for a field, member or variant: the unit of the declaration whose type expression contains it). Its type must be materialisable (§13.3) and not compile-time-only (`ct.only.types`) (E0912 at `e`).
-- [decl.tag.inert] Tags do not affect the meaning of the program. They are observable only through `ast.type_tag`, `ast.field_tag`, `ast.member_tag`, `ast.variant_tag` (§24.3) and ([later]) `lint.tag` and `lint.has_tag` (§24.8), each of which yields the value of the first tag of the item whose value has the requested type, or `none`.
+- [decl.tag.inert] Tags do not affect the meaning of the program. They are observable only through `ast.type_tag`, `ast.field_tag`, `ast.member_tag`, `ast.variant_tag` (§24.3) and `lint.tag` and `lint.has_tag` (§24.8), each of which yields the value of the first tag of the item whose value has the requested type, or `none`.
 - *Note:* the idiom for a marker tag is a constant of an empty struct type, `pub no_alloc :: NoAlloc.{}`; a tag with data is a struct value built by a function, `json.name("label")`. Nothing runs because of a tag: macros (§24.4) and lints (§24.8) read tags when they are invoked.
 
 ## 7. Expressions [v0]
@@ -1279,7 +1279,7 @@ pub Writer :: struct {
   - `#run e`, anywhere an expression is allowed: `e` is evaluated at compile time and the result replaces the expression;
   - `requires` clauses on compile-time parameters (§12.4) and constant-argument clauses (§9.5);
   - type-function calls;
-  - [later] macro invocations and `#insert` operands (§24.4), tag values (§6.6) and lint runs (§24.8);
+  - macro invocations and `#insert` operands (§24.4), tag values (§6.6) and lint runs (§24.8);
   - every other comptime-known expression (`ct.known.fold`).
 - [ct.where.any_fn] Any function may be called at compile time, including recursive and generic ones, with the full language (loops, slices, allocation through an allocator passed to it, `unsafe` code).
 - [ct.checked] Compile-time code is **always fully checked**: every trap condition of §17 is detected, `#unchecked` is ignored, `audit`s are enabled, and `unsafe` raw accesses are checked against the evaluator's allocations (a violation is a trap).
@@ -1376,7 +1376,7 @@ pub Writer :: struct {
 - [ct.only.fn] A function is **compile-time-only** if:
   - it is a type function;
   - any of its non-`$` parameters or its results has a compile-time-only type (its *signature* is compile-time-only);
-  - it is a function of `std/ast` or `std/lint` [later];
+  - it is a function of `std/ast` or `std/lint`;
   - or its body, outside compile-time positions (§13.1), calls a compile-time-only function or uses one as a function value.
 
   Compile-time-onlyness through calls is the least fixed point over the call graph; it is computed together with purity (§9.8), after all bodies are checked.
@@ -2367,7 +2367,7 @@ pub variant_tag :: fn(t: type, i: int, $Tag: type) -> ?Tag
 
 - [std.ast.categories] **Categories for `valid`.** Expression children (`paren`, `unary.operand`, `binary.*`, `call.callee`, `index.*`, `slice.base`, `select.base`, `deref`, the operands of the type constructors, `run`, `insert`, conditions, values, sequence expressions) must be `expr`. `call.args` is a list of `expr` with an optional last `spread`; `composite.elems` a list of `expr` or of `field_init`. `block`, `case.body` and the bodies of statements are blocks or lists of `stmt` and `decl` (`const_decl` only). `fn_expr.params` and `.results` are lists of `param` and `result`, `.contracts` a list of `contract`. `struct_type` takes a list of `field`, `enum_type.members` of `member`, `union_type` of `variant`; `switch.cases` a list of `case_clause`; the `tags` of a declaration, field, member or variant a list of `expr`. All names (`select.name`, `implicit_sel`, `dollar`, declared names, labels, `macro_call.path` items) are `ident`. `Composite.type`, `Slice.low` and `.high`, `If.bind` and `.els`, `While.bind`, `For.second` and `.end`, `Fn.body`, `VarDecl.type` and `.init`, `ConstDecl.type`, `Result.name`, `Member.value`, `Variant.payload`, `MacroCall.block`, `TestDecl.param`, `Parallel.head`, `.reductions` and `.worker_clause`, `break_stmt` and `continue_stmt` may be absent. A `list` where a single child is expected is invalid.
 
-### 18.11 `std/lint` [later]
+### 18.11 `std/lint` [v0]
 
 The interface of lints (§24.8). Every function is pure and compile-time-only.
 
@@ -2384,23 +2384,31 @@ pub deny     :: fn(l: Lint) -> Lint                  // l with deny = true
 pub View     :: struct { … }                         // internal fields; compile-time-only (ct.only.types)
 
 pub module    :: fn(v: *View) -> string              // canonical path of the linted module
-pub decls     :: fn(v: *View) -> code                // the module's items (const_decl, test_decl, macro_call,
+pub decls     :: fn(v: *View) -> []code              // the module's items (const_decl, test_decl, macro_call,
                                                      // insert) in (display path, position) order
 pub expansion :: fn(v: *View, inv: code) -> code     // the spliced result of an invocation or #insert
-pub type_of   :: fn(v: *View, e: code) -> (type, bool)     // checked type of an expression (false: not available)
+pub expr_type :: fn(v: *View, e: code) -> (type, bool)     // checked type of an expression (false: not available)
 pub denoted   :: fn(v: *View, t: code) -> (type, bool)     // the type a type expression denotes
-pub Target    :: union { none; local: code; param: code; decl: code; builtin: string; module: string }
+pub Target    :: union { absent; local: code; param: code; decl: code; builtin: string; module: string }
 pub target    :: fn(v: *View, e: code) -> Target           // what an ident, selection or callee denotes
 pub callee    :: fn(v: *View, call: code) -> code          // const_decl of a directly called function, else absent
 pub is_builtin_call :: fn(v: *View, call: code) -> bool
-pub module_of :: fn(v: *View, d: code) -> string
+pub module_of :: fn(v: *View, d: code) -> string           // canonical path of the module of d
 pub tag       :: fn(v: *View, d: code, $T: type) -> ?T
 pub has_tag   :: fn(v: *View, d: code, $T: type) -> bool
 pub is_pure   :: fn(v: *View, d: code) -> bool         // §9.8, for a function declaration
 pub loc       :: fn(v: *View, c: code) -> diag.Loc     // macro.loc.rule, display path
+
+// standard lints
+pub DiscardedError   :: error "an error result is discarded in a test"
+pub discarded_errors :: Lint
+pub Undocumented     :: error "a pub declaration has no doc comment"
+pub documented       :: Lint
 ```
 
-- [std.lint.view] [later] The queries answer for the checked program: `type_of` and `denoted` give the types the checker gave the node (`false` where there is none, e.g. for a statement, or in a generic body, where only syntax and `target` of names that do not depend on `$` parameters are available); `target` gives the declaration, local, parameter, builtin or module a name denotes; `callee` the constant declaration of a function called directly (not through a function value). Nodes of other modules are reached through `callee`, `target` and `decls` of declarations they return; every such read is an input of the lint run (`lint.inputs`).
+- [std.lint.view] The queries answer for the checked program, for code values that are views of program text (`code.value.kinds`) — the items of `decls`, their descendants, the results of `expansion`, `callee` and `target` and theirs; for synthetic code they answer `false`, absent or `.absent`. `expr_type` gives the type the checker gave an expression (for an untyped literal expression, the type it takes, `expr.untyped.default`; the literals inside it may have none) and `denoted` the type a type expression denotes; both are `false` where there is none, e.g. for a statement, and in the body of a generic function, of which only the syntax is available. `target` gives the local, parameter, module-scope constant (its `const_decl`), builtin or universe name, or module a name denotes; `callee` the constant declaration of a function called directly (not through a function value; for a generic, the generic declaration). `expansion` gives an invocation's or `#insert`'s spliced code (absent if it spliced nothing); spliced code is checked, so it has types. `tag` and `has_tag` read the declaration's tags of type `T` (`decl.tag.inert`); `is_pure` is `fn.pure.transitive` for a function declaration, `false` otherwise. Nodes of other modules are reached through `callee` and `target`; every such read is an input of the lint run (`lint.inputs`).
+- [std.lint.loc] `loc` gives the location of a node by `macro.loc.rule`, with its display path (`diag.loc.path`); code without a position is located at the `#lint` operand of the run.
+- [std.lint.standard] `discarded_errors` reports `DiscardedError` at each `_` that discards an `Error` result (`_ = f()`, `x, _ := g()`) in the module's tests, including tests and statements spliced by invocations; `documented` reports `Undocumented` at the name of each `pub` constant declaration of the module's items that has no doc comment (`lex.comment.doc`).
 
 ### 18.12 `std/prof` [later]
 
@@ -2545,7 +2553,7 @@ test "divmod" {
 | `--profile-compiler=PATH` | [later] trace of the compiler itself (§23.8) |
 | `--profile-compiler-summary=PATH` | [later] deterministic summary of the compiler's macro expansions and lint runs (§23.8) |
 | `--instrument-only=PREFIX[,PREFIX…]` | [later] restrict `--instrument=functions` to functions whose display names begin with a PREFIX (§23.4) |
-| `--lint=on\|off\|deny` | [later] (`check`, `build`, `run`, `test`) run lints (default `on`), run none, or make every lint diagnostic an error (§24.8) |
+| `--lint=on\|off\|deny` | (`check`, `build`, `run`, `test`) run lints (default `on`), run none, or make every lint diagnostic an error (§24.8) |
 
 - [build.driver.flag_order] Flags precede `<prog>`; everything after `<prog>` for `w run` is passed to the program. Flags may be given as `--name=value` or `--name value`.
 - [build.driver.usage] A command line the driver does not accept — an unknown command or flag, a flag that takes a value given none or an invalid one (`--audit=maybe`, `--ct-steps=x`), a value given to a flag that takes none (`--release=1`), a missing `<prog>` — is a **usage error**: the driver writes a message to standard error (no diagnostic code, not even in `--diag-format=codes`), does nothing else, and exits with status 2.
@@ -2560,7 +2568,7 @@ v0 is what every conforming v0 implementation — first the C89 prototype compil
 
 - [v0.parse.full] A v0 implementation parses the **whole** grammar of §3, including the [later] productions and their shape checks, and reports its lexical and syntax errors (`diag.report.syntax_first`).
 - [v0.later.report] A [later] construct that the implementation does not implement is reported with E0001 at its first token (`conf.impl.later`):
-  - The constructs recognised from the syntax alone — `parallel` statements (loops and task blocks), `#unchecked`, `#insert` (in any position), `#system`, `#export`, macro invocations (with or without a trailing block), `#quote`, `#tag` and `#lint` — are reported before checking: if no file of the program has a lexical or syntax error but some file contains one of them, the implementation reports, for each such file, E0001 at the first of them in the file, and nothing else.
+  - The constructs recognised from the syntax alone — `parallel` statements (loops and task blocks), `#unchecked`, `#system` and `#export` — are reported before checking: if no file of the program has a lexical or syntax error but some file contains one of them, the implementation reports, for each such file, E0001 at the first of them in the file, and nothing else.
   - The others — `switch` on strings, C variadic `#foreign` declarations (and `build_option` and the static-registry builtins of §13.10–§13.11) — can only be recognised by the checker. For them E0001 is an ordinary error of the unit containing the construct (`diag.report.per_unit`).
   - An unsupported driver flag (`--instrument=functions`, `--profile=sample`, `--profile-compiler`) is E0001 before the program is read.
 - [v0.later.syntactic] *Retired* (replaced by `v0.later.report`, which reports only the first construct of each file).
@@ -2584,10 +2592,10 @@ v0 is what every conforming v0 implementation — first the C89 prototype compil
 - Asserts (§16), traps (§17), test blocks (§19), build modes and driver (§20; release may differ from debug only in audits).
 - Diagnostics (§0.4) including `--diag-format=codes`.
 - Instrumentation (§23): `#zone` and `#count` (parsing, checking, purity), `--instrument=off|zones`, `--trace-out`, `--profile-summary`.
-- Code as data (§24): `code`, quotes and unquotes, `std/ast` (§18.10, without `doc`, `decl_of` and the tag queries), `#insert` and macro invocations in expression and statement position with trailing blocks, hygiene, locations in spliced code; `std/check` (§18.13).
+- Code as data (§24): `code`, quotes and unquotes, `std/ast` (§18.10), `#insert` and macro invocations in expression, statement and module-scope position with trailing blocks, hygiene, locations in spliced code, tags (§6.6); the standard macros (§18.13); lints and `std/lint` (§24.8, §18.11).
 - Library (§18): `std/core`, `std/mem` (runtime heap, arena, tracking), `std/str`, `std/io`, `std/fs`, `std/fmt`, `std/time`, `std/proc`, `std/diag`, `std/raw`, `std/c`, `std/pool`, `std/list`, `std/map`, `std/meta`.
 
-**[later]:** parallel loops, task blocks, worker contexts, atomics and threads (§15); `#unchecked`; lints, `std/lint` and `@json.derive` (§24.8, §18.11, §18.13); build options and static registries (§13.10–§13.11); instrumentation as library macros, `std/prof` (§23.9); `#system` and the compile-time System; error-return traces; `switch` on strings; flow-sensitive definite assignment; untagged unions, `#export`, C variadic functions, dynamic imports on native targets, threads in the `c` target; `raw.syscall`; the native aarch64/x86-64 backends; generic function values; property-based tests; cross-build caching; build programs; `random`/`threads`/`net`/`ui` capabilities and their libraries; function instrumentation, the sampling profiler, compiler profiling and the profiling allocator (§23.4–§23.8).
+**[later]:** parallel loops, task blocks, worker contexts, atomics and threads (§15); `#unchecked`; `@json.derive` (§18.13); build options and static registries (§13.10–§13.11); instrumentation as library macros, `std/prof` (§23.9); `#system` and the compile-time System; error-return traces; `switch` on strings; flow-sensitive definite assignment; untagged unions, `#export`, C variadic functions, dynamic imports on native targets, threads in the `c` target; `raw.syscall`; the native aarch64/x86-64 backends; generic function values; property-based tests; cross-build caching; build programs; `random`/`threads`/`net`/`ui` capabilities and their libraries; function instrumentation, the sampling profiler, compiler profiling and the profiling allocator (§23.4–§23.8).
 ## 22. Examples
 
 This section is informative. Every example is valid W (the [later] ones once their features exist). Each code block is preceded by a comment `<!-- example: NAME -->`; `tools/extract_examples.sh` extracts the blocks to `tests/conformance/22-examples/spec/NAME`, and the conformance tests that name the example (`example:` key) begin with it verbatim.
@@ -3316,7 +3324,7 @@ lex :: @prof.zoned("lex", fn(src: string) -> int { … })
 
 Macros compute syntax as ordinary compile-time W code. `code` values are immutable syntax trees, built with quotes and `std/ast` (§18.10) and decoded one level at a time into the plain union `ast.Node`; a **macro** is an ordinary module-scope function that returns `code`, invoked with the marked syntax `@m(args)`; its result is spliced in place of the invocation and checked there, with hygienic names. **Tags** attach inert compile-time values to declarations (§6.6), and **lints** are W functions that read the checked program and report diagnostics (§24.8). Nothing here changes existing code silently: every expansion is visible at its invocation, and a program that uses none of `@`, `#insert`, `#quote`, `#tag` and `#lint` is compiled as before.
 
-In v0, invocations and `#insert` are in expression, statement and module-scope position (§24.6 `macro.phase.module`); lints (§24.8) are [later].
+In v0, invocations and `#insert` are in expression, statement and module-scope position (§24.6 `macro.phase.module`), and lints (§24.8) run.
 
 ```
 check :: import "std/check"
@@ -3370,7 +3378,7 @@ q4 := #quote { case .$(m): return $(m) }    // case clauses
 - [code.ast.map] The code of program text is given by the mapping from the productions of §3 to `Node` variants (the comments of §18.10). Parentheses are kept as `paren`. Automatic semicolons, the parentheses of a one-result `Results` list and the spelling of literals are not represented (`int_lit` holds the value, `float_lit` the digits without `_`, `string_lit` the decoded value, `char_lit` the rune). A statement that is an expression is an `expr_stmt`; a trailing block argument is the `block` of its `macro_call`.
 - [code.ast.roundtrip] For every `Node` `n` with `ast.valid(n)`, `ast.node(ast.make(n))` equals `n` (children compared by `ast.equal`).
 - [code.ast.pure] Every `std/ast` function is pure (`fn.contract.pure`) and compile-time-only. Their allocations (of nodes, lists and strings) are not allocations of the evaluation's heap (`limit.ct.heap_what`) and are not observable.
-- [code.ast.valid] `ast.valid(n)` holds if and only if every child has the category `std.ast.categories` requires (`absent` only where it is optional there); every `ident` name satisfies `ast.is_name` (an IDENT that is not a keyword; `_` only in binding positions); and the restrictions `syn.simple.shape`, `syn.cond.ident`, `syn.expr.elem_named` and `syn.results.all_or_none` hold. `ast.make` requires it.
+- [code.ast.valid] `ast.valid(n)` holds if and only if every child has the category `std.ast.categories` requires (`absent` only where it is optional there); every `ident` name satisfies `ast.is_name` (an IDENT that is not a keyword; `_` is one, in any position: where `_` may stand is checked when the code is, as for program text); and the restrictions `syn.simple.shape`, `syn.cond.ident`, `syn.expr.elem_named` and `syn.results.all_or_none` hold. `ast.make` requires it.
 - [code.ast.source] `ast.source(c)` is the program text of `c`, from the first byte of its first token to the last byte of its last token, if `c` is a view of program text (`code.value.kinds`), and `none` otherwise.
 - [code.ast.format] `ast.format(c)` is the **canonical text** of `c`, on one line: the tokens of `c`, in grammar order, each spelled canonically, separated by one space, except that:
   - there is no space after `(` `[` `.{` `.` `$` `@`, a prefix operator or a type prefix (`*` `?` `[]` `[N]`), or the `..` of a spread, a variadic parameter, a slice or a range;
@@ -3438,7 +3446,7 @@ err := @fmtx.print(sys.stdout, "x = {x}\n") // expression position (a user macro
 - [macro.loc.rule] The **location** of a construct of spliced code is the position of its first token if that position is direct; such positions come from program text (macro arguments, `ast.decl_of`) and from `ast.with_pos` with a node that has a direct position. Otherwise it is the location of the invocation (its `@`, or its `#insert`) whose expansion contains the construct, by this rule applied to that invocation if it is itself spliced. This location is the primary location (`diag.loc.primary`) of every diagnostic about the construct, and its location in trap reports (`trap.loc.generated`).
 - *Note:* human-readable diagnostics should show the chain of invocations and the position in the quote that wrote the construct (`in the expansion of @json.derive at shapes.w:12:1, written by the quote at std/json/derive.w:41:13`). An implementation may provide a command that prints each expansion in canonical form (`w expand`).
 
-### 24.8 Lints [later]
+### 24.8 Lints [v0]
 
 ```
 lints :: import "tools/lints"
@@ -3508,7 +3516,7 @@ The grammar is LL(1) with one token of lookahead and no symbol table, given thes
 14. [later] **Trailing blocks.** A `{` directly after a `SimpleStmt`'s `ExprList` is never valid otherwise (no statement continues with `{`), so `ExprList Block` is decided by that token; that the `ExprList` is a single invocation is a shape check (`syn.simple.shape`). The `{` must be on the line of the `)`: after a line break, the automatic `;` ends the invocation.
 15. [later] **Quotes.** `#quote` is followed by `(`, which selects an expression, or `{`, which selects a `QuoteList`. In a `QuoteList`, `pub`, `test`, `#tag`, `case` and `else` cannot start a `Stmt`, so items are decided by their first token; a `CaseClause`'s statements end at `case`, `else` or `}`, as in a `switch`.
 16. [later] **Unquotes.** `$(` is one token, distinct from `$`. Right after it, `..` selects a list splice. In `Param`, `Field`, `Member` and `Variant`, an item that starts with `$(` is a list splice if `..` follows, and otherwise a `Name` after which the production continues as for an IDENT (`:` or `=`, or the end of the item): a left factoring of `$(`, not a second token of lookahead. In statement position `$(n) :: e` and `$(l): while …` are parsed by the `SimpleStmt` cover grammar, whose shape check accepts an `Unquote` wherever it accepts an IDENT. The leading list splices of a `SwitchStmt` come before its first `case`, so `case` after an unquote item is never ambiguous.
-17. [later] **Tags and lints.** `#tag` starts only list items (top level, field, member and variant lists, quote lists) and `#lint` only top-level items. Lines that end in `)` (invocations, unquotes) or `}` (quotes, trailing blocks) end statements as before.
+17. **Tags and lints.** `#tag` starts only list items (top level, field, member and variant lists, quote lists) and `#lint` only top-level items. Lines that end in `)` (invocations, unquotes) or `}` (quotes, trailing blocks) end statements as before.
 
 FIRST sets of the `Unary` alternatives are disjoint: PrefixOp `{- ! ~ &}`, TypeOp `{* ? [}`, Operand `{IDENT INT FLOAT CHAR STRING true false none ( . .{ $ fn unsafe struct enum union distinct import error #run #system #foreign #export}` ([later] plus `@ #insert #quote $(`, which are disjoint from the others). No statement-level construct starts with a token in FIRST(Expr) except `SimpleStmt` (`#zone` and `#count` are not in FIRST(Expr)), and `unsafe` at statement start is always followed by `{` (`UnsafeStmt`), while `unsafe fn` occurs only inside expressions. At top level, `pub`, IDENT, `$(` ([later], `Name`), `test`, `#insert`, `@`, `#tag` and `#lint` select the alternative of `TopDecl`.
 

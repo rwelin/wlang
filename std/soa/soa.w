@@ -40,7 +40,7 @@ pub derive :: fn($T: type, s: code, make: code, free: code, get: code, set: code
             v.$(f.name), err = mem.make($(f.type), a, n)
             if err != ok {
                 $(free)(a, v)
-                return $(s).{}, err
+                return _, err
             }
         })
         frees = ast.concat(frees, #quote { mem.free_slice(a, v.$(f.name)) })

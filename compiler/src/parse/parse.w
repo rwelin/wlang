@@ -496,7 +496,6 @@ top_decl :: fn(p: *Parser) -> u32 {
         return macro_call(p)
     case .d_lint:
         // LintDecl = "#lint" Expr .
-        later(p, t, "'#lint' is not supported")
         advance(p)
         e := expr(p, false)
         return node(p, .lint_decl, t, e, 0, 0)

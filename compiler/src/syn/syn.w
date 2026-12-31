@@ -38,7 +38,7 @@ Kind :: ast.Kind
 Tok  :: lex.Tok
 
 pub Ent :: struct {
-    pub tree: int       // the file, -1: the store
+    pub tree: int       // the file, -1: the store, HL: a list of handles (idx: in hl)
     pub list: bool      // idx is a list (an index into extra), else a node
     pub idx:  u32
 }
@@ -64,8 +64,12 @@ pub Pos :: struct {
     pub tok:  u32
 }
 
+// The tree of a list of handles: hl[idx] is the count, then the handles.
+pub HL :: -3
+
 pub Store :: struct {
     a:      *Allocator
+    hl:     vec.Vec(u32)        // lists of handles (HL)
     prog:   *load.Program
     names:  *intern.Interner
     pub tt: *types.Table
@@ -119,6 +123,7 @@ pub release :: fn(s: *Store) {
     vec.free(&s.tinfo, s.a)
     vec.free(&s.npos, s.a)
     vec.free(&s.ents, s.a)
+    vec.free(&s.hl, s.a)
     for i in 0..s.strs.n { str.free(s.a, s.strs.items[i]) }
     vec.free(&s.strs, s.a)
     vec.free(&s.ctxs, s.a)
@@ -221,7 +226,7 @@ pub own :: fn(s: *Store, h: u32) -> u32 {
 
 // The store list of list handle h (a copy of a viewed list).
 own_list :: fn(s: *Store, h: u32) -> u32 {
-    e := s.ents.items[h]
+    e := s.ents.items[flat(s, h)]
     if e.tree < 0 { return e.idx }
     tr := tree(s, e.tree)
     from := s.stack.n
@@ -275,27 +280,78 @@ pub kind_of :: fn(s: *Store, h: u32) -> Kind {
 
 pub count :: fn(s: *Store, h: u32) -> int {
     e := s.ents.items[h]
+    if e.tree == HL { return cast(int, s.hl.items[e.idx]) }
     return ast.list_len(tree(s, e.tree).t, e.idx)
 }
 
 pub at :: fn(s: *Store, h: u32, i: int) -> u32 {
     e := s.ents.items[h]
+    if e.tree == HL { return s.hl.items[cast(int, e.idx) + 1 + i] }
     tr := tree(s, e.tree)
     return hnode(s, tr, ast.list_at(tr.t, e.idx, i))
 }
 
 // The list of the items: absent items are left out, and a list item
-// stands for its items (lists hold nodes).
+// stands for its items (lists hold nodes).  If an item is program text,
+// the list is a list of handles (HL), so that its items stay views (a
+// lint's `ast.children` keeps the checker's annotations); otherwise it is
+// a store list.
 pub list :: fn(s: *Store, items: []u32) -> u32 {
     start(s)
+    if has_view(s, items) {
+        at0 := s.hl.n
+        vec.push(&s.hl, s.a, 0)
+        for h in items { push_handles(s, h) }
+        s.hl.items[at0] = cast(u32, s.hl.n - at0 - 1)
+        return new_ent(s, Ent.{ tree = HL, list = true, idx = cast(u32, at0) })
+    }
     from := s.stack.n
     for h in items { push_item(s, h) }
+    return new_ent(s, Ent.{ tree = -1, list = true, idx = slist(s, from) })
+}
+
+// Is one of the items program text?
+has_view :: fn(s: *Store, items: []u32) -> bool {
+    for h in items {
+        if h != 0 && s.ents.items[h].tree != -1 { return true }
+    }
+    return false
+}
+
+// Appends the handles of the nodes of h to s.hl.
+push_handles :: fn(s: *Store, h: u32) {
+    if h == 0 { return }
+    e := s.ents.items[h]
+    if !e.list {
+        vec.push(&s.hl, s.a, h)
+        return
+    }
+    for i in 0..count(s, h) { vec.push(&s.hl, s.a, at(s, h, i)) }
+}
+
+// h, or for a list of handles the equal store list (for the walks over a
+// tree's lists: copying, formatting, sizes).
+pub flat :: fn(s: *Store, h: u32) -> u32 {
+    if h == 0 || s.ents.items[h].tree != HL { return h }
+    from := s.stack.n
+    push_item(s, h)
     return new_ent(s, Ent.{ tree = -1, list = true, idx = slist(s, from) })
 }
 
 push_item :: fn(s: *Store, h: u32) {
     if h == 0 { return }
     e := s.ents.items[h]
+    if e.tree == HL {
+        // own() may grow the stack: collect first
+        n := count(s, h)
+        from := s.stack.n
+        for i in 0..n { vec.push(&s.stack, s.a, 0) }
+        for i in 0..n {
+            x := own(s, at(s, h, i))
+            s.stack.items[from + i] = x
+        }
+        return
+    }
     if e.list {
         tr := tree(s, e.tree)
         n := ast.list_len(tr.t, e.idx)
@@ -496,12 +552,12 @@ pub decode :: fn(s: *Store, h: u32) -> Fields {
     f := Fields.{}
     if h == 0 { return f }
     e := s.ents.items[h]
-    tr := tree(s, e.tree)
     if e.list {
         f.v = .list
-        f.x[0] = cast(u64, ast.list_len(tr.t, e.idx))
+        f.x[0] = cast(u64, count(s, h))
         return f
     }
+    tr := tree(s, e.tree)
     n := nd(tr, e.idx)
     switch n.kind {
     case .ident:
@@ -917,13 +973,9 @@ valid_field :: fn(s: *Store, f: Fields, r: u8, x: u64, str_: string) -> bool {
 }
 
 // Is h a list whose items are all of kind k (expr: all expressions)?
-// Is h an expression that may be an operand (not the blank _, which
-// only binds: code.ast.valid)?
-is_operand :: fn(s: *Store, h: u32) -> bool {
-    if category(s, h) != .expr { return false }
-    if kind_of(s, h) != .ident { return true }
-    return decode(s, h).s[0] != "_"
-}
+// Is h an expression (an operand; `_` is one too: where it may not be,
+// checking the spliced code reports it, code.ast.valid)?
+is_operand :: fn(s: *Store, h: u32) -> bool { return category(s, h) == .expr }
 
 all :: fn(s: *Store, h: u32, k: Kind, expr: bool) -> bool {
     if category(s, h) != .list { return false }
@@ -1293,10 +1345,41 @@ pub QUOTE : u32 : 23
 pub FAIL  : u32 : 24     // records a macro's failure (macro.fail.report)
 pub OP_TAG : u32 : 25    // the tag queries (type_tag …: an operand says which), at their call sites
 
+// The std/lint functions implemented by the compiler (spec §18.11), by
+// name; the operation is LINT_OP + the index.  They are answered by the
+// checker (interp.ValueHook.lint).
+pub LINT_OPS :: [15]string.{
+    "", "items", "item", "path", "expansion", "expr_type", "denoted", "target_of", "callee", "is_builtin_call",
+    "module_of", "is_pure", "position", "emit", "heap",
+}
+pub LINT_OP : u32 : 64
+pub L_ITEMS : u32 : 65
+pub L_ITEM : u32 : 66
+pub L_PATH : u32 : 67
+pub L_EXPANSION : u32 : 68
+pub L_TYPE_OF : u32 : 69
+pub L_DENOTED : u32 : 70
+pub L_TARGET : u32 : 71
+pub L_CALLEE : u32 : 72
+pub L_BUILTIN : u32 : 73
+pub L_MODULE_OF : u32 : 74
+pub L_PURE : u32 : 75
+pub L_POSITION : u32 : 76
+pub L_EMIT : u32 : 77
+pub L_HEAP : u32 : 78
+
 // The operation of std/ast function name (0: not one).
 pub op_of :: fn(name: string) -> u32 {
     for i in 1..len(OPS) {
         if OPS[i] == name { return cast(u32, i) }
+    }
+    return 0
+}
+
+// The operation of std/lint function name (0: not one).
+pub lint_op_of :: fn(name: string) -> u32 {
+    for i in 1..len(LINT_OPS) {
+        if LINT_OPS[i] == name { return LINT_OP + cast(u32, i) }
     }
     return 0
 }

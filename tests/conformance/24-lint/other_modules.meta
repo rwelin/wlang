@@ -1,0 +1,3 @@
+rules: std.lint.view lint.inputs
+kind: compile-error
+flags: --lib

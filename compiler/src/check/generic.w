@@ -377,7 +377,8 @@ gen_param_type :: fn(c: *Checker, g: *GenCtx, pn: ast.Node) -> u32 {
 
 generic_call :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int) -> Opnd {
     gf := c.fns.items[fi]
-    if gf.sym != 0 && (c.prog.modules.items[gf.module].path == "std/raw" || c.prog.modules.items[gf.module].path == "std/ast") {
+    if gf.sym != 0 && (c.prog.modules.items[gf.module].path == "std/raw" || c.prog.modules.items[gf.module].path == "std/ast" ||
+                       is_lint_tag(c, gf)) {
         // the std/raw intrinsics (and ast.value) are typed without instantiation
         o := generic_call1(c, n, nd, fi)
         if o.mode == .err { return o }

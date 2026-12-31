@@ -1,0 +1,3 @@
+view_expansion.w:53:6: main.Generated
+view_expansion.w:56:5: main.TwoStatements
+view_expansion.w:56:12: main.IsInt

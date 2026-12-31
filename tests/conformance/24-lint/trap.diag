@@ -1,0 +1,4 @@
+trap.w:6:1: main.First
+trap.w:7:1: main.First
+trap.w:7:1: main.Second
+trap.w:10:7: E0901

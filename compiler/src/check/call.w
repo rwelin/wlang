@@ -331,9 +331,9 @@ raw_generic :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int, o: *Opnd) -> bool 
     if f.sym == 0 { return false }
     nm := name_str(c, c.syms.items[f.sym].name)
     na := ast.list_len(c.t, nd.b)
-    if c.prog.modules.items[f.module].path == "std/ast" {
+    if c.prog.modules.items[f.module].path == "std/ast" || is_lint_tag(c, f) {
         // the tag queries: ?Tag for their last argument Tag
-        if na == 0 || nm != "type_tag" && nm != "field_tag" && nm != "member_tag" && nm != "variant_tag" { return false }
+        if na == 0 || nm != "type_tag" && nm != "field_tag" && nm != "member_tag" && nm != "variant_tag" && nm != "tag" { return false }
         al := ast.list_at(c.t, nd.b, na - 1)
         v := c.a_val[al]
         if c.a_ty[al] != T_TYPE || v <= V_DEFER || c.vals.items[v].kind != .type_ { return false }

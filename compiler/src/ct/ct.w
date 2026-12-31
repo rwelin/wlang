@@ -71,7 +71,7 @@ start :: fn(x: *Ct, c: *check.Checker) {
     if e3 != ok { panic("out of memory") }
     it.ct = true
     it.nodetail = check.nodetail_type(c)
-    it.value = interp.ValueHook.{ ctx = to_any(x), f = value_cb, decl = decl_cb, tag = tag_cb }
+    it.value = interp.ValueHook.{ ctx = to_any(x), f = value_cb, decl = decl_cb, tag = tag_cb, lint = lint_cb }
     x.m = m
     x.lw = lw
     x.it = it
@@ -264,16 +264,45 @@ tag_cb :: fn(ctx: any, t: u32, which: int, i: i64, ot: u32, out: []u8) -> bool {
     x := from_any(Ct, ctx)
     c := unwrap(x.chk)
     tt := &c.tt
-    if which > 0 {
+    if which > 0 && which < 4 {
         n := check.item_count(c, t, which)
         if i < 0 || i >= cast(i64, n) { return false }
     }
     et := types.get(tt, ot).elem
-    v := check.tag_value(c, t, which, cast(int, i), et)
+    v: u32 = 0
+    if which == 4 {
+        v = check.lint_tag(c, t, et)       // lint.tag: t is the declaration's code
+    } else {
+        v = check.tag_value(c, t, which, cast(int, i), et)
+    }
     if v == 0 { return true }       // none: zero bytes (the niches of ?T are zero too)
     put_val(x, c, v, et, out, 0)
     if ir.opt_niche(tt, ot) == 0 { out[cast(int, ir.size(tt, et))] = 1 }
     return true
+}
+
+// ---- the view of lints (std/lint) ----------------------------------------------------------------
+
+lint_cb :: fn(ctx: any, q: *interp.LintQ) {
+    x := from_any(Ct, ctx)
+    c := unwrap(x.chk)
+    switch q.op {
+    case syn.L_ITEMS: q.ri = cast(i64, check.lint_items(c, cast(int, q.i)))
+    case syn.L_ITEM: q.rh = check.lint_item(c, cast(int, q.i), cast(int, q.j))
+    case syn.L_PATH:
+        if q.i >= 0 && q.i < cast(i64, c.prog.modules.n) { q.rs = c.prog.modules.items[cast(int, q.i)].path }
+    case syn.L_EXPANSION: q.rh = check.lint_expansion(c, q.h)
+    case syn.L_TYPE_OF: q.rt = check.lint_type_of(c, q.h)
+    case syn.L_DENOTED: q.rt = check.lint_denoted(c, q.h)
+    case syn.L_TARGET: q.ri, q.rh, q.rs = check.lint_target(c, q.h)
+    case syn.L_CALLEE: q.rh = check.lint_callee(c, q.h)
+    case syn.L_BUILTIN: q.rb = check.lint_builtin_call(c, q.h)
+    case syn.L_MODULE_OF: q.rs = check.lint_module_of(c, q.h)
+    case syn.L_PURE: q.rb = check.lint_is_pure(c, q.h)
+    case syn.L_POSITION: q.rs, q.ri, q.rj = check.lint_position(c, q.h)
+    case syn.L_EMIT: check.lint_emit(c, q.s[0], q.s[1], q.i, q.j, q.s[2])
+    else:
+    }
 }
 
 put :: fn(b: []u8, at: int, v: u64, n: int) {

@@ -36,6 +36,7 @@ pub HostState :: struct {
     test_sys: u64           // the System of w test
     run_stdout: u64         // the stdout writer object of w run (for #foreign puts)
     test_alloc: u32         // owner id of the test allocator
+    ct_alloc: u64           // the allocator of lint runs (std/lint)
     capture:  vec.Vec(u8)   // captured test output
 }
 

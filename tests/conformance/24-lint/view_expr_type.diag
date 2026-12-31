@@ -1,0 +1,4 @@
+view_expr_type.w:11:7: main.NotTyped
+view_expr_type.w:38:12: main.IsInt
+view_expr_type.w:38:16: main.IsString
+view_expr_type.w:38:21: main.IsInt

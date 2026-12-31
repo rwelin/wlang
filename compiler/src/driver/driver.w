@@ -48,6 +48,7 @@ pub Options :: struct {
     pub trace_out:   string
     pub summary_out: string
     pub ct_steps: i64       // --ct-steps (0: the default)
+    pub lint:    check.LintMode     // --lint
     pub target:  string     // build --target: c or linux-aarch64
     pub out:     string     // build -o
     pub test_build: bool    // build --test
@@ -117,7 +118,7 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
         cte := ct.init(a, sys)
         c := check.check(&prog, &names, &ds, check.Options.{ lib = o.lib, all_tests = o.all,
             audits = audits(o), clock = sys.clock,
-            ct = ct.hooks(&cte), ct_steps = o.ct_steps, instrument = o.instrument,
+            ct = ct.hooks(&cte), ct_steps = o.ct_steps, instrument = o.instrument, lint = o.lint,
             target = build_target(o) }, a, &ma)
         n_evals := cte.evals
         ct.release(&cte)
@@ -134,6 +135,8 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
             _ = fmt.print(sys.stdout, "check: % instantiations, % compile-time evaluations\n", n_inst, n_evals)
         }
         if diag.count(&ds) == 0 && o.cmd != "check" {
+            // lint warnings come before the program's output (diag.lint.status)
+            if diag.total(&ds) > 0 { write_diags(sys, o, &prog, &ds) }
             status := backend(sys, o, &prog, &c)
             check.release(&c)
             return status
@@ -141,14 +144,18 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
         check.release(&c)
     }
     if o.stats { write_stats(sys, &prog, &names, t1 - t0, t_check, n_units, n_bodies) }
-    if diag.count(&ds) > 0 {
-        srcs := vec.make(source.Source, a, prog.files.n)
-        defer vec.free_slice(a, srcs)
-        for i in 0..prog.files.n { srcs[i] = prog.files.items[i].src }
-        _ = diag.write(&ds, srcs, a, sys.stderr, o.format)
-        return 1
-    }
+    if diag.total(&ds) > 0 { write_diags(sys, o, &prog, &ds) }
+    if diag.count(&ds) > 0 { return 1 }
     return 0
+}
+
+// Writes the diagnostics to stderr.
+write_diags :: fn(sys: *System, o: *Options, prog: *load.Program, ds: *diag.Diags) {
+    a := sys.alloc
+    srcs := vec.make(source.Source, a, prog.files.n)
+    defer vec.free_slice(a, srcs)
+    for i in 0..prog.files.n { srcs[i] = prog.files.items[i].src }
+    _ = diag.write(ds, srcs, a, sys.stderr, o.format)
 }
 
 // The back end of a command on a checked program without errors.
