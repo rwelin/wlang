@@ -29,16 +29,14 @@ something other than the debugger:
    and over which range of markers. Lowering already knows this
    (`symreg`/`symbox`, lower/lower.w:108-109). The tables are produced
    under the same flag.
-3. **The quote origin of synthetic tokens.** This is a side table in `syn`
-   that records which quote token each spliced token came from. The
-   diagnostic note that spec §24.7 asks for ("written by the quote at …")
-   needs the same table. So do `w1 expand` and the debugger's "quote
-   position".
-4. **An event hook on compile-time evaluation** (`ct.eval_cb`,
-   ct/ct.w:80). It fires "evaluation begins / ends / traps / restarts",
-   with the query kind (`expr`, `call`, `macro`, `macro_expr`). Four things
-   use it: the debugger's macro and `#run` breakpoints, `w1 expand`, and
-   later `--profile-compiler-summary` (spec §23.8).
+3. **The quote origin of synthetic tokens** (`syn.origin`) and the
+   expansion records (`c.exps`, with token ranges and parents), which D0
+   added for diagnostics and `w1 expand` (decision 81). The debugger's
+   "quote position" and its frames use them.
+4. **The event hook on compile-time evaluation** (`ct.Events`, also from
+   D0): begin and end of each run of an evaluation. The debugger's macro and
+   `#run` breakpoints use it, and later `--profile-compiler-summary` (spec
+   §23.8).
 
 The debugger itself is a new module, `compiler/src/dbg`. It holds
 breakpoints, stepping, frames, a value printer and a small expression
@@ -62,7 +60,7 @@ would reuse `dbg`'s printer and REPL over a ptrace "target".
 - **One mechanism.** The same markers serve breakpoints, stepping, native
   line tables and C `#line`. The same type walk prints values in the
   interpreter and in `wdb`. The same event hook serves macro debugging,
-  `w1 expand` and compiler profiling.
+  `--trace-ct` and compiler profiling.
 - **No dependencies, and C89 bootstrap unaffected.** The debugger is W code
   in w1. `bootstrap/w1.c` contains it like the rest of w1, and stage0 is
   untouched (decision 65 D5).
@@ -152,22 +150,10 @@ mod.NAME`), which is enough.
 
 ### 2.3 Quote origins (`syn`)
 
-The checker locates spliced code at the invocation (decision 75(2)): every
-synthetic token gets `cp.pos` in `synth` (syn/copy.w:259). The store token
-it was copied from still knows its origin `TokInfo{file, tok}`
-(syn/syn.w:46), which is the quote template's token in the macro's file,
-but this is lost at the splice.
-
-Proposed: `synth` records `(dst token, origin file, origin token)` in a
-per-file `origins` vector. Tokens are appended, so the vector is sorted by
-token and is searched by binary search. The cost is about 12 bytes per
-synthetic token, only during expansion. It can stay on always, because
-diagnostics want it too (§4.4). `syn.origin(f, tok) -> ?Pos` is the
-query. Together with the expansion registry (`c.exps`, `Exp{file, node,
-inst, root, lo, hi, depth}`, recorded by `exp_add` at check/macro.w:522), every spliced node has:
-
-- the chain of invocations;
-- the quote position that wrote it.
+Done in D0 (decision 81): `syn.origin(s, file, tok)` gives the token a
+quote (or program text) wrote a synthetic token from, and `check.exps`
+records each expansion's node and token ranges and its parent. The
+debugger needs nothing more from `syn`.
 
 ## 3. The debugger core (`compiler/src/dbg`)
 
@@ -324,25 +310,12 @@ that is suspended. That is a large, fragile surface, rejected for now and
 
 ### 4.1 The event hook
 
-`check.CtHooks` (check/check.w:228) gains no new fields. The hook lives in
-`ct`, which already sees every evaluation, so `dbg` is wired in the
-driver:
-
-- `ct.Ct` gets `pub events: ?CtEvents`. These are callbacks
-  `begin(q)`, `end(q, status, value)` and `restart(q, need)`.
-- `begin` fires in `eval_cb` before `call_func` (ct/ct.w:97).
-- `end` fires after `to_val`/the report (ct/ct.w:98-104).
-- `restart` fires when `ct_run` re-runs an evaluation after `.need`
-  (check/ctexec.w:126-141). This is signalled through `q`, with a new
-  `q.round` counter that `ct_run` increments; `eval_cb` reports
-  `restart` when it is greater than 0.
-- `q.kind` tells `#run` and constants (`expr`), constant-argument calls
-  and clauses (`call`), and macros (`macro`, `macro_expr`) apart. The
-  location is `q.file`, plus `c.evals`'s top `tok` for the invocation.
-
-The same callbacks drive `w1 expand` (D0) and, later,
-`--profile-compiler-summary` (spec §23.8), so the hook is not
-debugger-only.
+Done in D0: `ct.Ct.events` (`ct.Events{ctx, begin, end}`) fires `begin`
+before and `end` after each run of an evaluation, with the query
+(`q.kind`, `q.file`/`q.node`, the position `q.at_file`/`q.at`), the status
+and the steps taken; `q.round > 0` marks a restart after `.need`.
+`--trace-ct` (`driver/expand.w`) is its first user. The debugger adds a
+`dbg` implementation of the same callbacks, wired in the driver.
 
 ### 4.2 What the user sees at an expansion
 
@@ -407,22 +380,6 @@ spliced at shapes.w:3:1 as nodes 912..919; hidden names: hash_Point@1
   in `jmp`/`br`/`call` only (exec.w:148, :151, :184). `--debug` keeps
   `--ct-steps`, and `break steps` stops at an E0902 with the stack, through
   the same `raise` path, since `step_trap` (interp/trap.w:348) ends in it.
-
-### 4.4 Spin-offs that need no debugger (milestone D0)
-
-- **`w1 expand <prog>`.** This prints each expansion in canonical form, in
-  expansion order, with the invocation location, its arguments and the
-  result. The spec §24.7 note already allows such a command. It is the
-  cheapest, highest-value macro diagnosis tool, and it is testable like
-  `dump-ir`. Flags: `--expand-only=@m`, `--depth=N`.
-- **Expansion notes in diagnostics.** These are
-  `in the expansion of @m at a.w:3:1, written by the quote at m.w:41:13`,
-  from `c.exps` and `syn.origin`. Human format only; codes are unchanged
-  (`diag.format`).
-- **`--trace-ct`.** A one-line-per-evaluation log from the same events
-  (`ct expr a.w:4 ok 1203 steps`). It is cheap, and useful in
-  `--diag-format=codes` CI runs where an interactive debugger is not
-  possible.
 
 ## 5. Debugging programs at run time
 
@@ -602,7 +559,6 @@ Target :: struct { read: fn(…), regs: fn(…), set_break: fn(pc), cont: fn(), 
   ids), so transcripts are deterministic. A runner script in the style of
   `tests/conformance/run.sh` runs them as `make debug-test`, part of
   `check`. Further tests:
-  - `w1 expand` gets `.stdout` goldens;
   - DAP gets `NAME.dap.in` (JSON requests) and `NAME.dap.out`;
   - native: one `wdb` script test and a `readelf --debug-dump=line` smoke
     test, optional, run only when readelf exists;
@@ -616,7 +572,6 @@ are W lines including tests.
 
 | # | Milestone | Contents | Lines | Needs |
 |---|---|---|---|---|
-| **D0** | Macro diagnosis without a debugger | syn quote-origin table (§2.3); ct event hook (§4.1); `w1 expand` and `--trace-ct`; expansion-chain notes in human diagnostics (§4.4); goldens | ~450 | decision 6 (flag names) |
 | **D1** | Debugger core + CLI, interpreter | `line` op (IR, dump, clean, prep, exec); `Lowerer.lines` markers and `dvars`; `DbgHook`, `Target` (interp); file:line and function breakpoints; step/next/finish; `bt`; `locals`/`args`/`print` for scalars, enums, strings, structs; REPL with `--debug-commands`; `w1 run --debug` and `w1 check --debug`; harness + `make debug-test` | ~1100 | decisions 1, 6 |
 | **D2** | Values and expressions | full `show.w` (unions, optionals, slices, refs, `any`, `code`, `type`); path expressions; conditional breakpoints, `ignore`, `watch`, `display`; `set` | ~650 | decision 8 |
 | **D3** | Compile-time and macro front end | `break @m`, `#run`, `ct`, `fail`; expansion begin/end stops with args and result; step into macro bodies; `step-quote`; checker pseudo-frames; restart events; `--jobs=1` under `--debug` | ~500 | — |
@@ -628,8 +583,9 @@ are W lines including tests.
 | D9 | Reverse stepping (ct, then run) | marker counting; re-execution to N−1; host-call recording for `run` | ~400 | later |
 | D10 | UI front end | the immediate-mode UI (design.md §10) over the same session API as DAP | — | after the UI library |
 
-**Recommended order:** D0 → D1 → D3 → D2 → D4 → D5, then D6/D7/D8 as
-editors and native work demand. D0 alone answers "macros must be easy to
+**Recommended order:** D1 → D3 → D2 → D4 → D5, then D6/D7/D8 as
+editors and native work demand (D0, macro diagnosis without a debugger, is
+done: decision 81). D0 answered "macros must be easy to
 diagnose". D1 + D3 together answer "step through compile-time code and
 macro expansion". The REPL comes before DAP: DAP needs the same session
 API plus JSON, and the REPL is what the tests drive. The UI comes last and
