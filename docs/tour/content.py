@@ -371,7 +371,7 @@ ex("typeinfo.w", [("w1", ["run", "typeinfo.w"])]),
 slicing needs no boundary check, and <code>for</code> yields bytes. <code>cast(bytes, s)</code> views a string for free, and
 <code>cast(bytes, a)</code> of a compile-time-known <code>[N]u8</code> puts the array into the program's read-only data,
 which is how data computed at compile time is embedded. Views between <code>bytes</code> and <code>[]u8</code> need <code>unsafe</code>,
-because the <code>[]u8</code> could write what the <code>bytes</code> promises is constant. <code>bytes</code> is implemented in w1 only (spec §5.22).</p>""",
+because the <code>[]u8</code> could write what the <code>bytes</code> promises is constant. (Spec §5.22; stage0 does not have <code>bytes</code>.)</p>""",
 ex("embed.w", [("w1", ["run", "embed.w"])]),
 """<h3>The compile-time System """ + LATER + """</h3>
 <p><code>#system</code> will give code inside <code>#run</code> a sandboxed <code>System</code> whose file reads are recorded for caching.

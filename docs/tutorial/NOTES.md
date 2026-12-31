@@ -3,28 +3,9 @@
 Found while writing the tutorial. Nothing here was changed; these are
 for whoever owns the spec, the compiler or std.
 
-## Spec and implementation mismatches
-
-1. **Code-as-data syntax is still tagged [later] outside §24.** §24 is
-   [v0] and w1 implements macros, quotes, tags, `#insert` and lints
-   (M2–M4), but:
-   - §2.6 `lex.directive.known` lists `#insert`, `#quote` and `#tag` as
-     [later];
-   - §3.1 and §3.3 tag `MacroCall`, `TagItem`, `#insert`, `Quote` and
-     `Unquote` as [later], and so do `Name`, `Str` and `SwitchStmt`'s
-     unquote, and the §3.2 statement-shape table (`ExprList Block`,
-     "[later] an `#insert`, a macro invocation …");
-   - §0.4 says "[later] Each module-scope macro invocation and each
-     declaration it generates is a unit too".
-2. **`bytes` is [later] in spec §5.22, but w1 implements it**
-   (`cast(bytes, "hi")` runs; the tour says "implemented in w1 only").
-   Either the heading should be [v0], or the tour should say w1 runs
-   ahead of the spec here. The tutorial mentions `bytes` in one
-   sentence (chapter 5) and does not depend on it.
-
 ## Usability observations (not bugs)
 
-3. **A trap inside std has no user call site.** In chapter 14, a use
+1. **A trap inside std has no user call site.** In chapter 14, a use
    after free in user code (a freed string passed to `map.put`) was
    reported only as
 
@@ -39,7 +20,7 @@ for whoever owns the spec, the compiler or std.
    innermost non-std call site for every trap in std would have pointed
    at the bug directly. (Error-return traces, spec §10.4, are a
    different thing.) The chapter shows the report as it is.
-4. **`fmt.print` prints an enum value as `<main.Suit>`**, not as its
+2. **`fmt.print` prints an enum value as `<main.Suit>`**, not as its
    member name (`fmt` formats types it does not know as the type name,
    as specified). Printing an enum is common enough that a beginner
    will hit this in the first hour; chapter 12 works around it with
