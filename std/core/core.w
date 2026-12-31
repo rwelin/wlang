@@ -2,8 +2,8 @@
 // §18.3). A capability is a struct of a `data: any` and function values;
 // the runtime builds the program's capabilities, and tests and tools may
 // build their own. Each capability has a module of wrapper functions
-// (`std/mem`, `std/io`, `std/fs`, `std/time`, `std/proc`) that programs
-// call instead of the members.
+// (`std/mem`, `std/io`, `std/fs`, `std/time`, `std/proc`, `std/random`)
+// that programs call instead of the members.
 //
 // Errors: the codes here are shared by the whole library; modules
 // re-export the ones their APIs return (`fs.NotFound`).
@@ -11,8 +11,8 @@ raw :: import "std/raw"
 
 // Everything a program may use, given to `main` (spec §18.2).
 //
-// A program passes on only what each function needs. `random`, `threads`,
-// `net` and `ui` are [later].
+// A program passes on only what each function needs. `threads`, `net`
+// and `ui` are [later].
 pub System :: struct {
     pub args:    []string       // program arguments; args[0] is the program path
     pub alloc:   *Allocator     // general-purpose heap
@@ -22,6 +22,7 @@ pub System :: struct {
     pub fs:      *Fs
     pub clock:   *Clock
     pub process: *Process
+    pub random:  *Random        // random bytes (in `w test`: a fixed sequence per test)
 }
 
 // [later] The System's thread pool (spec §15, std.thread.pool); a stub.
@@ -80,7 +81,7 @@ pub File     :: struct { pub handle: u64 }
 pub OpenMode :: enum { read; write_create; append; write_executable }
 
 // The `Fs` member that failed (spec core.fs.detail).
-pub FsOp     :: enum { open; close; read; write; size; remove; list_dir }
+pub FsOp     :: enum { open; close; read; write; size; remove; list_dir; stat; mkdir; rename }
 
 // The detail of every fallible `Fs` member (spec §10.5, core.fs.detail).
 pub FsDetail :: struct {
@@ -89,9 +90,20 @@ pub FsDetail :: struct {
     pub os:   int        // implementation-defined OS error number; 0 if none
 }
 
+// What a path names (`FileInfo.kind`).
+pub FileKind :: enum { file; dir; other }
+
+// What `Fs.stat` reports about a path.
+pub FileInfo :: struct {
+    pub kind:     FileKind
+    pub size:     int       // bytes (0 for a directory)
+    pub mtime_ns: i64       // last modification, nanoseconds since 1970-01-01T00:00:00Z
+}
+
 // A file system. Every member fails as spec core.fs.errors says.
 //
-// Programs call the wrappers of `std/fs`.
+// Programs call the wrappers of `std/fs`. `stat`, `mkdir` and `rename`
+// are optional (core.cap.optional).
 pub Fs :: struct {
     pub data:     any
     pub open:     fn(data: any, path: string, mode: OpenMode) -> (File, Error(FsDetail))
@@ -101,19 +113,79 @@ pub Fs :: struct {
     pub size:     fn(data: any, f: File) -> (n: int, err: Error(FsDetail))
     pub remove:   fn(data: any, path: string) -> Error(FsDetail)
     pub list_dir: fn(data: any, a: *Allocator, path: string) -> ([]string, Error(FsDetail))
+    pub stat:     ?fn(data: any, path: string) -> (FileInfo, Error(FsDetail))
+    pub mkdir:    ?fn(data: any, path: string) -> Error(FsDetail)
+    pub rename:   ?fn(data: any, from: string, to: string) -> Error(FsDetail)
 }
 
-// A clock. Programs call the wrappers of `std/time`.
+// A clock. Programs call the wrappers of `std/time`; `sleep` is optional
+// (core.cap.optional).
 pub Clock :: struct {
     pub data:      any
     pub monotonic: fn(data: any) -> i64    // nanoseconds, arbitrary origin
     pub wall:      fn(data: any) -> i64    // nanoseconds since 1970-01-01T00:00:00Z
+    pub sleep:     ?fn(data: any, ns: i64) // waits at least ns > 0 nanoseconds
 }
 
-// The process's environment. Programs call the wrappers of `std/proc`.
+// What a child process's standard stream is connected to (`Command`).
+pub Stdio :: enum {
+    inherit     // the parent's stream
+    null        // nothing: reads see the end, writes are discarded
+    pipe        // a pipe to the parent, an `Fs` file of `Child`
+}
+
+// A program to run (`Process.spawn`): plain data.
+pub Command :: struct {
+    pub path:   string      // the program; without a `/`, searched in PATH
+    pub args:   []string    // its arguments (after the program name)
+    pub env:    ?[]string   // its environment, `NAME=VALUE` entries; none: the parent's
+    pub dir:    string      // its working directory; "": the parent's
+    pub stdin:  Stdio
+    pub stdout: Stdio
+    pub stderr: Stdio
+}
+
+// A running child process (`Process.spawn`). Its pipes are files of the
+// runtime's `Fs`; a stream that is not `.pipe` has handle 0.
+pub Child :: struct {
+    pub pid:    int
+    pub stdin:  File        // write to it; close it to end the child's input
+    pub stdout: File        // read from it
+    pub stderr: File
+}
+
+// How a child process ended (`Process.wait`).
+pub ExitStatus :: struct {
+    pub code:   int         // the exit status, 0…255; -1 if a signal ended it
+    pub signal: int         // the signal that ended it; 0 if it exited
+}
+
+// The `Process` member that failed (spec core.proc.detail).
+pub ProcOp :: enum { spawn; wait }
+
+// The detail of every fallible `Process` member (spec §10.5, core.proc.detail).
+pub ProcDetail :: struct {
+    pub op:   ProcOp
+    pub path: string     // the command's path; "" for wait
+    pub os:   int        // implementation-defined OS error number; 0 if none
+}
+
+// The process: its environment and child processes. Programs call the
+// wrappers of `std/proc`; `spawn` and `wait` are optional
+// (core.cap.optional).
 pub Process :: struct {
+    pub data:  any
+    pub env:   fn(data: any, name: string) -> ?string   // result valid for the whole run
+    pub spawn: ?fn(data: any, cmd: Command) -> (Child, Error(ProcDetail))
+    pub wait:  ?fn(data: any, c: Child) -> (ExitStatus, Error(ProcDetail))
+}
+
+// A source of random bytes. Programs call the wrappers of `std/random`.
+pub Random :: struct {
     pub data: any
-    pub env:  fn(data: any, name: string) -> ?string   // result valid for the whole run
+    // Fills all of buf with random bytes (the runtime's: from the system's
+    // entropy source), or fails.
+    pub fill: fn(data: any, buf: []u8) -> Error
 }
 
 // An allocation failed.

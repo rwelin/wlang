@@ -14,15 +14,21 @@ C :: build_option("target") == "c"
 
 // ---- linux-aarch64: system calls -------------------------------------------------------------
 
+SYS_DUP3        :: 24
+SYS_MKDIRAT     :: 34
 SYS_UNLINKAT    :: 35
 SYS_FCHMOD      :: 52
 SYS_OPENAT      :: 56
+SYS_CHDIR       :: 49
 SYS_CLOSE       :: 57
+SYS_PIPE2       :: 59
 SYS_GETDENTS64  :: 61
 SYS_READ        :: 63
 SYS_WRITE       :: 64
+SYS_NEWFSTATAT  :: 79
 SYS_FSTAT       :: 80
 SYS_EXIT_GROUP  :: 94
+SYS_NANOSLEEP   :: 101
 SYS_CLOCK_GETTIME :: 113
 SYS_TGKILL      :: 131
 SYS_RT_SIGACTION :: 134
@@ -32,14 +38,23 @@ SYS_GETTID      :: 178
 SYS_MUNMAP      :: 215
 SYS_MREMAP      :: 216
 SYS_MMAP        :: 222
+SYS_CLONE       :: 220
+SYS_EXECVE      :: 221
 SYS_MPROTECT    :: 226
+SYS_WAIT4       :: 260
+SYS_RENAMEAT2   :: 276
+SYS_GETRANDOM   :: 278
 
 AT_FDCWD :: -100
+O_CLOEXEC :: 0x80000
 
 sys1 :: fn(n: int, a: int) -> int { unsafe { return raw.syscall(n, a, 0, 0, 0, 0, 0) } }
 sys2 :: fn(n: int, a: int, b: int) -> int { unsafe { return raw.syscall(n, a, b, 0, 0, 0, 0) } }
 sys3 :: fn(n: int, a: int, b: int, c: int) -> int { unsafe { return raw.syscall(n, a, b, c, 0, 0, 0) } }
 sys4 :: fn(n: int, a: int, b: int, c: int, d: int) -> int { unsafe { return raw.syscall(n, a, b, c, d, 0, 0) } }
+sys5 :: fn(n: int, a: int, b: int, c: int, d: int, e: int) -> int {
+    unsafe { return raw.syscall(n, a, b, c, d, e, 0) }
+}
 sys6 :: fn(n: int, a: int, b: int, c: int, d: int, e: int, f: int) -> int {
     unsafe { return raw.syscall(n, a, b, c, d, e, f) }
 }
@@ -60,6 +75,23 @@ c_dir_next :: #foreign "w_os_dir_next" unsafe fn(p: rawptr, cap: int) -> int
 c_dir_close :: #foreign "w_os_dir_close" unsafe fn()
 c_clock    :: #foreign "w_os_clock" unsafe fn(id: int, out: rawptr)
 c_getenv   :: #foreign "w_os_getenv" unsafe fn(name: rawptr) -> rawptr
+c_stat     :: #foreign "w_os_stat" unsafe fn(path: rawptr, out: rawptr) -> int
+c_mkdir    :: #foreign "w_os_mkdir" unsafe fn(path: rawptr) -> int
+c_rename   :: #foreign "w_os_rename" unsafe fn(from: rawptr, to: rawptr) -> int
+c_sleep    :: #foreign "w_os_sleep" unsafe fn(sec: int, nsec: int)
+c_random   :: #foreign "w_os_random" unsafe fn(p: rawptr, n: int) -> int
+c_pipe     :: #foreign "w_os_pipe" unsafe fn(out: rawptr) -> int
+c_adopt    :: #foreign "w_os_adopt" unsafe fn(fd: int, write: bool) -> int
+c_rclose   :: #foreign "w_os_rclose" unsafe fn(fd: int)
+c_rread    :: #foreign "w_os_rread" unsafe fn(fd: int, p: rawptr, n: int) -> int
+c_rwrite   :: #foreign "w_os_rwrite" unsafe fn(fd: int, p: rawptr, n: int)
+c_ropen    :: #foreign "w_os_ropen" unsafe fn(path: rawptr, write: bool) -> int
+c_fork     :: #foreign "w_os_fork" unsafe fn() -> int
+c_dup2     :: #foreign "w_os_dup2" unsafe fn(fd: int, to: int) -> int
+c_chdir    :: #foreign "w_os_chdir" unsafe fn(path: rawptr) -> int
+c_execve   :: #foreign "w_os_execve" unsafe fn(path: rawptr, argv: rawptr, envp: rawptr) -> int
+c_exit_now :: #foreign "w_os_exit_now" unsafe fn(code: int)
+c_waitpid  :: #foreign "w_os_waitpid" unsafe fn(pid: int, out: rawptr) -> int
 c_exit     :: #foreign "w_os_exit" unsafe fn(code: int)
 c_abort    :: #foreign "w_os_abort" unsafe fn()
 c_cs       :: #foreign "w_os_cs" unsafe fn() -> u32
@@ -266,7 +298,203 @@ add_name :: fn(names: *Buf, offs: *Buf, nm: uint, nl: int) {
     buf_put(names, nm, nl)
 }
 
-// ---- clocks, environment, exit ---------------------------------------------------------------
+// What the NUL-terminated path p names, into the scratch memory: (kind:
+// 0 a file, 1 a directory, 2 other; size; mtime in nanoseconds) as three
+// u64 at sb.  0 or -errno.
+stat_path :: fn(st: *State, p: uint, sb: uint) -> int {
+    if C { unsafe { return c_stat(cast(rawptr, p), cast(rawptr, sb)) } }
+    t := sb + 64
+    r := sys4(SYS_NEWFSTATAT, AT_FDCWD, cast(int, p), cast(int, t), 0)
+    if r < 0 { return r }
+    m := ld32(t + 16) & 61440
+    k: u64 = 2
+    if m == 32768 { k = 0 }
+    if m == 16384 { k = 1 }
+    st64(sb, k)
+    st64(sb + 8, ld64(t + 48))
+    st64(sb + 16, cast(u64, bitcast(i64, ld64(t + 88)) *% 1_000_000_000 +% bitcast(i64, ld64(t + 96))))
+    return 0
+}
+
+// Creates the directory at the NUL-terminated path p; 0 or -errno.
+mkdir_path :: fn(p: uint) -> int {
+    if C { unsafe { return c_mkdir(cast(rawptr, p)) } }
+    r := sys3(SYS_MKDIRAT, AT_FDCWD, cast(int, p), 511)
+    if r < 0 { return r }
+    return 0
+}
+
+// Renames the NUL-terminated path p to q, replacing a file at q; 0 or -errno.
+rename_path :: fn(p: uint, q: uint) -> int {
+    if C { unsafe { return c_rename(cast(rawptr, p), cast(rawptr, q)) } }
+    r := sys5(SYS_RENAMEAT2, AT_FDCWD, cast(int, p), AT_FDCWD, cast(int, q), 0)
+    if r < 0 { return r }
+    return 0
+}
+
+// ---- processes (sys.w rt_spawn, rt_wait) -------------------------------------------------------
+//
+// Raw descriptors are the system's (on c not the shim's numbering of
+// open_fd; adopt_fd turns one into that).
+
+// A pipe whose ends close on exec: (read end, write end, 0), or (_, _, -errno).
+pipe_fds :: fn(st: *State) -> (int, int, int) {
+    sb := scratch(st)
+    r := 0
+    if C {
+        unsafe { r = c_pipe(cast(rawptr, sb)) }
+        if r < 0 { return 0, 0, r }
+        return bitcast(i64, ld64(sb)), bitcast(i64, ld64(sb + 8)), 0
+    }
+    r = sys2(SYS_PIPE2, cast(int, sb), O_CLOEXEC)
+    if r < 0 { return 0, 0, r }
+    return cast(int, ld32(sb)), cast(int, ld32(sb + 4)), 0
+}
+
+// The raw descriptor fd as a descriptor of open_fd's numbering (read_fd,
+// write_fd, close_fd), or -errno; on failure fd is closed.
+adopt_fd :: fn(fd: int, write: bool) -> int {
+    if C { unsafe { return c_adopt(fd, write) } }
+    return fd
+}
+
+raw_close :: fn(fd: int) {
+    if C {
+        unsafe { c_rclose(fd) }
+        return
+    }
+    _ = sys1(SYS_CLOSE, fd)
+}
+
+// Starts a program: its process id, or -errno.  cands: n NUL-terminated
+// paths one after another, tried in order (a PATH search); argv and envp:
+// the addresses of 0-terminated arrays of the addresses of NUL-terminated
+// strings (envp 0: the parent's environment); dir: 0 or a NUL-terminated
+// directory to change to; fds[i]: the raw descriptor that becomes the
+// child's descriptor i, -1 for /dev/null, -2 to inherit it.
+spawn_raw :: fn(st: *State, cands: uint, n: int, argv: uint, envp: uint, dir: uint, fds: [3]int) -> int {
+    e0, e1, e := pipe_fds(st)
+    if e < 0 { return e }
+    pid := 0
+    if C {
+        unsafe { pid = c_fork() }
+    } else {
+        pid = sys5(SYS_CLONE, 17, 0, 0, 0, 0)
+    }
+    if pid == 0 { child_exec(st, e1, cands, n, argv, envp, dir, fds) }
+    raw_close(e1)
+    if pid < 0 {
+        raw_close(e0)
+        return pid
+    }
+    // the child writes its errno to the pipe if it cannot exec; the end
+    // closes on exec otherwise
+    sb := scratch(st)
+    got := raw_read(e0, sb, 8)
+    raw_close(e0)
+    if got == 8 {
+        r := bitcast(i64, ld64(sb))
+        _, _ = wait_pid(st, pid)
+        return r
+    }
+    return pid
+}
+
+// The child's side of spawn_raw: never returns.
+child_exec :: fn(st: *State, ep: int, cands: uint, n: int, argv: uint, envp: uint, dir: uint, fds: [3]int) {
+    r := 0
+    for i in 0..3 {
+        fd := fds[i]
+        if fd == -1 {
+            fd = raw_open(str_addr("/dev/null\x00"), i > 0)
+            if fd < 0 { child_fail(st, ep, fd) }
+        }
+        if fd >= 0 && fd != i {
+            r = dup_fd(fd, i)
+            if r < 0 { child_fail(st, ep, r) }
+        }
+    }
+    if dir != 0 {
+        if C {
+            unsafe { r = c_chdir(cast(rawptr, dir)) }
+        } else {
+            r = sys1(SYS_CHDIR, cast(int, dir))
+        }
+        if r < 0 { child_fail(st, ep, r) }
+    }
+    err := -2
+    denied := false
+    p := cands
+    for k in 0..n {
+        if C {
+            unsafe { r = c_execve(cast(rawptr, p), cast(rawptr, argv), cast(rawptr, envp)) }
+        } else {
+            e := envp
+            if e == 0 { e = st.envp }
+            r = sys3(SYS_EXECVE, cast(int, p), cast(int, argv), cast(int, e))
+        }
+        // a PATH search goes on past missing files and denied ones (execvp)
+        if r == -13 {
+            denied = true
+        } else if r != -2 && r != -20 {
+            err = r
+            break
+        }
+        p += cast(uint, cstr_len(p) + 1)
+    }
+    if err == -2 && denied { err = -13 }
+    child_fail(st, ep, err)
+}
+
+child_fail :: fn(st: *State, ep: int, err: int) {
+    sb := scratch(st)
+    st64(sb, bitcast(u64, cast(i64, err)))
+    if C {
+        unsafe {
+            c_rwrite(ep, cast(rawptr, sb), 8)
+            c_exit_now(127)
+        }
+    }
+    _ = sys3(SYS_WRITE, ep, cast(int, sb), 8)
+    while true { _ = sys1(SYS_EXIT_GROUP, 127) }
+}
+
+raw_read :: fn(fd: int, p: uint, n: int) -> int {
+    if C { unsafe { return c_rread(fd, cast(rawptr, p), n) } }
+    while true {
+        r := sys3(SYS_READ, fd, cast(int, p), n)
+        if r != -4 { return r }
+    }
+    return 0
+}
+
+raw_open :: fn(p: uint, write: bool) -> int {
+    if C { unsafe { return c_ropen(cast(rawptr, p), write) } }
+    fl := 0
+    if write { fl = 1 }
+    return sys4(SYS_OPENAT, AT_FDCWD, cast(int, p), fl, 0)
+}
+
+dup_fd :: fn(fd: int, to: int) -> int {
+    if C { unsafe { return c_dup2(fd, to) } }
+    return sys3(SYS_DUP3, fd, to, 0)
+}
+
+// Waits for the child pid to end: (its wait status, 0), or (_, -errno).
+wait_pid :: fn(st: *State, pid: int) -> (int, int) {
+    sb := scratch(st)
+    r := 0
+    if C {
+        unsafe { r = c_waitpid(pid, cast(rawptr, sb)) }
+    } else {
+        r = -4
+        while r == -4 { r = sys4(SYS_WAIT4, pid, cast(int, sb), 0, 0) }
+    }
+    if r < 0 { return 0, r }
+    return cast(int, ld32(sb)), 0
+}
+
+// ---- clocks, sleep, random bytes, environment, exit -----------------------------------------
 
 // Nanoseconds of clock id (0 the wall clock, 1 the monotonic clock).
 clock_ns :: fn(id: int) -> i64 {
@@ -278,6 +506,35 @@ clock_ns :: fn(id: int) -> i64 {
     }
     _ = sys2(SYS_CLOCK_GETTIME, id, cast(int, sb))
     return bitcast(i64, ld64(sb)) *% 1_000_000_000 +% bitcast(i64, ld64(sb + 8))
+}
+
+// Waits at least ns nanoseconds (ns > 0).
+sleep_ns :: fn(ns: i64) {
+    sec := ns / 1_000_000_000
+    nsec := ns % 1_000_000_000
+    if C {
+        unsafe { c_sleep(sec, nsec) }
+        return
+    }
+    st := state()
+    sb := scratch(st)
+    st64(sb, bitcast(u64, sec))
+    st64(sb + 8, bitcast(u64, nsec))
+    // the remaining time is written back on EINTR
+    while sys2(SYS_NANOSLEEP, cast(int, sb), cast(int, sb)) == -4 { }
+}
+
+// Fills the n bytes at p with random bytes from the system; 0 or -errno.
+random_fill :: fn(p: uint, n: int) -> int {
+    if C { unsafe { return c_random(cast(rawptr, p), n) } }
+    got := 0
+    while got < n {
+        r := sys3(SYS_GETRANDOM, cast(int, p) + got, n - got, 0)
+        if r == -4 { continue }
+        if r < 0 { return r }
+        got += r
+    }
+    return 0
 }
 
 // The address of the NUL-terminated value of environment variable name (it

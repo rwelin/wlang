@@ -134,6 +134,8 @@ State :: struct {
     tout:      Buf
     capt:      Buf
     tseq0:     u64
+    rnd:       u64      // the test System's random (sys.w rt_random)
+    rnd_word:  u64
     // instrumentation
     events:    Buf      // report.Event records
     zones:     Buf      // open zones: Zone records

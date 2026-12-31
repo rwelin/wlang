@@ -129,8 +129,10 @@ main :: fn(sys: *System) -> int {
             o.out = value
         } else if name == "--test" {
             o.test_build = true
+        } else if name == "--cc" {
+            o.cc = value
         } else if takes_value(name) {
-            // accepted and ignored (--profile, --profile-compiler, --cc)
+            // accepted and ignored (--profile, --profile-compiler)
         } else {
             _ = fmt.print(sys.stderr, "w1: unknown flag %\n", a)
             return 2
@@ -143,9 +145,12 @@ main :: fn(sys: *System) -> int {
     }
     o.prog = args[i]
     o.args = args[i..]
-    if o.cmd == "build" && o.target != "c" && o.target != "linux-aarch64" {
-        // w1 has no way to run a C compiler (the System cannot spawn processes)
-        _ = io.write_str(sys.stderr, "w1: build needs --target=c (w1 writes the C file; compile it with a C89 compiler and -lm) or --target=linux-aarch64 (a static executable)\n")
+    if o.cmd == "build" && o.target == "" && !o.lib {
+        // build.driver.target_default: the C file, compiled by a C compiler
+        o.target = "c"
+        o.exe = true
+    } else if o.cmd == "build" && o.target != "c" && o.target != "linux-aarch64" {
+        _ = io.write_str(sys.stderr, "w1: build needs --target=c (the C file) or --target=linux-aarch64 (a static executable), or no --target (an executable by the C compiler)\n")
         return 2
     }
     if !known_command(o.cmd) {

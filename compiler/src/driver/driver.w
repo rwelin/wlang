@@ -49,7 +49,9 @@ pub Options :: struct {
     pub summary_out: string
     pub ct_steps: i64       // --ct-steps (0: the default)
     pub lint:    check.LintMode     // --lint
-    pub target:  string     // build --target: c or linux-aarch64
+    pub target:  string     // build --target: c or linux-aarch64 (c when exe)
+    pub exe:     bool       // build without --target: C, then an executable by cc
+    pub cc:      string     // build --cc: the C compiler (default $CC, else cc)
     pub out:     string     // build -o
     pub test_build: bool    // build --test
 }

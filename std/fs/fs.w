@@ -1,6 +1,9 @@
 // std/fs: files and directories (spec §18.4), through the `Fs` capability
 // (`sys.fs`). The members' wrappers (`open`, `read`, …) return the
-// capability's detail; `read_all` and `write_all` do a whole file at once.
+// capability's detail; `read_all`, `write_all`, `read_text` and
+// `copy_file` do a whole file at once, and `mkdir_all`, `remove_all` and
+// `temp_dir` a directory tree. `stat`, `mkdir` and `rename` are optional
+// members: their wrappers fail with `Unsupported` when an `Fs` has none.
 //
 // Errors: every function fails as spec core.fs.errors says (`NotFound`,
 // `PermissionDenied`, …), with a `Detail` naming the operation and the
@@ -19,6 +22,12 @@ pub OpenMode :: core.OpenMode
 pub Detail   :: core.FsDetail
 // The operation of a `Detail`.
 pub Op       :: core.FsOp
+// What a path names.
+pub FileKind :: core.FileKind
+// What `stat` reports.
+pub FileInfo :: core.FileInfo
+// A source of random bytes (`temp_dir`).
+pub Random   :: core.Random
 // The errors of spec core.fs.errors (and `mem.OutOfMemory`).
 pub NotFound         :: core.NotFound
 pub NotDirectory     :: core.NotDirectory
@@ -26,7 +35,9 @@ pub IsDirectory      :: core.IsDirectory
 pub PermissionDenied :: core.PermissionDenied
 pub InvalidArgument  :: core.InvalidArgument
 pub IoFailure        :: core.IoFailure
-// The error of `unsupported`'s members.
+pub AlreadyExists    :: core.AlreadyExists
+pub InvalidUtf8      :: core.InvalidUtf8
+// The error of `unsupported`'s members, and of an absent optional member.
 pub Unsupported      :: core.Unsupported
 Writer       :: core.Writer
 
@@ -61,6 +72,36 @@ pub size :: fn(f: *Fs, file: File) -> (n: int, err: Error(Detail)) {
 // Removes the file or empty directory at path.
 pub remove :: fn(f: *Fs, path: string) -> Error(Detail) {
     return f.remove(f.data, path)
+}
+
+// Returns what path names: its kind, size and modification time.
+//
+// Errors: `Unsupported` if f has no `stat`.
+pub stat :: fn(f: *Fs, path: string) -> (FileInfo, Error(Detail)) {
+    if m := f.stat { return m(f.data, path) }
+    return _, Unsupported, Detail.{ op = .stat, path = path }
+}
+
+// Creates the directory path; its parent must exist.
+//
+// Errors: `AlreadyExists` if path exists; `Unsupported` if f has no `mkdir`.
+pub mkdir :: fn(f: *Fs, path: string) -> Error(Detail) {
+    if m := f.mkdir { return m(f.data, path) }
+    return Unsupported, Detail.{ op = .mkdir, path = path }
+}
+
+// Renames from to to, replacing a file at to.
+//
+// The detail's path is from. Errors: `Unsupported` if f has no `rename`.
+pub rename :: fn(f: *Fs, from: string, to: string) -> Error(Detail) {
+    if m := f.rename { return m(f.data, from, to) }
+    return Unsupported, Detail.{ op = .rename, path = from }
+}
+
+// Returns whether path names something (`stat` succeeds).
+pub exists :: fn(f: *Fs, path: string) -> bool {
+    _, err := stat(f, path)
+    return err == ok
 }
 
 // spec std.fs.detail: the failing step, the path argument, the step's os.
@@ -116,6 +157,145 @@ pub write_all :: fn(f: *Fs, path: string, bytes: []u8) -> Error(Detail) {
     return ok
 }
 
+// Returns the contents of the file at path as a string, in a new
+// allocation from a.
+//
+// Free it with `str.free`. Errors: those of `read_all`, and `InvalidUtf8`
+// (op `.read`) if the contents are not UTF-8.
+pub read_text :: fn(f: *Fs, a: *Allocator, path: string) -> (string, Error(Detail)) {
+    b, err, d := read_all(f, a, path)
+    if err != ok { return _, err, d }
+    s := ""
+    e := ok
+    unsafe { s, e = str.view_bytes(b) }
+    if e != ok {
+        if len(b) > 0 { unsafe { a.free(a.data, raw.slice_block(b)) } }
+        return _, e, Detail.{ op = .read, path = path }
+    }
+    return s, ok
+}
+
+// Copies the file from to to (created or truncated), through buf.
+//
+// Errors: those of `open`, `read`, `write` and `close`, with the step's
+// path (from for open and read, to for the rest).
+pub copy_file :: fn(f: *Fs, from: string, to: string, buf: []u8) -> Error(Detail)
+    requires len(buf) > 0
+{
+    src, err, d := open(f, from, .read)
+    if err != ok { return err, step(.open, from, d) }
+    defer _ = close(f, src)
+    dst, err2, d2 := open(f, to, .write_create)
+    if err2 != ok { return err2, step(.open, to, d2) }
+    while true {
+        n, e, d3 := read(f, src, buf)
+        if e != ok {
+            _ = close(f, dst)
+            return e, step(.read, from, d3)
+        }
+        if n == 0 { break }
+        e, d3 = write(f, dst, buf[..n])
+        if e != ok {
+            _ = close(f, dst)
+            return e, step(.write, to, d3)
+        }
+    }
+    e, d4 := close(f, dst)
+    if e != ok { return e, step(.close, to, d4) }
+    return ok
+}
+
+// Creates the directory path and every missing directory above it;
+// nothing if it exists already.
+//
+// Errors: those of `mkdir`, and `NotDirectory` (op `.mkdir`) if path or a
+// directory above it names something else.
+pub mkdir_all :: fn(f: *Fs, path: string) -> Error(Detail) {
+    for i in 1..len(path) + 1 {
+        // each prefix that ends before a '/' (or at the end), but not in a run of them
+        if i < len(path) && path[i] != '/' || path[i - 1] == '/' { continue }
+        p := path[..i]
+        err, d := mkdir(f, p)
+        if err == AlreadyExists {
+            fi, e2 := stat(f, p)
+            if e2 == ok && fi.kind != .dir { return NotDirectory, Detail.{ op = .mkdir, path = p } }
+        } else if err != ok {
+            return err, d
+        }
+    }
+    return ok
+}
+
+// Removes path: a file, or a directory and everything in it. A path that
+// does not exist is not an error.
+//
+// a holds the names and paths it lists while it works, freed before it
+// returns. Errors: those of `stat`, `list_dir` and `remove`, for the path
+// that failed (a view into a's memory is not kept: the detail's path is
+// path when a nested one fails).
+pub remove_all :: fn(f: *Fs, a: *Allocator, path: string) -> Error(Detail) {
+    fi, err, d := stat(f, path)
+    if err == NotFound { return ok }
+    if err != ok { return err, d }
+    if fi.kind == .dir {
+        names, e2, d2 := list_dir(f, a, path)
+        if e2 != ok { return e2, d2 }
+        defer free_list(a, names)
+        for name in names {
+            b := str.builder(a)
+            e3 := str.append(&b, path)
+            if e3 == ok { e3 = str.append(&b, "/") }
+            if e3 == ok { e3 = str.append(&b, name) }
+            if e3 != ok {
+                str.builder_release(&b)
+                return e3, Detail.{ op = .remove, path = path }
+            }
+            sub := str.finish(&b)
+            e4, d4 := remove_all(f, a, sub)
+            str.free(a, sub)
+            if e4 != ok { return e4, Detail.{ op = d4.op, path = path, os = d4.os } }
+        }
+    }
+    return remove(f, path)
+}
+
+// Creates a new, empty directory in parent with a random name
+// (`w-` and 16 hexadecimal digits from r) and returns its path, in a new
+// allocation from a.
+//
+// Free the path with `str.free`; remove the directory with `remove_all`.
+// Errors: those of `mkdir`, and of r (op `.mkdir`, path parent).
+pub temp_dir :: fn(f: *Fs, r: *Random, a: *Allocator, parent: string) -> (string, Error(Detail)) {
+    for attempt in 0..100 {
+        rb: [8]u8
+        e := r.fill(r.data, rb[..])
+        if e != ok { return _, e, Detail.{ op = .mkdir, path = parent } }
+        b := str.builder(a)
+        e = str.append(&b, parent)
+        if e == ok && len(parent) > 0 && parent[len(parent) - 1] != '/' { e = str.append(&b, "/") }
+        if e == ok { e = str.append(&b, "w-") }
+        for x in rb {
+            if e == ok { e = str.append_rune(&b, hex_digit(x >> 4)) }
+            if e == ok { e = str.append_rune(&b, hex_digit(x & 15)) }
+        }
+        if e != ok {
+            str.builder_release(&b)
+            return _, e, Detail.{ op = .mkdir, path = parent }
+        }
+        p := str.finish(&b)
+        err, d := mkdir(f, p)
+        if err == ok { return p, ok }
+        str.free(a, p)
+        if err != AlreadyExists { return _, err, Detail.{ op = .mkdir, path = parent, os = d.os } }
+    }
+    return _, AlreadyExists, Detail.{ op = .mkdir, path = parent }
+}
+
+hex_digit :: fn(x: u8) -> rune {
+    if x < 10 { return cast(rune, '0' + x) }
+    return cast(rune, 'a' + x - 10)
+}
+
 // Returns the names of the entries of the directory at path, in a new
 // allocation from a.
 //
@@ -149,6 +329,9 @@ op_name :: fn(op: Op) -> string {
     case .size: return "size"
     case .remove: return "remove"
     case .list_dir: return "list_dir"
+    case .stat: return "stat"
+    case .mkdir: return "mkdir"
+    case .rename: return "rename"
     }
 }
 

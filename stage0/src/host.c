@@ -531,7 +531,7 @@ static U32 cap_new(Interp *I, U32 size, U32 sys, U32 field)
 
 void host_system(Interp *I, int argc, char **argv, int test, U8 *sysref)
 {
-    U32 sys = host_alloc(I, 136), c, i;
+    U32 sys = host_alloc(I, 152), c, i;     /* random (offset 136) stays 0: stage0 is frozen */
     U8 *m;
     /* args */
     if (!test && argc > 0) {
@@ -565,17 +565,17 @@ void host_system(Interp *I, int argc, char **argv, int test, U8 *sysref)
     m = I->segs[SEG_HOST].mem;
     put_fn(m + c + 24, HFN_WRITE);
     put_fn(m + c + 32, HFN_WRITE_STR);
-    c = cap_new(I, 80, sys, 88);
+    c = cap_new(I, 104, sys, 88);     /* stat, mkdir, rename stay none */
     put_data(I, c, HO_FS, 0);
     m = I->segs[SEG_HOST].mem;
     for (i = 0; i < 7; i++)
         put_fn(m + c + 24 + 8 * i, HFN_OPEN + (int)i);
-    c = cap_new(I, 40, sys, 104);
+    c = cap_new(I, 48, sys, 104);     /* sleep stays none */
     put_data(I, c, HO_CLOCK, 0);
     m = I->segs[SEG_HOST].mem;
     put_fn(m + c + 24, HFN_MONO);
     put_fn(m + c + 32, HFN_WALL);
-    c = cap_new(I, 32, sys, 120);
+    c = cap_new(I, 48, sys, 120);     /* spawn, wait stay none */
     put_data(I, c, HO_PROC, 0);
     put_fn(I->segs[SEG_HOST].mem + c + 24, HFN_ENV);
     host_ref(sysref, sys);

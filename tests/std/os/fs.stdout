@@ -1,0 +1,15 @@
+mkdir_all: ok
+stat dir: ok true
+mkdir again: AlreadyExists true
+write_all: ok
+stat file: ok true 5 true
+rename: ok
+exists: false true
+copy_file: ok
+read_text: ok hello
+stat missing: NotFound true
+rename missing: NotFound
+mkdir no parent: NotFound
+list: 2 a copy.txt
+remove_all: ok
+gone: true

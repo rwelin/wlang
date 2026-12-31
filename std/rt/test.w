@@ -15,6 +15,7 @@ run_tests :: fn(st0: *State) -> int {
         st.capt.n = 0
         st.tout.n = 0
         st.tseq0 = st.seq
+        st.rnd = 0
         st.in_test = true
         good := run_test(st, e, i, sys)
         st = state()

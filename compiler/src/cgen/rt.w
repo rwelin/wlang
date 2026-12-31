@@ -31,6 +31,9 @@ RT_HEAD :: `/* ---- W C target, part 1: prelude (compiler/rt/head.h) -----------
 #include <sys/stat.h>
 #include <dirent.h>
 #include <sys/resource.h>
+#include <sys/wait.h>
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -336,7 +339,9 @@ RT_BODY :: `/* ---- W C target, part 2: the platform shim (compiler/rt/body.c) -
  * what it cannot be: the 64-bit emulation, a few float helpers of the
  * generated code, and the platform layer of std/rt/os.w (#foreign
  * w_os_*): memory, the standard streams and files (C stdio; fstat,
- * fchmod and opendir unless W_NO_POSIX), clocks, the environment, exit,
+ * fchmod, stat, mkdir and opendir unless W_NO_POSIX), clocks, sleep,
+ * random bytes (/dev/urandom), processes (fork, execve, pipe, waitpid
+ * unless W_NO_POSIX), the environment, exit,
  * the call sites the generated code records (w_cs, w_us), the stack
  * budget, setjmp/longjmp around each test, and main.  Failures are
  * negative Linux errno values (w_os_errno).  The generated program
@@ -668,6 +673,12 @@ static long w_os_errno(int e) {
 #ifdef ENOMEM
     if (e == ENOMEM) return -12;
 #endif
+#ifdef ECHILD
+    if (e == ECHILD) return -10;
+#endif
+#ifdef ENOSYS
+    if (e == ENOSYS) return -38;
+#endif
     return -5;
 }
 
@@ -681,6 +692,19 @@ static FILE *w_file(long fd) {
     if (fd == 2) return stderr;
     if (fd < 3 || (size_t)(fd - 3) >= w_nfiles) return 0;
     return w_files[fd - 3];
+}
+/* a new descriptor for f, or -errno (f is then closed) */
+static long w_file_add(FILE *f) {
+    size_t i;
+    for (i = 0; i < w_nfiles; i++) if (!w_files[i]) break;
+    if (i == w_nfiles) {
+        FILE **nf = (FILE **)realloc(w_files, (w_nfiles + 1) * sizeof(FILE *));
+        if (!nf) { fclose(f); return -12; }
+        w_files = nf;
+        w_nfiles++;
+    }
+    w_files[i] = f;
+    return (long)i + 3;
 }
 long w_os_write(long fd, void *p, long n);
 long w_os_read(long fd, void *p, long n);
@@ -726,6 +750,8 @@ long w_os_open(void *path, long mode) {
         /* core.fs.executable: executable by everyone who may read it */
         if (mode == 3 && fstat(fileno(f), &st) == 0)
             (void)fchmod(fileno(f), st.st_mode | (st.st_mode & 0444) >> 2);
+        /* not inherited by child processes (w_os_fork) */
+        (void)fcntl(fileno(f), F_SETFD, FD_CLOEXEC);
     }
 #else
     if (mode == 0) {
@@ -741,15 +767,7 @@ long w_os_open(void *path, long mode) {
         if (c != EOF) ungetc(c, f); else clearerr(f);
     }
 #endif
-    for (i = 0; i < w_nfiles; i++) if (!w_files[i]) break;
-    if (i == w_nfiles) {
-        FILE **nf = (FILE **)realloc(w_files, (w_nfiles + 1) * sizeof(FILE *));
-        if (!nf) { fclose(f); return -12; }
-        w_files = nf;
-        w_nfiles++;
-    }
-    w_files[i] = f;
-    return (long)i + 3;
+    return w_file_add(f);
 }
 long w_os_close(long fd) {
     FILE *f = w_file(fd);
@@ -784,6 +802,53 @@ long w_os_size(long fd, void *out) {
 long w_os_remove(void *path) {
     errno = 0;
     return remove((const char *)path) == 0 ? 0 : w_os_errno(errno);
+}
+
+/* ---- stat (three w_u64: kind 0 file, 1 directory, 2 other; size;
+   mtime in nanoseconds), mkdir, rename ---- */
+long w_os_stat(void *path, void *out);
+long w_os_mkdir(void *path);
+long w_os_rename(void *from, void *to);
+long w_os_stat(void *path, void *out) {
+    w_i64 v[3];
+#ifndef W_NO_POSIX
+    struct stat st;
+    errno = 0;
+    if (stat((const char *)path, &st) != 0) return w_os_errno(errno);
+    v[0] = W_IS(S_ISREG(st.st_mode) ? 0 : S_ISDIR(st.st_mode) ? 1 : 2);
+    v[1] = W_PDS((ptrdiff_t)st.st_size);
+    v[2] = W_MULW_S(W_PDS((ptrdiff_t)st.st_mtime), W_IS(1000000000));
+#else
+    /* C89 library only: a file that opens (a directory cannot be read) */
+    FILE *f;
+    long n = 0;
+    int c;
+    errno = 0;
+    f = fopen((const char *)path, "rb");
+    if (!f) return errno ? w_os_errno(errno) : -2;
+    errno = 0;
+    c = getc(f);
+    v[0] = W_IS(c == EOF && ferror(f) ? 1 : 0);
+    if (c != EOF && fseek(f, 0, SEEK_END) == 0) n = ftell(f);
+    fclose(f);
+    v[1] = W_PDS((ptrdiff_t)(n < 0 ? 0 : n));
+    v[2] = W_IS(0);
+#endif
+    memcpy(out, v, 24);
+    return 0;
+}
+long w_os_mkdir(void *path) {
+#ifndef W_NO_POSIX
+    errno = 0;
+    return mkdir((const char *)path, 0777) == 0 ? 0 : w_os_errno(errno);
+#else
+    (void)path;
+    return -38;
+#endif
+}
+long w_os_rename(void *from, void *to) {
+    errno = 0;
+    return rename((const char *)from, (const char *)to) == 0 ? 0 : w_os_errno(errno);
 }
 
 /* ---- directories: one listing at a time ---- */
@@ -868,6 +933,125 @@ void w_os_clock(long id, void *out) {
     memcpy(out, &t, 8);
 }
 void *w_os_getenv(void *name) { return getenv((const char *)name); }
+
+/* ---- sleep, random bytes ---- */
+void w_os_sleep(long sec, long nsec);
+long w_os_random(void *p, long n);
+void w_os_sleep(long sec, long nsec) {
+#ifndef W_NO_POSIX
+    struct timespec ts, rem;
+    ts.tv_sec = (time_t)sec;
+    ts.tv_nsec = nsec;
+    while (nanosleep(&ts, &rem) != 0 && errno == EINTR) ts = rem;
+#else
+    /* C89 library only: wait for the wall clock */
+    time_t end = time(0) + (time_t)sec + (nsec > 0 ? 1 : 0);
+    while (time(0) < end) { }
+#endif
+}
+long w_os_random(void *p, long n) {
+    FILE *f = fopen("/dev/urandom", "rb");
+    size_t got;
+    if (!f) return -5;
+    got = fread(p, 1, (size_t)n, f);
+    fclose(f);
+    return got == (size_t)n ? 0 : -5;
+}
+
+/* ---- processes: raw descriptors (std/rt/os.w spawn_raw) ---- */
+long w_os_pipe(void *out);
+long w_os_adopt(long fd, w_bool write);
+void w_os_rclose(long fd);
+long w_os_rread(long fd, void *p, long n);
+void w_os_rwrite(long fd, void *p, long n);
+long w_os_ropen(void *path, w_bool write);
+long w_os_fork(void);
+long w_os_dup2(long fd, long to);
+long w_os_chdir(void *path);
+long w_os_execve(void *path, void *argv, void *envp);
+void w_os_exit_now(long code);
+long w_os_waitpid(long pid, void *out);
+#ifndef W_NO_POSIX
+extern char **environ;
+long w_os_pipe(void *out) {
+    int fd[2];
+    w_i64 v[2];
+    if (pipe(fd) != 0) return w_os_errno(errno);
+    (void)fcntl(fd[0], F_SETFD, FD_CLOEXEC);
+    (void)fcntl(fd[1], F_SETFD, FD_CLOEXEC);
+    v[0] = W_IS(fd[0]);
+    v[1] = W_IS(fd[1]);
+    memcpy(out, v, 16);
+    return 0;
+}
+long w_os_adopt(long fd, w_bool write) {
+    FILE *f = fdopen((int)fd, write ? "wb" : "rb");
+    if (!f) { long e = w_os_errno(errno); close((int)fd); return e; }
+    return w_file_add(f);
+}
+void w_os_rclose(long fd) { close((int)fd); }
+long w_os_rread(long fd, void *p, long n) {
+    long r;
+    do r = (long)read((int)fd, p, (size_t)n); while (r < 0 && errno == EINTR);
+    return r < 0 ? w_os_errno(errno) : r;
+}
+void w_os_rwrite(long fd, void *p, long n) { (void)!write((int)fd, p, (size_t)n); }
+long w_os_ropen(void *path, w_bool write) {
+    int fd = open((const char *)path, write ? O_WRONLY : O_RDONLY);
+    return fd < 0 ? w_os_errno(errno) : (long)fd;
+}
+long w_os_fork(void) {
+    pid_t pid;
+    fflush(0);
+    pid = fork();
+    return pid < 0 ? w_os_errno(errno) : (long)pid;
+}
+long w_os_dup2(long fd, long to) { return dup2((int)fd, (int)to) < 0 ? w_os_errno(errno) : 0; }
+long w_os_chdir(void *path) { return chdir((const char *)path) != 0 ? w_os_errno(errno) : 0; }
+/* argv, envp: 0-terminated arrays of w_u64 addresses (envp 0: environ) */
+static char **w_cvec(void *a) {
+    size_t n = 0, i;
+    char **v;
+    w_u64 x;
+    for (;; n++) { memcpy(&x, (char *)a + 8 * n, 8); if (W_U2P(x) == 0) break; }
+    v = (char **)malloc((n + 1) * sizeof *v);
+    if (!v) return 0;
+    for (i = 0; i <= n; i++) { memcpy(&x, (char *)a + 8 * i, 8); v[i] = (char *)W_U2P(x); }
+    return v;
+}
+long w_os_execve(void *path, void *argv, void *envp) {
+    char **av = w_cvec(argv), **ev = envp ? w_cvec(envp) : environ;
+    if (!av || !ev) return -12;
+    execve((const char *)path, av, ev);
+    return w_os_errno(errno);
+}
+void w_os_exit_now(long code) { _exit((int)code); }
+long w_os_waitpid(long pid, void *out) {
+    int st = 0;
+    w_u32 v;
+    pid_t r;
+    do r = waitpid((pid_t)pid, &st, 0); while (r < 0 && errno == EINTR);
+    if (r < 0) return w_os_errno(errno);
+    /* the status as Linux encodes it */
+    v = WIFEXITED(st) ? (w_u32)(WEXITSTATUS(st) & 0xFF) << 8 : WIFSIGNALED(st) ? (w_u32)(WTERMSIG(st) & 0x7F) : 0;
+    memcpy(out, &v, 4);
+    return 0;
+}
+#else
+/* C89 library only: no processes */
+long w_os_pipe(void *out) { (void)out; return -38; }
+long w_os_adopt(long fd, w_bool write) { (void)fd; (void)write; return -38; }
+void w_os_rclose(long fd) { (void)fd; }
+long w_os_rread(long fd, void *p, long n) { (void)fd; (void)p; (void)n; return -38; }
+void w_os_rwrite(long fd, void *p, long n) { (void)fd; (void)p; (void)n; }
+long w_os_ropen(void *path, w_bool write) { (void)path; (void)write; return -38; }
+long w_os_fork(void) { return -38; }
+long w_os_dup2(long fd, long to) { (void)fd; (void)to; return -38; }
+long w_os_chdir(void *path) { (void)path; return -38; }
+long w_os_execve(void *path, void *argv, void *envp) { (void)path; (void)argv; (void)envp; return -38; }
+void w_os_exit_now(long code) { exit((int)code); }
+long w_os_waitpid(long pid, void *out) { (void)pid; (void)out; return -38; }
+#endif
 void w_os_exit(long code) {
     fflush(stdout);
     fflush(stderr);

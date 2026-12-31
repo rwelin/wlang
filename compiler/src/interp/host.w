@@ -22,6 +22,13 @@ H_LIST   : u32 : 12
 H_MONO   : u32 : 13
 H_WALL   : u32 : 14
 H_ENV    : u32 : 15
+H_STAT   : u32 : 16
+H_MKDIR  : u32 : 17
+H_RENAME : u32 : 18
+H_SLEEP  : u32 : 19
+H_SPAWN  : u32 : 20
+H_WAIT   : u32 : 21
+H_RANDOM : u32 : 22
 
 // Host object kinds.
 O_ALLOC   : u32 : 1      // argument: 1 the run allocator, 2 the leak-checking test allocator
@@ -30,6 +37,7 @@ O_STDOUT  : u32 : 3      // argument: 0 the compiler's stdout, 1 its stderr, 2 t
 O_FS      : u32 : 4
 O_CLOCK   : u32 : 5
 O_PROCESS : u32 : 6
+O_RANDOM  : u32 : 7      // argument: 0 the compiler's random, 1 the test System's fixed sequence
 
 pub HostState :: struct {
     run_sys:  u64           // the System of w run
@@ -38,6 +46,8 @@ pub HostState :: struct {
     test_alloc: u32         // owner id of the test allocator
     ct_alloc: u64           // the allocator of lint runs (std/lint)
     capture:  vec.Vec(u8)   // captured test output
+    rnd:      u64           // the test System's random: splitmix64 state, 0 at each test
+    rnd_word: u64
 }
 
 host_release :: fn(it: *Interp) { vec.free(&it.host.capture, it.a) }
@@ -62,7 +72,7 @@ cap :: fn(it: *Interp, n: u64, obj: u64, fns: []u32) -> u64 {
 // Builds a System (spec §18.2) in the host segment; returns its address.
 // test: the w test System (no args, captured output, leak-checking alloc).
 make_system :: fn(it: *Interp, args: []string, testing: bool) -> u64 {
-    s := host_alloc(it, 136)
+    s := host_alloc(it, 152)
     // args
     if len(args) > 0 {
         arr := host_alloc(it, 24 * cast(u64, len(args)))
@@ -89,12 +99,16 @@ make_system :: fn(it: *Interp, args: []string, testing: bool) -> u64 {
     if !testing { it.host.run_stdout = out }
     host_ref(it, s + 56, cap(it, 40, out, wfns[..]))
     host_ref(it, s + 72, cap(it, 40, host_obj(it, O_STDOUT, o2), wfns[..]))
-    ffns := [7]u32.{ H_OPEN, H_CLOSE, H_FREAD, H_FWRITE, H_FSIZE, H_REMOVE, H_LIST }
-    host_ref(it, s + 88, cap(it, 80, host_obj(it, O_FS, 0), ffns[..]))
-    cfns := [2]u32.{ H_MONO, H_WALL }
-    host_ref(it, s + 104, cap(it, 40, host_obj(it, O_CLOCK, 0), cfns[..]))
-    pfns := [1]u32.{ H_ENV }
-    host_ref(it, s + 120, cap(it, 32, host_obj(it, O_PROCESS, 0), pfns[..]))
+    ffns := [10]u32.{ H_OPEN, H_CLOSE, H_FREAD, H_FWRITE, H_FSIZE, H_REMOVE, H_LIST, H_STAT, H_MKDIR, H_RENAME }
+    host_ref(it, s + 88, cap(it, 104, host_obj(it, O_FS, 0), ffns[..]))
+    cfns := [3]u32.{ H_MONO, H_WALL, H_SLEEP }
+    host_ref(it, s + 104, cap(it, 48, host_obj(it, O_CLOCK, 0), cfns[..]))
+    pfns := [3]u32.{ H_ENV, H_SPAWN, H_WAIT }
+    host_ref(it, s + 120, cap(it, 48, host_obj(it, O_PROCESS, 0), pfns[..]))
+    r: u32 = 0
+    if testing { r = 1 }
+    gfns := [1]u32.{ H_RANDOM }
+    host_ref(it, s + 136, cap(it, 32, host_obj(it, O_RANDOM, r), gfns[..]))
     return s
 }
 
@@ -156,23 +170,39 @@ host_out :: fn(it: *Interp, w: u64, b: []u8) -> bool {
 host_call :: unsafe fn(it: *Interp, k: u32, x: XIns, fp: rawptr) -> bool {
     ds := host_slot(it, x, fp)
     if !host_call0(it, k, x, fp) { return false }
-    if ds >= 0 && k >= H_OPEN && k <= H_LIST { fs_detail(it, k, x, fp, ds) }
+    if ds >= 0 { put_detail(it, k, x, fp, ds) }
     return true
 }
 
-// spec core.fs.detail: fills the caller's std/core.FsDetail slot {op u32
-// @0, path string @8, os int @32} of a failed Fs call; the interpreter has
-// no OS error numbers (os 0).
-fs_detail :: unsafe fn(it: *Interp, k: u32, x: XIns, fp: rawptr, ds: int) {
-    ei := 1
-    if k == H_CLOSE || k == H_FWRITE || k == H_REMOVE { ei = 0 }
+// spec core.fs.detail, core.proc.detail: fills the caller's detail slot (a
+// std/core.FsDetail or ProcDetail: {op u32 @0, path string @8, os int @32})
+// of a failed Fs or Process call; the interpreter has no OS error numbers
+// (os 0).  The path is the call's path argument (the Command's first field
+// for spawn).
+put_detail :: unsafe fn(it: *Interp, k: u32, x: XIns, fp: rawptr, ds: int) {
+    op: u32 = 0
+    ei := 1     // the result index of the error
+    pa := -1    // the argument index of the path
+    if k >= H_OPEN && k <= H_LIST {
+        op = k - H_OPEN
+        if k == H_CLOSE || k == H_FWRITE || k == H_REMOVE { ei = 0 }
+        if k == H_OPEN || k == H_REMOVE { pa = 1 }
+        if k == H_LIST { pa = 2 }
+    } else if k >= H_STAT && k <= H_RENAME {
+        op = k - H_STAT + 7
+        if k != H_STAT { ei = 0 }
+        pa = 1
+    } else if k == H_SPAWN {
+        pa = 1
+    } else if k == H_WAIT {
+        op = 1
+    } else {
+        return
+    }
     if r64(fp, dst(it, x, ei)) == 0 { return }
     q := raw.offset(it.vbase, ds)
     raw.fill(q, 0, 40)
-    raw.store(q, k - H_OPEN)
-    pa := -1
-    if k == H_OPEN || k == H_REMOVE { pa = 1 }
-    if k == H_LIST { pa = 2 }
+    raw.store(q, op)
     if pa > 0 { raw.copy(raw.offset(q, 8), at(fp, arg(it, x, pa)), 24) }
 }
 
@@ -264,8 +294,141 @@ host_call0 :: unsafe fn(it: *Interp, k: u32, x: XIns, fp: rawptr) -> bool {
         } else {
             w64(fp, d + 16, 0xFFFF_FFFF_FFFF_FFFF)
         }
+    case H_STAT:
+        b, ok := slice_bytes(it, at(fp, arg(it, x, 1)), x.e)
+        if !ok { return false }
+        d := at(fp, dst(it, x, 0))
+        raw.fill(d, 0, 24)
+        err: Error = core.Unsupported
+        if f := it.sys.fs.stat {
+            fi := core.FileInfo.{}
+            fi, err = f(it.sys.fs.data, host_str(b))
+            raw.store(d, cast(u32, fi.kind))
+            raw.store(raw.offset(d, 8), fi.size)
+            raw.store(raw.offset(d, 16), fi.mtime_ns)
+        }
+        w64(fp, dst(it, x, 1), map_err(it, err))
+    case H_MKDIR:
+        b, ok := slice_bytes(it, at(fp, arg(it, x, 1)), x.e)
+        if !ok { return false }
+        err: Error = core.Unsupported
+        if f := it.sys.fs.mkdir { err = f(it.sys.fs.data, host_str(b)) }
+        w64(fp, dst(it, x, 0), map_err(it, err))
+    case H_RENAME:
+        b, ok := slice_bytes(it, at(fp, arg(it, x, 1)), x.e)
+        if !ok { return false }
+        b2, ok2 := slice_bytes(it, at(fp, arg(it, x, 2)), x.e)
+        if !ok2 { return false }
+        err: Error = core.Unsupported
+        if f := it.sys.fs.rename { err = f(it.sys.fs.data, host_str(b), host_str(b2)) }
+        w64(fp, dst(it, x, 0), map_err(it, err))
+    case H_SLEEP:
+        ns := bitcast(i64, r64(fp, arg(it, x, 1)))
+        c := it.sys.clock
+        if f := c.sleep {
+            if ns > 0 { f(c.data, ns) }
+        } else {
+            // a compiler whose own clock cannot sleep waits on its monotonic clock
+            t0 := c.monotonic(c.data)
+            while c.monotonic(c.data) - t0 < ns { }
+        }
+    case H_RANDOM:
+        b, good := slice_bytes(it, at(fp, arg(it, x, 1)), x.e)
+        if !good { return false }
+        err := ok
+        if get_u32(it, obj + 4) == 1 {
+            for i in 0..len(b) {
+                if i % 8 == 0 { it.host.rnd_word = splitmix(&it.host.rnd) }
+                b[i] = truncate(u8, it.host.rnd_word >> cast(u64, 8 * (i % 8)))
+            }
+        } else {
+            err = it.sys.random.fill(it.sys.random.data, b)
+        }
+        w64(fp, dst(it, x, 0), map_err(it, err))
+    case H_SPAWN:
+        return host_spawn(it, x, fp)
+    case H_WAIT:
+        q := at(fp, arg(it, x, 1))
+        c := core.Child.{ pid = bitcast(i64, raw.load(u64, q)) }
+        d := at(fp, dst(it, x, 0))
+        raw.fill(d, 0, 16)
+        err: Error = core.Unsupported
+        if f := it.sys.process.wait {
+            st := core.ExitStatus.{}
+            st, err = f(it.sys.process.data, c)
+            raw.store(d, st.code)
+            raw.store(raw.offset(d, 8), st.signal)
+        }
+        w64(fp, dst(it, x, 1), map_err(it, err))
     else:
         return internal_trap(it, x, "unknown host function")
+    }
+    return true
+}
+
+// The next number of splitmix64 with state x (as std/rt's test System).
+splitmix :: fn(x: *u64) -> u64 {
+    x.* +%= 0x9E37_79B9_7F4A_7C15
+    z := x.*
+    z = (z ^ (z >> 30)) *% 0xBF58_476D_1CE4_E5B9
+    z = (z ^ (z >> 27)) *% 0x94D0_49BB_1331_11EB
+    return z ^ (z >> 31)
+}
+
+// process.spawn(data, cmd): the Command (std/core layout: path @0, args
+// @24, env @48 (?[]string, none: length all ones), dir @72, stdin @96,
+// stdout @100, stderr @104) read as compiler-side views; the Child's pipes
+// are files of the compiler's Fs, which the program's Fs forwards to.
+host_spawn :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
+    q := at(fp, arg(it, x, 1))
+    d := at(fp, dst(it, x, 0))
+    raw.fill(d, 0, 32)
+    cmd := core.Command.{}
+    pb, ok := slice_bytes(it, q, x.e)
+    if !ok { return false }
+    cmd.path = host_str(pb)
+    args: vec.Vec(string)
+    defer vec.free(&args, it.a)
+    if !host_strings(it, raw.offset(q, 24), &args, x.e) { return false }
+    cmd.args = vec.view(&args)
+    env: vec.Vec(string)
+    defer vec.free(&env, it.a)
+    if raw.load(u64, raw.offset(q, 64)) != 0xFFFF_FFFF_FFFF_FFFF {
+        if !host_strings(it, raw.offset(q, 48), &env, x.e) { return false }
+        cmd.env = vec.view(&env)
+    }
+    db, ok2 := slice_bytes(it, raw.offset(q, 72), x.e)
+    if !ok2 { return false }
+    cmd.dir = host_str(db)
+    cmd.stdin = cast(core.Stdio, truncate(u8, raw.load(u32, raw.offset(q, 96))))
+    cmd.stdout = cast(core.Stdio, truncate(u8, raw.load(u32, raw.offset(q, 100))))
+    cmd.stderr = cast(core.Stdio, truncate(u8, raw.load(u32, raw.offset(q, 104))))
+    err: Error = core.Unsupported
+    if f := it.sys.process.spawn {
+        c := core.Child.{}
+        c, err = f(it.sys.process.data, cmd)
+        raw.store(d, c.pid)
+        raw.store(raw.offset(d, 8), c.stdin.handle)
+        raw.store(raw.offset(d, 16), c.stdout.handle)
+        raw.store(raw.offset(d, 24), c.stderr.handle)
+    }
+    w64(fp, dst(it, x, 1), map_err(it, err))
+    return true
+}
+
+// Appends views of the strings of the []string at q (a slice value in the
+// host's reach) to out; false after a trap.
+host_strings :: unsafe fn(it: *Interp, q: rawptr, out: *vec.Vec(string), e: u32) -> bool {
+    n := raw.load(u64, raw.offset(q, 16))
+    if n == 0 { return true }
+    if !check_gen(it, q, e) { return false }
+    arr, ok := view(it, raw.load(u64, q), 24 * n)
+    if !ok { return false }
+    base := raw.slice_block(arr).addr
+    for i in 0..cast(int, n) {
+        b, ok2 := slice_bytes(it, raw.offset(base, 24 * i), e)
+        if !ok2 { return false }
+        vec.push(out, it.a, host_str(b))
     }
     return true
 }
@@ -435,6 +598,7 @@ Leak :: struct {
 pub run_test :: fn(it: *Interp, f: u32, w: *core.Writer) -> bool {
     if it.host.test_sys == 0 { it.host.test_sys = make_system(it, []string.{}, true) }
     it.host.capture.n = 0
+    it.host.rnd = 0
     seq0 := it.alloc_seq
     nparams := it.m.funcs.items[cast(int, f)].nparams
     a: [16]u8

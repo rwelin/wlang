@@ -1804,7 +1804,7 @@ static unsigned char *w_cap_new(unsigned char *sys, size_t field, size_t size, w
 static w_ref w_make_system(int argc, char **argv, int test, w_u32 owner)
 {
     w_u32 sh;
-    unsigned char *sys = w_host_alloc(136, &sh), *c;
+    unsigned char *sys = w_host_alloc(152, &sh), *c;     /* random (offset 136) stays 0: stage0 is frozen */
     int i;
     if (!test && argc > 0) {
         w_u32 ah;
@@ -1838,7 +1838,7 @@ static w_ref w_make_system(int argc, char **argv, int test, w_u32 owner)
     c = w_cap_new(sys, 72, 40, W_HO_STDERR, 0);
     w_put_fn(c + 24, (w_fnptr)w_rt_write);
     w_put_fn(c + 32, (w_fnptr)w_rt_write);
-    c = w_cap_new(sys, 88, 80, W_HO_FS, 0);
+    c = w_cap_new(sys, 88, 104, W_HO_FS, 0);     /* stat, mkdir, rename stay none */
     w_put_fn(c + 24, (w_fnptr)w_rtd_open);
     w_put_fn(c + 32, (w_fnptr)w_rtd_close);
     w_put_fn(c + 40, (w_fnptr)w_rtd_fread);
@@ -1846,10 +1846,10 @@ static w_ref w_make_system(int argc, char **argv, int test, w_u32 owner)
     w_put_fn(c + 56, (w_fnptr)w_rtd_fsize);
     w_put_fn(c + 64, (w_fnptr)w_rtd_remove);
     w_put_fn(c + 72, (w_fnptr)w_rtd_list_dir);
-    c = w_cap_new(sys, 104, 40, W_HO_CLOCK, 0);
+    c = w_cap_new(sys, 104, 48, W_HO_CLOCK, 0);     /* sleep stays none */
     w_put_fn(c + 24, (w_fnptr)w_rt_mono);
     w_put_fn(c + 32, (w_fnptr)w_rt_wall);
-    c = w_cap_new(sys, 120, 32, W_HO_PROC, 0);
+    c = w_cap_new(sys, 120, 48, W_HO_PROC, 0);     /* spawn, wait stay none */
     w_put_fn(c + 24, (w_fnptr)w_rt_env);
     return w_host_ref(sys, sh);
 }
