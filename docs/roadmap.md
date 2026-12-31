@@ -39,8 +39,6 @@ Planning documents and what retires them:
   statements, `$` inference from the expected type (single-result
   functions), repeated identical imports, clearer E0516/E0608/E0485/E0446
   messages, later errors reported after errors that cannot cascade.
-- **CL6b: a cheaper `make check`.** The full C suite and `stage0-test` move
-  to `check-all`; `make check` runs a C smoke test.
 
 ## Next
 
