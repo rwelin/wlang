@@ -1,2 +1,2 @@
-rules: mod.import.decl decl.unique.module
+rules: mod.import.decl decl.unique.module decl.unique.import
 kind: compile-error

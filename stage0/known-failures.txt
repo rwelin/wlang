@@ -251,3 +251,4 @@ c-asan  17-traps/stack_overflow.w  ASan's own stack bookkeeping warns on the dee
 *       12-generics/infer_expected_pattern.w  stage0 is frozen: no inference from the expected type (E1)
 *       12-generics/infer_expected_two_results.w  stage0 is frozen: no inference from the expected type (E1)
 *       12-generics/dollar_result.w  stage0 is frozen: no inference from the expected type (E1)
+*       11-modules/import_repeated/  stage0 is frozen: no repeated imports (E1, decl.unique.import)

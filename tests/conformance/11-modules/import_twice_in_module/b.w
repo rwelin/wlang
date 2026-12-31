@@ -1,2 +1,2 @@
-// the import is already declared in a.w (module scope, mod.import.decl)
-fmt :: import "std/fmt"
+// the name is already declared in a.w by an import of another path
+fmt :: import "std/str"

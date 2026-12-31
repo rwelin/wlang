@@ -695,7 +695,7 @@ Variant     = Name [ ":" TypeExpr ] | Unquote .
 
 ### 6.4 Shadowing and uniqueness
 
-- [decl.unique.module] Within one module scope, a name may be declared once (E0302 at the later declaration's name, in (display path, position) order).
+- [decl.unique.module] Within one module scope, a name may be declared once (E0302 at the later declaration's name, in (display path, position) order). [decl.unique.import] Except that a file may repeat an import that another file of the module has: the same name, the same path STRING value, both `pub` or neither (`fmt :: import "std/fmt"` in every file that uses `fmt`). It declares nothing new; the name denotes the one module. An import that differs in any of these, or a repetition within one file, is E0302.
 - [decl.unique.universe] A module-scope declaration may not use the name of a universe identifier (E0303), except that `std/core` declares `System`, `Allocator` and `NoDetail`, which the universe aliases (§18.2, §10.5), and `std/c` declares its C type aliases (`int`, `uint`, …, §14.12).
 - [decl.shadow.local] A block-scope declaration, parameter, or binding **may not** use a name already declared in an enclosing block scope or the function scope of the same function, nor redeclare a name in the same block (E0304 at the new name). It **may** shadow module-scope and universe names.
 - [decl.unique.params] Parameter names of one function are unique (E0305 at the second).
@@ -3781,7 +3781,7 @@ The code and primary location are normative (§0.4); the condition column summar
 | Code | Condition | Primary location | Rule |
 |---|---|---|---|
 | E0301 | undefined name | the identifier | `decl.scope.undefined` |
-| E0302 | name declared twice in a module | the later declaration's name | `decl.unique.module` |
+| E0302 | name declared twice in a module (other than a repeated identical import) | the later declaration's name | `decl.unique.module`, `decl.unique.import` |
 | E0303 | module-scope declaration of a universe name | the name | `decl.unique.universe` |
 | E0304 | local declaration of a name already declared in the function (shadowing or redeclaration) | the new name | `decl.shadow.local`, `stmt.define.enclosing` |
 | E0305 | duplicate parameter name | the later parameter's name | `decl.unique.params`, `fn.param.names` |

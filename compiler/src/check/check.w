@@ -880,6 +880,11 @@ declare_top :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node) {
     if name == c.n_blank { return }
     prev := scope_find(c, m, name)
     c.unit = u
+    if prev != 0 && same_import(c, prev, fi, nd) {
+        // decl.unique.import: another file's identical import; the name
+        // denotes the first one, and this one is checked like it
+        return
+    }
     if prev != 0 {
         err(c, 302, nd.tok, msg_name(c, "", name, " is already declared in this module"))
         c.syms.items[s].flags |= S_ERR
@@ -893,6 +898,21 @@ declare_top :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node) {
         c.syms.items[s].flags |= S_ERR
     }
     scope_add(c, s)
+}
+
+// Is the declaration nd of file fi an import of the same path, with the
+// same `pub`, as module-scope symbol prev in another file
+// (decl.unique.import)?
+same_import :: fn(c: *Checker, prev: u32, fi: int, nd: ast.Node) -> bool {
+    ps := c.syms.items[prev]
+    if ps.file < 0 || ps.file == fi || ps.kind != .const_ { return false }
+    pf := &c.prog.files.items[ps.file]
+    pd := pf.parsed.tree.nodes.items[ps.node]
+    if pd.kind != .const_decl || pd.flags & ast.PUB != nd.flags & ast.PUB || pd.a != 0 || nd.a != 0 { return false }
+    pv := pf.parsed.tree.nodes.items[pd.b]
+    v := c.t.nodes.items[nd.b]
+    if pv.kind != .import_expr || v.kind != .import_expr { return false }
+    return lex.string_value(&pf.lexed, pv.a) == lex.string_value(c.lx, v.a)
 }
 
 // test.decl.selected: the tests of the root module, and with --all those

@@ -1,0 +1,2 @@
+rules: decl.unique.import decl.unique.module
+kind: compile-error
