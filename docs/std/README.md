@@ -43,9 +43,8 @@ module's tests named "example: …", run by `make std-test`, in which
 | [`std/path`](path.md) | slash-separated paths |
 | [`std/pool`](pool.md) | values addressed by generational handles, the recommended way to build linked structures |
 | [`std/pqueue`](pqueue.md) | priority queues |
-| [`std/proc`](proc.md) | the process's environment, through the `Process` capability (`sys.process`) |
-| [`std/prof`](prof.md) | instrumentation as library macros |
 | [`std/proc`](proc.md) | the process, through the `Process` capability (`sys.process`): its environment, and child processes |
+| [`std/prof`](prof.md) | instrumentation as library macros |
 | [`std/random`](random.md) | random numbers |
 | [`std/raw`](raw.md) | memory access below the safe language, for allocators, runtimes and C interop |
 | [`std/soa`](soa.md) | the struct-of-arrays form of a struct type, declared at module scope by a macro |
