@@ -253,6 +253,9 @@ $(OK)/std-docs-fresh: $(W1_IN) $(DOC_DEPS) compiler/build/w1 | $(OK)
 # the tutorial: its examples run as their transcripts say, and its
 # Markdown shows them exactly (docs/tutorial/check.sh, interpreter only)
 TUT_DEPS := $(shell find docs/tutorial -type f)
+# (sources, never remade: make's built-in rules would make shop.out from
+# the directory shop)
+$(TUT_DEPS): ;
 $(OK)/tutorial-check: $(W1_IN) $(TUT_DEPS) compiler/build/w1 | $(OK)
 	$(BEGIN)
 	W1=compiler/build/w1 sh docs/tutorial/check.sh
