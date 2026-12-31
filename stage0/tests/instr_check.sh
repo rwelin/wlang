@@ -2,7 +2,9 @@
 # Instrumentation output check (spec 23.6): for each program, runs
 #   w run|test --instrument=zones --trace-out=T --profile-summary=S
 # validates the trace with trace_check and requires the summary implied by
-# the trace to equal the --profile-summary output.
+# the trace to equal the --profile-summary output.  The programs, in
+# tests/instr/, are stage0's own (the conformance suite's use std/prof,
+# which stage0, frozen, does not have).
 #
 #   tests/instr_check.sh <w-binary> <trace_check-binary> <tmpdir>
 set -u
@@ -12,7 +14,7 @@ TMP=$3
 mkdir -p "$TMP"
 case $W in /*) ;; *) W=$(pwd)/$W ;; esac
 case $TC in /*) ;; *) TC=$(pwd)/$TC ;; esac
-cd "$(dirname "$0")/../../tests/conformance/23-instrumentation" || exit 2
+cd "$(dirname "$0")/instr" || exit 2
 fail=0
 n=0
 for prog in summary.w zone_paths.w trap_closes_zones.w under_test.w; do

@@ -209,5 +209,5 @@ test "growth keeps every id" (sys: *System) {
         id := intern(&t, b, 0, 3, hash_bytes(b))
         assert(id == ids[i])
     }
-    assert(count(&t) == cast(int, NUM_KEYWORDS) + 11 + 2000)
+    assert(count(&t) == cast(int, NUM_KEYWORDS) + 9 + 2000)
 }

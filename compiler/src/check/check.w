@@ -1805,7 +1805,7 @@ purity :: fn(c: *Checker) {
         nm: u32 = 0
         if c.fns.items[r.fn_].sym != 0 { nm = c.syms.items[c.fns.items[r.fn_].sym].name }
         if nm != 0 {
-            err(c, 602, r.tok, msg_name(c, "a contract, assert or #count value can only call pure functions;", nm, " is impure"))
+            err(c, 602, r.tok, msg_name(c, "a contract or assert can only call pure functions;", nm, " is impure"))
         } else {
             err(c, 602, r.tok, "a contract, assert or #count value can only call pure functions")
         }

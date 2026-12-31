@@ -1228,7 +1228,7 @@ foreign_call :: fn(l: *Lowerer, n: u32, nd: ast.Node, ft: u32, cf: check.Func) -
 arg :: fn(l: *Lowerer, nd: ast.Node, i: int) -> u32 { return list_at(l, nd.b, i) }
 
 // The StaticId with number r (a u32 register).
-static_id :: fn(l: *Lowerer, r: u32) -> u32 {
+staticid_of :: fn(l: *Lowerer, r: u32) -> u32 {
     d := fresh_zero(l, check.staticid_type(l.c))
     insert(l, d, 0, r)
     return d
@@ -1298,7 +1298,7 @@ builtin :: fn(l: *Lowerer, n: u32, nd: ast.Node, b: check.B) -> u32 {
         r := type_arg(l, nd, 0)
         e := check.static_entry(l.c, r, l.a_val[arg(l, nd, 1)], false)
         if e < 0 { panic("lower: internal error (static_id)") }
-        return one(l, static_id(l, kint(l, T_U32, cast(u64, static_number(l, e)))))
+        return one(l, staticid_of(l, kint(l, T_U32, cast(u64, static_number(l, e)))))
     case .static_key:
         id := extract(l, expr(l, arg(l, nd, 0)), 0, T_U32)
         d := new_reg(l, T_STRING)
@@ -1315,7 +1315,7 @@ builtin :: fn(l: *Lowerer, n: u32, nd: ast.Node, b: check.B) -> u32 {
         i := expr_to(l, arg(l, nd, 1), T_INT)
         emit(l, Ins.{ op = .chkbounds, ty = T_INT, a = i, b = kint(l, T_INT, cast(u64, cnt)), site = site(l, .bounds, tok, 0) })
         k := op2(l, .addw, T_INT, T_INT, i, kint(l, T_INT, cast(u64, base) + 1), 0)
-        return one(l, static_id(l, op1(l, .trunc, T_U32, k, 0)))
+        return one(l, staticid_of(l, op1(l, .trunc, T_U32, k, 0)))
     case .type_id:
         if l.ct {
             // ct.type_id: type ids are assigned after checking
