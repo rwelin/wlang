@@ -72,7 +72,8 @@ names := [3]string.{ "a", "main", "b" }
 pub NotARow :: error "a row of check.table must be a literal .{…}"
 ```
 
-A row of `@check.table` is not a literal `.{…}`.
+A row of `@check.table` is not a literal `.{…}` without a type and
+without element names.
 
 ## `table`
 
@@ -84,7 +85,8 @@ Calls f once per row: `@check.table(f, .{a1, b1}, .{a2, b2})` is
 `f(a1, b1); f(a2, b2)`, each call located at its row, so a check that
 fails inside f is reported there.
 
-Errors: `NotARow` at a row that is not a literal `.{…}`.
+Errors: `NotARow` at a row that is not a literal `.{…}` (without a
+type and without element names).
 
 Example:
 

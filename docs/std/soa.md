@@ -20,7 +20,7 @@ pub NotAStruct :: error "the type is not a struct type with zeroable fields"
 ```
 
 The type argument is not a struct type, or it has a field whose type is
-not zeroable.
+not zeroable or a field named `len`.
 
 ## `derive`
 
@@ -36,7 +36,7 @@ and `set :: fn(v: *s, i: int, x: T)` (both `requires 0 <= i && i <
 v.len`).
 
 Errors: `NotAStruct` if T is not a struct type whose fields are
-zeroable.
+zeroable and not named `len`.
 
 Example:
 
