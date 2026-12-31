@@ -131,7 +131,7 @@ eval_cb :: fn(ctx: any, c: *check.Checker, q: *check.CtQuery) -> check.CtStatus 
         }
         return .failed
     }
-    if site.kind == .ct_type_id { return .type_id }
+    if site.kind == .ct_whole { return .whole }
     return .trap
 }
 
@@ -204,6 +204,7 @@ to_val :: fn(x: *Ct, c: *check.Checker, b: []u8, at: int, t: u32) -> (u32, bool)
         }
         return check.mk_agg(c, t, elems[..n]), true
     case .struct_t:
+        if bt == check.staticid_type(c) { return 0, false }     // ct.registry.ct: E0906
         n := types.count(tt, bt)
         elems := vec.make(u32, x.a, n + 1)
         defer vec.free_slice(x.a, elems)

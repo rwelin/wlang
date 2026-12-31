@@ -1,12 +1,24 @@
-// std/rt/instr.w: instrumentation (spec §23): zones and counts, written
-// at exit (also after a trap) as the trace file and the profile summary
-// (std/rt/report).  Records live in byte buffers: report.Event,
-// report.Total and the open zones.
+// std/rt/instr.w: instrumentation (spec §23, §23.9): the events of
+// prof.record, paired into zones (an end ends the innermost open zone),
+// and counters, written at exit (also after a trap) as the trace file and
+// the profile summary (std/rt/report).  Records live in byte buffers:
+// report.Event, Total and the open zones; names are the keys of the
+// static ids (key_of).
 
 Zone :: struct {
-    name: string
-    t0:   i64
+    id: u32
+    t0: i64
 }
+
+// The summary's total for the zone or counter with a static id.
+Total :: struct {
+    id:   u32
+    zone: bool
+    n:    i64
+}
+
+// prof.now: the monotonic clock in ns from the first reading.
+prof_now :: fn() -> i64 { return now(state()) }
 
 now :: fn(st: *State) -> i64 {
     t := clock_ns(1)
@@ -17,47 +29,61 @@ now :: fn(st: *State) -> i64 {
     return t - st.t0
 }
 
-zone_begin :: fn(off: u32, n: u32) {
+// prof.record(kind, id, at, amount) (instr.prim.record, instr.prim.runtime):
+// kind 0 begins a zone, 1 ends the innermost one, 2 adds to a counter.
+prof_record :: fn(kind: int, id: int, at: i64, amount: i64) {
     st := state()
-    buf_add(&st.zones, Zone.{ name = text(st, cast(u64, off), cast(u64, n)), t0 = now(st) })
+    sid := truncate(u32, id)
+    switch kind {
+    case 0:
+        buf_add(&st.zones, Zone.{ id = sid, t0 = at })
+    case 1:
+        zend(st, at, false)
+    else:
+        t := total(st, sid, false)
+        t.n +%= amount
+        buf_add(&st.events, report.Event.{ name = key_of(sid), ts = at, value = t.n })
+    }
 }
 
-zone_end :: fn() {
-    st := state()
-    zend(st, false)
-}
-
-zend :: fn(st: *State, trap: bool) {
+zend :: fn(st: *State, at: i64, trap: bool) {
     if st.zones.n == 0 { return }
     z := buf_items(&st.zones, Zone)[st.zones.n / size_of(Zone) - 1]
     st.zones.n -= size_of(Zone)
-    t := now(st)
-    buf_add(&st.events, report.Event.{ name = z.name, zone = true, trap = trap, ts = z.t0, dur = t - z.t0 })
-    total(st, z.name, true).n +%= 1
+    buf_add(&st.events, report.Event.{ name = key_of(z.id), zone = true, trap = trap, ts = z.t0, dur = at - z.t0 })
+    total(st, z.id, true).n +%= 1
 }
 
-count :: fn(off: u32, n: u32, v: i64) {
-    st := state()
-    name := text(st, cast(u64, off), cast(u64, n))
-    t := total(st, name, false)
-    t.n +%= v
-    buf_add(&st.events, report.Event.{ name = name, ts = now(st), value = t.n })
-}
-
-// The total for (name, zone), created if new.
-total :: fn(st: *State, name: string, zone: bool) -> *report.Total {
-    ts := buf_items(&st.totals, report.Total)
+// The total for (id, zone), created if new.
+total :: fn(st: *State, id: u32, zone: bool) -> *Total {
+    ts := buf_items(&st.totals, Total)
     for i in 0..len(ts) {
-        if ts[i].zone == zone && ts[i].name == name { return &ts[i] }
+        if ts[i].id == id && ts[i].zone == zone { return &ts[i] }
     }
-    buf_add(&st.totals, report.Total.{ name = name, zone = zone })
-    ts = buf_items(&st.totals, report.Total)
+    buf_add(&st.totals, Total.{ id = id, zone = zone })
+    ts = buf_items(&st.totals, Total)
     return &ts[len(ts) - 1]
 }
 
 close_zones :: fn(st: *State, trap: bool) {
-    while st.zones.n > 0 { zend(st, trap) }
+    t := now(st)
+    while st.zones.n > 0 { zend(st, t, trap) }
 }
+
+// static_key(id) (ct.registry.order): the key of a static id, from the
+// key table of the program.
+key_of :: fn(id: u32) -> string {
+    st := state()
+    if cast(u64, id) >= info_at(st, INFO_NKEYS) { return "" }
+    p := cast(uint, info_at(st, INFO_KEYS)) + 8 * cast(uint, id)
+    return text(st, cast(u64, ld32(p)), cast(u64, ld32(p + 4)))
+}
+
+// Entry points of the runtime of compilers before M7 (bootstrap/w1.c
+// built from older sources must find them); never called.
+zone_begin :: fn(off: u32, n: u32) {}
+zone_end :: fn() {}
+count :: fn(off: u32, n: u32, v: i64) {}
 
 write_file :: fn(st: *State, path: string, b: *Buf) {
     tmp: Buf
@@ -83,7 +109,11 @@ instr_out :: fn(st: *State) {
     }
     if len(summary) > 0 {
         o.n = 0
-        report.summary(&w, buf_items(&st.totals, report.Total))
+        ts := buf_items(&st.totals, Total)
+        rs: Buf
+        defer buf_free(&rs)
+        for t in ts { buf_add(&rs, report.Total.{ name = key_of(t.id), zone = t.zone, n = t.n }) }
+        report.summary(&w, buf_items(&rs, report.Total))
         if summary == "-" {
             flush_out(st)
             _ = write_fd(2, o.p, o.n)

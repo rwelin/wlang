@@ -1,0 +1,2 @@
+trap: bounds: index 1 out of range for length 1
+  at registry_bounds.w:8:9 in main.main

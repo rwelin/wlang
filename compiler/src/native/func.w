@@ -951,17 +951,6 @@ ins :: fn(g: *Gen, x: ir.Ins, k: int, j: int) {
         emit(g, brk(2))
     case .intrin: intrinsic(g, x)
     case .dstore: dstore_op(g, x)
-    case .zone_begin:
-        mov_imm(g, 0, cast(u64, x.a))
-        mov_imm(g, 1, cast(u64, x.b))
-        call_rt(g, backend.RT_ZONE_BEGIN)
-    case .zone_end:
-        call_rt(g, backend.RT_ZONE_END)
-    case .count:
-        if x.c == 0 { mov_imm(g, 2, 1) } else { int_to(g, x.c, 2) }
-        mov_imm(g, 0, cast(u64, x.a))
-        mov_imm(g, 1, cast(u64, x.b))
-        call_rt(g, backend.RT_COUNT)
     case .frame_enter:
         mov_imm(g, 0, cast(u64, x.a))
         call_rt(g, backend.RT_FRAME_ENTER)
@@ -2331,9 +2320,9 @@ intrinsic :: fn(g: *Gen, x: ir.Ins) {
             emit(g, mul(1, 9, 9, 10))
         }
         ls(g, STRX, 9, SP, ds + 16)
-    case .type_name, .error_name, .error_message:
+    case .type_name, .error_name, .error_message, .static_key:
         gload(g, arg_(g, x, 0), 0)
-        if k == .type_name { call_rt(g, backend.RT_TYPE_NAME) } else if k == .error_name { call_rt(g, backend.RT_ERROR_NAME) } else { call_rt(g, backend.RT_ERROR_MSG) }
+        if k == .type_name { call_rt(g, backend.RT_TYPE_NAME) } else if k == .error_name { call_rt(g, backend.RT_ERROR_NAME) } else if k == .error_message { call_rt(g, backend.RT_ERROR_MSG) } else { call_rt(g, backend.RT_STATIC_KEY) }
         if d != 0 {
             ds := slot(g, d)
             lsp(g, false, 0, 1, SP, ds)
@@ -2349,6 +2338,12 @@ intrinsic :: fn(g: *Gen, x: ir.Ins) {
         if d != 0 { gset(g, d, 0) }
         d2 := res_(g, x, 1)
         if d2 != 0 { gset(g, d2, 1) }
+    case .prof_now:
+        call_rt(g, backend.RT_PROF_NOW)
+        if d != 0 { gset(g, d, 0) }
+    case .prof_record:
+        for i in 0..4 { gload(g, arg_(g, x, i), cast(u32, i)) }
+        call_rt(g, backend.RT_PROF_RECORD)
     else:
         platform(g, x, k)
     }

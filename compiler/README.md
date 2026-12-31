@@ -326,9 +326,11 @@ error-free code; a construct it cannot lower is a w1 bug and panics
   `chkgen` (not for frame places) and `load`/`store`; multiple assignment
   freezes the registers a place depends on before any store.
 - Calls of `std/raw` functions are intrinsics (`intrin`).
-- Defers are re-lowered on every exit path (static defers); `#zone` is a
-  `zone_begin` plus a `zone_end` registered as the first defer of its
-  block; `#count` lowers only with `--instrument=zones`.
+- Defers are re-lowered on every exit path (static defers).
+- Calls of `prof.now` and `prof.record` (`std/prof`, spec §23.9) are the
+  intrinsics `prof_now` and `prof_record`, emitted only with
+  `--instrument=zones`; static ids are numbered after checking
+  (`check.assign_static_ids`, ir.md §4.8).
 - The epilogue runs `ensures` (only when the last `Error` result is `ok`,
   or there is none), `frame_exit`, `ret`; `requires` are checked at entry
   (site kind `requires`, so the report gets `called from`); `old(e)` values

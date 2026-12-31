@@ -1089,6 +1089,8 @@ eq_defined :: fn(c: *Checker, t: u32) -> bool {
     case .boolean, .i8, .i16, .i32, .i64, .u8, .u16, .u32, .u64, .f32, .f64, .rune, .enum_t,
          .error_val, .string, .ptr, .any, .func, .rawptr, .type_val:
         return true
+    case .struct_t:
+        return types.base(&c.tt, t) == staticid_type(c)     // ct.registry.opaque
     else:
         return false
     }

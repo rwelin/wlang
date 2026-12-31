@@ -21,12 +21,12 @@ x := 3
 assert(@square(x + 1) == 16)
 ```
 
-Declarations: [`VERSION`](#version) · [`UnOp`](#unop) · [`BinOp`](#binop) · [`AssignOp`](#assignop) · [`Category`](#category) · [`Node`](#node) · [`Value`](#value) · [`Composite`](#composite) · [`FieldInit`](#fieldinit) · [`Unary`](#unary) · [`Binary`](#binary) · [`Call`](#call) · [`Index`](#index) · [`Slice`](#slice) · [`Select`](#select) · [`Fn`](#fn) · [`ArrayType`](#arraytype) · [`EnumType`](#enumtype) · [`Foreign`](#foreign) · [`MacroCall`](#macrocall) · [`If`](#if) · [`While`](#while) · [`For`](#for) · [`Switch`](#switch) · [`Case`](#case) · [`Labeled`](#labeled) · [`Parallel`](#parallel) · [`Assert`](#assert) · [`Zone`](#zone) · [`Count`](#count) · [`Assign`](#assign) · [`OpAssign`](#opassign) · [`VarDecl`](#vardecl) · [`ConstDecl`](#constdecl) · [`TestDecl`](#testdecl) · [`Param`](#param) · [`Result`](#result) · [`Contract`](#contract) · [`Field`](#field) · [`Member`](#member) · [`Variant`](#variant) · [`node`](#node-1) · [`make`](#make) · [`valid`](#valid) · [`category`](#category-1) · [`present`](#present) · [`absent`](#absent) · [`equal`](#equal) · [`children`](#children) · [`count`](#count-1) · [`at`](#at) · [`list`](#list) · [`push`](#push) · [`concat`](#concat) · [`is_name`](#is_name) · [`ident`](#ident) · [`fresh`](#fresh) · [`name`](#name) · [`value`](#value-1) · [`int_lit`](#int_lit) · [`float_lit`](#float_lit) · [`char_lit`](#char_lit) · [`string_lit`](#string_lit) · [`source`](#source) · [`format`](#format) · [`text`](#text) · [`join`](#join) · [`SyntaxError`](#syntaxerror) · [`ParseDetail`](#parsedetail) · [`parse_expr`](#parse_expr) · [`parse_list`](#parse_list) · [`with_pos`](#with_pos) · [`Failure`](#failure) · [`decl_of`](#decl_of) · [`doc`](#doc) · [`type_tag`](#type_tag) · [`field_tag`](#field_tag) · [`member_tag`](#member_tag) · [`variant_tag`](#variant_tag)
+Declarations: [`VERSION`](#version) · [`UnOp`](#unop) · [`BinOp`](#binop) · [`AssignOp`](#assignop) · [`Category`](#category) · [`Node`](#node) · [`Value`](#value) · [`Composite`](#composite) · [`FieldInit`](#fieldinit) · [`Unary`](#unary) · [`Binary`](#binary) · [`Call`](#call) · [`Index`](#index) · [`Slice`](#slice) · [`Select`](#select) · [`Fn`](#fn) · [`ArrayType`](#arraytype) · [`EnumType`](#enumtype) · [`Foreign`](#foreign) · [`MacroCall`](#macrocall) · [`If`](#if) · [`While`](#while) · [`For`](#for) · [`Switch`](#switch) · [`Case`](#case) · [`Labeled`](#labeled) · [`Parallel`](#parallel) · [`Assert`](#assert) · [`Assign`](#assign) · [`OpAssign`](#opassign) · [`VarDecl`](#vardecl) · [`ConstDecl`](#constdecl) · [`TestDecl`](#testdecl) · [`Param`](#param) · [`Result`](#result) · [`Contract`](#contract) · [`Field`](#field) · [`Member`](#member) · [`Variant`](#variant) · [`node`](#node-1) · [`make`](#make) · [`valid`](#valid) · [`category`](#category-1) · [`present`](#present) · [`absent`](#absent) · [`equal`](#equal) · [`children`](#children) · [`count`](#count) · [`at`](#at) · [`list`](#list) · [`push`](#push) · [`concat`](#concat) · [`is_name`](#is_name) · [`ident`](#ident) · [`fresh`](#fresh) · [`name`](#name) · [`value`](#value-1) · [`int_lit`](#int_lit) · [`float_lit`](#float_lit) · [`char_lit`](#char_lit) · [`string_lit`](#string_lit) · [`source`](#source) · [`format`](#format) · [`text`](#text) · [`join`](#join) · [`SyntaxError`](#syntaxerror) · [`ParseDetail`](#parsedetail) · [`parse_expr`](#parse_expr) · [`parse_list`](#parse_list) · [`with_pos`](#with_pos) · [`Failure`](#failure) · [`decl_of`](#decl_of) · [`doc`](#doc) · [`type_tag`](#type_tag) · [`field_tag`](#field_tag) · [`member_tag`](#member_tag) · [`variant_tag`](#variant_tag)
 
 ## `VERSION`
 
 ```w
-pub VERSION :: 1
+pub VERSION :: 2
 ```
 
 The version of the node set (spec code.ast.normative).
@@ -123,8 +123,6 @@ pub Node :: union {
     unchecked:     code                 // #unchecked block
     parallel_stmt: Parallel             // parallel (decodes as absent until parallel statements exist)
     assert_stmt:   Assert               // assert / audit
-    zone_stmt:     Zone                 // #zone
-    count_stmt:    Count                // #count
     expr_stmt:     code                 // a call statement
     define:        Assign               // left := right (lists)
     assign:        Assign               // left = right
@@ -325,22 +323,6 @@ pub Assert    :: struct { pub is_audit: bool; pub cond: code; pub message: code;
 ```
 
 The parts of an `assert` or `audit`.
-
-## `Zone`
-
-```w
-pub Zone      :: struct { pub name: code; pub body: code }
-```
-
-The parts of `#zone`.
-
-## `Count`
-
-```w
-pub Count     :: struct { pub name: code; pub amount: code }
-```
-
-The parts of `#count`.
 
 ## `Assign`
 

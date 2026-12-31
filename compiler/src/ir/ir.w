@@ -36,13 +36,11 @@ pub Op :: enum u8 {
     chkbounds; chkslice; chkstrb; chk; chktid; trap
     // calls (§4.7)
     call; calli; callf; intrin; dstore
-    // instrumentation (§4.8)
-    zone_begin; zone_end; count
     // frames and control flow (§4.9)
     frame_enter; frame_exit; jmp; br; switch_; ret; unreachable
 }
 
-pub OP_NAMES :: [71]string.{
+pub OP_NAMES :: [68]string.{
     "nop", "const", "blob", "str", "zero", "func", "mov",
     "add", "sub", "mul", "div", "rem", "neg", "abs", "addw", "subw", "mulw",
     "and", "or", "xor", "not", "shl", "shr", "lnot", "min", "max", "addc", "subc", "mulc",
@@ -52,7 +50,6 @@ pub OP_NAMES :: [71]string.{
     "chkgen", "load", "store", "refoff", "refidx", "subslice", "frameref", "mkany",
     "chkbounds", "chkslice", "chkstrb", "chk", "chktid", "trap",
     "call", "calli", "callf", "intrin", "dstore",
-    "zone_begin", "zone_end", "count",
     "frame_enter", "frame_exit", "jmp", "br", "switch", "ret", "unreachable",
 }
 
@@ -118,7 +115,8 @@ pub Func :: struct {
 pub SiteKind :: enum u8 {
     none_; call; overflow; division; shift; cast; bounds; strb; stale; unwrap; any_type
     placeholder; assert_; audit_; requires_; ensures_; panic_; exit_code
-    ct_type_id      // compile time only: type_id evaluated (ct.type_id, E0905)
+    ct_whole        // compile time only: type_id, static_count or static_at evaluated (ct.type_id,
+                    // ct.registry.ct; E0905)
 }
 
 // The operator of an overflow / division site (trap.msg.table).
@@ -178,6 +176,8 @@ pub Intrin :: enum u8 {
     make_ptr; make_slice; make_string; block_of; slice_block; string_block
     // others
     type_name; error_name; error_message; utf8_decode
+    // static registries and instrumentation (spec §13.11, §23.9; §4.8)
+    static_key; prof_now; prof_record
     // compile time only: the type builtins on a type value that is not
     // comptime-known (spec ct.typeinfo.known; the result type is the
     // destination register's)
@@ -190,10 +190,11 @@ pub Intrin :: enum u8 {
     code
 }
 
-pub INTRIN_NAMES :: [39]string.{
+pub INTRIN_NAMES :: [42]string.{
     "", "offset", "diff", "load", "store", "copy", "fill", "init_header", "header_gen", "header_flags",
     "header_size", "bump_gen", "make_ptr", "make_slice", "make_string", "block_of", "slice_block",
     "string_block", "type_name", "error_name", "error_message", "utf8_decode",
+    "static_key", "prof_now", "prof_record",
     "type_size", "type_align", "type_zeroable", "type_info", "field_info", "member_info", "variant_info",
     "param_info", "result_info",
     "syscall", "tp", "set_tp", "fp", "ctx_save", "ctx_restore", "info", "code",
@@ -236,6 +237,7 @@ pub Module :: struct {
     pub err_msg:  vec.Vec(Span)
     pub tname:    vec.Vec(Span)     // per type id (0 unused)
     pub tid_type: vec.Vec(u32)      // per type id: the type
+    pub keys:     vec.Vec(Span)     // per static id (0: ""): its key (spec §13.11)
     pub audits:   bool
     pub instrument: bool
     strtab:  []u32                  // data dedup: (offset+1) of strings, open addressing
@@ -257,6 +259,7 @@ pub init :: fn(a: *Allocator, tt: *types.Table) -> Module {
     vec.push(&m.err_msg, a, Span.{})
     vec.push(&m.tname, a, Span.{})
     vec.push(&m.tid_type, a, 0)
+    vec.push(&m.keys, a, Span.{})
     m.strtab = vec.make(u32, a, 1024)
     m.strlen = vec.make(u32, a, 1024)
     return m
@@ -280,6 +283,7 @@ pub release :: fn(m: *Module) {
     vec.free(&m.err_msg, a)
     vec.free(&m.tname, a)
     vec.free(&m.tid_type, a)
+    vec.free(&m.keys, a)
     vec.free_slice(a, m.strtab)
     vec.free_slice(a, m.strlen)
 }

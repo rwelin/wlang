@@ -744,26 +744,6 @@ ins :: fn(g: *Gen, x: ir.Ins, k: int) -> bool {
         s(g, "    if (w_ds) *w_ds = ")
         op(g, x.a)
         s(g, ";\n")
-    case .zone_begin:
-        s(g, "    ")
-        rtcall(g, backend.RT_ZONE_BEGIN)
-        u(g, cast(u64, x.a))
-        s(g, "U, ")
-        u(g, cast(u64, x.b))
-        s(g, "U);\n")
-    case .zone_end:
-        s(g, "    ")
-        rtcall(g, backend.RT_ZONE_END)
-        s(g, ");\n")
-    case .count:
-        s(g, "    ")
-        rtcall(g, backend.RT_COUNT)
-        u(g, cast(u64, x.a))
-        s(g, "U, ")
-        u(g, cast(u64, x.b))
-        s(g, "U, ")
-        if x.c == 0 { s(g, "W_IS(1)") } else { op_i64(g, x.c) }
-        s(g, ");\n")
     case .frame_enter:
         s(g, "    w_fb = ")
         rtcall(g, backend.RT_FRAME_ENTER)
@@ -2633,13 +2613,28 @@ intrinsic :: fn(g: *Gen, x: ir.Ins) {
             s(g, "))")
         }
         s(g, ";\n")
-    case .type_name:
+    case .type_name, .static_key:
         if !needed(g, d) { return }
         ind(g)
         reg(g, d)
         s(g, " = ")
-        rtcall(g, backend.RT_TYPE_NAME)
+        if k == .type_name { rtcall(g, backend.RT_TYPE_NAME) } else { rtcall(g, backend.RT_STATIC_KEY) }
         op(g, arg_(g, x, 0))
+        s(g, ");\n")
+    case .prof_now:
+        if !needed(g, d) { return }
+        ind(g)
+        reg(g, d)
+        s(g, " = ")
+        rtcall(g, backend.RT_PROF_NOW)
+        s(g, ");\n")
+    case .prof_record:
+        ind(g)
+        rtcall(g, backend.RT_PROF_RECORD)
+        for i in 0..4 {
+            if i > 0 { s(g, ", ") }
+            op(g, arg_(g, x, i))
+        }
         s(g, ");\n")
     case .error_name, .error_message:
         if !needed(g, d) { return }

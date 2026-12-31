@@ -17,7 +17,6 @@ pub XOp :: enum u16 {
     chkgen; load; store; refoff; refidx; subslice; frameref; mkany
     chkbounds; chkslice; chkstrb; chk; chktid; trap
     call; calli; callf; intrin; dstore
-    zone_begin; zone_end; count
     frame_enter; frame_exit; jmp; br; switch_; ret; unreachable
     // specialised
     mov8; add64; sub64; addw64; subw64; lt64; le64; gt64; ge64; eq64; ne64; ltu64; brlt64
@@ -540,10 +539,6 @@ prep_ins :: fn(it: *Interp, f: u32, x: ir.Ins, starts: []u32) -> XIns {
         o.b = typed_list(it, f, x.b)
         o.c = typed_list(it, f, x.dst)
         if x.ty != 0 { o.d = msize(it, x.ty) }
-    case .zone_begin, .count:
-        o.a = x.a
-        o.b = x.b
-        o.c = R(it, x.c)
     case .frame_enter:
         o.a = x.a
     case .jmp:

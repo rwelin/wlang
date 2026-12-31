@@ -1,14 +1,15 @@
 // rules: fn.pure.instr conf.impl.accept
 // kind: check
 // flags: --lib
+prof :: import "std/prof"
 sum :: fn(xs: []int) -> int {
     s := 0
-    #zone "sum" {
+    @prof.zone("sum") {
         for x in xs {
             s += x
-            #count "sum.items"
+            @prof.count("sum.items")
         }
-        #count "sum.total", s
+        @prof.count("sum.total", s)
     }
     return s
 }

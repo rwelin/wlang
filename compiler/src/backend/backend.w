@@ -166,9 +166,9 @@ pub RT_TYPE_NAME    : int : 26
 pub RT_ERROR_NAME   : int : 27
 pub RT_ERROR_MSG    : int : 28
 pub RT_UTF8_DECODE  : int : 29
-pub RT_ZONE_BEGIN   : int : 30
-pub RT_ZONE_END     : int : 31
-pub RT_COUNT        : int : 32
+pub RT_PROF_NOW     : int : 30
+pub RT_PROF_RECORD  : int : 31
+pub RT_STATIC_KEY   : int : 32
 pub RT_LIB_INIT     : int : 33
 pub RT_LIB_SYSTEM   : int : 34
 pub RT_LIB_FLUSH    : int : 35
@@ -179,7 +179,7 @@ pub RT_NAMES :: [36]string.{
     "trap_cast", "trap_fcast", "trap_any", "trap_msg", "trap_stack", "trap_unreachable", "poison_fn",
     "mb_text", "mb_str", "mb_int", "mb_uint", "mb_float", "mb_bool", "mb_rune", "mb_error",
     "frame_enter", "frame_exit", "streq", "rt_type_name", "rt_error_name", "rt_error_message", "utf8_decode",
-    "zone_begin", "zone_end", "count", "lib_init", "lib_system", "lib_flush",
+    "prof_now", "prof_record", "key_of", "lib_init", "lib_system", "lib_flush",
 }
 
 // The program info table the runtime reads (`info()` in std/rt): 8-byte
@@ -211,7 +211,9 @@ pub INFO_OK        : int : 22
 pub INFO_NOERR     : int : 23
 pub INFO_STATIC    : int : 24
 pub INFO_CODE_END  : int : 25
-pub N_INFO         : int : 26
+pub INFO_KEYS      : int : 26
+pub INFO_NKEYS     : int : 27
+pub N_INFO         : int : 28
 
 // Finds the runtime's entry points and makes the build's entry roots: the
 // library interface with lib, else start (start_tests with tests), and the
@@ -292,9 +294,6 @@ rt_calls :: fn(p: *Prog, f: u32, x: ir.Ins) {
     case .unreachable: need(p, RT_UNREACHABLE)
     case .frame_enter: need(p, RT_FRAME_ENTER)
     case .frame_exit: need(p, RT_FRAME_EXIT)
-    case .zone_begin: need(p, RT_ZONE_BEGIN)
-    case .zone_end: need(p, RT_ZONE_END)
-    case .count: need(p, RT_COUNT)
     case .func:
         if x.a == 0 { need(p, RT_POISON_FN) }
     case .intrin:
@@ -304,6 +303,9 @@ rt_calls :: fn(p: *Prog, f: u32, x: ir.Ins) {
         case .error_name: need(p, RT_ERROR_NAME)
         case .error_message: need(p, RT_ERROR_MSG)
         case .utf8_decode: need(p, RT_UTF8_DECODE)
+        case .static_key: need(p, RT_STATIC_KEY)
+        case .prof_now: need(p, RT_PROF_NOW)
+        case .prof_record: need(p, RT_PROF_RECORD)
         else:
         }
     else:

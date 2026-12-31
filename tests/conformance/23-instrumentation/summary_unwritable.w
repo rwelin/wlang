@@ -4,7 +4,8 @@
 // stderr: ignore
 // failing to write the summary does not change the exit status
 fmt :: import "std/fmt"
+prof :: import "std/prof"
 main :: fn(sys: *System) -> int {
-    #zone "z" { _ = fmt.print(sys.stdout, "done\n") }
+    @prof.zone("z") { _ = fmt.print(sys.stdout, "done\n") }
     return 3
 }

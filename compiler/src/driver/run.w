@@ -12,7 +12,7 @@ pub dump_ir :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Opti
     a := sys.alloc
     m := ir.init(a, &c.tt)
     defer ir.release(&m)
-    lw := lower.init(c, &m, audits(o), o.instrument, a)
+    lw := lower.init(c, &m, audits(o), instrumented(o), a)
     defer lower.release(&lw)
     srcs := sources(prog, a)
     defer vec.free_slice(a, srcs)
@@ -44,13 +44,13 @@ pub run :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options)
     a := sys.alloc
     m := ir.init(a, &c.tt)
     defer ir.release(&m)
-    lw := lower.init(c, &m, audits(o), o.instrument, a)
+    lw := lower.init(c, &m, audits(o), instrumented(o), a)
     defer lower.release(&lw)
     mf := lower.main_func(&lw)
     it := interp.init(a, &m, prog, c.names, sys, to_any(&lw), lower.lower_cb)
     defer interp.release(&it)
-    it.instrument = o.instrument
-    if o.instrument { interp.rec_start(&it) }
+    it.instrument = instrumented(o)
+    if instrumented(o) { interp.rec_start(&it) }
     t0 := time.monotonic_ns(sys.clock)
     status, ok := interp.run_main(&it, mf, o.args, lw.main_site)
     t1 := time.monotonic_ns(sys.clock)
@@ -81,7 +81,7 @@ run_stats :: fn(sys: *System, n: u64, ns: i64) {
 // Instrumentation output (instr.out.when): after main returns, after a
 // trap (after the report) or after all tests.  Failures are ignored.
 outputs :: fn(sys: *System, it: *interp.Interp, o: *Options) {
-    if !o.instrument { return }
+    if !instrumented(o) { return }
     a := sys.alloc
     trace := o.trace_out
     if trace == "" && o.summary_out == "" { trace = "w-trace.json" }
@@ -109,12 +109,12 @@ pub run_tests :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Op
     a := sys.alloc
     m := ir.init(a, &c.tt)
     defer ir.release(&m)
-    lw := lower.init(c, &m, audits(o), o.instrument, a)
+    lw := lower.init(c, &m, audits(o), instrumented(o), a)
     defer lower.release(&lw)
     it := interp.init(a, &m, prog, c.names, sys, to_any(&lw), lower.lower_cb)
     defer interp.release(&it)
-    it.instrument = o.instrument
-    if o.instrument { interp.rec_start(&it) }
+    it.instrument = instrumented(o)
+    if instrumented(o) { interp.rec_start(&it) }
     passed := 0
     failed := 0
     // a test's report lines follow its result line

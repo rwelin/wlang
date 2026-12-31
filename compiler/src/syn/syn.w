@@ -245,7 +245,7 @@ pub kind_category :: fn(k: Kind) -> Category {
     case .field_init, .spread, .case_clause, .param, .result, .contract, .field, .member, .variant:
         return .part
     case .block, .if_stmt, .while_stmt, .for_stmt, .switch_stmt, .return_stmt, .break_stmt, .continue_stmt,
-         .labeled, .defer_stmt, .unsafe_block, .unchecked, .parallel_stmt, .assert_stmt, .zone_stmt, .count_stmt,
+         .labeled, .defer_stmt, .unsafe_block, .unchecked, .parallel_stmt, .assert_stmt,
          .expr_stmt, .define, .assign, .op_assign, .var_decl:
         return .stmt
     case .const_decl, .test_decl:
@@ -475,7 +475,7 @@ pub V :: enum u8 {
     union_type; distinct_type; import_expr; error_expr; run; system; foreign; export_expr; insert
     macro_call
     block; if_stmt; while_stmt; for_stmt; switch_stmt; return_stmt; break_stmt; continue_stmt
-    labeled; defer_stmt; unsafe_block; unchecked; parallel_stmt; assert_stmt; zone_stmt; count_stmt
+    labeled; defer_stmt; unsafe_block; unchecked; parallel_stmt; assert_stmt
     expr_stmt; define; assign; op_assign; var_decl
     const_decl; test_decl
     case_clause; param; result; contract; field; member; variant
@@ -492,7 +492,7 @@ pub V :: enum u8 {
 //   W variants   K cases   T tags   H a path (idents, at least one)
 //   scalars: f bool   k enum   u u64   r rune   s string   t type
 //   c int   v value id
-ROLES :: [72]string.{
+ROLES :: [70]string.{
     "", "c", "s", "u", "s", "r", "s", "", "", "",
     "tsv", "t",
     "e", "n", "oZ", "ne", "n", "ke", "kee", "eA", "e", "ee", "eoo",
@@ -500,7 +500,7 @@ ROLES :: [72]string.{
     "W", "e", "s", "s", "e", "", "se", "se", "e",
     "HAB",
     "S", "NebE", "Neb", "fnNeob", "eK", "Y", "N", "N",
-    "nL", "q", "b", "b", "-", "feGY", "eb", "eo",
+    "nL", "q", "b", "b", "-", "feGY",
     "e", "XY", "XY", "kee", "noo",
     "fTnoe", "smb",
     "fYS", "ffne", "Ne", "ffe", "fTne", "Tno", "Tno",
@@ -723,11 +723,6 @@ pub decode :: fn(s: *Store, h: u32) -> Fields {
         f.x[1] = cast(u64, hnode(s, tr, n.a))
         f.x[2] = cast(u64, hstring(s, tr, n.b))
         f.x[3] = cast(u64, hlist(s, tr, n.c))
-    case .zone_stmt, .count_stmt:
-        f.v = .zone_stmt
-        if n.kind == .count_stmt { f.v = .count_stmt }
-        f.x[0] = cast(u64, hnode(s, tr, n.a))
-        f.x[1] = cast(u64, hnode(s, tr, n.b))
     case .expr_stmt: one(s, tr, &f, .expr_stmt, n.a)
     case .define, .assign:
         f.v = .define
@@ -1110,8 +1105,6 @@ pub make :: fn(s: *Store, f: Fields) -> u32 {
         if c[2] != 0 { msg = nd(tree(s, -1), own(s, cast(u32, c[2]))).tok }
         n = ast.Node.{ kind = .assert_stmt, flags = fl, tok = new_tok(s, k, 0, 0), a = own(s, cast(u32, c[1])), b = msg,
             c = own_list(s, cast(u32, c[3])) }
-    case .zone_stmt: n = ast.Node.{ kind = .zone_stmt, tok = new_tok(s, .d_zone, 0, 0), a = own(s, cast(u32, c[0])), b = body(s, cast(u32, c[1])) }
-    case .count_stmt: n = ast.Node.{ kind = .count_stmt, tok = new_tok(s, .d_count, 0, 0), a = own(s, cast(u32, c[0])), b = own(s, cast(u32, c[1])) }
     case .expr_stmt:
         a := own(s, cast(u32, c[0]))
         n = ast.Node.{ kind = .expr_stmt, tok = s.tree.nodes.items[a].tok, a = a }

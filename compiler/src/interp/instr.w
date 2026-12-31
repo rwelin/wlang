@@ -1,18 +1,18 @@
-// interp/instr.w: the instrumentation recorder (spec §23, ir.md §4.8).
+// interp/instr.w: the instrumentation recorder (spec §23, §23.9; ir.md §4.8).
 //
-// One thread (the main thread).  Zones are recorded as complete events
-// when they end, counters as events with the new total; the summary
-// aggregates by name.  Times come from the compiler's monotonic clock.
+// One thread (the main thread).  prof.record's events are paired into
+// zones (an end ends the innermost open zone) and recorded as complete
+// events when they end, counters as events with the new total; the summary
+// aggregates by static id, named by the module's key table.  Times come
+// from the compiler's monotonic clock.
 
 Zone :: struct {
-    name: u32           // data offset
-    len:  u32
-    t0:   i64
+    id: u32
+    t0: i64
 }
 
 Event :: struct {
-    name:  u32
-    len:   u32
+    id:    u32
     zone:  bool
     trap:  bool
     ts:    i64          // ns from the start of the run
@@ -20,12 +20,11 @@ Event :: struct {
     value: i64          // counter total
 }
 
-// Per-name totals for the summary.
+// Per-id totals for the summary.
 Total :: struct {
-    name:  u32
-    len:   u32
-    zone:  bool
-    n:     i64
+    id:   u32
+    zone: bool
+    n:    i64
 }
 
 pub Recorder :: struct {
@@ -42,6 +41,7 @@ rec_release :: fn(it: *Interp) {
     vec.free(&it.rec.totals, it.a)
 }
 
+// prof.now: ns since the start of the run.
 now :: fn(it: *Interp) -> i64 {
     t := it.sys.clock.monotonic(it.sys.clock.data)
     if !it.rec.started {
@@ -54,55 +54,52 @@ now :: fn(it: *Interp) -> i64 {
 // Starts the clock (the start of the run).
 pub rec_start :: fn(it: *Interp) { _ = now(it) }
 
-same_name :: fn(it: *Interp, a: u32, an: u32, b: u32, bn: u32) -> bool {
-    if an != bn { return false }
-    if a == b { return true }
-    x := ir.data_bytes(it.m, a, an)
-    y := ir.data_bytes(it.m, b, bn)
-    for i in 0..len(x) {
-        if x[i] != y[i] { return false }
-    }
-    return true
-}
-
-total :: fn(it: *Interp, name: u32, n: u32, zone: bool) -> *Total {
+total :: fn(it: *Interp, id: u32, zone: bool) -> *Total {
     for i in 0..it.rec.totals.n {
         t := &it.rec.totals.items[i]
-        if t.zone == zone && same_name(it, t.name, t.len, name, n) { return t }
+        if t.id == id && t.zone == zone { return t }
     }
-    vec.push(&it.rec.totals, it.a, Total.{ name = name, len = n, zone = zone })
+    vec.push(&it.rec.totals, it.a, Total.{ id = id, zone = zone })
     return &it.rec.totals.items[it.rec.totals.n - 1]
 }
 
-rec_begin :: fn(it: *Interp, name: u32, n: u32) {
-    vec.push(&it.rec.open, it.a, Zone.{ name = name, len = n, t0 = now(it) })
+// prof.record(kind, id, at, amount) (instr.prim.record, instr.prim.runtime):
+// kind 0 begins a zone, 1 ends the innermost one, 2 adds to a counter.
+rec_event :: fn(it: *Interp, kind: u64, id: u32, at: i64, amount: i64) {
+    switch kind {
+    case 0:
+        vec.push(&it.rec.open, it.a, Zone.{ id = id, t0 = at })
+    case 1:
+        rec_end_zone(it, at, false)
+    else:
+        t := total(it, id, false)
+        t.n +%= amount
+        vec.push(&it.rec.events, it.a, Event.{ id = id, ts = at, value = t.n })
+    }
 }
 
-rec_end_zone :: fn(it: *Interp, trap: bool) {
+rec_end_zone :: fn(it: *Interp, at: i64, trap: bool) {
     if it.rec.open.n == 0 { return }
     z := vec.pop(&it.rec.open)
-    t := now(it)
-    vec.push(&it.rec.events, it.a, Event.{ name = z.name, len = z.len, zone = true, trap = trap, ts = z.t0, dur = t - z.t0 })
-    total(it, z.name, z.len, true).n += 1
-}
-
-rec_end :: fn(it: *Interp) { rec_end_zone(it, false) }
-
-rec_count :: fn(it: *Interp, name: u32, n: u32, v: i64) {
-    t := total(it, name, n, false)
-    t.n +%= v
-    vec.push(&it.rec.events, it.a, Event.{ name = name, len = n, ts = now(it), value = t.n })
+    vec.push(&it.rec.events, it.a, Event.{ id = z.id, zone = true, trap = trap, ts = z.t0, dur = at - z.t0 })
+    total(it, z.id, true).n += 1
 }
 
 // Closes every open zone (a trap, instr.zone.trap; or a reset).
 rec_close_all :: fn(it: *Interp, trap: bool) {
     if !it.instrument { return }
-    while it.rec.open.n > 0 { rec_end_zone(it, trap) }
+    t := now(it)
+    while it.rec.open.n > 0 { rec_end_zone(it, t, trap) }
 }
 
 // ---- outputs (instr.out.*; the text: std/rt/report) -------------------------------------------
 
-name_text :: fn(it: *Interp, off: u32, n: u32) -> string { return bstr(ir.data_bytes(it.m, off, n)) }
+// The key of static id `id` (ct.registry.order).
+key_text :: fn(it: *Interp, id: u32) -> string {
+    if cast(int, id) >= it.m.keys.n { return "" }
+    sp := it.m.keys.items[cast(int, id)]
+    return bstr(ir.data_bytes(it.m, sp.off, sp.len))
+}
 
 // The Chrome trace-event JSON (instr.out.trace).
 pub trace :: fn(it: *Interp, w: *core.Writer) {
@@ -110,7 +107,7 @@ pub trace :: fn(it: *Interp, w: *core.Writer) {
     defer vec.free_slice(it.a, evs)
     for i in 0..len(evs) {
         e := it.rec.events.items[i]
-        evs[i] = report.Event.{ name = name_text(it, e.name, e.len), zone = e.zone, trap = e.trap, ts = e.ts,
+        evs[i] = report.Event.{ name = key_text(it, e.id), zone = e.zone, trap = e.trap, ts = e.ts,
             dur = e.dur, value = e.value }
     }
     report.trace(w, evs)
@@ -122,7 +119,7 @@ pub summary :: fn(it: *Interp, w: *core.Writer) {
     defer vec.free_slice(it.a, ts)
     for i in 0..len(ts) {
         t := it.rec.totals.items[i]
-        ts[i] = report.Total.{ name = name_text(it, t.name, t.len), zone = t.zone, n = t.n }
+        ts[i] = report.Total.{ name = key_text(it, t.id), zone = t.zone, n = t.n }
     }
     report.summary(w, ts)
 }

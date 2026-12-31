@@ -13,7 +13,7 @@
 //   functions and their display names, registers, blocks, constants,
 //   sites, and the cleanups that finish a function.
 // - lexpr.w: expressions, places, calls and builtins.
-// - lstmt.w: statements, control flow, defers, contracts, instrumentation.
+// - lstmt.w: statements, control flow, defers, contracts.
 //
 // Lowering reads only checked, error-free code: a construct it cannot
 // lower is a w1 bug and panics ("lower: internal error").
@@ -62,7 +62,7 @@ Scope :: struct {
     first: int      // first entry in `defers`
 }
 
-// A deferred action: a statement (node), or a zone end (node 0).
+// A deferred statement.
 Deferred :: struct {
     node: u32
 }
@@ -133,7 +133,20 @@ pub init :: fn(c: *check.Checker, m: *ir.Module, audits: bool, instrument: bool,
     for i in 0..c.tests.n { vec.push(&l.test_ir, a, 0) }
     number_errors(&l)
     number_types(&l)
+    number_statics(&l)
     return l
+}
+
+// The ids of the static registries' keys and the key table (spec §13.11,
+// ct.registry.order): keys[id] is the key of id.
+number_statics :: fn(l: *Lowerer) {
+    check.assign_static_ids(l.c)
+    n := l.c.statics.n
+    for i in 0..n { vec.push(&l.m.keys, l.a, ir.Span.{}) }
+    for i in 0..n {
+        b := check.static_key_text(l.c, i)
+        l.m.keys.items[cast(int, l.c.statics.items[i].id)] = ir.Span.{ off = ir.data_str(l.m, b), len = cast(u32, len(b)) }
+    }
 }
 
 // The lowerer of the compile-time module (ir.md §8), used while checking:

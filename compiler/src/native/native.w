@@ -488,6 +488,11 @@ build_tables :: fn(g: *Gen, main_f: u32, tests: []u32) -> Tables {
         ro_u32(g, m.tname.items[i].off)
         ro_u32(g, m.tname.items[i].len)
     }
+    keys_at := g.ro.n
+    for i in 0..m.keys.n {
+        ro_u32(g, m.keys.items[i].off)
+        ro_u32(g, m.keys.items[i].len)
+    }
     en_at := g.ro.n
     for i in 0..m.err_name.n {
         ro_u32(g, m.err_name.items[i].off)
@@ -524,6 +529,8 @@ build_tables :: fn(g: *Gen, main_f: u32, tests: []u32) -> Tables {
     info_field(g, info, backend.INFO_NFUNCS, cast(u64, g.p.funcs.n))
     info_addr(g, info, backend.INFO_TNAMES, TK_RO, 0, cast(i64, tn_at))
     info_field(g, info, backend.INFO_NTNAMES, cast(u64, m.tname.n))
+    info_addr(g, info, backend.INFO_KEYS, TK_RO, 0, cast(i64, keys_at))
+    info_field(g, info, backend.INFO_NKEYS, cast(u64, m.keys.n))
     info_addr(g, info, backend.INFO_ERRN, TK_RO, 0, cast(i64, en_at))
     info_addr(g, info, backend.INFO_ERRM, TK_RO, 0, cast(i64, em_at))
     info_field(g, info, backend.INFO_NERRS, cast(u64, m.err_name.n))

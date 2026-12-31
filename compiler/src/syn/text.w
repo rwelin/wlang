@@ -406,17 +406,6 @@ node :: fn(p: *Printer, n: u32) {
             }
         }
         tight(p, ")")
-    case .zone_stmt:
-        sp(p, "#zone")
-        node(p, x.a)
-        pbody(p, x.b)
-    case .count_stmt:
-        sp(p, "#count")
-        node(p, x.a)
-        if x.b != 0 {
-            tight(p, ",")
-            node(p, x.b)
-        }
     case .expr_stmt: node(p, x.a)
     case .define, .assign:
         items(p, x.a, ", ")

@@ -186,7 +186,7 @@ dump_ins :: fn(m: *Module, f: u32, x: Ins, srcs: []source.Source, b: *str.Builde
     case .func:
         _ = str.append(b, " ")
         _ = str.append(b, m.funcs.items[cast(int, x.a)].name)
-    case .zero, .zone_end, .frame_exit, .unreachable, .nop:
+    case .zero, .frame_exit, .unreachable, .nop:
     case .mov, .neg, .abs, .not, .lnot, .cast_, .trunc, .bitcast_, .chkgen, .chk:
         _ = str.append(b, " ")
         reg(b, x.a)
@@ -275,16 +275,6 @@ dump_ins :: fn(m: *Module, f: u32, x: Ins, srcs: []source.Source, b: *str.Builde
         _ = str.append(b, "(")
         regs_list(m, x.b, b)
         _ = str.append(b, ")")
-    case .zone_begin:
-        _ = str.append(b, " ")
-        quoted(b, data_bytes(m, x.a, x.b))
-    case .count:
-        _ = str.append(b, " ")
-        quoted(b, data_bytes(m, x.a, x.b))
-        if x.c != 0 {
-            _ = str.append(b, ", ")
-            reg(b, x.c)
-        }
     case .jmp:
         _ = str.append(b, " ")
         block_ref(b, x.a)

@@ -8,13 +8,13 @@ build :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options) -
     bytes := []u8.{}
     native_ := o.target == "linux-aarch64"
     if native_ {
-        no := native.Options.{ audits = audits(o), instrument = o.instrument, trace_out = o.trace_out,
+        no := native.Options.{ audits = audits(o), instrument = instrumented(o), trace_out = o.trace_out,
             summary_out = o.summary_out, tests = o.test_build }
         r := native.generate(prog, c, &no, a)
         msg = r.msg
         bytes = r.bin
     } else {
-        co := cgen.Options.{ audits = audits(o), instrument = o.instrument, trace_out = o.trace_out,
+        co := cgen.Options.{ audits = audits(o), instrument = instrumented(o), trace_out = o.trace_out,
             summary_out = o.summary_out, tests = o.test_build, lib = o.lib && !o.test_build }
         r := cgen.generate(prog, c, &co, a)
         msg = r.msg

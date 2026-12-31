@@ -44,7 +44,7 @@ pub Options :: struct {
     pub audit_mode: int     // --audit: 0 the mode's default, 1 on, 2 off
     pub std:     string     // --std DIR
     pub all:     bool       // --all (dump-ir, build --test)
-    pub instrument: bool    // --instrument=zones
+    pub instrument: string  // --instrument (build_option("instrument"); "" is "off")
     pub trace_out:   string
     pub summary_out: string
     pub ct_steps: i64       // --ct-steps (0: the default)
@@ -64,6 +64,15 @@ pub command :: fn(sys: *System, o: *Options) -> int {
 
 // Whether audits are checked (--audit, else on unless --release).
 audits :: fn(o: *Options) -> bool { return o.audit_mode == 1 || o.audit_mode == 0 && !o.release }
+
+// build_option("instrument") (ct.build.option): "off" for w check.
+instrument_option :: fn(o: *Options) -> string {
+    if o.cmd == "check" || o.instrument == "" { return "off" }
+    return o.instrument
+}
+
+// Whether instrumentation is recorded (instr.flag.instrument).
+pub instrumented :: fn(o: *Options) -> bool { return instrument_option(o) != "off" }
 
 // build_option("target") (ct.build.target): the build's target, "" when
 // the program is interpreted (run, test, check, dump-ir).
@@ -118,7 +127,7 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
         cte := ct.init(a, sys)
         c := check.check(&prog, &names, &ds, check.Options.{ lib = o.lib, all_tests = o.all,
             audits = audits(o), clock = sys.clock,
-            ct = ct.hooks(&cte), ct_steps = o.ct_steps, instrument = o.instrument, lint = o.lint,
+            ct = ct.hooks(&cte), ct_steps = o.ct_steps, instrument = instrument_option(o), lint = o.lint,
             target = build_target(o) }, a, &ma)
         n_evals := cte.evals
         ct.release(&cte)

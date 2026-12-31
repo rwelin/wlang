@@ -26,6 +26,11 @@ ct_scan :: fn(c: *Checker, n: u32) -> int {
         r := 0
         cal := c.a_sym[nd.a]
         if cal == 0 || c.syms.items[cal].kind != .builtin { r = 1 }
+        if cal != 0 && c.syms.items[cal].kind == .builtin {
+            // static_id and static_key are not comptime-known but may be evaluated (ct.registry.ct)
+            b := cast(B, c.syms.items[cal].aux)
+            if b == .static_id || b == .static_key { r = 1 }
+        }
         if nd.a != 0 && node(c, nd.a).kind != .ident {
             k := ct_scan(c, nd.a)
             if k == 2 { return 2 }
@@ -147,12 +152,12 @@ ct_run :: fn(c: *Checker, q: *CtQuery, at: u32, clause: bool) -> (u32, bool) {
             if !clause { err(c, 901, at, ct_msg(c, "compile-time trap: ", q.report)) }
         case .steps:
             if !clause { err(c, 902, at, ct_msg(c, "the compile-time step limit was exceeded (--ct-steps):\n", q.report)) }
-        case .type_id:
-            if !clause { err_pos(c, 905, q.efile, q.eoff, "type ids are assigned after checking: type_id cannot be evaluated at compile time") }
+        case .whole:
+            if !clause { err_pos(c, 905, q.efile, q.eoff, "type ids and static registries are complete only after checking: this cannot be evaluated at compile time") }
         case .foreign:
             if !clause { err_pos(c, 904, q.efile, q.eoff, "a #foreign function cannot be called at compile time") }
         case .refs:
-            if !clause { err(c, 906, at, "a compile-time value containing references cannot be used at run time") }
+            if !clause { err(c, 906, at, "a compile-time value containing references or static ids cannot be used at run time") }
         case .incomplete:
             // ct.typeinfo.complete
             if !clause { err(c, 907, at, "the compile-time evaluation needs a type whose definition depends on its result") }

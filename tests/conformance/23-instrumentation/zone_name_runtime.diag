@@ -1,1 +1,2 @@
-zone_name_runtime.w:5:11: E0530
+zone_name_runtime.w:7:16: E0486
+zone_name_runtime.w:10:17: E0486

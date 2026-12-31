@@ -435,16 +435,6 @@ rare :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
         return foreign_call(it, x, fp)
     case .intrin:
         return intrinsic(it, x, fp)
-    case .zone_begin:
-        if it.instrument { rec_begin(it, x.a, x.b) }
-    case .zone_end:
-        if it.instrument { rec_end(it) }
-    case .count:
-        if it.instrument {
-            v: i64 = 1
-            if x.c != NOREG { v = bitcast(i64, r64(fp, x.c)) }
-            rec_count(it, x.a, x.b, v)
-        }
     case .frame_enter:
         return frame_enter(it, x)
     case .frame_exit:

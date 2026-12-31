@@ -37,7 +37,7 @@ pub Tok :: enum u8 {
     kw_requires; kw_return; kw_struct; kw_switch; kw_test; kw_true; kw_union
     kw_unsafe; kw_while; kw_worker
     // directives, in the order of intern.DIRECTIVES
-    d_run; d_foreign; d_zone; d_count; d_unchecked; d_insert; d_system; d_export
+    d_run; d_foreign; d_unchecked; d_insert; d_system; d_export
     d_quote; d_tag; d_lint
     // punctuation (spec §2.7)
     lparen; rparen; lbrack; rbrack; lbrace; rbrace
@@ -1085,8 +1085,6 @@ pub kind_name :: fn(k: Tok) -> string {
     case .kw_worker: return "'worker'"
     case .d_run: return "'#run'"
     case .d_foreign: return "'#foreign'"
-    case .d_zone: return "'#zone'"
-    case .d_count: return "'#count'"
     case .d_unchecked: return "'#unchecked'"
     case .d_insert: return "'#insert'"
     case .d_system: return "'#system'"

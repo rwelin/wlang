@@ -1,7 +1,7 @@
 test "one" ... ok
 test "two" ... FAIL
 trap: assert: assertion failed
-  at under_test.w:15:9 in test "two"
+  at under_test.w:16:9 in test "two"
   condition: sq(2) == 5
 test "three" ... ok
 2 passed, 1 failed

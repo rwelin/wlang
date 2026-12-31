@@ -65,7 +65,7 @@ pub Options :: struct {
     pub clock:   ?*core.Clock   // for the phase times of --stats
     pub ct:      ?CtHooks   // compile-time execution (none: every evaluation fails)
     pub ct_steps: i64       // limit.ct.steps (0: the default 10^9)
-    pub instrument: bool    // build_option("instrument") is "zones" (else "off")
+    pub instrument: string  // build_option("instrument"): "off" (also ""), "zones" or "functions"
     pub target:  string     // build_option("target"): "c", "linux-aarch64" or "" (interpreted: "interp")
     pub lint:    LintMode   // --lint (lint.when, lint.severity)
 }
@@ -116,14 +116,16 @@ pub B :: enum u8 {
     size_of; align_of; type_of; type_name; type_id; is_zeroable
     error_name; error_message; panic; old; build_option
     type_info; field_info; member_info; variant_info; param_info; result_info
+    static_id; static_key; static_count; static_at
 }
 
-BUILTIN_NAMES :: [34]string.{
+BUILTIN_NAMES :: [38]string.{
     "", "len", "cast", "truncate", "bitcast", "to_any", "from_any", "any_is", "any_id", "any_type_name",
     "unwrap", "min", "max", "abs", "add_checked", "sub_checked", "mul_checked",
     "size_of", "align_of", "type_of", "type_name", "type_id", "is_zeroable",
     "error_name", "error_message", "panic", "old", "build_option",
     "type_info", "field_info", "member_info", "variant_info", "param_info", "result_info",
+    "static_id", "static_key", "static_count", "static_at",
 }
 
 // ---- functions ------------------------------------------------------------
@@ -207,7 +209,7 @@ EvalFrame :: struct {
 // The compile-time evaluation interface (implemented by module ct, which
 // lowers and interprets; the checker cannot import lower).
 pub CtKind :: enum u8 { expr; call; macro; macro_expr }   // macro: a call with failure capture; macro_expr: a call expression (#insert)
-pub CtStatus :: enum u8 { ok; trap; steps; need; foreign; type_id; refs; incomplete; failed }
+pub CtStatus :: enum u8 { ok; trap; steps; need; foreign; whole; refs; incomplete; failed }
 
 pub CtQuery :: struct {
     pub kind:  CtKind
@@ -220,7 +222,7 @@ pub CtQuery :: struct {
     // results
     pub val:   u32          // ok: the value
     pub need:  int          // need: the function whose body must be checked first
-    pub efile: int          // foreign, type_id: the location of the call
+    pub efile: int          // foreign, whole: the location of the call
     pub eoff:  int
     pub report: []u8        // trap, steps: the trap report (valid until the next query)
 }
@@ -396,7 +398,10 @@ pub Checker :: struct {
     n_system: u32
     n_allocator: u32
     n_nodetail: u32
+    n_staticid: u32
     core_nodetail: u32          // the type id of std/core's NoDetail (0 until resolved)
+    core_staticid: u32          // the type id of std/core's StaticId (0 until resolved)
+    pub statics: vec.Vec(StaticKey)  // the keys of the static registries (ct.registry.def)
     detail_node: u32            // err.detail.where: the last result's type expression node,
     detail_file: int            //   in this file, where Error(D) is permitted
     detail_ty: u32              //   and the detail type found there
@@ -481,6 +486,7 @@ run :: fn(c: *Checker) {
     c.n_system = intern.intern_string(names, "System")
     c.n_allocator = intern.intern_string(names, "Allocator")
     c.n_nodetail = intern.intern_string(names, "NoDetail")
+    c.n_staticid = intern.intern_string(names, "StaticId")
     c.detail_file = -1
     c.fc = FnCtx.{ fn_ = -1 }
     c.file = -1
@@ -552,6 +558,7 @@ pub release :: fn(c: *Checker) {
     vec.free_slice(a, c.nhidden)
     vec.free(&c.hidden, a)
     vec.free(&c.tags, a)
+    vec.free(&c.statics, a)
     vec.free_slice(a, c.orig_nodes)
     vec.free(&c.lints, a)
     vec.free(&c.litems, a)
@@ -824,7 +831,7 @@ info_struct :: fn(c: *Checker, name: string, names: []string, tys: []u32) -> u32
 alias_core :: fn(c: *Checker) {
     m := c.prog.core
     if m < 0 { return }
-    for nm in [3]u32.{ c.n_system, c.n_allocator, c.n_nodetail } {
+    for nm in [4]u32.{ c.n_system, c.n_allocator, c.n_nodetail, c.n_staticid } {
         s := scope_find(c, m, nm)
         if s == 0 { continue }
         u := new_sym(c, Sym.{ kind = .const_, state = 0, name = nm, file = -1, module = -1, aux = s })
@@ -879,7 +886,7 @@ declare_top :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node) {
         return
     }
     is_std_core := c.prog.modules.items[m].path == "std/core" &&
-        (name == c.n_system || name == c.n_allocator || name == c.n_nodetail)
+        (name == c.n_system || name == c.n_allocator || name == c.n_nodetail || name == c.n_staticid)
     is_std_c := c.prog.modules.items[m].path == "std/c"
     if !is_std_core && !is_std_c && scope_find(c, -1, name) != 0 {
         err(c, 303, nd.tok, msg_name(c, "", name, " is a predeclared name"))
@@ -979,6 +986,94 @@ pub nodetail_type :: fn(c: *Checker) -> u32 {
     if !known(sy.val) || c.vals.items[sy.val].kind != .type_ { return 0 }
     c.core_nodetail = cast(u32, c.vals.items[sy.val].bits)
     return c.core_nodetail
+}
+
+// std/core's StaticId type (spec §13.11; 0 if unavailable).
+pub staticid_type :: fn(c: *Checker) -> u32 {
+    if c.core_staticid != 0 { return c.core_staticid }
+    if c.prog.core < 0 { return 0 }
+    s := scope_find(c, c.prog.core, c.n_staticid)
+    if s == 0 { return 0 }
+    sv := save(c)
+    resolve(c, s)
+    restore(c, sv)
+    sy := c.syms.items[s]
+    if !known(sy.val) || c.vals.items[sy.val].kind != .type_ { return 0 }
+    c.core_staticid = cast(u32, c.vals.items[sy.val].bits)
+    return c.core_staticid
+}
+
+// ---- static registries (spec §13.11) ----------------------------------------------------------
+
+// A key of a static registry: the registry type, the key (a string
+// value), and the id assigned after checking (assign_static_ids; 0 until
+// then).
+pub StaticKey :: struct {
+    pub reg: u32
+    pub key: u32
+    pub id:  u32
+}
+
+// The index in c.statics of the key (string value) v of registry r, added
+// if new and add is set (-1 if absent).
+pub static_entry :: fn(c: *Checker, r: u32, v: u32, add: bool) -> int {
+    k := val_str(c, v)
+    for i in 0..c.statics.n {
+        e := c.statics.items[i]
+        if e.reg == r && bytes_eq(val_str(c, e.key), k) { return i }
+    }
+    if !add { return -1 }
+    vec.push(&c.statics, c.a, StaticKey.{ reg = r, key = v })
+    return c.statics.n - 1
+}
+
+// The key of entry i of c.statics.
+pub static_key_text :: fn(c: *Checker, i: int) -> []u8 { return val_str(c, c.statics.items[i].key) }
+
+// Assigns the ids of the registry keys after checking (ct.registry.order):
+// 1… in the order of (registry type, key bytes), so that the keys of one
+// registry have consecutive ids in byte-wise order.
+pub assign_static_ids :: fn(c: *Checker) {
+    n := c.statics.n
+    if n == 0 || c.statics.items[0].id != 0 { return }
+    order := vec.make(int, c.a, n)
+    defer vec.free_slice(c.a, order)
+    for i in 0..n {
+        j := i - 1
+        while j >= 0 && static_less(c, i, order[j]) {
+            order[j + 1] = order[j]
+            j -= 1
+        }
+        order[j + 1] = i
+    }
+    for i in 0..n { c.statics.items[order[i]].id = cast(u32, i + 1) }
+}
+
+static_less :: fn(c: *Checker, a: int, b: int) -> bool {
+    x := c.statics.items[a]
+    y := c.statics.items[b]
+    if x.reg != y.reg { return x.reg < y.reg }
+    p := val_str(c, x.key)
+    q := val_str(c, y.key)
+    for i in 0..min(len(p), len(q)) {
+        if p[i] != q[i] { return p[i] < q[i] }
+    }
+    return len(p) < len(q)
+}
+
+// The number of keys of registry r and the id before its first (after
+// assign_static_ids).
+pub static_range :: fn(c: *Checker, r: u32) -> (int, u32) {
+    n := 0
+    base: u32 = 0xFFFF_FFFF
+    for e in vec.view(&c.statics) {
+        if e.reg == r {
+            n += 1
+            if e.id - 1 < base { base = e.id - 1 }
+        }
+    }
+    if n == 0 { base = 0 }
+    return n, base
 }
 
 // The detail type of function type ft if it is an error function (its
@@ -1207,6 +1302,19 @@ const_decl :: fn(c: *Checker, s: u32, local: bool) {
         p.ty = T_ERROR
         p.val = new_val(c, Val.{ kind = .err_, ty = T_ERROR, bits = cast(u64, s) })
         return
+    }
+    // an invocation that expands to a function literal declares that
+    // function (`f :: @prof.zoned("f", fn …)`; fn.name.display)
+    if vn.kind == .macro_call || vn.kind == .insert {
+        root, okx := expand(c, v, false)
+        if !okx {
+            set_err(c, s)
+            return
+        }
+        if root != 0 && node(c, root).kind == .fn_expr {
+            v = root
+            vn = node(c, v)
+        }
     }
     // a generic function or type function (generic.decl.form)
     if vn.kind == .fn_expr && vn.flags & ast.FN_TYPE == 0 && is_generic(c, v) {

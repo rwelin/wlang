@@ -1,5 +1,6 @@
 // interp/intrin.w: the intrinsics (ir.md §4.7: std/raw, spec §18.5, and
-// type_name, error_name, error_message, utf8_decode) and the
+// type_name, error_name, error_message, utf8_decode, static_key, prof_now,
+// prof_record) and the
 // fixed #foreign table (ir.md §7.4).
 
 // Operand helpers for typed lists [n, (offset, type)…].
@@ -130,6 +131,18 @@ intrinsic :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
         r, size := utf8_decode(bs, cast(int, i))
         w64(fp, lo(it, c, 0), cast(u64, r))
         w64(fp, lo(it, c, 1), cast(u64, size))
+    case .static_key:
+        id := cast(int, truncate(u32, r64(fp, lo(it, b, 0))))
+        sp := ir.Span.{}
+        if id < it.m.keys.n { sp = it.m.keys.items[id] }
+        put_str(it, fp, lo(it, c, 0), sp.off, sp.len)
+    case .prof_now:
+        w64(fp, lo(it, c, 0), bitcast(u64, now(it)))
+    case .prof_record:
+        if it.instrument && !it.ct {
+            rec_event(it, r64(fp, lo(it, b, 0)), truncate(u32, r64(fp, lo(it, b, 1))), bitcast(i64, r64(fp, lo(it, b, 2))),
+                bitcast(i64, r64(fp, lo(it, b, 3))))
+        }
     else:
         return internal_trap(it, x, "unknown intrinsic")
     }

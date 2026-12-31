@@ -1,6 +1,7 @@
-// rules: expr.assignable
+// rules: expr.assignable instr.prof.zone
 // kind: compile-error
 // flags: --lib
+prof :: import "std/prof"
 f :: fn() {
-    #zone 3 {}
+    @prof.zone(3) {}
 }

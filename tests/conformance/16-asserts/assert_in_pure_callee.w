@@ -1,12 +1,14 @@
 // rules: instr.effect.none fn.pure.instr instr.zone.block
 // kind: run
+// flags: --instrument=zones --trace-out=trace.json
 // zones do not make a function impure and are ordinary blocks for defer,
 // break and continue
 fmt :: import "std/fmt"
+prof :: import "std/prof"
 sum :: fn(n: int) -> int {
     t := 0
     for i in 0..n {
-        #zone "body" {
+        @prof.zone("body") {
             defer t += 1
             if i == 1 { continue }
             if i == 3 { break }

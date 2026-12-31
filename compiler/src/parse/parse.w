@@ -616,7 +616,7 @@ starts_stmt :: fn(k: Tok) -> bool {
     switch k {
     case .lbrace, .kw_if, .kw_while, .kw_for, .kw_parallel, .kw_switch, .kw_return,
          .kw_break, .kw_continue, .kw_defer, .kw_unsafe, .d_unchecked,
-         .kw_assert, .kw_audit, .d_zone, .d_count:
+         .kw_assert, .kw_audit:
         return true
     else:
         return starts_expr(k)
@@ -677,20 +677,6 @@ stmt :: fn(p: *Parser) -> u32 {
         return node(p, .unchecked, t, b, 0, 0)
     case .kw_assert, .kw_audit:
         return assert_stmt(p)
-    case .d_zone:
-        advance(p)
-        name := expr(p, false)
-        b := block(p)
-        return node(p, .zone_stmt, t, name, b, 0)
-    case .d_count:
-        advance(p)
-        name := expr(p, false)
-        v: u32 = 0
-        if p.k == .comma {
-            advance(p)
-            v = expr(p, false)
-        }
-        return node(p, .count_stmt, t, name, v, 0)
     else:
         return simple_stmt(p)
     }

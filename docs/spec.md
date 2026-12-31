@@ -136,7 +136,7 @@ unsafe    while     worker
 ### 2.6 Directives
 
 - [lex.directive.form] A directive is `#` immediately followed by an identifier; `#` followed by anything else is an error (E0107).
-- [lex.directive.known] The known directives are `#run` [v0], `#foreign` [v0], `#zone` [v0], `#count` [v0], `#unchecked` [later], `#insert` [later], `#system` [later], `#export` [later], `#quote` [later], `#tag` [later], `#lint` [v0] (§24, §6.6). Any other directive is an error (E0106 at the `#`). *Note:* `#zone` and `#count` are slated for removal (§23).
+- [lex.directive.known] The known directives are `#run` [v0], `#foreign` [v0], `#unchecked` [later], `#insert` [later], `#system` [later], `#export` [later], `#quote` [later], `#tag` [later], `#lint` [v0] (§24, §6.6). Any other directive is an error (E0106 at the `#`), including `#zone` and `#count`, which were removed from the language (instrumentation is `std/prof`, §23.9).
 
 ### 2.7 Operators and punctuation
 
@@ -265,7 +265,6 @@ Stmt         = Block
              | IfStmt | WhileStmt | ForStmt | ParallelStmt | SwitchStmt
              | ReturnStmt | BreakStmt | ContinueStmt | DeferStmt
              | UnsafeStmt | UncheckedStmt | AssertStmt
-             | ZoneStmt | CountStmt
              | SimpleStmt .
 
 SimpleStmt   = ExprList [ SimpleTail | Block ] .     (Block: a trailing block argument, [later], §24.4)
@@ -298,8 +297,6 @@ DeferStmt    = "defer" ( Block | SimpleStmt ) .
 UnsafeStmt   = "unsafe" Block .
 UncheckedStmt = "#unchecked" Block .                 [later] (§14.10)
 AssertStmt   = ( "assert" | "audit" ) "(" Expr [ "," Str { "," Expr } ] [ "," ] ")" .
-ZoneStmt     = "#zone" Expr Block .                  (§23.2)
-CountStmt    = "#count" Expr [ "," Expr ] .          (§23.3)
 ```
 
 - [syn.case.end] A `StmtList` inside a `CaseClause` ends at the next `case`, `else` or `}`.
@@ -480,7 +477,7 @@ Variant     = Name [ ":" TypeExpr ] | Unquote .
 | `distinct T` | as `T` | as `T` | as `T` | as `T` | as `T` |
 | `type` | comptime only | | | | |
 | `code` | comptime only (§24.1) | | yes | absent code | — |
-| `StaticId` [later] | 4 | 4 | yes | no key (§13.11) | — |
+| `StaticId` | 4 | 4 | yes | no key (§13.11) | — |
 
 - [type.alias.int] `int` is an alias of `i64` and `uint` an alias of `u64` (the same types, not distinct ones).
 - [type.layout.multiple] Every size is a multiple of its alignment.
@@ -742,7 +739,7 @@ Point :: struct {
 
 #### 7.1.2 Expected type
 
-[expr.expected.positions] These positions supply an **expected type**: the declared type in `x : T = e` and `X : T : e`; a parameter's type for a call argument (after `$` inference, §12.2); a result type for a `return` expression; a field type in a struct literal; the element type in an array literal; the left side's type in assignment `p = e` and `p op= e`; the operand type for the values of a `case` of a switch; the other operand of a binary operator or comparison when that operand is typed, except for shifts; the expected type of a shift `a << n` / `a >> n`, for an untyped `a` (`x : u8 = 1 << n` shifts a `u8`); the expected type of a unary `-` or `~` expression, for its operand (`x : u8 = ~(1 << n)` complements a `u8`); `int` for the value of `#count` (§23.3). The type argument in `cast(T, e)` is *not* an expected type (the operand is typed on its own). [expr.expected.shift] The two operands of a shift supply no expected type to each other: with a typed count `n`, an untyped `a` takes the expected type of the shift (or its default type), not `n`'s type; with a typed `a`, an untyped count takes its default type `int` (`a << 300` with `a : u8` is valid and traps at run time, `type.int.shift`). If both are untyped, the shift is part of one untyped literal expression (`expr.untyped.binary`).
+[expr.expected.positions] These positions supply an **expected type**: the declared type in `x : T = e` and `X : T : e`; a parameter's type for a call argument (after `$` inference, §12.2); a result type for a `return` expression; a field type in a struct literal; the element type in an array literal; the left side's type in assignment `p = e` and `p op= e`; the operand type for the values of a `case` of a switch; the other operand of a binary operator or comparison when that operand is typed, except for shifts; the expected type of a shift `a << n` / `a >> n`, for an untyped `a` (`x : u8 = 1 << n` shifts a `u8`); the expected type of a unary `-` or `~` expression, for its operand (`x : u8 = ~(1 << n)` complements a `u8`). The type argument in `cast(T, e)` is *not* an expected type (the operand is typed on its own). [expr.expected.shift] The two operands of a shift supply no expected type to each other: with a typed count `n`, an untyped `a` takes the expected type of the shift (or its default type), not `n`'s type; with a typed `a`, an untyped count takes its default type `int` (`a << 300` with `a : u8` is valid and traps at run time, `type.int.shift`). If both are untyped, the shift is part of one untyped literal expression (`expr.untyped.binary`).
 
 #### 7.1.3 Typing rule
 
@@ -991,7 +988,7 @@ else: stmts
 
 ### 8.10 Terminating statements and missing returns
 
-- [stmt.term.def] A statement **terminates** if it is: `return`; a call to `panic`; a block (including an `unsafe` block, an `#unchecked` block and a `#zone` statement's block) whose last non-empty statement terminates; an `if` with an `else` where both branches terminate; a `while true` loop containing no `break` that targets it; a `switch` that is exhaustive (or has `else`) and every clause body terminates.
+- [stmt.term.def] A statement **terminates** if it is: `return`; a call to `panic`; a block (including an `unsafe` block and an `#unchecked` block) whose last non-empty statement terminates; an `if` with an `else` where both branches terminate; a `while true` loop containing no `break` that targets it; a `switch` that is exhaustive (or has `else`) and every clause body terminates.
 - [stmt.term.missing] A function with results whose body does not terminate is an error (E0513 at the closing `}` of the body).
 
 ### 8.11 `unsafe` and `#unchecked` blocks
@@ -1042,7 +1039,7 @@ name :: fn(p1: T1, p2: T2) -> (r1: R1, r2: R2)
 - [fn.requires.ct_params] **Compile-time clauses:** a `requires` clause that mentions only `$` parameters and comptime-known values is evaluated at instantiation; a violation is a compile error at the call (E0607 at the first token of the call, §12.4).
 - [fn.requires.ct_audit] `requires audit` clauses are never evaluated at compile time — neither as compile-time clauses (`fn.requires.ct_params`) nor as constant-argument clauses (`fn.requires.const_args`), whether or not audits are enabled; they are only checked at run time when audits are enabled (`fn.contract.audit`).
 - [fn.requires.const_args] **Constant-argument clauses:** at a direct call (not through a function value), a `requires` clause all of whose referenced parameters receive comptime-known arguments is evaluated at compile time; a violation is a compile error at the call site, even if the call is never executed (E0608 at the first token of the call). For this rule `len(xs)` of a variadic parameter receiving a listed (not spread) argument list is comptime-known; the arguments themselves are not. [fn.requires.const_limit] An evaluation exceeding `limit.ct.clause`, or one that traps, leaves the clause to the runtime check (deterministically). This is how `fmt.print` checks its format string (§18.4). [fn.requires.const_calls] The evaluation is compile-time execution (§13): a clause that calls functions (necessarily pure ones, `fn.contract.pure`) is evaluated by executing them, and a violation is E0608 like any other; only `fn.requires.const_limit` leaves a clause to the run-time check.
-- [fn.contract.pure] **Purity:** a contract expression (and the condition and message arguments of `assert`/`audit`, and the value of `#count`) is *pure*: it may call only **pure functions** (§9.8; E0602 at the call) and builtins (`panic` excluded, E0604), and may not call through a function value (E0603). (Assignment is a statement, so an expression cannot assign.) Since every capability operation is a call through a function value, contracts can perform neither allocation nor I/O; and since pure functions write only their own locals, a contract cannot change state the program observes.
+- [fn.contract.pure] **Purity:** a contract expression (and the condition and message arguments of `assert`/`audit`) is *pure*: it may call only **pure functions** (§9.8; E0602 at the call) and builtins (`panic` excluded, E0604), and may not call through a function value (E0603). (Assignment is a statement, so an expression cannot assign.) Since every capability operation is a call through a function value, contracts can perform neither allocation nor I/O; and since pure functions write only their own locals, a contract cannot change state the program observes.
 - [fn.contract.indirect] Calls through function values check the callee's contracts too.
 - [fn.requires.main] For `main` and test functions (called by the runtime) the `requires` report has no "called from" line (§17.2).
 
@@ -1068,12 +1065,12 @@ sum       :: fn(xs: ..int) -> int
 
 ### 9.8 Pure functions [v0]
 
-- [fn.pure.inferred] Purity is **inferred**, never declared. It is a property of the whole program, determined after all bodies (and generic instantiations) are checked, and is needed only to check contracts, asserts and `#count` values.
+- [fn.pure.inferred] Purity is **inferred**, never declared. It is a property of the whole program, determined after all bodies (and generic instantiations) are checked, and is needed only to check contracts and asserts.
 - [fn.pure.local] A function (or generic instantiation) is **locally impure** if any of these holds; otherwise it is *locally pure*:
   1. it is an `unsafe fn`, or its body contains an `unsafe` block (which also covers every `#foreign` call) or a `parallel` statement;
   2. its body writes to a place (assignment, compound assignment) that is not **local-rooted**: a place is local-rooted if it is a local variable of the function, or a field selection or array-index of a local-rooted array or struct place — reaching it involves no dereference (no `.*`, no auto-deref of a pointer, no slice or string indexing);
   3. its body calls a function value (a call whose callee is not a constant naming a function or builtin), or calls the builtin `panic`.
-- [fn.pure.instr] `#zone` and `#count` (§23) do not make a function impure. [later] Nor do calls of the instrumentation primitives `prof.now` and `prof.record` (§23.9).
+- [fn.pure.instr] Calls of the instrumentation primitives `prof.now` and `prof.record` (§23.9) do not make a function impure, so neither do the zones and counters of `std/prof`.
 - [fn.pure.transitive] A function is **impure** if it is locally impure or calls, directly or transitively, a function that is locally impure; otherwise it is **pure**. Purity is the greatest fixed point: mutually recursive functions are pure unless one of them is locally impure. Builtins other than `panic` are pure.
 - [fn.pure.meaning] A pure function cannot perform I/O or allocate (both need a capability), and cannot modify memory its caller can observe — it may only read through references and write its own locals.
 - A contract or assert that calls an impure function is an error (E0602); implementations should name the first reason found on the chain (e.g. "`valid` is impure: `check` writes through parameter `s` at stack.w:12:5").
@@ -1384,7 +1381,7 @@ pub Writer :: struct {
 - [ct.only.runtime] A compile-time-only function cannot be needed at run time. It is an error (E0485 at the call or at the name) if `main`, a test body or an `#export` function [later] calls a compile-time-only function, or uses one as a function value, outside a compile-time position; so is any other use of a value of a compile-time-only type outside a compile-time position in a function that is neither a type function nor has a compile-time-only signature (`type.type.no_runtime`; such a function may still be compile-time-only through its calls, but its locals are checked while its body is, before the fixpoint is known). A materialised value (§13.3) that contains a compile-time-only function value is an error (E0906). In other functions a call of a compile-time-only function makes the caller compile-time-only (`ct.only.fn`); it is not an error by itself.
 - [ct.only.lowered] Compile-time-only functions are evaluated only at compile time. They are not part of the program's executable code (an implementation lowers them only for compile-time execution).
 
-### 13.10 Build options [later]
+### 13.10 Build options [v0]
 
 - [ct.build.option] `build_option(name)` is comptime-known and has type `string`; `name` must be a comptime-known string naming one of the build options below (E0913 at the argument otherwise). Its value is that of the build being compiled:
 
@@ -1396,10 +1393,10 @@ pub Writer :: struct {
 
 - [ct.build.target] A program may select code per target with `build_option("target")` and a comptime-known `if` (`stmt.if.static`), e.g. a capability implemented with `raw.syscall` on native Linux, with `#foreign` POSIX calls on the `c` target and portably elsewhere. Each version must have the same observable behaviour (`build.mode.same_behaviour`); only how it is achieved may differ. An implementation that runs `w run` by building and executing the program for a target (rather than interpreting) reports that target.
 
-- [ct.build.input] The value of a build option is an input of every evaluation that reads it (`ct.deterministic`): a result cached across builds (§13.5) is reused only for the same value.
-- *Note:* build options exist so that library macros can generate different code per build, as the language's instrumentation statements did (`std/prof`, §23.9). They are deliberately few: everything else that differs between builds (`release`, and the target, whose option selects implementations, not behaviour) must not change observable behaviour (`build.mode.same_behaviour`). Build programs (§20.2) may add options later.
+- [ct.build.input] [later] The value of a build option is an input of every evaluation that reads it (`ct.deterministic`): a result cached across builds (§13.5) is reused only for the same value.
+- *Note:* build options exist so that library macros can generate different code per build, as `std/prof` does for instrumentation (§23.9). They are deliberately few: everything else that differs between builds (`release`, and the target, whose option selects implementations, not behaviour) must not change observable behaviour (`build.mode.same_behaviour`). Build programs (§20.2) may add options later.
 
-### 13.11 Static registries [later]
+### 13.11 Static registries [v0]
 
 ```
 Zone :: struct {}                              // a registry: any nominal type
@@ -1409,8 +1406,8 @@ for i in 0..static_count(Zone) { … static_at(Zone, i) … }
 ```
 
 - [ct.registry.def] A **static registry** is identified by a nominal type `R` (§5.20; the idiom is an empty struct). The **keys** of `R` are the `key` arguments of the calls `static_id(R, key)` that occur in the program's checked code — every checked function body, instantiation and expansion (§24.4), whether or not it is executed — without duplicates. `R` and `key` must be comptime-known (E0486), `key` a `string` (E0450).
-- [ct.registry.order] The keys of `R` are ordered byte-wise. `static_count(R) -> int` is their number, and `static_at(R, i) -> StaticId` is the id of the key at index `i` (`requires 0 <= i && i < static_count(R)`). `static_id(R, key) -> StaticId` is the id of `key`, and `static_key(id) -> string` its key (`""` for the zero `StaticId`). Ids of the same registry and key are equal (`==`); ids of different keys or registries are not.
-- [ct.registry.opaque] `StaticId` is a predeclared zeroable type of 4 bytes whose only operations are `==`, `!=`, `static_key` and passing it to `prof.record` (§23.9); its representation is not observable. The ids are assigned after checking (like type ids, `generic.any.ids`).
+- [ct.registry.order] The keys of `R` are ordered byte-wise. `static_count(R) -> int` is their number, and `static_at(R, i) -> StaticId` is the id of the key at index `i`; an `i` outside `0 .. static_count(R)` traps (`bounds`, located at the call, `trap.loc.rules`, as an index of the key table). `static_id(R, key) -> StaticId` is the id of `key`, and `static_key(id) -> string` its key (`""` for the zero `StaticId`). Ids of the same registry and key are equal (`==`); ids of different keys or registries are not.
+- [ct.registry.opaque] `StaticId` is a predeclared zeroable type of 4 bytes (a struct of `std/core` with an internal field, aliased in the universe like `NoDetail`) whose only operations are `==`, `!=`, `static_key` and passing it to `prof.record` (§23.9); its representation is not observable. The ids are assigned after checking (like type ids, `generic.any.ids`).
 - [ct.registry.ct] The results of these builtins are not comptime-known. `static_id` and `static_key` may be evaluated at compile time; a `StaticId` obtained by a compile-time evaluation cannot be materialised (E0906), and within that evaluation `static_key` and `==` behave as `ct.registry.order` says. `static_count` and `static_at` depend on the whole program and evaluating them at compile time is an error (E0905 at the call).
 - *Note:* a registry is whole-program data that no macro can compute: every module may add keys, and the table is complete only after checking. `std/prof` names its zones and counters through the registries `prof.Zone` and `prof.Counter`, and the runtime writes `static_key(id)` for the ids it recorded (§23.9).
 
@@ -2277,7 +2274,7 @@ The normative interface of code values (§24.3, `code.ast.normative`). Every fun
 
 ```
 // std/ast — code as data (§24)
-pub VERSION :: 1
+pub VERSION :: 2
 
 pub UnOp     :: enum { neg; not; bit_not; addr }                                   // - ! ~ &
 pub BinOp    :: enum { or; and; eq; ne; lt; le; gt; ge; add; sub; add_wrap; sub_wrap; bit_or; bit_xor;
@@ -2343,8 +2340,6 @@ pub Node :: union {
     unchecked:     code                // #unchecked block
     parallel_stmt: Parallel
     assert_stmt:   Assert
-    zone_stmt:     Zone                // #zone (removed with #zone, §23)
-    count_stmt:    Count               // #count (removed with #count, §23)
     expr_stmt:     code
     define:        Assign              // left := right   (lists)
     assign:        Assign              // left = right
@@ -2388,8 +2383,6 @@ pub Labeled   :: struct { pub label: code; pub loop: code }
 pub Parallel  :: struct { pub pool: code; pub head: code; pub reductions: code
                           pub worker_clause: code; pub body: code }         // head: a for_stmt without body, or absent (task block)
 pub Assert    :: struct { pub is_audit: bool; pub cond: code; pub message: code; pub args: code }
-pub Zone      :: struct { pub name: code; pub body: code }
-pub Count     :: struct { pub name: code; pub amount: code }
 pub Assign    :: struct { pub left: code; pub right: code }
 pub OpAssign  :: struct { pub op: AssignOp; pub place: code; pub value: code }
 pub VarDecl   :: struct { pub name: code; pub type: code; pub init: code }
@@ -2495,7 +2488,7 @@ pub documented       :: Lint
 - [std.lint.loc] `loc` gives the location of a node by `macro.loc.rule`, with its display path (`diag.loc.path`); code without a position is located at the `#lint` operand of the run.
 - [std.lint.standard] `discarded_errors` reports `DiscardedError` at each `_` that discards an `Error` result (`_ = f()`, `x, _ := g()`) in the module's tests, including tests and statements spliced by invocations; `documented` reports `Undocumented` at the name of each `pub` constant declaration of the module's items that has no doc comment (`lex.comment.doc`).
 
-### 18.12 `std/prof` [later]
+### 18.12 `std/prof` [v0]
 
 Instrumentation as library macros (§23.9), on the primitives of §13.10, §13.11 and the two runtime intrinsics below.
 
@@ -2505,8 +2498,9 @@ ast :: import "std/ast"
 
 pub Zone    :: struct {}                 // the static registry of zone names (§13.11)
 pub Counter :: struct {}                 // the static registry of counter names
-pub EmptyName  :: error "an instrumentation name must not be empty"
-pub NotLiteral :: error "prof.zoned needs a function literal with a body"
+pub EmptyName      :: error "an instrumentation name must not be empty"
+pub TooManyAmounts :: error "prof.count takes at most one amount"
+pub NotLiteral     :: error "prof.zoned needs a function literal with a body"
 
 // macros
 pub zone  :: fn(name: string, body: code) -> (code, Error(ast.Failure))         // @prof.zone("n") { … }
@@ -2654,7 +2648,7 @@ v0 is what every conforming v0 implementation — first the C89 prototype compil
 - [v0.parse.full] A v0 implementation parses the **whole** grammar of §3, including the [later] productions and their shape checks, and reports its lexical and syntax errors (`diag.report.syntax_first`).
 - [v0.later.report] A [later] construct that the implementation does not implement is reported with E0001 at its first token (`conf.impl.later`):
   - The constructs recognised from the syntax alone — `parallel` statements (loops and task blocks), `#unchecked`, `#system` and `#export` — are reported before checking: if no file of the program has a lexical or syntax error but some file contains one of them, the implementation reports, for each such file, E0001 at the first of them in the file, and nothing else.
-  - The others — `switch` on strings, C variadic `#foreign` declarations (and `build_option` and the static-registry builtins of §13.10–§13.11) — can only be recognised by the checker. For them E0001 is an ordinary error of the unit containing the construct (`diag.report.per_unit`).
+  - The others — `switch` on strings and C variadic `#foreign` declarations — can only be recognised by the checker. For them E0001 is an ordinary error of the unit containing the construct (`diag.report.per_unit`).
   - An unsupported driver flag (`--instrument=functions`, `--profile=sample`, `--profile-compiler`) is E0001 before the program is read.
 - [v0.later.syntactic] *Retired* (replaced by `v0.later.report`, which reports only the first construct of each file).
 - [v0.later.checked] *Retired* (part of `v0.later.report`).
@@ -2662,7 +2656,7 @@ v0 is what every conforming v0 implementation — first the C89 prototype compil
 
 **In v0:**
 
-- Lexical structure (§2) complete, including raw strings and automatic semicolons; directives `#run`, `#foreign`, `#zone`, `#count`.
+- Lexical structure (§2) complete, including raw strings and automatic semicolons; directives `#run`, `#foreign`.
 - Grammar (§3) complete, including the syntax of the [later] features (`v0.parse.full`): the tokens `@` and `$(`, the directives `#quote`, `#tag` and `#lint`, and the shape checks E0222–E0225.
 - Types (§5): all primitive types, `int`/`uint`, arrays (incl. `[_]`), slices, pointers, optionals with niche layout, structs, enums, tagged unions (construction, `switch`, `u.v`), function types and values (no closures), `string`, `Error`, `any`, `distinct`, `rawptr`, `type` (compile time only). Zero values, poison values, canonical names.
 - Declarations, scopes, order independence, no-shadowing, typed constants (§6). Definite initialisation by declaration-site rules (§6.5).
@@ -2672,15 +2666,15 @@ v0 is what every conforming v0 implementation — first the C89 prototype compil
 - Errors (§10): declarations, deterministic ids, `error_name`/`error_message`, error details (§10.5). (No traces.)
 - Modules (§11): directory and single-file root modules, imports, packages `std` and project, `pub`, field visibility.
 - Generics (§12): explicit and inferred `$` parameters, pattern inference, type functions and memoization, constraints as `requires`, local generics.
-- Compile-time execution (§13.1–13.3, 13.5–13.7, 13.9): constants, type positions, `$` arguments, `#run`, folding of comptime-known expressions; fully checked evaluation with step/heap limits; materialisation rules; type introspection with `type_info`; compile-time-only functions.
+- Compile-time execution (§13.1–13.3, 13.5–13.7, 13.9–13.11): constants, type positions, `$` arguments, `#run`, folding of comptime-known expressions; fully checked evaluation with step/heap limits; materialisation rules; type introspection with `type_info`; compile-time-only functions; build options; static registries.
 - Memory and safety (§14 except §14.10): reference and header layouts, all access checks, static and poison headers, boxed locals and the frame region, no interior variant references, allocator contract, `unsafe` and `std/raw`, LP64 layout, `#foreign` functions and C-compatible types, the `c` target.
 - Asserts (§16), traps (§17), test blocks (§19), build modes and driver (§20; release may differ from debug only in audits).
 - Diagnostics (§0.4) including `--diag-format=codes`.
-- Instrumentation (§23): `#zone` and `#count` (parsing, checking, purity), `--instrument=off|zones`, `--trace-out`, `--profile-summary`.
+- Instrumentation (§23): `std/prof` (§18.12, §23.9), `--instrument=off|zones`, `--trace-out`, `--profile-summary`.
 - Code as data (§24): `code`, quotes and unquotes, `std/ast` (§18.10), `#insert` and macro invocations in expression, statement and module-scope position with trailing blocks, hygiene, locations in spliced code, tags (§6.6); the standard macros (§18.13); lints and `std/lint` (§24.8, §18.11).
-- Library (§18): `std/core`, `std/mem` (runtime heap, arena, tracking), `std/str`, `std/io`, `std/fs`, `std/fmt`, `std/time`, `std/proc`, `std/diag`, `std/raw`, `std/c`, `std/pool`, `std/list`, `std/map`, `std/meta`.
+- Library (§18): `std/core`, `std/mem` (runtime heap, arena, tracking), `std/str`, `std/io`, `std/fs`, `std/fmt`, `std/time`, `std/proc`, `std/diag`, `std/raw`, `std/c`, `std/pool`, `std/list`, `std/map`, `std/meta`, `std/prof`.
 
-**[later]:** parallel loops, task blocks, worker contexts, atomics and threads (§15); `#unchecked`; `@json.derive` (§18.13); build options and static registries (§13.10–§13.11); instrumentation as library macros, `std/prof` (§23.9); `#system` and the compile-time System; error-return traces; `switch` on strings; flow-sensitive definite assignment; untagged unions, `#export`, C variadic functions, dynamic imports on native targets, threads in the `c` target; `raw.syscall`; the native aarch64/x86-64 backends; generic function values; property-based tests; cross-build caching; build programs; `random`/`threads`/`net`/`ui` capabilities and their libraries; function instrumentation, the sampling profiler, compiler profiling and the profiling allocator (§23.4–§23.8).
+**[later]:** parallel loops, task blocks, worker contexts, atomics and threads (§15); `#unchecked`; `@json.derive` (§18.13); `#system` and the compile-time System; error-return traces; `switch` on strings; flow-sensitive definite assignment; untagged unions, `#export`, C variadic functions, dynamic imports on native targets, threads in the `c` target; `raw.syscall`; the native aarch64/x86-64 backends; generic function values; property-based tests; cross-build caching; build programs; `random`/`threads`/`net`/`ui` capabilities and their libraries; function instrumentation, the sampling profiler, compiler profiling and the profiling allocator (§23.4–§23.8).
 ## 22. Examples
 
 This section is informative. Every example is valid W (the [later] ones once their features exist). Each code block is preceded by a comment `<!-- example: NAME -->`; `tools/extract_examples.sh` extracts the blocks to `tests/conformance/22-examples/spec/NAME`, and the conformance tests that name the example (`example:` key) begin with it verbatim.
@@ -3209,14 +3203,15 @@ pub c_length :: fn(a: *Allocator, s: string) -> (int, Error) {
 <!-- example: 22_11.w -->
 ```
 fmt :: import "std/fmt"
+prof :: import "std/prof"
 
 pub checksum :: fn(data: []u8) -> u64 {
     h: u64 = 0
-    #zone "checksum" {
+    @prof.zone("checksum") {
         for b in data {
             h = (h ^ cast(u64, b)) *% 0x100000001b3
         }
-        #count "checksum.bytes", len(data)
+        @prof.count("checksum.bytes", len(data))
     }
     return h
 }
@@ -3225,7 +3220,7 @@ main :: fn(sys: *System) -> int {
     bytes := [_]u8.{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 }
     total: u64 = 0
     for i in 0..1000 {
-        #zone "round" {
+        @prof.zone("round") {
             total +%= checksum(bytes[..])
         }
     }
@@ -3234,7 +3229,7 @@ main :: fn(sys: *System) -> int {
 }
 ```
 
-`w run --instrument=zones --profile-summary=- prog.w` prints the program's output and then, to standard error, the lines `count checksum.bytes 10000`, `zone checksum 1000` and `zone round 1000` (§23.6). Without `--instrument` the zones and counts compile to nothing and `checksum` is pure either way.
+`w run --instrument=zones --profile-summary=- prog.w` prints the program's output and then, to standard error, the lines `count checksum.bytes 10000`, `zone checksum 1000` and `zone round 1000` (§23.6). Without `--instrument` the zones expand to their blocks and the count to nothing, and `checksum` is pure either way.
 
 ### 22.12 Wrapping a cause [v0]
 
@@ -3322,40 +3317,32 @@ Each layer keeps its callee's detail as a payload of its own detail type and pas
 
 Profiling and instrumentation are meant to be easy and cheap: explicit zones and counters cost nothing when disabled and a few instructions when enabled, function-level and sampling profiles need no source changes, and the output opens in standard trace viewers.
 
-*Note:* `#zone` and `#count` (§23.2, §23.3) are slated for replacement by the library macros `@prof.zone` and `@prof.count` of `std/prof` (§23.9, milestone M7 in design.md §16), which have the same meaning and are built on smaller primitives: a build-option query (§13.10), static registries (§13.11) and two runtime intrinsics. Once `std/prof` is implemented, `#zone`, `#count`, their grammar (`ZoneStmt`, `CountStmt`), E0530 and E0531 are removed from the language; the runtime keeps the per-thread buffers, the output (§23.6) and the closing of zones at a trap (`instr.zone.trap`).
+Zones and counters are library macros of `std/prof` (`@prof.zone`, `@prof.count`, `@prof.zoned`, §23.9, §18.12), built on primitives no macro can express: a build-option query (§13.10), static registries (§13.11) and two runtime intrinsics. The runtime owns the per-thread buffers, pairs the events into zones, closes the zones open at a trap and writes the output (§23.6). (The statements `#zone` and `#count` of earlier versions are no longer part of the language, `lex.directive.known`.)
 
 ### 23.1 Principles [v0]
 
 - [instr.buffer.runtime] Instrumentation records go to a **per-thread buffer owned by the runtime**, like the panic path (§17.2). The program cannot read it: it is write-only for the program and is not reachable through any capability.
 - [instr.effect.none] Recording is **not an observable effect** (§7.12): it never constrains optimisation, inlining or trap motion (§7.13), and it does not make a function impure (`fn.pure.instr`), so instrumented code may be used in contracts' callees, parallel regions and compile-time evaluation.
-- [instr.off.nothing] When instrumentation is off (the default), `#zone N B` executes exactly as the block `B`, and `#count` does nothing (its operands are checked but not evaluated). The program's observable behaviour is the same with instrumentation on or off, provided no `#count` value traps (`instr.count.value`).
+- [instr.off.nothing] When instrumentation is off (the default), `@prof.zone(N) { B }` executes exactly as the block `B`, and `@prof.count` does nothing (its amount is checked but not evaluated). The program's observable behaviour is the same with instrumentation on or off, provided no counter's amount traps (`instr.count.value`).
 - [instr.ordering] Timestamps are read from a monotonic clock owned by the runtime. Because instrumentation does not constrain optimisation, the work attributed to a zone may move slightly across its boundaries; the counts of §23.6 are exact.
 
 ### 23.2 Zones [v0]
 
-```
-ZoneStmt = "#zone" Expr Block .
-```
-
-- [instr.zone.name] The expression is the zone's **name**: a comptime-known (E0530) non-empty (E0531) `string` (E0450).
-- [instr.zone.scope] When enabled, executing `#zone N B` records a **zone** on the current thread: it begins when control enters `B` and ends when control leaves `B` by any path — falling off the end, `break`, `continue` or `return` — after the defers of `B` have run (the zone ends on every exit path, as if by a `defer` registered first in `B`).
+- [instr.zone.name] *Retired* (the name rules of `@prof.zone` are `instr.prof.zone`; E0530 and E0531 are no longer reported).
+- [instr.zone.scope] When enabled, executing `@prof.zone(N) { B }` records a **zone** named `N` on the current thread: it begins when control enters `B` and ends when control leaves `B` by any path — falling off the end, `break`, `continue` or `return` — after the defers of `B` have run (the zone ends on every exit path, as if by a `defer` registered first in `B`).
 - [instr.zone.tree] Zones on one thread nest: a zone begun while another is open (in the same function or in a callee) is its child. Zones with the same name are aggregated by name in the summary.
 - [instr.zone.block] `B` is an ordinary block for scoping, `defer`, `break`/`continue` and terminating-statement analysis (`stmt.term.def`).
 - [instr.zone.trap] When a trap occurs, every open zone of every thread is closed at the time of the trap and the buffers are written out after the trap report (`trap.path.report`, §23.6); the exit status is unchanged.
 
 ### 23.3 Counters [v0]
 
-```
-CountStmt = "#count" Expr [ "," Expr ] .
-```
-
-- [instr.count.name] The first expression is the counter's name, with the rules of `instr.zone.name` (E0530, E0531).
-- [instr.count.value] The optional second expression is the amount (default 1), with expected type `int` (E0450). It must be pure (`fn.contract.pure`; E0602–E0604). It is evaluated only when instrumentation is enabled; a trap during its evaluation is an ordinary trap.
-- [instr.count.record] When enabled, executing `#count N, v` adds `v` to the counter `N` of the current thread and records an event with the current time and the counter's new value.
+- [instr.count.name] *Retired* (the name rules of `@prof.count` are `instr.prof.count`).
+- [instr.count.value] The amount of `@prof.count(N, v)` (default 1) has expected type `int` (E0450). It must be pure (`fn.contract.pure`; E0602–E0604). It is evaluated only when instrumentation is enabled; a trap during its evaluation is an ordinary trap.
+- [instr.count.record] When enabled, executing `@prof.count(N, v)` adds `v` to the counter `N` of the current thread and records an event with the current time and the counter's new value.
 
 ### 23.4 Enabling instrumentation
 
-- [instr.flag.instrument] `--instrument=off|zones|functions` (on `w run`, `w test`, `w build`) selects what is recorded: `off` (default): nothing; `zones` [v0]: `#zone` and `#count`; `functions` [later]: additionally an automatic zone for every function invocation, named by the function's display name (§9.9), covering the whole invocation from entry (before `requires`) to exit (after `ensures`), recorded even for inlined calls. [later] `--instrument-only=PREFIX[,PREFIX…]` restricts the automatic zones to functions whose display names begin with one of the prefixes (`--instrument-only=main.parse,std/json`).
+- [instr.flag.instrument] `--instrument=off|zones|functions` (on `w run`, `w test`, `w build`) selects what is recorded: `off` (default): nothing; `zones` [v0]: the zones and counters of `std/prof` (the events of `prof.record`, §23.9); `functions` [later]: additionally an automatic zone for every function invocation, named by the function's display name (§9.9), covering the whole invocation from entry (before `requires`) to exit (after `ensures`), recorded even for inlined calls. [later] `--instrument-only=PREFIX[,PREFIX…]` restricts the automatic zones to functions whose display names begin with one of the prefixes (`--instrument-only=main.parse,std/json`).
 - [instr.flag.build] For `w build`, instrumentation is fixed at build time: an executable built with `--instrument=off` contains no instrumentation code at all.
 - [instr.ct] Zones and counts executed during compile-time evaluation (§13) record into the compiler's own profile when compiler profiling is enabled (§23.8), and otherwise do nothing; they never affect the result of the evaluation.
 - [instr.threads] Each thread (the main thread and every pool worker, §15) has its own buffer; zones of a parallel region belong to the worker thread that ran them.
@@ -3375,14 +3362,14 @@ CountStmt = "#count" Expr [ "," Expr ] .
 
 ### 23.7 Allocation profiling [later]
 
-- [instr.alloc.library] Allocation profiling needs no language support: allocators are injected (§6, §18.3), so a profiling allocator wraps another. `mem.profiling(parent) -> Profiling` and `mem.profiling_allocator(p: *Profiling) -> Allocator` (§18.4) forward to the parent and record, with `#count`, the counters `alloc.count`, `alloc.bytes`, `free.count` and `free.bytes`; when the sampling profiler is enabled they also record the call stack of each allocation.
+- [instr.alloc.library] Allocation profiling needs no language support: allocators are injected (§6, §18.3), so a profiling allocator wraps another. `mem.profiling(parent) -> Profiling` and `mem.profiling_allocator(p: *Profiling) -> Allocator` (§18.4) forward to the parent and record, with `@prof.count`, the counters `alloc.count`, `alloc.bytes`, `free.count` and `free.bytes`; when the sampling profiler is enabled they also record the call stack of each allocation.
 
 ### 23.8 Profiling the compiler [later]
 
 - [instr.compiler.profile] `w build --profile-compiler=PATH` (also on `w check`, `w run`, `w test`) writes a trace of the compiler itself in the format of `instr.out.trace`: one zone per phase (loading, lexing and parsing per file, checking per unit, lowering, code generation per function), one zone per compile-time evaluation (named by its display path and position) and per generic instantiation (named by the instantiation's display name, §9.9), and the zones and counts executed by compile-time code (`instr.ct`). It also has one zone per macro expansion (§24.4), named `expand`, a space, the callee's display name, a space and the invocation's location `PATH:LINE:COL`, and one zone per lint run (§24.8), named `lint`, a space, the canonical name of the `Lint` constant, a space and the module's canonical path; and the counters `macro.nodes` (nodes spliced), `macro.memo_hits` (expansions reused within the build) and `lint.reports`.
 - [instr.compiler.summary] `--profile-compiler-summary=PATH` writes a deterministic summary of the compiler's own work: one line `expand NAME COUNT NODES` per macro (its display name, the number of its expansions in the build and the total nodes they spliced) and one line `lint NAME MODULE REPORTS` per lint run, each ending in LF, sorted byte-wise.
 
-### 23.9 Instrumentation in `std/prof` [later]
+### 23.9 Instrumentation in `std/prof` [v0]
 
 ```
 prof :: import "std/prof"
@@ -3398,12 +3385,12 @@ parse :: fn(src: string) -> int {
 lex :: @prof.zoned("lex", fn(src: string) -> int { … })
 ```
 
-- [instr.prof.zone] `@prof.zone(N) { B }`, with a trailing block argument (§24.4), has the meaning of `#zone N B` (§23.2, `instr.zone.scope`, `instr.zone.tree`, `instr.zone.block`, `instr.zone.trap`; with `build_option("instrument")` `"off"`, `instr.off.nothing`). `N` must be a comptime-known `string` (E0486, E0450 at the argument) and not empty (E0921 at the invocation). The zone is recorded under the key `N` of the registry `prof.Zone` (§13.11).
-- [instr.prof.count] `@prof.count(N)` and `@prof.count(N, v)` have the meaning of `#count N` and `#count N, v` (§23.3, `instr.count.value`, `instr.count.record`), with the name rules of `instr.prof.zone` and the registry `prof.Counter`. The amount `v` has expected type `int` (E0450 in `v`) and must be pure (E0602–E0604 in `v`); it is checked in every build and evaluated only when instrumentation is enabled. More than one amount is a failure (E0921 at the invocation).
-- [instr.prof.zoned] `@prof.zoned(N, f)`, where `f` is a function literal with a body, is that function literal with its body enclosed in a zone `N` as by `instr.prof.zone`; its contracts stay outside the zone. Any other `f` is a failure (E0921 at `f`).
+- [instr.prof.zone] `@prof.zone(N) { B }`, with a trailing block argument (§24.4), records the zone `N` around `B` (§23.2, `instr.zone.scope`, `instr.zone.tree`, `instr.zone.block`, `instr.zone.trap`; with `build_option("instrument")` `"off"`, `instr.off.nothing`). `N` must be a comptime-known `string` (E0486, E0450 at the argument) and not empty (`EmptyName`, E0921 at the invocation). The zone is recorded under the key `N` of the registry `prof.Zone` (§13.11).
+- [instr.prof.count] `@prof.count(N)` and `@prof.count(N, v)` add 1, respectively `v`, to the counter `N` (§23.3, `instr.count.value`, `instr.count.record`), with the name rules of `instr.prof.zone` and the registry `prof.Counter`. The amount `v` has expected type `int` (E0450 in `v`) and must be pure (E0602–E0604 in `v`); it is checked in every build and evaluated only when instrumentation is enabled. More than one amount is a failure (`TooManyAmounts`, E0921 at the invocation).
+- [instr.prof.zoned] `@prof.zoned(N, f)`, where `f` is a function literal with a body, is that function literal with its body enclosed in a zone `N` as by `instr.prof.zone`; its contracts stay outside the zone. Any other `f` is a failure (`NotLiteral`, E0921 at `f`). An invocation that is the whole value of a constant declares the function, as the literal would (`f :: @prof.zoned("f", fn …)` is named `main.f`, `fn.name.display`).
 - [instr.prim.record] `prof.record(kind, id, at, amount)` appends an event to the runtime-owned buffer of the current thread (`instr.buffer.runtime`): the beginning (`.begin`) or end (`.end`) of a zone, or the addition of `amount` to a counter (`.count`), named `static_key(id)`, at the time `at`. When instrumentation is disabled it does nothing. `prof.now()` reads the runtime's monotonic clock (`instr.ordering`). Neither is an observable effect (`instr.effect.none`) nor makes a function impure (`fn.pure.instr`); a `Stamp`'s contents are internal to `std/prof` and are not observable behaviour.
 - [instr.prim.runtime] The runtime pairs the `.begin` and `.end` events of each thread into zones (an `.end` ends the innermost open zone), closes the zones still open at a trap (`instr.zone.trap`) and writes the output of §23.6, naming events by the keys of their ids. During a compile-time evaluation, `prof.record` records into the compiler's profile when compiler profiling is enabled (`instr.ct`).
-- *Note:* `std/prof`'s macros read `build_option("instrument")`: with `"off"`, `@prof.zone(N) { B }` expands to `{ B }` and `@prof.count` to code that checks the amount without evaluating it (an `assert` of it inside `if false`, which also enforces purity); otherwise the zone expands to a block that records `.begin`, registers the `.end` as its first `defer`, and then contains the statements of `B`. Generated code is ordinary code, so the costs of `instr.off.nothing` and `instr.flag.build` are those of the expansions.
+- *Note:* `std/prof`'s macros read `build_option("instrument")`: with `"off"`, `@prof.zone(N) { B }` expands to `{ B }` and `@prof.count` to code that checks the amount without evaluating it (an `assert` of it inside `if false`, which also enforces purity); otherwise the zone expands to a block that records `.begin`, registers the `.end` as its first `defer`, and then contains `B`. Generated code is ordinary code, so the costs of `instr.off.nothing` and `instr.flag.build` are those of the expansions.
 
 ## 24. Code as data [v0]
 
@@ -3459,7 +3446,7 @@ q4 := #quote { case .$(m): return $(m) }    // case clauses
 
 ### 24.3 The `std/ast` library
 
-- [code.ast.normative] `std/ast` (§18.10) is part of this specification: its `Node` union, its auxiliary types and the behaviour of its functions are normative. `ast.VERSION` is the version of the node set. Adding a construct to the grammar adds variants and increments it; existing variants keep their meaning, except that removing a construct from the language (such as `#zone` and `#count`, §23) removes its variants and increments it too. *Note:* macros should give their `switch`es on `Node` an `else`.
+- [code.ast.normative] `std/ast` (§18.10) is part of this specification: its `Node` union, its auxiliary types and the behaviour of its functions are normative. `ast.VERSION` is the version of the node set. Adding a construct to the grammar adds variants and increments it; existing variants keep their meaning, except that removing a construct from the language (as `#zone` and `#count` were, `VERSION` 2) removes its variants and increments it too. *Note:* macros should give their `switch`es on `Node` an `else`.
 - [code.ast.map] The code of program text is given by the mapping from the productions of §3 to `Node` variants (the comments of §18.10). Parentheses are kept as `paren`. Automatic semicolons, the parentheses of a one-result `Results` list and the spelling of literals are not represented (`int_lit` holds the value, `float_lit` the digits without `_`, `string_lit` the decoded value, `char_lit` the rune). A statement that is an expression is an `expr_stmt`; a trailing block argument is the `block` of its `macro_call`.
 - [code.ast.roundtrip] For every `Node` `n` with `ast.valid(n)`, `ast.node(ast.make(n))` equals `n` (children compared by `ast.equal`).
 - [code.ast.pure] Every `std/ast` function is pure (`fn.contract.pure`) and compile-time-only. Their allocations (of nodes, lists and strings) are not allocations of the evaluation's heap (`limit.ct.heap_what`) and are not observable.
@@ -3551,7 +3538,7 @@ hash :: fn(s: string) -> u64 { … }
 
 ## Appendix A. Universe scope
 
-**Types:** `bool` `i8` `i16` `i32` `i64` `int` `u8` `u16` `u32` `u64` `uint` `f32` `f64` `rune` `string` `Error` `rawptr` `any` `type` `TypeInfo` `IntInfo` `ArrayInfo` `EnumInfo` `FnInfo` `FieldInfo` `MemberInfo` `VariantInfo` (§13.7), `bytes` [later] (§5.22); aliases `System`, `Allocator`, `NoDetail` (from `std/core`); `code` (§24.1). [later] `StaticId` (§13.11).
+**Types:** `bool` `i8` `i16` `i32` `i64` `int` `u8` `u16` `u32` `u64` `uint` `f32` `f64` `rune` `string` `Error` `rawptr` `any` `type` `TypeInfo` `IntInfo` `ArrayInfo` `EnumInfo` `FnInfo` `FieldInfo` `MemberInfo` `VariantInfo` (§13.7), `bytes` [later] (§5.22); aliases `System`, `Allocator`, `NoDetail`, `StaticId` (from `std/core`, §13.11); `code` (§24.1).
 
 **Constants:** `ok` (keywords `true`, `false`, `none` are literals).
 
@@ -3572,8 +3559,8 @@ hash :: fn(s: string) -> u64 { … }
 | `panic(fmt, args…)` | traps (`panic`); a terminating statement; `fmt` is a string literal formatted as §16 | v0 |
 | `old(e)` | only in `ensures` | v0 |
 | `type_info(T)`, `field_info(T, i)`, `member_info(T, i)`, `variant_info(T, i)`, `param_info(T, i)`, `result_info(T, i)` | §13.7 | v0 |
-| `build_option(name)` | `string`, comptime-known, §13.10 | later |
-| `static_id(R, key)`, `static_key(id)`, `static_count(R)`, `static_at(R, i)` | §13.11 | later |
+| `build_option(name)` | `string`, comptime-known, §13.10 | v0 |
+| `static_id(R, key)`, `static_key(id)`, `static_count(R)`, `static_at(R, i)` | §13.11 | v0 |
 
 - [builtin.args.count] A builtin called with the wrong number of arguments is an error (E0460 at the first excess argument, E0461 at the builtin's name).
 - [builtin.args.kind] An argument of a kind the builtin does not accept (e.g. `len` of an integer, `to_any` of a non-pointer, `unwrap` of a non-optional, `abs` of an unsigned integer, `min` of two different types, a non-type where a type is required) is an error (E0467 at the argument).
@@ -3589,12 +3576,12 @@ The grammar is LL(1) with one token of lookahead and no symbol table, given thes
 2. **Labels.** After `IDENT :`, the token `while`/`for`/`parallel` (which cannot start a type) selects a label.
 3. **Results.** After `->`, `(` always starts a result list.
 4. **Function literal vs. type.** Decided by the type-context flag and, in expression context, by whether contracts or a block follow; the parser skips one automatic `;` before `requires`, `ensures` or `{` after a signature (§3.4). This is the only place where a token after an automatic `;` is examined.
-5. **Composite literals** are introduced by the distinct token `.{`, so `if x == y {`, `for x in xs {`, `switch e {` and `#zone name {` are never ambiguous with literals. A literal after a type prefix applies to the whole prefixed type (§3.3).
+5. **Composite literals** are introduced by the distinct token `.{`, so `if x == y {`, `for x in xs {`, and `switch e {` are never ambiguous with literals. A literal after a type prefix applies to the whole prefixed type (§3.3).
 6. **Prefix vs. infix.** `*`, `&`, `-` and `[` are prefix (type/address/negation/array-type) at the start of a `Unary` and infix/postfix after an operand; the position decides.
 7. **Selection vs. deref vs. literal** after an operand is decided by the token: `.` IDENT, `.*`, `.{`.
 8. **`enum` backing type** is present iff `enum` is not followed by `{`.
 9. **Switch clauses** end at `case`, `else` or `}`, none of which can start a statement. An `else` directly after the block of an `if` always belongs to that `if` (so in a case clause, `if c { … } else: …` on one line is a syntax error; end the `if` with a newline or `;` first).
-10. **Directives** are distinct tokens: `#run`, `#system`, `#foreign` and `#export` start an Operand; `#unchecked`, `#zone` and `#count` start a statement; `#insert` starts an Operand (so in statement position it is a `SimpleStmt`) and a top-level declaration. The operand of `#foreign STRING` is parsed in type context. The name expression of `#zone` ends before the `{` of its block, as the condition of `if` does; the name of `#count` ends at `,` or the end of the statement.
+10. **Directives** are distinct tokens: `#run`, `#system`, `#foreign` and `#export` start an Operand; `#unchecked` starts a statement; `#insert` starts an Operand (so in statement position it is a `SimpleStmt`) and a top-level declaration. The operand of `#foreign STRING` is parsed in type context.
 11. **Spread arguments** start with `..`, which cannot start an `Expr`; a variadic parameter's `..` follows the `:` and cannot start a `TypeExpr`.
 12. **Parallel statements.** After `parallel ( Expr )`, `for` selects a loop and `worker` or `{` a task block; in a loop, the `ForHead` expression ends at `reduce`, `worker` or `{` (keywords, never part of an `Expr`).
 13. [later] **Macro invocations.** `@` is a distinct token and starts only a `MacroCall`; its path `IDENT { "." IDENT }` is followed by a mandatory `(` and is decided token by token. Whether an argument is passed as syntax is decided by the checker from the callee's parameter types, never by the parser.
@@ -3603,7 +3590,7 @@ The grammar is LL(1) with one token of lookahead and no symbol table, given thes
 16. [later] **Unquotes.** `$(` is one token, distinct from `$`. Right after it, `..` selects a list splice. In `Param`, `Field`, `Member` and `Variant`, an item that starts with `$(` is a list splice if `..` follows, and otherwise a `Name` after which the production continues as for an IDENT (`:` or `=`, or the end of the item): a left factoring of `$(`, not a second token of lookahead. In statement position `$(n) :: e` and `$(l): while …` are parsed by the `SimpleStmt` cover grammar, whose shape check accepts an `Unquote` wherever it accepts an IDENT. The leading list splices of a `SwitchStmt` come before its first `case`, so `case` after an unquote item is never ambiguous.
 17. **Tags and lints.** `#tag` starts only list items (top level, field, member and variant lists, quote lists) and `#lint` only top-level items. Lines that end in `)` (invocations, unquotes) or `}` (quotes, trailing blocks) end statements as before.
 
-FIRST sets of the `Unary` alternatives are disjoint: PrefixOp `{- ! ~ &}`, TypeOp `{* ? [}`, Operand `{IDENT INT FLOAT CHAR STRING true false none ( . .{ $ fn unsafe struct enum union distinct import error #run #system #foreign #export}` ([later] plus `@ #insert #quote $(`, which are disjoint from the others). No statement-level construct starts with a token in FIRST(Expr) except `SimpleStmt` (`#zone` and `#count` are not in FIRST(Expr)), and `unsafe` at statement start is always followed by `{` (`UnsafeStmt`), while `unsafe fn` occurs only inside expressions. At top level, `pub`, IDENT, `$(` ([later], `Name`), `test`, `#insert`, `@`, `#tag` and `#lint` select the alternative of `TopDecl`.
+FIRST sets of the `Unary` alternatives are disjoint: PrefixOp `{- ! ~ &}`, TypeOp `{* ? [}`, Operand `{IDENT INT FLOAT CHAR STRING true false none ( . .{ $ fn unsafe struct enum union distinct import error #run #system #foreign #export}` ([later] plus `@ #insert #quote $(`, which are disjoint from the others). No statement-level construct starts with a token in FIRST(Expr) except `SimpleStmt`, and `unsafe` at statement start is always followed by `{` (`UnsafeStmt`), while `unsafe fn` occurs only inside expressions. At top level, `pub`, IDENT, `$(` ([later], `Name`), `test`, `#insert`, `@`, `#tag` and `#lint` select the alternative of `TopDecl`.
 
 ## Appendix C. Diagnostic codes
 
@@ -3787,8 +3774,8 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0524 | range bounds not integers of one type | the offending bound | `stmt.for.range_types` |
 | E0525 | `:=` declares no new variable | the first left expression | `stmt.define.new` |
 | E0526 | number of left elements and values differ | the first left expression | `stmt.define.multi`, `stmt.assign.count`, `err.detail.bind` |
-| E0530 | `#zone`/`#count` name not comptime-known | the name expression | `instr.zone.name`, `instr.count.name` |
-| E0531 | `#zone`/`#count` name empty | the name expression | `instr.zone.name`, `instr.count.name` |
+| E0530 | *retired* (`#zone`/`#count` name not comptime-known; now E0486, `instr.prof.zone`) | — | — |
+| E0531 | *retired* (`#zone`/`#count` name empty; now E0921, `instr.prof.zone`) | — | — |
 | E0550 | [later] `break`/`return` leaves a parallel loop body | the keyword | `par.loop.exits`, `stmt.break.parallel` |
 | E0551 | [later] captured variable assigned or addressed | the target / operand | `par.shared.readonly` |
 | E0552 | [later] write through a shared reference | the target | `par.shared.no_write` |
@@ -3805,7 +3792,7 @@ The code and primary location are normative (§0.4); the condition column summar
 | Code | Condition | Primary location | Rule |
 |---|---|---|---|
 | E0601 | contract not `bool` | the clause expression | `fn.contract.bool` |
-| E0602 | contract, assert or `#count` value calls an impure function | the call | `fn.contract.pure` |
+| E0602 | contract or assert (or `@prof.count` amount) calls an impure function | the call | `fn.contract.pure` |
 | E0603 | … calls through a function value | the call | `fn.contract.pure` |
 | E0604 | … calls `panic` | the call | `fn.contract.pure` |
 | E0605 | `old` outside `ensures` | `old` | `fn.old.where` |
@@ -3866,7 +3853,7 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0910 | [later] `#system` outside a `#run` operand or a non-`code` macro argument | `#system` | `ct.system.where` |
 | E0911 | `#insert` operand not of type `code` (nor a call returning `(code, Error(D))`) | the operand | `macro.insert.operand` |
 | E0912 | tag value of a type that is not materialisable or is compile-time-only | the tag expression | `decl.tag.value` |
-| E0913 | [later] `build_option` of a name that is not a build option | the argument | `ct.build.option` |
+| E0913 | `build_option` of a name that is not a build option | the argument | `ct.build.option` |
 | E0920 | invocation callee not a module-scope function returning `code` or `(code, Error(D))` | the callee's last name | `macro.call.callee` |
 | E0921 | macro returned an error (expansion failed) | `macro.fail.report` | `macro.fail.report` |
 | E0922 | expansion result does not suit its position | the invocation | `macro.splice.category` |

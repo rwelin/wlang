@@ -856,6 +856,8 @@ builtin_call :: fn(c: *Checker, n: u32, nd: ast.Node, id: u32, expected: u32) ->
         return type_query(c, n, b, t)
     case .type_info, .field_info, .member_info, .variant_info, .param_info, .result_info:
         return info_call(c, n, nd, b)
+    case .static_id, .static_key, .static_count, .static_at:
+        return static_call(c, n, nd, b)
     case .type_of:
         if !nargs(c, nd, 1) { return err_opnd() }
         a := arg_n(c, nd, 0)
@@ -1031,6 +1033,59 @@ builtin_call :: fn(c: *Checker, n: u32, nd: ast.Node, id: u32, expected: u32) ->
     }
 }
 
+// The static registry builtins (spec §13.11).  Their results are not
+// comptime-known (ct.registry.ct); static_id adds its key to the registry
+// (ct.registry.def).
+static_call :: fn(c: *Checker, n: u32, nd: ast.Node, b: B) -> Opnd {
+    sid := staticid_type(c)
+    if sid == 0 { return err_opnd() }
+    if b == .static_key {
+        if !nargs(c, nd, 1) { return err_opnd() }
+        o := expr_to(c, arg_n(c, nd, 0), sid)
+        if o.mode == .err { return o }
+        return value_opnd(T_STRING, 0)
+    }
+    k := 1
+    if b != .static_count { k = 2 }
+    if !nargs(c, nd, k) { return err_opnd() }
+    if b != .static_id && c.ct_ctx > 0 {
+        err(c, 905, first_tok(c, n), "static registries are complete only after checking: this cannot be evaluated at compile time")
+        return err_opnd()
+    }
+    an := arg_n(c, nd, 0)
+    r, dyn := type_query_arg(c, an)
+    if r == T_ERR { return err_opnd() }
+    if dyn {
+        err_at(c, 486, an, "the registry must be known at compile time")
+        return err_opnd()
+    }
+    switch b {
+    case .static_count:
+        return value_opnd(T_INT, 0)
+    case .static_at:
+        o := expr_to(c, arg_n(c, nd, 1), T_INT)
+        if o.mode == .err { return o }
+        return value_opnd(sid, 0)
+    else:
+    }
+    kn := arg_n(c, nd, 1)
+    o := expr_to(c, kn, T_STRING)
+    if o.mode == .err { return o }
+    if o.val == V_DEFER || absorbing(c, o.ty) || absorbing(c, r) { return value_opnd(sid, 0) }
+    if o.val == 0 && needs_ct(c, kn) {
+        v, okv := ct_eval_expr(c, kn, T_STRING, first_tok(c, kn))
+        if !okv { return err_opnd() }
+        o.val = v
+        c.a_val[kn] = v
+    }
+    if o.val == 0 {
+        err_at(c, 486, kn, "the key must be known at compile time")
+        return err_opnd()
+    }
+    _ = static_entry(c, r, o.val, true)
+    return value_opnd(sid, 0)
+}
+
 // The type argument of a type builtin: a type, or in compile-time-only
 // code a `type` value that is not comptime-known (ct.typeinfo.known; then
 // dyn is set and the result is computed when the code is executed).
@@ -1131,8 +1186,8 @@ info_ready :: fn(c: *Checker, n: u32, b: B, t: u32, i: i64) -> bool {
 // ct.build.option: the value of build option name, "?" if there is none.
 option_value :: fn(c: *Checker, name: []u8) -> string {
     if bytes_is(name, "instrument") {
-        if c.opt.instrument { return "zones" }
-        return "off"
+        if c.opt.instrument == "" { return "off" }
+        return c.opt.instrument
     }
     if bytes_is(name, "audit") {
         if c.opt.audits { return "on" }

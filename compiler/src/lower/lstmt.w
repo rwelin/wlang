@@ -1,5 +1,4 @@
-// lower/lstmt.w: statements, control flow, defers, asserts and
-// instrumentation (ir.md §5).
+// lower/lstmt.w: statements, control flow, defers and asserts (ir.md §5).
 
 // ---- blocks and defers ---------------------------------------------------------------------------
 
@@ -44,10 +43,6 @@ defers_to :: fn(l: *Lowerer, depth: int) {
 }
 
 run_deferred :: fn(l: *Lowerer, d: Deferred) {
-    if d.node == 0 {
-        emit(l, Ins.{ op = .zone_end })
-        return
-    }
     saved := l.stmt_tok
     stmt(l, d.node)
     l.stmt_tok = saved
@@ -106,10 +101,6 @@ stmt :: fn(l: *Lowerer, s: u32) {
         lower_block(l, nd.a)
     case .assert_stmt:
         assert_stmt(l, nd)
-    case .zone_stmt:
-        zone_stmt(l, nd)
-    case .count_stmt:
-        count_stmt(l, nd)
     else:
         panic("lower: internal error (stmt)")
     }
@@ -689,7 +680,7 @@ switch_stmt :: fn(l: *Lowerer, nd: ast.Node) {
     set_block(l, join)
 }
 
-// ---- assert, zones, counts ----------------------------------------------------------------------------
+// ---- assert ----------------------------------------------------------------------------
 
 assert_stmt :: fn(l: *Lowerer, nd: ast.Node) {
     is_audit := nd.flags & ast.AUDIT != 0
@@ -712,32 +703,4 @@ assert_stmt :: fn(l: *Lowerer, nd: ast.Node) {
     set_fmt(l, s, lex.string_value(l.lx, nd.b))
     emit(l, Ins.{ op = .trap, a = ir.list(l.m, vec.view(&regs)), site = s })
     set_block(l, okb)
-}
-
-instr_name :: fn(l: *Lowerer, n: u32) -> (u32, u32) {
-    v := l.a_val[n]
-    if !known(v) || l.c.vals.items[v].kind != .str_ { panic("lower: internal error (instr_name)") }
-    b := check.val_str(l.c, v)
-    return ir.data_str(l.m, b), cast(u32, len(b))
-}
-
-zone_stmt :: fn(l: *Lowerer, nd: ast.Node) {
-    if !l.instrument {
-        lower_block(l, nd.b)
-        return
-    }
-    off, n := instr_name(l, nd.a)
-    emit(l, Ins.{ op = .zone_begin, a = off, b = n })
-    push_scope(l)
-    vec.push(&l.defers, l.a, Deferred.{ node = 0 })
-    lower_block(l, nd.b)
-    pop_scope(l)
-}
-
-count_stmt :: fn(l: *Lowerer, nd: ast.Node) {
-    if !l.instrument { return }
-    off, n := instr_name(l, nd.a)
-    v: u32 = 0
-    if nd.b != 0 { v = expr_to(l, nd.b, T_INT) }
-    emit(l, Ins.{ op = .count, a = off, b = n, c = v })
 }

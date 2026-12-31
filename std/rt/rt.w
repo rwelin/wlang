@@ -137,7 +137,7 @@ State :: struct {
     // instrumentation
     events:    Buf      // report.Event records
     zones:     Buf      // open zones: Zone records
-    totals:    Buf      // report.Total records
+    totals:    Buf      // Total records
     t0:        i64
     t0set:     bool
     scratch:   [32]u64
@@ -177,6 +177,8 @@ INFO_OK        :: 22
 INFO_NOERR     :: 23
 INFO_STATIC    :: 24
 INFO_CODE_END  :: 25
+INFO_KEYS      :: 26
+INFO_NKEYS     :: 27
 
 // Is the build instrumented (spec §23)?  Only then is the instrumentation
 // output part of the program.

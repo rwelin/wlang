@@ -219,7 +219,7 @@ Intrinsics: the 17 `std/raw` functions (spec §18.5; `make_ptr`/`make_slice`
 read the generation from the header; `block_of`/`slice_block` (non-empty)
 generation-check), `type_name(id)`, `error_name(e)`, `error_message(e)`,
 `utf8_decode(s, i) -> (rune, size)` (generation-checked; used by `for c in
-s`), and, in the compile-time module only, the type queries `type_size`,
+s`), `static_key`, `prof_now` and `prof_record` (§4.8), and, in the compile-time module only, the type queries `type_size`,
 `type_align`, `type_zeroable`, `type_info`, `field_info`, `member_info`,
 `variant_info`, `param_info` and `result_info` of a `type` value that is
 not comptime-known (spec `ct.typeinfo.known`; the result type is the
@@ -270,20 +270,19 @@ and the detail register of an N+1 binding is a `zero`. Backends pass the
 slot as a hidden trailing pointer argument (0: none), only for functions
 whose detail type has a size, so plain `Error` functions pay nothing.
 
-### 4.8 Instrumentation
+### 4.8 Static ids and instrumentation
 
-Spec §23. Emitted only with `--instrument=zones`; without it `#zone N B` lowers exactly as the block `B` and `#count` produces no instructions (its amount is not evaluated), so disabled instrumentation costs nothing.
+Spec §13.11, §23.9. A `StaticId` is a struct of one `u32`, its number: after checking, keys get the numbers 1… in the order (registry type, key bytes), so that `static_id(R, k)` is a constant, `static_count(R)` a constant and `static_at(R, i)` a bounds check and an addition. The module's key table `keys` (per number: the key, a data span; 0 is `""`) goes into the executable (the info table's `INFO_KEYS`/`INFO_NKEYS`). In the compile-time module the number of a key is its registry entry + 1, and the table grows as `static_id` calls are lowered; `static_count` and `static_at` lower to a trap of the site kind `ct_whole` (E0905).
 
-| Op | Meaning |
+| Intrinsic | Meaning |
 |---|---|
-| `zone_begin a, b` | a zone named by the bytes `data[a .. a+b)` (the comptime-known name, stored like `str`) begins on the current thread |
-| `zone_end` | the innermost open zone of the current thread ends |
-| `count a, b, c` | counter `data[a .. a+b)` of the current thread += `int` register `c` (`c` = 0: the amount 1); records an event with the new total |
+| `static_key(id) -> string` | the key of number `id` (`u32`), `""` if none |
+| `prof_now() -> int` | the runtime's monotonic clock in ns from its first reading |
+| `prof_record(kind, id, at, amount)` | four `int`s: append an event to the current thread's buffer (kind 0 begins a zone, 1 ends the innermost open zone, 2 adds `amount` to counter `id`) |
 
-- `#zone N B` lowers to `zone_begin` at the entry of `B`, then `B` with a `zone_end` registered as the *first* defer of `B`'s scope, so it is emitted on every exit path (fall-through, `break`, `continue`, `return`) after `B`'s own defers (`instr.zone.scope`). On `return`, the result values are computed before the defers and the `zone_end`.
-- `#count N, v` lowers `v` (converted to `int`) and then `count`.
-- None of these instructions traps, reads or writes program memory, or is an observable effect; an optimiser may move them across any instruction except other instrumentation instructions of the same thread and calls (whose zones must stay nested).
-- The recorder belongs to the runtime (stage0 `instr.c`; w1 `interp/instr.w`, the C runtime and `std/rt`). The interpreter ignores the instructions during compile-time evaluation (`instr.ct`). A trap closes every open zone (marked `"args": {"trap": true}` in the trace) before the outputs are written after the trap report.
+- Direct calls of `prof.now` and `prof.record` (`std/prof`) lower to `prof_now` (wrapped into a `Stamp`) and `prof_record` (the kind, the id's number and the stamp's field as `int`s); the arguments are lowered as for any call. Without `--instrument=zones`, and in the compile-time module (`instr.ct`), neither intrinsic is emitted (a stamp is zero). The stubs' bodies are calls of themselves, so a function value of either reaches the same intrinsic.
+- `prof_now` is pure; `prof_record` does not trap, read or write program memory, and is not an observable effect, but it stays in order with calls (zones must stay nested).
+- The runtime (`interp/instr.w`, `std/rt/instr.w`, the text in `std/rt/report`) pairs the events into zones, names them by the key table, closes every open zone at a trap (marked `"args": {"trap": true}` in the trace) and writes the outputs after the trap report.
 
 ### 4.9 Frames and control flow
 

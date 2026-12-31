@@ -280,7 +280,7 @@ ex("ensures.w", [("w1", ["run", "ensures.w"])]),
 expensive checks: it runs in debug and test builds and is skipped in <code>--release</code>, and a skipped audit
 is never assumed true by the optimiser.</p>""",
 ex("audit.w", [("w1", ["run", "audit.w"]), ("w1", ["run", "--release", "audit.w"])]),
-"""<p>A contract, assert or <code>#count</code> value may only call <em>pure</em> functions. Purity is inferred, never declared: a function is pure if it does no I/O,
+"""<p>A contract or assert (or a counter's amount, below) may only call <em>pure</em> functions. Purity is inferred, never declared: a function is pure if it does no I/O,
 doesn't allocate, and writes only its own locals. So a check can never change what the program does:</p>""",
 ex("purity.w", [("w1", ["check", "purity.w"])]),
 """<h3>Contracts checked at compile time</h3>
@@ -427,9 +427,13 @@ stdout and stderr, and the leak-checking allocator shown in <a href="#memory">Me
 )
 
 section("instrumentation", "Instrumentation and profiling",
-"""<p>Profiling is built into the language. <code>#zone "name" { … }</code> times a block, and <code>#count "name", n</code> adds
-to a counter. Both compile to nothing unless instrumentation is turned on, and they don't count as observable effects, so they
-don't make a function impure.</p>""",
+"""<p>Profiling is a library: <code>std/prof</code>'s macros. <code>@prof.zone("name") { … }</code> times a block,
+<code>@prof.count("name", n)</code> adds to a counter, and <code>@prof.zoned("name", fn(…) { … })</code> times a whole function.
+Under <code>--instrument=off</code> (the default) they expand to their block or to nothing, so they cost nothing; when on, they
+record events into a buffer the runtime owns, which doesn't count as an observable effect, so they don't make a function impure.
+They are built on three small language primitives: <code>build_option("instrument")</code>, the static registries
+(<code>static_id(prof.Zone, "name")</code>, whole-program ids for names) and the intrinsics <code>prof.now</code> and
+<code>prof.record</code>.</p>""",
 ex("instr.w", [("w1", ["run", "instr.w"]),
                ("w1", ["run", "--instrument=zones", "--profile-summary=-", "instr.w"])]),
 """<p>The summary is deterministic: it has counts and no timings, so it is identical across runs, backends and thread counts,
@@ -580,8 +584,8 @@ section("status", "Implemented today vs planned",
 <li><code>#foreign</code> C calls, the strict-C89 backend</li>
 <li>the native linux-aarch64 backend: own A64 encoder and ELF writer, runtime in W</li>
 <li>traps and their exact reports, <code>test</code> blocks with leak checking</li>
-<li><code>#zone</code>/<code>#count</code>, <code>--trace-out</code>, <code>--profile-summary</code></li>
-<li>std: <code>core mem str io fs fmt time proc diag raw c pool list map bits math meta</code></li>
+<li>instrumentation with <code>std/prof</code> (<code>@prof.zone</code>, <code>@prof.count</code>), build options, static registries, <code>--trace-out</code>, <code>--profile-summary</code></li>
+<li>std: <code>core mem str io fs fmt time proc diag raw c pool list map bits math meta prof</code></li>
 <li><code>type_info</code> and compile-time-only functions</li>
 <li>code as data: <code>code</code>, quotes, <code>std/ast</code>, macros in expressions, statements and at module scope, <code>#insert</code>, tags, lints, <code>std/check</code>, <code>std/enums derive flags soa</code>, <code>std/lint</code></li>
 <li><code>bytes</code>, binary data embedded from compile time; <code>build_option("target")</code> and code per target</li>

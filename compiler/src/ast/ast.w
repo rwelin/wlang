@@ -47,8 +47,6 @@
 //   unchecked    tok = #unchecked; a = block               [later]
 //   assert_stmt  tok = assert/audit; a = condition; b = message STRING token (0);
 //                c = list of message arguments              flags AUDIT
-//   zone_stmt    tok = #zone; a = name; b = block
-//   count_stmt   tok = #count; a = name; b = amount (0)
 //   expr_stmt    tok = first token; a = the expression
 //   define       tok = ':='; a = list of left expressions; b = list of values
 //   assign       tok = '='; a = list of places; b = list of values
@@ -110,7 +108,7 @@ pub Kind :: enum u8 {
     file; const_decl; var_decl; test_decl; insert; macro_call; lint_decl
     block; if_stmt; cond_bind; while_stmt; for_stmt; for_head; parallel_stmt; worker_clause; reduction
     labeled; switch_stmt; case_clause; return_stmt; break_stmt; continue_stmt
-    defer_stmt; unsafe_block; unchecked; assert_stmt; zone_stmt; count_stmt
+    defer_stmt; unsafe_block; unchecked; assert_stmt
     expr_stmt; define; assign; op_assign
     ident; int_lit; float_lit; char_lit; string_lit; true_lit; false_lit; none_lit
     paren; implicit_sel; composite; field_init; dollar
@@ -131,11 +129,11 @@ pub Kind :: enum u8 {
 //   'f' the fn_expr record [contracts list, body, first node]
 //   'r' the parallel_stmt record [body, worker, reductions list]
 //   'q' the quote operand: a list with flag LIST, else a node
-pub SHAPES :: [79]string.{
+pub SHAPES :: [77]string.{
     "----", "-l--", "innl", "inn-", "snn-", "pn--", "pnln", "pn--",
     "plp-", "pnnn", "in--", "pnn-", "pnn-", "iinn", "pnnr", "pin-",
     "ppi-", "in--", "pnl-", "pll-", "pl--", "pi--", "pi--", "pn--",
-    "pn--", "pn--", "pnsl", "pnn-", "pnn-", "pn--", "pll-", "pll-",
+    "pn--", "pn--", "pnsl", "pn--", "pll-", "pll-",
     "pnn-", "i---", "p---", "p---", "p---", "p---", "p---", "p---",
     "p---", "pn--", "pi--", "pnl-", "in--", "pi--", "pllf", "in--",
     "in--", "pn--", "pl--", "inl-", "pnl-", "inl-", "pl--", "inl-",

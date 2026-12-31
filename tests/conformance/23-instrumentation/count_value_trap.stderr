@@ -1,2 +1,2 @@
 trap: division: division by zero
-  at count_value_trap.w:9:21 in main.main
+  at count_value_trap.w:10:26 in main.main

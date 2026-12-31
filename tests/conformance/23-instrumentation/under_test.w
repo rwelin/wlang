@@ -3,15 +3,16 @@
 // cmd: test
 // Instrumentation under w test: zones of all tests are summed; a trapping
 // test's zones are closed by the trap.
+prof :: import "std/prof"
 sq :: fn(x: int) -> int {
-    #zone "sq" {
-        #count "sq.arg", x
+    @prof.zone("sq") {
+        @prof.count("sq.arg", x)
         return x * x
     }
 }
 test "one" { assert(sq(3) == 9) }
 test "two" {
-    #zone "two" {
+    @prof.zone("two") {
         assert(sq(2) == 5)
     }
 }

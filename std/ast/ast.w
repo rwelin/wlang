@@ -14,7 +14,7 @@ fmt :: import "std/fmt"
 str :: import "std/str"
 
 // The version of the node set (spec code.ast.normative).
-pub VERSION :: 1
+pub VERSION :: 2
 
 // The prefix operators `-` `!` `~` `&`.
 pub UnOp     :: enum { neg; not; bit_not; addr }
@@ -84,8 +84,6 @@ pub Node :: union {
     unchecked:     code                 // #unchecked block
     parallel_stmt: Parallel             // parallel (decodes as absent until parallel statements exist)
     assert_stmt:   Assert               // assert / audit
-    zone_stmt:     Zone                 // #zone
-    count_stmt:    Count                // #count
     expr_stmt:     code                 // a call statement
     define:        Assign               // left := right (lists)
     assign:        Assign               // left = right
@@ -151,10 +149,6 @@ pub Parallel  :: struct { pub pool: code; pub head: code; pub reductions: code
                           pub worker_clause: code; pub body: code }
 // The parts of an `assert` or `audit`.
 pub Assert    :: struct { pub is_audit: bool; pub cond: code; pub message: code; pub args: code }
-// The parts of `#zone`.
-pub Zone      :: struct { pub name: code; pub body: code }
-// The parts of `#count`.
-pub Count     :: struct { pub name: code; pub amount: code }
 // The sides of `:=` and `=` (lists).
 pub Assign    :: struct { pub left: code; pub right: code }
 // The parts of a compound assignment.

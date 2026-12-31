@@ -1,6 +1,7 @@
-// rules: expr.assignable
+// rules: expr.assignable instr.prof.count
 // kind: compile-error
 // flags: --lib
+prof :: import "std/prof"
 f :: fn() {
-    #count "c", "x"
+    @prof.count("c", "x")
 }

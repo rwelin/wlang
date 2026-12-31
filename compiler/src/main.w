@@ -101,7 +101,7 @@ main :: fn(sys: *System) -> int {
             o.audit_mode = 2
             if value == "on" { o.audit_mode = 1 }
         } else if name == "--instrument" {
-            o.instrument = value == "zones"
+            o.instrument = value
         } else if name == "--lint" {
             o.lint = .on
             if value == "off" { o.lint = .off }

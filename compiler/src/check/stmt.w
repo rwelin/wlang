@@ -171,17 +171,6 @@ stmt :: fn(c: *Checker, s: u32) -> bool {
     case .assert_stmt:
         assert_stmt(c, nd)
         return false
-    case .zone_stmt:
-        instr_name(c, nd.a)
-        return check_block(c, nd.b)
-    case .count_stmt:
-        instr_name(c, nd.a)
-        if nd.b != 0 {
-            c.fc.pure_mode += 1
-            _ = expr_to(c, nd.b, T_INT)
-            c.fc.pure_mode -= 1
-        }
-        return false
     else:
         // parallel, #unchecked, #insert: [later], rejected before checking
         return false
@@ -796,25 +785,6 @@ assert_stmt :: fn(c: *Checker, nd: ast.Node) {
         _ = format_args(c, nd.b, nd.c, 0)
     }
     c.fc.pure_mode -= 1
-}
-
-// The name of #zone / #count (instr.zone.name).
-instr_name :: fn(c: *Checker, n: u32) {
-    o := expr_to(c, n, T_STRING)
-    if o.mode == .err { return }
-    if o.val == V_DEFER || absorbing(c, o.ty) { return }
-    if o.val == 0 {
-        if needs_ct(c, n) {
-            v, okv := ct_eval_expr(c, n, T_STRING, first_tok(c, n))
-            if !okv { return }
-            o.val = v
-            c.a_val[n] = v
-        } else {
-            err_at(c, 530, n, "the name must be known at compile time")
-            return
-        }
-    }
-    if len(val_str(c, o.val)) == 0 { err_at(c, 531, n, "the name must not be empty") }
 }
 
 // ---- switch (§8.7) -----------------------------------------------------------------------------

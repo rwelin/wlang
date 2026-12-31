@@ -33,6 +33,13 @@ pub ThreadPool :: struct {
 // (spec §10.5, err.detail.form); also a universe alias.
 pub NoDetail :: struct {}
 
+// The id of a key of a static registry (spec §13.11, ct.registry.opaque):
+// `static_id(R, "key")`; also a universe alias. Ids compare with `==`
+// and `!=`; `static_key(id)` is the key. The representation is internal.
+pub StaticId :: struct {
+    id: u32
+}
+
 // An allocator (spec §14.8): blocks of memory with checked headers.
 //
 // Programs allocate through `std/mem` (`mem.new`, `mem.make`), not

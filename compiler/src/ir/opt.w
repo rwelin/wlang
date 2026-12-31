@@ -26,7 +26,7 @@ pub roles :: fn(op: Op) -> u16 {
     switch op {
     case .const_, .blob, .str_, .zero, .func, .frameref:
         return W_DST | P_PURE
-    case .zone_begin, .zone_end, .frame_enter, .frame_exit, .jmp, .unreachable, .nop:
+    case .frame_enter, .frame_exit, .jmp, .unreachable, .nop:
         return 0
     case .mov, .not, .lnot, .trunc, .bitcast_, .extract, .load, .refoff, .mkany:
         return R_A | W_DST | P_PURE
@@ -44,8 +44,6 @@ pub roles :: fn(op: Op) -> u16 {
         return R_A | R_B | R_C | W_DST | P_PURE
     case .chkslice:
         return R_A | R_B | R_C
-    case .count:
-        return R_C
     case .trap, .ret:
         return R_LA
     case .call, .callf:
@@ -116,7 +114,7 @@ pure :: fn(m: *Module, f: u32, x: Ins) -> bool {
     case .intrin:
         switch cast(Intrin, truncate(u8, x.a)) {
         case .offset, .diff, .load, .header_gen, .header_flags, .header_size, .make_ptr, .make_slice,
-             .make_string, .type_name, .error_name, .error_message, .tp, .fp, .info:
+             .make_string, .type_name, .error_name, .error_message, .static_key, .prof_now, .tp, .fp, .info:
             return true
         else:
             return false

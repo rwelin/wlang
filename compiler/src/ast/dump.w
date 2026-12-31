@@ -169,7 +169,7 @@ dnode :: fn(d: *Dumper, n: u32) {
     case .cond_bind:
         ktok(d, x.tok)
         kid(d, x.a)
-    case .while_stmt, .for_stmt, .zone_stmt, .count_stmt, .index, .array_type:
+    case .while_stmt, .for_stmt, .index, .array_type:
         kid(d, x.a)
         kid(d, x.b)
     case .for_head:
@@ -305,8 +305,6 @@ kind_label :: fn(k: Kind) -> string {
     case .unsafe_block: return "unsafe"
     case .unchecked: return "unchecked"
     case .assert_stmt: return "assert"
-    case .zone_stmt: return "zone"
-    case .count_stmt: return "count"
     case .expr_stmt: return "expr"
     case .define: return "define"
     case .assign: return "assign"

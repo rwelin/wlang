@@ -251,6 +251,7 @@ pub generate :: fn(prog: *load.Program, c: *check.Checker, o: *Options, a: *Allo
     s(&g, "    default: break;\n    }\n}\n")
     g.out = &g.globs
     span_table(&g, "w_tname", vec.view(&m.tname))
+    span_table(&g, "w_keys", vec.view(&m.keys))
     span_table(&g, "w_errn", vec.view(&m.err_name))
     span_table(&g, "w_errm", vec.view(&m.err_msg))
     s(&g, "static const w_u32 w_tests[")
@@ -316,6 +317,8 @@ info_table :: fn(g: *Gen) {
     info_num(g, backend.INFO_NSITES, cast(u64, p.slist.n))
     info_addr(g, backend.INFO_TNAMES, "w_tname")
     info_num(g, backend.INFO_NTNAMES, cast(u64, m.tname.n))
+    info_addr(g, backend.INFO_KEYS, "w_keys")
+    info_num(g, backend.INFO_NKEYS, cast(u64, m.keys.n))
     info_addr(g, backend.INFO_ERRN, "w_errn")
     info_addr(g, backend.INFO_ERRM, "w_errm")
     info_num(g, backend.INFO_NERRS, cast(u64, m.err_name.n))

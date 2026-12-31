@@ -10,7 +10,7 @@ call instead of the members.
 Errors: the codes here are shared by the whole library; modules
 re-export the ones their APIs return (`fs.NotFound`).
 
-Declarations: [`System`](#system) · [`ThreadPool`](#threadpool) · [`NoDetail`](#nodetail) · [`Allocator`](#allocator) · [`Reader`](#reader) · [`Writer`](#writer) · [`File`](#file) · [`OpenMode`](#openmode) · [`FsOp`](#fsop) · [`FsDetail`](#fsdetail) · [`Fs`](#fs) · [`Clock`](#clock) · [`Process`](#process) · [`OutOfMemory`](#outofmemory) · [`NotFound`](#notfound) · [`AlreadyExists`](#alreadyexists) · [`PermissionDenied`](#permissiondenied) · [`IsDirectory`](#isdirectory) · [`NotDirectory`](#notdirectory) · [`InvalidArgument`](#invalidargument) · [`InvalidUtf8`](#invalidutf8) · [`IoFailure`](#iofailure) · [`Unsupported`](#unsupported) · [`End`](#end) · [`UnexpectedEof`](#unexpectedeof) · [`InvalidData`](#invaliddata) · [`LimitExceeded`](#limitexceeded) · [`ChecksumMismatch`](#checksummismatch) · [`Timeout`](#timeout) · [`WouldBlock`](#wouldblock) · [`ConnectionRefused`](#connectionrefused) · [`ConnectionReset`](#connectionreset) · [`Closed`](#closed)
+Declarations: [`System`](#system) · [`ThreadPool`](#threadpool) · [`NoDetail`](#nodetail) · [`StaticId`](#staticid) · [`Allocator`](#allocator) · [`Reader`](#reader) · [`Writer`](#writer) · [`File`](#file) · [`OpenMode`](#openmode) · [`FsOp`](#fsop) · [`FsDetail`](#fsdetail) · [`Fs`](#fs) · [`Clock`](#clock) · [`Process`](#process) · [`OutOfMemory`](#outofmemory) · [`NotFound`](#notfound) · [`AlreadyExists`](#alreadyexists) · [`PermissionDenied`](#permissiondenied) · [`IsDirectory`](#isdirectory) · [`NotDirectory`](#notdirectory) · [`InvalidArgument`](#invalidargument) · [`InvalidUtf8`](#invalidutf8) · [`IoFailure`](#iofailure) · [`Unsupported`](#unsupported) · [`End`](#end) · [`UnexpectedEof`](#unexpectedeof) · [`InvalidData`](#invaliddata) · [`LimitExceeded`](#limitexceeded) · [`ChecksumMismatch`](#checksummismatch) · [`Timeout`](#timeout) · [`WouldBlock`](#wouldblock) · [`ConnectionRefused`](#connectionrefused) · [`ConnectionReset`](#connectionreset) · [`Closed`](#closed)
 
 ## `System`
 
@@ -48,6 +48,16 @@ pub NoDetail :: struct {}
 
 The detail type of a function whose last result is a plain `Error`
 (spec §10.5, err.detail.form); also a universe alias.
+
+## `StaticId`
+
+```w
+pub StaticId :: struct { … }
+```
+
+The id of a key of a static registry (spec §13.11, ct.registry.opaque):
+`static_id(R, "key")`; also a universe alias. Ids compare with `==`
+and `!=`; `static_key(id)` is the key. The representation is internal.
 
 ## `Allocator`
 

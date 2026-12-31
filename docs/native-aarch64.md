@@ -229,7 +229,7 @@ calling convention). Generated code calls these functions directly
 | `streq(a, b, n) -> bool` | string `==` after both generation checks |
 | `rt_type_name(tid)`, `rt_error_name(id)`, `rt_error_message(id)` -> string | the `type_name`/`error_name`/`error_message` intrinsics |
 | `utf8_decode(addr, len, i) -> (rune, size)` | the `utf8_decode` intrinsic |
-| `zone_begin(text, len)`, `zone_end()`, `count(text, len, v)` | instrumentation |
+| `prof_now()`, `prof_record(kind, id, at, amount)`, `static_key(id)` | instrumentation and static ids (ir.md §4.8) |
 
 Every check is an inline compare and a conditional branch to a **trap
 stub** placed after the function body; the stub loads the trap's
@@ -276,7 +276,7 @@ chain, keeps the same sites in globals the generated code sets
 **Program info.** A table of 8-byte fields (`backend.INFO_*`, shared with
 the C target, which fills the same table at start-up): addresses
 of the texts, site table, call table, code, function table, type-name
-table, error name/message tables, `main`, the test table;
+table, static-key table, error name/message tables, `main`, the test table;
 counts; the exit-code site; the trace and summary paths (text offsets).
 Whether the build runs tests or is instrumented is not in the table: the
 test build's entry point is `start_tests`, and the runtime reads

@@ -816,6 +816,12 @@ binary :: fn(l: *Lowerer, n: u32, nd: ast.Node) -> u32 {
         y := expr_to(l, nd.b, ot)
         s: u32 = 0
         if bkind(l, ot) == .string && (op == .eq || op == .ne) { s = site(l, .stale, tok, 0) }
+        if bkind(l, ot) == .struct_t {
+            // StaticId (ct.registry.opaque): its number
+            x = extract(l, x, 0, T_U32)
+            y = extract(l, y, 0, T_U32)
+            ot = T_U32
+        }
         return op2(l, cmp_op(op), T_BOOL, ot, x, y, s)
     }
     t := l.a_ty[n]
@@ -1006,6 +1012,10 @@ call_m :: fn(l: *Lowerer, n: u32, mode: int) -> u32 {
                 return raw_call(l, n, nd, .syscall)
             }
         }
+        if mp == "std/prof" && cf.sym != 0 {
+            nm := sym_name(l, cf.sym)
+            if nm == "now" || nm == "record" { return prof_call(l, n, nd, ct, nm == "now") }
+        }
         if l.platform && mp == "std/rt" && cf.sym != 0 {
             k := ir.rt_intrin(sym_name(l, cf.sym))
             if k != .none_ { return raw_call(l, n, nd, k) }
@@ -1169,6 +1179,30 @@ raw_call :: fn(l: *Lowerer, n: u32, nd: ast.Node, k: ir.Intrin) -> u32 {
     return rl
 }
 
+// A call of prof.now or prof.record (spec §23.9, ir.md §4.8): the
+// runtime's clock and event buffer.  The arguments are evaluated as for
+// any call; without instrumentation (instr.off.nothing) and at compile
+// time (instr.ct) a stamp is zero and nothing is recorded.
+prof_call :: fn(l: *Lowerer, n: u32, nd: ast.Node, ft: u32, is_now: bool) -> u32 {
+    if is_now {
+        d := fresh_zero(l, l.a_ty[n])
+        if l.instrument {
+            t := new_reg(l, T_INT)
+            emit(l, Ins.{ op = .intrin, dst = one(l, t), a = cast(u32, ir.Intrin.prof_now), b = ir.list(l.m, []u32.{}) })
+            insert(l, d, 0, t)
+        }
+        return one(l, d)
+    }
+    r: [4]u32
+    for i in 0..4 { r[i] = expr_to(l, arg(l, nd, i), types.param(l.tt, ft, i)) }
+    if !l.instrument { return 0 }
+    r[0] = op1(l, .cast_, T_INT, r[0], 0)
+    r[1] = op1(l, .cast_, T_INT, extract(l, r[1], 0, T_U32), 0)
+    r[2] = extract(l, r[2], 0, T_INT)
+    emit(l, Ins.{ op = .intrin, a = cast(u32, ir.Intrin.prof_record), b = ir.list(l.m, r[..]) })
+    return 0
+}
+
 foreign_call :: fn(l: *Lowerer, n: u32, nd: ast.Node, ft: u32, cf: check.Func) -> u32 {
     fl := &l.c.prog.files.items[cf.file]
     fnode := fl.parsed.tree.nodes.items[cf.node]
@@ -1192,6 +1226,25 @@ foreign_call :: fn(l: *Lowerer, n: u32, nd: ast.Node, ft: u32, cf: check.Func) -
 // ---- builtins (Appendix A) -------------------------------------------------------------------------------------
 
 arg :: fn(l: *Lowerer, nd: ast.Node, i: int) -> u32 { return list_at(l, nd.b, i) }
+
+// The StaticId with number r (a u32 register).
+static_id :: fn(l: *Lowerer, r: u32) -> u32 {
+    d := fresh_zero(l, check.staticid_type(l.c))
+    insert(l, d, 0, r)
+    return d
+}
+
+// The number of the static id of registry entry e (ct.registry.order):
+// after checking, the id assigned to it; at compile time e + 1, with its
+// key in the module's key table.
+static_number :: fn(l: *Lowerer, e: int) -> u32 {
+    if !l.ct { return l.c.statics.items[e].id }
+    while l.m.keys.n <= e + 1 {
+        b := check.static_key_text(l.c, l.m.keys.n - 1)
+        vec.push(&l.m.keys, l.a, ir.Span.{ off = ir.data_str(l.m, b), len = cast(u32, len(b)) })
+    }
+    return cast(u32, e + 1)
+}
 
 type_arg :: fn(l: *Lowerer, nd: ast.Node, i: int) -> u32 {
     v := l.a_val[arg(l, nd, i)]
@@ -1241,10 +1294,32 @@ builtin :: fn(l: *Lowerer, n: u32, nd: ast.Node, b: check.B) -> u32 {
         d := new_reg(l, T_STRING)
         emit(l, Ins.{ op = .intrin, dst = one(l, d), a = cast(u32, ir.Intrin.type_name), b = one(l, id) })
         return one(l, d)
+    case .static_id:
+        r := type_arg(l, nd, 0)
+        e := check.static_entry(l.c, r, l.a_val[arg(l, nd, 1)], false)
+        if e < 0 { panic("lower: internal error (static_id)") }
+        return one(l, static_id(l, kint(l, T_U32, cast(u64, static_number(l, e)))))
+    case .static_key:
+        id := extract(l, expr(l, arg(l, nd, 0)), 0, T_U32)
+        d := new_reg(l, T_STRING)
+        emit(l, Ins.{ op = .intrin, dst = one(l, d), a = cast(u32, ir.Intrin.static_key), b = one(l, id) })
+        return one(l, d)
+    case .static_count, .static_at:
+        if l.ct {
+            // ct.registry.ct: the registries are complete only after checking
+            emit(l, Ins.{ op = .trap, site = site(l, .ct_whole, tok, 0) })
+            return one(l, fresh_zero(l, rt))
+        }
+        cnt, base := check.static_range(l.c, type_arg(l, nd, 0))
+        if b == .static_count { return one(l, kint(l, T_INT, cast(u64, cnt))) }
+        i := expr_to(l, arg(l, nd, 1), T_INT)
+        emit(l, Ins.{ op = .chkbounds, ty = T_INT, a = i, b = kint(l, T_INT, cast(u64, cnt)), site = site(l, .bounds, tok, 0) })
+        k := op2(l, .addw, T_INT, T_INT, i, kint(l, T_INT, cast(u64, base) + 1), 0)
+        return one(l, static_id(l, op1(l, .trunc, T_U32, k, 0)))
     case .type_id:
         if l.ct {
             // ct.type_id: type ids are assigned after checking
-            emit(l, Ins.{ op = .trap, site = site(l, .ct_type_id, tok, 0) })
+            emit(l, Ins.{ op = .trap, site = site(l, .ct_whole, tok, 0) })
             return one(l, kint(l, T_U32, 0))
         }
         return one(l, kint(l, T_U32, cast(u64, tid_of(l, type_arg(l, nd, 0)))))
