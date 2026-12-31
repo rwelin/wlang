@@ -1,0 +1,3 @@
+test "second output" ... ok
+test "again, restarted" ... ok
+2 passed, 0 failed

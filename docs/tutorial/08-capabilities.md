@@ -149,6 +149,46 @@ hello, world
 
 `proc.env` returns a `?string`: the variable may not exist.
 
+`sys.process` also starts other programs. `proc.run` runs a command,
+collects what it writes to its standard output (at most a limit you
+give, here 4096 bytes), and waits for it to end. A path without a `/`
+is looked up in `PATH`:
+
+<!-- example: 08-capabilities/run.w -->
+```w
+fmt  :: import "std/fmt"
+mem  :: import "std/mem"
+proc :: import "std/proc"
+str  :: import "std/str"
+
+main :: fn(sys: *System) -> int {
+    args := [1]string.{ "-s" }
+    cmd := proc.Command.{ path = "uname", args = args[..] }
+    out, err, d := proc.run(sys.process, sys.fs, sys.alloc, cmd, 4096)
+    if err != ok {
+        _ = proc.show(sys.stderr, err, d)
+        return 1
+    }
+    defer mem.free_slice(sys.alloc, out.stdout)
+    name := ""
+    unsafe { name, _ = str.view_bytes(out.stdout) }
+    _ = fmt.print(sys.stdout, "uname says % (exit %)\n", str.trim(name), out.status.code)
+    return 0
+}
+```
+
+<!-- output: 08-capabilities/run.out -->
+```console
+$ w1 run run.w
+uname says Linux (exit 0)
+```
+
+`proc.spawn` and `proc.wait` are the two steps `proc.run` is made of,
+for when you want to write to the child, read its output as it comes, or
+run several at once. A fake `Process` for tests is in `std/testing`
+(`testing.fake_process`), and `sys.random` gives random bytes
+(`std/random` turns them into numbers).
+
 ## What a capability is
 
 A capability is an ordinary struct of a `data: any` and some function

@@ -48,6 +48,8 @@ w1 dump-ir [--all] [--release] <dir|file.w>            the IR of the root module
 w1 parse [--stats] [--diag-format=…] <dir|file.w>      lex + parse the root module only
 w1 lex <file.w>                                        token dump
 w1 dump-ast <file.w>                                   syntax tree as s-expressions
+w1 build [--cc=CC] -o OUT [--release] [flags] <dir|file.w>
+                                                       an executable: OUT.c, then CC (else $CC, else cc)
 w1 build --target=c [-o OUT.c] [--test [--all] | --lib] [flags] <dir|file.w>
                                                        the program as one strict-C89 file
 w1 build --target=linux-aarch64 [-o OUT] [--test [--all]] [flags] <dir|file.w>

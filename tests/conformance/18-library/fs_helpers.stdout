@@ -1,0 +1,7 @@
+mkdir_all: ok ok
+not a directory: std/core.NotDirectory t/a/file
+copy_file: ok
+read_text: ok hi
+invalid: std/core.InvalidUtf8 true
+temp_dir: ok 20 true true
+remove_all: ok false ok

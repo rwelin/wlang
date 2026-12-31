@@ -2,13 +2,16 @@
 
 Files and directories (spec §18.4), through the `Fs` capability
 (`sys.fs`). The members' wrappers (`open`, `read`, …) return the
-capability's detail; `read_all` and `write_all` do a whole file at once.
+capability's detail; `read_all`, `write_all`, `read_text` and
+`copy_file` do a whole file at once, and `mkdir_all`, `remove_all` and
+`temp_dir` a directory tree. `stat`, `mkdir` and `rename` are optional
+members: their wrappers fail with `Unsupported` when an `Fs` has none.
 
 Errors: every function fails as spec core.fs.errors says (`NotFound`,
 `PermissionDenied`, …), with a `Detail` naming the operation and the
 path; `show` prints it.
 
-Declarations: [`Fs`](#fs) · [`File`](#file) · [`OpenMode`](#openmode) · [`Detail`](#detail) · [`Op`](#op) · [`NotFound`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure) · [`NotDirectory`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure) · [`IsDirectory`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure) · [`PermissionDenied`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure) · [`InvalidArgument`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure) · [`IoFailure`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure) · [`Unsupported`](#unsupported) · [`open`](#open) · [`close`](#close) · [`read`](#read) · [`write`](#write) · [`size`](#size) · [`remove`](#remove) · [`read_all`](#read_all) · [`write_all`](#write_all) · [`list_dir`](#list_dir) · [`show`](#show) · [`free_list`](#free_list) · [`unsupported`](#unsupported-1)
+Declarations: [`Fs`](#fs) · [`File`](#file) · [`OpenMode`](#openmode) · [`Detail`](#detail) · [`Op`](#op) · [`FileKind`](#filekind) · [`FileInfo`](#fileinfo) · [`Random`](#random) · [`NotFound`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`NotDirectory`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`IsDirectory`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`PermissionDenied`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`InvalidArgument`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`IoFailure`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`AlreadyExists`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`InvalidUtf8`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`Unsupported`](#unsupported) · [`open`](#open) · [`close`](#close) · [`read`](#read) · [`write`](#write) · [`size`](#size) · [`remove`](#remove) · [`stat`](#stat) · [`mkdir`](#mkdir) · [`rename`](#rename) · [`exists`](#exists) · [`read_all`](#read_all) · [`write_all`](#write_all) · [`read_text`](#read_text) · [`copy_file`](#copy_file) · [`mkdir_all`](#mkdir_all) · [`remove_all`](#remove_all) · [`temp_dir`](#temp_dir) · [`list_dir`](#list_dir) · [`show`](#show) · [`free_list`](#free_list) · [`unsupported`](#unsupported-1)
 
 ## `Fs`
 
@@ -50,7 +53,31 @@ pub Op       :: core.FsOp
 
 The operation of a `Detail`.
 
-## `NotFound`, `NotDirectory`, `IsDirectory`, `PermissionDenied`, `InvalidArgument`, `IoFailure`
+## `FileKind`
+
+```w
+pub FileKind :: core.FileKind
+```
+
+What a path names.
+
+## `FileInfo`
+
+```w
+pub FileInfo :: core.FileInfo
+```
+
+What `stat` reports.
+
+## `Random`
+
+```w
+pub Random   :: core.Random
+```
+
+A source of random bytes (`temp_dir`).
+
+## `NotFound`, `NotDirectory`, `IsDirectory`, `PermissionDenied`, `InvalidArgument`, `IoFailure`, `AlreadyExists`, `InvalidUtf8`
 
 ```w
 pub NotFound         :: core.NotFound
@@ -59,6 +86,8 @@ pub IsDirectory      :: core.IsDirectory
 pub PermissionDenied :: core.PermissionDenied
 pub InvalidArgument  :: core.InvalidArgument
 pub IoFailure        :: core.IoFailure
+pub AlreadyExists    :: core.AlreadyExists
+pub InvalidUtf8      :: core.InvalidUtf8
 ```
 
 The errors of spec core.fs.errors (and `mem.OutOfMemory`).
@@ -69,7 +98,7 @@ The errors of spec core.fs.errors (and `mem.OutOfMemory`).
 pub Unsupported      :: core.Unsupported
 ```
 
-The error of `unsupported`'s members.
+The error of `unsupported`'s members, and of an absent optional member.
 
 ## `open`
 
@@ -122,6 +151,44 @@ pub remove :: fn(f: *Fs, path: string) -> Error(Detail)
 
 Removes the file or empty directory at path.
 
+## `stat`
+
+```w
+pub stat :: fn(f: *Fs, path: string) -> (FileInfo, Error(Detail))
+```
+
+Returns what path names: its kind, size and modification time.
+
+Errors: `Unsupported` if f has no `stat`.
+
+## `mkdir`
+
+```w
+pub mkdir :: fn(f: *Fs, path: string) -> Error(Detail)
+```
+
+Creates the directory path; its parent must exist.
+
+Errors: `AlreadyExists` if path exists; `Unsupported` if f has no `mkdir`.
+
+## `rename`
+
+```w
+pub rename :: fn(f: *Fs, from: string, to: string) -> Error(Detail)
+```
+
+Renames from to to, replacing a file at to.
+
+The detail's path is from. Errors: `Unsupported` if f has no `rename`.
+
+## `exists`
+
+```w
+pub exists :: fn(f: *Fs, path: string) -> bool
+```
+
+Returns whether path names something (`stat` succeeds).
+
 ## `read_all`
 
 ```w
@@ -145,6 +212,69 @@ Creates or truncates the file at path and writes bytes to it.
 
 Errors: those of `open`, `write` and `close`, with `op` the step that
 failed (spec std.fs.detail).
+
+## `read_text`
+
+```w
+pub read_text :: fn(f: *Fs, a: *Allocator, path: string) -> (string, Error(Detail))
+```
+
+Returns the contents of the file at path as a string, in a new
+allocation from a.
+
+Free it with `str.free`. Errors: those of `read_all`, and `InvalidUtf8`
+(op `.read`) if the contents are not UTF-8.
+
+## `copy_file`
+
+```w
+pub copy_file :: fn(f: *Fs, from: string, to: string, buf: []u8) -> Error(Detail)
+    requires len(buf) > 0
+```
+
+Copies the file from to to (created or truncated), through buf.
+
+Errors: those of `open`, `read`, `write` and `close`, with the step's
+path (from for open and read, to for the rest).
+
+## `mkdir_all`
+
+```w
+pub mkdir_all :: fn(f: *Fs, path: string) -> Error(Detail)
+```
+
+Creates the directory path and every missing directory above it;
+nothing if it exists already.
+
+Errors: those of `mkdir`, and `NotDirectory` (op `.mkdir`) if path or a
+directory above it names something else.
+
+## `remove_all`
+
+```w
+pub remove_all :: fn(f: *Fs, a: *Allocator, path: string) -> Error(Detail)
+```
+
+Removes path: a file, or a directory and everything in it. A path that
+does not exist is not an error.
+
+a holds the names and paths it lists while it works, freed before it
+returns. Errors: those of `stat`, `list_dir` and `remove`, for the path
+that failed (a view into a's memory is not kept: the detail's path is
+path when a nested one fails).
+
+## `temp_dir`
+
+```w
+pub temp_dir :: fn(f: *Fs, r: *Random, a: *Allocator, parent: string) -> (string, Error(Detail))
+```
+
+Creates a new, empty directory in parent with a random name
+(`w-` and 16 hexadecimal digits from r) and returns its path, in a new
+allocation from a.
+
+Free the path with `str.free`; remove the directory with `remove_all`.
+Errors: those of `mkdir`, and of r (op `.mkdir`, path parent).
 
 ## `list_dir`
 

@@ -1,0 +1,4 @@
+mkdir: ok std/core.AlreadyExists true std/core.NotFound no/d
+stat: ok true 3 ok true std/core.NotFound true
+rename: ok std/core.NotFound d/x true
+rename d/x: not found

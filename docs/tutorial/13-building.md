@@ -76,6 +76,12 @@ compiler with no 64-bit integer type works too
 (`-DW_EMULATE_I64`). This is how w1 itself is distributed:
 `bootstrap/w1.c` is w1 translated by itself.
 
+Without `--target`, `w1 build -o primes primes.w` does both steps for
+you: it writes `primes.c`, runs the C compiler on it (the one `--cc=`
+names, else `$CC`, else `cc`), and removes the C file. w1 starts the C
+compiler through its own `System`'s `Process` capability, the same
+`proc.spawn` a W program uses (chapter 8).
+
 **The native target.** On aarch64 Linux, w1 writes an executable
 directly, with no assembler, linker or C library:
 

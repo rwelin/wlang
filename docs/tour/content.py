@@ -465,8 +465,9 @@ run_block([("w1", ["build", "--target=c", "-o", "hello.c", "hello.w"]),
            ("sh", ["cc", "-std=c89", "-pedantic-errors", "-O2", "-o", "hello", "hello.c", "-lm"]),
            ("exe", ["./hello"]),
            ("sh", ["wc", "-l", "hello.c"])]),
-"""<p>w1 itself can't run the C compiler, because the <code>System</code> has no way to start processes yet, so plain
-<code>w1 build</code> without <code>--target=c</code> is a usage error. <code>#export</code> (W functions callable from C) and C
+"""<p>Plain <code>w1 build -o hello hello.w</code> does both steps: it writes <code>hello.c</code>, runs the C compiler
+(<code>--cc=</code>, else <code>$CC</code>, else <code>cc</code>) through the <code>System</code>'s <code>Process</code>
+capability, and removes the C file. <code>#export</code> (W functions callable from C) and C
 variadic functions are """ + LATER + """.</p>""",
 )
 

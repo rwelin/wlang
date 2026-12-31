@@ -12,10 +12,10 @@ Tier 0, the v0 modules of spec §18 (stage0 compiles and tests them too):
 
 | module | |
 |---|---|
-| `core` | the capabilities of `System` (`Allocator`, `Reader`, `Writer`, `Fs`, `Clock`, `Process`) and the shared error codes |
+| `core` | the capabilities of `System` (`Allocator`, `Reader`, `Writer`, `Fs`, `Clock`, `Process`, `Random`) and the shared error codes |
 | `mem` | typed allocation, `Arena`, the leak-counting `Tracking` allocator |
 | `str` | UTF-8 validation, copies, comparison, search, cutting, splitting, trimming, `Builder`, and number parsing with error details |
-| `io`, `fs`, `time`, `proc` | wrappers of the capabilities, with `unsupported` ones for fakes (`std.cap.unsupported`) |
+| `io`, `fs`, `time`, `proc` | wrappers of the capabilities, with `unsupported` ones for fakes (`std.cap.unsupported`); `fs` helpers (`read_text`, `copy_file`, `mkdir_all`, `remove_all`, `temp_dir`), `time` civil dates and RFC 3339, `proc.run` |
 | `fmt` | `print`, `append` and `sprint` with `%` placeholders (spec §22.9), and wrappers for hexadecimal, padding, fixed-point and quoting |
 | `diag` | diagnostic sinks for tools that report many diagnostics |
 | `list`, `map`, `pool` | growable arrays, hash maps, generational handles (generic) |
@@ -37,7 +37,10 @@ Tier 1 (the reference is the generated one; modules marked w1 use
 | `path` | slash-separated paths: `base`, `dir`, `ext`, `clean`, `join`, glob `match` |
 | `sort`, `pqueue` | introsort, in-place stable sort, binary search; a binary-heap priority queue |
 | `unicode` | letters, digits, white space, identifier characters, simple case mapping, from tables made by `tools/unicode_tables.py` |
-| `testing` | a failing allocator for OOM sweeps and a faulty reader |
+| `testing` | a failing allocator for OOM sweeps, a faulty reader, and fakes: an in-memory `Fs`, a clock, a process |
+| `random` (w1) | `fill`, and a seeded xoshiro256** generator: `next`, `below`, `range`, `float01`, `shuffle` |
+| `cli` | POSIX-style command-line flags and a usage text |
+| `log` | levelled log lines to a `Writer`, with an optional clock |
 
 Internal modules, not part of the API: `rt` is the runtime of the native
 target, compiled with every native program; `rt/flt` (exact float
@@ -47,6 +50,8 @@ compiler's interpreter, `rt` and, for `flt`, `fmt.write_float` and the
 compiler itself.
 
 ## How it runs
+
+`tests/std` runs std on the real runtime of each target (`tools/std_os_test.sh`, `make check`).
 
 Capabilities are provided by each runtime: the stage-0 host
 (`stage0/src/host.c`) and C runtime (`stage0/rt/body.c`), the w1

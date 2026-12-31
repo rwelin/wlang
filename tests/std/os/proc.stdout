@@ -8,10 +8,10 @@ dir: code 0 signal 0 output "/\n"
 stderr null: code 0 signal 0 output "to-stdout\n"
 missing: spawn /no/such/program: not found
 missing in PATH: spawn no-such-program-w1: not found
-nul: InvalidArgument true
+nul: std/core.InvalidArgument true
 bad dir: spawn /bin/echo: not found
-limit: LimitExceeded true
+limit: std/core.LimitExceeded true
 cat: ok ok ok 6 ok code 0
-wait again: InvalidArgument
+wait again: std/core.InvalidArgument
 inherited
 after

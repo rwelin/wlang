@@ -29,7 +29,7 @@ The commands you will use most:
 | `w1 run prog.w [args…]` | check the program, then run it in w1's interpreter |
 | `w1 check prog.w` | only check it: parse, resolve names, check types and contracts |
 | `w1 test prog.w` | run the program's `test` blocks (chapter 10) |
-| `w1 build --target=c -o prog.c prog.w` | translate it to one C89 file (chapter 13) |
+| `w1 build -o prog prog.w` | compile it to an executable with the C compiler (chapter 13) |
 
 A program is a single `.w` file or a directory of them (chapter 9).
 

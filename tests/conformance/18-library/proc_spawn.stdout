@@ -1,0 +1,13 @@
+first
+0 0 "a b c\n"
+0 0 "a\n"
+7 0 "v\n"
+0 0 "/\n"
+-1 9 ""
+0 0 "o\n"
+wait /bin/echo: limit exceeded (true)
+spawn /no/such/program: not found (false)
+spawn /bin/echo: not found (false)
+empty: std/core.InvalidArgument true
+cat: ok 3 ok 0 std/core.InvalidArgument true true
+last

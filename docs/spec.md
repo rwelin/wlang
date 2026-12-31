@@ -1779,7 +1779,7 @@ pub System :: struct {
     pub fs:      *Fs
     pub clock:   *Clock
     pub process: *Process
-    pub random:  *Random        // [later]
+    pub random:  *Random
     pub threads: *ThreadPool    // [later]
     pub net:     *Net           // [later]
     pub ui:      *UiPlatform    // [later]
@@ -1787,13 +1787,14 @@ pub System :: struct {
 ```
 
 - [core.system.args] `args[0]` is the program path as given to the runtime (for `w run`, the path of the root module's file or directory as given on the command line); the remaining elements are the program arguments, in order.
+- [core.system.random] `random` gives random bytes: the runtime's from the system's entropy source (`core.random.fill`); in `w test` a fixed sequence (`test.system`).
 - [core.system.user] A program passes on only what each function needs. Tests and tools may build their own `System` (all fields are `pub`), e.g. with an in-memory `Fs`.
 
 ### 18.3 Capability types (`std/core`) [v0]
 
 [core.cap.form] Every capability is a struct of a `data: any` plus function values. The library wraps each in plain functions (`io.write_str(w, s)` calls `w.write_str(w.data, s)`).
 
-[core.cap.optional] Capabilities grow without breaking the capabilities programs build themselves: a member added to a capability type after its first version has an optional function type `?fn(…)` (zeroable, so a composite literal may leave it out, and its zero value `none` means "not provided"). The library's wrapper of such a member returns `Unsupported` (or, where the member is an optimisation, does the work another way) when it is `none`; the runtime's capabilities may provide it or not. `Allocator.resize` is the first such member.
+[core.cap.optional] Capabilities grow without breaking the capabilities programs build themselves: a member added to a capability type after its first version has an optional function type `?fn(…)` (zeroable, so a composite literal may leave it out, and its zero value `none` means "not provided"). The library's wrapper of such a member returns `Unsupported` (or, where the member is an optimisation, does the work another way) when it is `none`; the runtime's capabilities may provide it or not. `Allocator.resize` is the first such member; `Fs.stat`, `Fs.mkdir`, `Fs.rename`, `Clock.sleep`, `Process.spawn` and `Process.wait` followed.
 
 ```
 pub Allocator :: struct {
@@ -1827,11 +1828,18 @@ pub OpenMode :: enum { read; write_create; append; write_executable }
 pub NoDetail :: struct {}
 
 // The detail of every fallible Fs member (§10.5).
-pub FsOp     :: enum { open; close; read; write; size; remove; list_dir }
+pub FsOp     :: enum { open; close; read; write; size; remove; list_dir; stat; mkdir; rename }
 pub FsDetail :: struct {
     pub op:   FsOp
     pub path: string     // the path argument; "" for the handle-based members
     pub os:   int        // implementation-defined OS error number; 0 if none
+}
+
+pub FileKind :: enum { file; dir; other }
+pub FileInfo :: struct {
+    pub kind:     FileKind
+    pub size:     int       // bytes; 0 for a directory
+    pub mtime_ns: i64       // last modification, ns since 1970-01-01T00:00:00Z
 }
 
 pub Fs :: struct {
@@ -1843,17 +1851,47 @@ pub Fs :: struct {
     pub size:     fn(data: any, f: File) -> (n: int, err: Error(FsDetail))
     pub remove:   fn(data: any, path: string) -> Error(FsDetail)
     pub list_dir: fn(data: any, a: *Allocator, path: string) -> ([]string, Error(FsDetail))
+    pub stat:     ?fn(data: any, path: string) -> (FileInfo, Error(FsDetail))
+    pub mkdir:    ?fn(data: any, path: string) -> Error(FsDetail)
+    pub rename:   ?fn(data: any, from: string, to: string) -> Error(FsDetail)
 }
 
 pub Clock :: struct {
     pub data:      any
     pub monotonic: fn(data: any) -> i64    // nanoseconds, arbitrary origin
     pub wall:      fn(data: any) -> i64    // nanoseconds since 1970-01-01T00:00:00Z
+    pub sleep:     ?fn(data: any, ns: i64) // core.clock.sleep
+}
+
+pub Stdio :: enum { inherit; null; pipe }
+pub Command :: struct {
+    pub path:   string      // without a '/': searched in PATH
+    pub args:   []string    // the arguments after the program name
+    pub env:    ?[]string   // NAME=VALUE entries; none: the parent's environment
+    pub dir:    string      // the working directory; "": the parent's
+    pub stdin:  Stdio
+    pub stdout: Stdio
+    pub stderr: Stdio
+}
+pub Child      :: struct { pub pid: int; pub stdin: File; pub stdout: File; pub stderr: File }
+pub ExitStatus :: struct { pub code: int; pub signal: int }
+pub ProcOp     :: enum { spawn; wait }
+pub ProcDetail :: struct {
+    pub op:   ProcOp
+    pub path: string     // the command's path; "" for wait
+    pub os:   int        // implementation-defined OS error number; 0 if none
 }
 
 pub Process :: struct {
+    pub data:  any
+    pub env:   fn(data: any, name: string) -> ?string   // result valid for the whole run
+    pub spawn: ?fn(data: any, cmd: Command) -> (Child, Error(ProcDetail))
+    pub wait:  ?fn(data: any, c: Child) -> (ExitStatus, Error(ProcDetail))
+}
+
+pub Random :: struct {
     pub data: any
-    pub env:  fn(data: any, name: string) -> ?string   // result valid for the whole run
+    pub fill: fn(data: any, buf: []u8) -> Error         // all of buf, or an error
 }
 
 pub OutOfMemory      :: error "out of memory"
@@ -1883,7 +1921,7 @@ pub Closed            :: error "closed"
 
 - [core.writer.str] Writers have separate byte and string entry points so that writing a `string` never requires viewing its bytes as a mutable `[]u8`.
 - [core.stream.error] `Reader.read` and `Writer.write` return a plain `Error`: a stream over a capability whose members have details (a file, [later] a socket) keeps the last detail in its own state, and the library that builds the stream offers it (e.g. [later] `net.stream_detail`). There is no detail union in `std/core`.
-- [core.fs.detail] When a member of the runtime's `Fs` fails, its detail has `op` set to the member (`.open` for `open`, …) and `path` set to the path argument for `open`, `remove` and `list_dir` (`""` for the others). `os` is implementation-defined (an OS error number, or 0 where the implementation has none); programs and conformance tests must not depend on it.
+- [core.fs.detail] When a member of the runtime's `Fs` fails, its detail has `op` set to the member (`.open` for `open`, …) and `path` set to the path argument for `open`, `remove`, `list_dir`, `stat` and `mkdir`, and to `from` for `rename` (`""` for the others). `os` is implementation-defined (an OS error number, or 0 where the implementation has none); programs and conformance tests must not depend on it.
 - [core.fs.modes] `open` with `.read` opens an existing file for reading; `.write_create` creates the file, or truncates an existing one, for writing; `.append` creates it if needed and writes at its end; `.write_executable` is `.write_create`, and the file is executable afterwards (`core.fs.executable`).
 - [core.fs.executable] After a successful `open` with `.write_executable`, the file may be executed by everyone who may read it (on POSIX systems: an execute bit is added for each read bit of the file's mode; the read bits of a new file follow the system's defaults, e.g. the umask). On a system without execute permissions the mode is `.write_create`.
 - [core.fs.errors] When a member of the runtime's `Fs` fails, its error is the first that applies of:
@@ -1893,12 +1931,19 @@ pub Closed            :: error "closed"
   | the path contains a NUL byte, or the `File` is not open (never returned by `open`, or closed) | `InvalidArgument` |
   | the path, or a directory on it, does not exist — in every `OpenMode`, and for `remove` and `list_dir` | `NotFound` |
   | a component of the path before the last is not a directory, or `list_dir`'s path names a file that is not a directory | `NotDirectory` |
-  | `open`'s path names a directory (in every mode) | `IsDirectory` |
+  | `open`'s path names a directory (in every mode), or `rename`'s `to` names a directory and `from` does not | `IsDirectory` |
+  | `mkdir`'s path exists | `AlreadyExists` |
   | the system denies the access | `PermissionDenied` |
   | `list_dir`'s allocator fails, or the system is out of memory | `OutOfMemory` |
+  | the system does not provide the operation | `Unsupported` |
   | any other failure | `IoFailure` |
 
-  The mapping is the same in every implementation and backend (on POSIX systems: `ENOENT` → `NotFound`, `ENOTDIR` → `NotDirectory`, `EISDIR` → `IsDirectory`, `EACCES` and `EPERM` → `PermissionDenied`, `ENOMEM` → `OutOfMemory`, `EINVAL` → `InvalidArgument`, anything else → `IoFailure`). `remove` removes a file or an empty directory.
+  The mapping is the same in every implementation and backend (on POSIX systems: `ENOENT` → `NotFound`, `ENOTDIR` → `NotDirectory`, `EISDIR` → `IsDirectory`, `EACCES` and `EPERM` → `PermissionDenied`, `ENOMEM` → `OutOfMemory`, `EINVAL` → `InvalidArgument`, `EEXIST` → `AlreadyExists`, `ENOSYS` → `Unsupported`, anything else → `IoFailure`). `remove` removes a file or an empty directory. `stat` reports what the path names, following symbolic links; `mkdir` creates a directory whose parent exists; `rename` renames `from` to `to`, replacing a file at `to`. The `Process` members fail by the same table (`core.proc.spawn`).
+- [core.clock.sleep] The runtime's `sleep(data, ns)` returns after at least `ns` nanoseconds of the monotonic clock (for `ns > 0`; at once otherwise); it first flushes the runtime's `stdout` buffer.
+- [core.random.fill] The runtime's `Random.fill` fills all of `buf` with bytes from the system's entropy source (on Linux `getrandom`; elsewhere e.g. `/dev/urandom`), or fails with `IoFailure`.
+- [core.proc.spawn] The runtime's `spawn(data, cmd)` starts the program `cmd.path` — when the path contains no `/`, the first directory of the parent's `PATH` (default `/usr/local/bin:/bin:/usr/bin`; an empty entry is `.`) that holds an executable of that name — with the arguments `cmd.path` followed by `cmd.args`, the environment `cmd.env` (the parent's when `none`), in the directory `cmd.dir` (the parent's when `""`). Each standard stream is the parent's (`.inherit`), the null device (`.null`), or a pipe (`.pipe`) whose other end is a new file of the runtime's `Fs` in the `Child` (`stdin` to write, `stdout`/`stderr` to read; handle 0 for the other streams). The runtime flushes its `stdout` buffer first, and no other file of the parent is inherited. Errors: an empty path or a NUL byte in a string is `InvalidArgument`; a program that does not exist (or no directory of `PATH` holds it) and a `cmd.dir` that does not exist are `NotFound`; the rest as `core.fs.errors` says (`PermissionDenied` for a file that may not be executed; `Unsupported` on a system without processes). On an error no process remains and no file was created.
+- [core.proc.wait] The runtime's `wait(data, c)` waits for the child `c` to end and returns its `ExitStatus`: `code` the exit status (0…255) and `signal` 0 if it exited, `code` −1 and `signal` the signal number if a signal ended it. Waiting for a pid that is not a child that has not been waited for is `InvalidArgument`.
+- [core.proc.detail] When a `Process` member fails, its detail has `op` set to the member, `path` to `cmd.path` for `spawn` (`""` for `wait`), and an implementation-defined `os` (as `core.fs.detail`).
 - [core.alloc.runtime] The runtime's `alloc` honours the allocator contract (§14.8) and traps `bad free` (`mem.free.checks`) on double, interior, static and frame frees and on blocks it did not allocate.
 
 ### 18.4 Core library signatures [v0]
@@ -2032,6 +2077,19 @@ pub list_dir  :: fn(f: *Fs, a: *Allocator, path: string) -> ([]string, Error(Det
 pub free_list :: fn(a: *Allocator, names: []string)
 pub show      :: fn(w: *Writer, err: Error, d: Detail) -> Error         // "OP PATH: MSG"
 pub unsupported :: fn(data: any) -> Fs
+pub FileKind :: core.FileKind
+pub FileInfo :: core.FileInfo
+pub AlreadyExists :: core.AlreadyExists
+pub InvalidUtf8 :: core.InvalidUtf8
+pub stat      :: fn(f: *Fs, path: string) -> (FileInfo, Error(Detail))  // Unsupported without the member
+pub mkdir     :: fn(f: *Fs, path: string) -> Error(Detail)
+pub rename    :: fn(f: *Fs, from: string, to: string) -> Error(Detail)
+pub exists    :: fn(f: *Fs, path: string) -> bool                      // stat succeeds
+pub read_text :: fn(f: *Fs, a: *Allocator, path: string) -> (string, Error(Detail))   // std.fs.helpers
+pub copy_file :: fn(f: *Fs, from: string, to: string, buf: []u8) -> Error(Detail)  requires len(buf) > 0
+pub mkdir_all :: fn(f: *Fs, path: string) -> Error(Detail)
+pub remove_all :: fn(f: *Fs, a: *Allocator, path: string) -> Error(Detail)
+pub temp_dir  :: fn(f: *Fs, r: *core.Random, a: *Allocator, parent: string) -> (string, Error(Detail))
 
 // std/fmt — "%" is replaced by the next argument, "%%" is a literal "%"
 pub placeholders :: fn(format: string) -> int                       // pure
@@ -2061,13 +2119,45 @@ pub quoted    :: fn(s: string) -> Quoted
 pub Custom   :: struct { … }
 pub custom    :: fn(v: any, write: fn(w: *Writer, v: any) -> Error) -> Custom
 
-// std/time
+// std/time — durations and times are nanoseconds in an i64
+pub NS :: 1; pub US :: 1000; pub MS :: 1000_000; pub S :: 1000_000_000; pub MIN :: 60 * S; pub H :: 60 * MIN
 pub monotonic_ns :: fn(c: *Clock) -> i64
 pub wall_ns      :: fn(c: *Clock) -> i64
+pub since        :: fn(c: *Clock, t0: i64) -> i64                     // monotonic_ns(c) - t0
+pub sleep        :: fn(c: *Clock, ns: i64) -> Error                   // Unsupported without Clock.sleep
 pub unsupported  :: fn(data: any) -> Clock
+pub Date     :: struct { pub year: int; pub month: int; pub day: int }    // std.time.civil
+pub Weekday  :: enum { monday; tuesday; wednesday; thursday; friday; saturday; sunday }
+pub DateTime :: struct { pub date: Date; pub hour: int; pub minute: int; pub second: int;
+                         pub nanosecond: int; pub offset: int }           // offset: minutes east of UTC
+pub Detail   :: str.Detail
+pub is_leap       :: fn(year: int) -> bool
+pub days_in_month :: fn(year: int, month: int) -> int   requires month >= 1 && month <= 12
+pub valid_date    :: fn(d: Date) -> bool
+pub valid         :: fn(t: DateTime) -> bool
+pub days_of       :: fn(d: Date) -> i64      requires valid_date(d)    // days since 1970-01-01
+pub date_of       :: fn(days: i64) -> Date
+pub weekday       :: fn(d: Date) -> Weekday  requires valid_date(d)
+pub from_unix     :: fn(sec: i64, nsec: int, offset: int) -> DateTime
+                         requires nsec >= 0 && nsec < 1000_000_000 && offset > -1440 && offset < 1440
+pub from_unix_ns  :: fn(ns: i64, offset: int) -> DateTime   requires offset > -1440 && offset < 1440
+pub to_unix       :: fn(t: DateTime) -> i64  requires valid(t)       // seconds; nanosecond not counted
+pub to_unix_ns    :: fn(t: DateTime) -> (i64, Error)  requires valid(t)   // LimitExceeded outside i64
+pub format_rfc3339 :: fn(w: *Writer, t: DateTime) -> Error   requires valid(t) && t.date.year >= 0 && t.date.year <= 9999
+pub parse_rfc3339  :: fn(s: string) -> (DateTime, Error(Detail))      // std.time.rfc3339
+pub show           :: fn(w: *Writer, err: Error, d: Detail) -> Error  // as str.show
 
 // std/proc
-pub env :: fn(p: *Process, name: string) -> ?string
+pub Command :: core.Command; pub Stdio :: core.Stdio; pub Child :: core.Child
+pub ExitStatus :: core.ExitStatus; pub Detail :: core.ProcDetail; pub Op :: core.ProcOp
+pub env     :: fn(p: *Process, name: string) -> ?string
+pub spawn   :: fn(p: *Process, cmd: Command) -> (Child, Error(Detail))      // Unsupported without the member
+pub wait    :: fn(p: *Process, c: Child) -> (ExitStatus, Error(Detail))
+pub success :: fn(st: ExitStatus) -> bool                                   // st.code == 0
+pub Output  :: struct { pub status: ExitStatus; pub stdout: []u8 }
+pub run     :: fn(p: *Process, f: *fs.Fs, a: *Allocator, cmd: Command, limit: int) -> (Output, Error(Detail))
+                   requires limit >= 0 && cmd.stdin != .pipe                // std.proc.run
+pub show    :: fn(w: *Writer, err: Error, d: Detail) -> Error              // "OP PATH: MSG"
 pub unsupported :: fn(data: any) -> Process
 
 // std/diag — sinks for tools that report several diagnostics per call
@@ -2135,12 +2225,17 @@ pub is_c_compatible :: fn(t: type) -> bool                 // ffi.ctype.def
 - [std.io.read_all] `io.read_all(r, a, limit)` reads `r` until it reports its end and returns the bytes read, in a new allocation from `a`. If `r` holds more than `limit` bytes it returns `LimitExceeded` (having read at most `limit + 1`); a read error or `OutOfMemory` is returned as it is. On every error nothing it allocated remains allocated.
 - [std.fs.detail] `fs.open`, `close`, `read`, `write` and `list_dir` forward the capability's detail (`core.fs.detail`). When `fs.read_all` fails, `op` is the step that failed (`.open`, `.size` or `.read`; a failed allocation, and a file that ends early with `IoFailure`, report `.read`), `path` is its path argument, and `os` is that step's. `fs.write_all` is the same with the steps `.open`, `.write` and `.close`.
 - [std.fs.show] `fs.show(w, err, d)` writes `OP PATH: MSG` to `w`, where OP is the member name of `d.op` (`open`, `list_dir`, …), PATH is `d.path` and MSG is `error_message(err)`; when `d.path` is empty, PATH and the space before it are left out. It writes no newline and does not include `d.os` (which is implementation-defined); it returns the writer's error.
+- [std.fs.helpers] `fs.read_text` is `read_all` followed by the UTF-8 check of `str.view_bytes` (`InvalidUtf8`, op `.read`; nothing remains allocated). `copy_file` copies through the caller's buffer (open and read report `from`, write and close `to`). `mkdir_all` creates `path` and each missing directory above it (a prefix ending before a `/`), succeeding when they exist as directories and failing with `NotDirectory` (op `.mkdir`) when one names something else. `remove_all` removes a file, or a directory with everything in it, and succeeds when `path` does not exist. `temp_dir` creates and returns `parent/w-` followed by 16 lowercase hexadecimal digits of 8 bytes from `r`, trying again (at most 100 times) when the name exists.
+- [std.time.civil] Civil time is the proleptic Gregorian calendar with year 0 (1 BC) and negative years, days of 86 400 seconds (no leap seconds). `days_of(d)` is the number of days from 1970-01-01 to `d` and `date_of` its inverse; `weekday` follows from 1970-01-01 being a Thursday. `from_unix(sec, nsec, offset)` is the civil time, at `offset` minutes east of UTC, of the instant `sec` seconds and `nsec` nanoseconds after 1970-01-01T00:00:00Z, and `to_unix(t)` the seconds of the instant `t` denotes (`t.nanosecond` aside); `from_unix_ns` and `to_unix_ns` do the same with one count of nanoseconds (rounding toward −∞).
+- [std.time.rfc3339] `format_rfc3339(w, t)` writes `YYYY-MM-DDTHH:MM:SS`, then if `t.nanosecond != 0` a `.` and its nine digits without trailing zeros, then `Z` for offset 0 or the sign and `HH:MM` of the offset. `parse_rfc3339(s)` accepts exactly that form with any number (at least one) of fraction digits (digits after the ninth are ignored), `t` for `T` and `z` for `Z`, and `±HH:MM` offsets with HH ≤ 23 and MM ≤ 59; month, day, hour, minute and second must be valid (no leap second). Otherwise it fails with `InvalidData` and `offset` the index of the first byte that does not fit the form (`len(s)` if `s` ends early), or for a field out of range the index of the field (5 month, 8 day, 11 hour, 14 minute, 17 second; the offset's hours or minutes).
+- [std.proc.run] `proc.run(p, f, a, cmd, limit)` spawns `cmd` with `stdout` replaced by a pipe, reads the pipe until its end, closes it, waits, and returns the status and the bytes read (in a new allocation from `a`). If the output exceeds `limit` bytes it stops reading, closes the pipe, waits, and returns `LimitExceeded`; a failed read or allocation is returned likewise; these errors have op `.wait` and `cmd.path`. On every error nothing it allocated remains allocated.
+- [std.proc.show] `proc.show(w, err, d)` writes `OP PATH: MSG` like `fs.show` (`spawn` or `wait`; PATH and its space are left out when empty).
 - [std.str.utf8_detail] When `str.from_bytes` or `str.view_bytes` fails with `InvalidUtf8`, the detail's `offset` is the byte offset in `b` of the first byte of the first sequence that is not well-formed UTF-8.
 - [std.str.detail] `str.Detail` is the detail of every `std/str` error except `OutOfMemory`; `show(w, err, d)` writes `byte OFFSET: MSG` to `w`, where OFFSET is `d.offset` in decimal and MSG is `error_message(err)`, writes no newline, and returns the writer's error.
 - [std.str.parse] `str.parse_int(s, base)` accepts exactly an optional `+` or `-` followed by one or more digits of `base` (`0`–`9`, then `a`–`z` or `A`–`Z` for the values 10–35), and returns their value, negated for `-`; `parse_uint` accepts the digits alone. If the value is outside `i64` (`u64`), the error is `LimitExceeded` and `offset` is the index of the first digit at which the value of the digits up to it leaves the range. Otherwise, if `s` is not of that form, the error is `InvalidData` and `offset` is the index of the first byte that cannot continue a number of that form, or `len(s)` if `s` is a proper prefix of one.
 - [std.str.parse_float] `str.parse_float(s)` accepts exactly an optional sign followed by `inf`, by `nan`, or by a decimal number: digits with at most one `.`, at least one digit, then optionally `e` or `E`, an optional sign and one or more digits. For a decimal number the result is what the FLOAT literal with the same digits, `.` and exponent denotes as an `f64` (`lex.float.round`: the nearest value, ties to even), negated for `-` (so `-0` and `-1e-400` are `-0.0`), on every implementation; if that literal would round to an infinity, the error is `LimitExceeded` with `offset` 0. `inf` is +∞ (−∞ after `-`) and `nan` a NaN. Malformed text is `InvalidData` with `offset` as in `std.str.parse`. *(Every result of `fmt.write_float` reads back as the same value.)*
 - [std.str.iter] The iterators return views into `s` and then `none`. `split(s, sep)` yields the pieces between the non-overlapping occurrences of `sep`, found from the start: one more piece than occurrences, so `split("", ",")` yields one empty piece. `fields(s)` yields the maximal runs of bytes that are not ASCII white space (space, HT, LF, VT, FF, CR; the bytes `trim` removes). `lines(s)` yields the pieces between LFs, each without one final CR, except that the empty piece after a final LF (or of an empty `s`) is not a line.
-- [std.cap.unsupported] Each capability's module has a function that returns a capability whose members do nothing, with the given `data`: `fs.unsupported`'s members fail with `Unsupported` (their details have `op` set to the member, and `path` to the path argument where there is one), `io.unsupported_reader`'s `read` returns `0, Unsupported`, `io.unsupported_writer`'s members return `Unsupported`, `time.unsupported`'s members return 0, and `proc.unsupported`'s `env` returns `none`. A fake capability starts from one and replaces the members it implements, so a member added later (`core.cap.optional`) does not break it.
+- [std.cap.unsupported] Each capability's module has a function that returns a capability whose members do nothing, with the given `data`: `fs.unsupported`'s members fail with `Unsupported` (their details have `op` set to the member, and `path` to the path argument where there is one), `io.unsupported_reader`'s `read` returns `0, Unsupported`, `io.unsupported_writer`'s members return `Unsupported`, `time.unsupported`'s members return 0, and `proc.unsupported`'s `env` returns `none`; their optional members are absent, so the wrappers of those fail with `Unsupported` (`time.sleep`, `proc.spawn`, `proc.wait`, `fs.stat`, …). A fake capability starts from one and replaces the members it implements, so a member added later (`core.cap.optional`) does not break it.
 - [std.diag.writer_sink] `diag.writer_sink(w)` reports by writing `FILE:LINE:COL: MSG` and LF to `w`.
 - [std.contracts.pure] Functions documented as pure above, and every function whose implementation is pure by §9.8 (`str.compare`, `str.find`, `str.starts_with`, `str.decode`, `pool.valid`, `list.count`, `list.get`, `map.get`, `map.has`, `map.count`, `map.hash_int`, `map.hash_string`, …), may be used in contracts.
 
@@ -2578,7 +2673,7 @@ test "divmod" {
 - [test.run.select] `w test <dir|file.w>` builds the program with tests enabled (test build mode, §20) and runs every test of the root module in source order (files in sorted order); with `--all`, of every project module, modules in canonical-path order.
 - [test.run.isolated] A trapping test fails without stopping the run; the next test runs with a fresh frame region and call stack. (An implementation may run each test in a child process.)
 - [test.run.pass] A test **passes** if it returns without trapping and, when it took `sys`, without leaking.
-- [test.system] The test `System` has the real `fs`, `clock` and `process` (tests should use temporary paths), empty `args`, `stdout`/`stderr` captured per test, and a leak-checking `alloc`: any allocation made through it and not freed when the test returns fails the test. It also traps `bad free` like the runtime allocator (`core.alloc.runtime`).
+- [test.system] The test `System` has the real `fs`, `clock` and `process` (tests should use temporary paths), a `random` whose bytes are the outputs of splitmix64 started at 0 (each 64-bit output little-endian), restarted for each test, empty `args`, `stdout`/`stderr` captured per test, and a leak-checking `alloc`: any allocation made through it and not freed when the test returns fails the test. It also traps `bad free` like the runtime allocator (`core.alloc.runtime`).
 - [test.output.format] **Output** (to standard output), for each test in order:
   - the line `test "NAME" ... ok` if it passed, or `test "NAME" ... FAIL` if it failed (NAME as written in the source, escapes decoded);
   - after a `FAIL` caused by a trap: the trap report (§17.2), with `<function>` being `test "NAME"` for a location in the test body;

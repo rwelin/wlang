@@ -47,6 +47,7 @@ op_name :: fn(op: fs.Op) -> string {
     case .size: return "size"
     case .remove: return "remove"
     case .list_dir: return "list_dir"
+    else: return "other"
     }
 }
 main :: fn(sys: *System) -> int {

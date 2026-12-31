@@ -23,7 +23,7 @@ main :: fn(sys: *System) -> int {
     c := Counter.{ out = sys.stdout }
     w := io.Writer.{ data = to_any(&c), write = c_write, write_str = c_write_str }
     s := System.{ args = sys.args, alloc = sys.alloc, stdin = sys.stdin, stdout = &w, stderr = sys.stderr,
-                  fs = sys.fs, clock = sys.clock, process = sys.process }
+                  fs = sys.fs, clock = sys.clock, process = sys.process, random = sys.random }
     show(s.stdout)
     buf := [3]u8.{ 1, 2, 3 }
     _ = io.write(&w, buf[..])

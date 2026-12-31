@@ -111,6 +111,9 @@ check-self: build/w1
 	sh tests/std_all.sh build/std_all
 	build/w1 check src
 	build/w1 check --lib build/std_all
+	@# build without --target: the C compiler makes an executable (build.driver.target_default)
+	@mkdir -p build/exe && build/w1 build -o build/exe/hello $(ROOT)/tests/conformance/18-library/hello.w && \
+		build/exe/hello | cmp - $(ROOT)/tests/conformance/18-library/hello.stdout && test ! -f build/exe/hello.c
 	@echo "check-self: ok"
 
 CWARN = -Wall -Wextra -Werror

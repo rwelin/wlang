@@ -3,11 +3,16 @@
 Fakes for tests. `failing` is an allocator that fails from
 its n-th allocation on, for sweeps over every allocation an operation
 makes; `faulty_reader` reads a slice in short pieces and can fail at an
-offset, for every consumer of a stream.
+offset, for every consumer of a stream. The capability fakes:
+`mem_files_fs` is a file system in memory, `fake_clock` a clock that
+moves only when told to (or when something sleeps), `fake_process` a
+process whose child programs are W functions writing their output into
+a `MemFiles`. A deterministic `Random` is `random.gen_random`.
 
-Errors: `OutOfMemory` from `failing`; `IoFailure` from `faulty_reader`.
+Errors: `OutOfMemory` from `failing`; `IoFailure` from `faulty_reader`;
+the `Fs` errors of spec core.fs.errors from `mem_files_fs`.
 
-Declarations: [`OutOfMemory`](#outofmemory) · [`IoFailure`](#iofailure) · [`Reader`](#reader) · [`Failing`](#failing) · [`failing`](#failing-1) · [`failing_allocator`](#failing_allocator) · [`attempts`](#attempts) · [`Faulty`](#faulty) · [`faulty_reader`](#faulty_reader)
+Declarations: [`OutOfMemory`](#outofmemory) · [`IoFailure`](#iofailure) · [`Reader`](#reader) · [`Writer`](#writer) · [`Fs`](#fs-clock-process) · [`Clock`](#fs-clock-process) · [`Process`](#fs-clock-process) · [`File`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`OpenMode`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`FsDetail`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`FileInfo`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`Command`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`Child`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`ExitStatus`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`ProcDetail`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`Failing`](#failing) · [`failing`](#failing-1) · [`failing_allocator`](#failing_allocator) · [`attempts`](#attempts) · [`Faulty`](#faulty) · [`faulty_reader`](#faulty_reader) · [`MemFiles`](#memfiles) · [`mem_files`](#mem_files) · [`mem_files_release`](#mem_files_release) · [`mem_files_fs`](#mem_files_fs) · [`mem_files_add`](#mem_files_add) · [`FakeClock`](#fakeclock) · [`fake_clock`](#fake_clock) · [`FakeProgram`](#fakeprogram) · [`FakeProcess`](#fakeprocess) · [`fake_process_state`](#fake_process_state) · [`fake_process_release`](#fake_process_release) · [`fake_process`](#fake_process)
 
 ## `OutOfMemory`
 
@@ -32,6 +37,39 @@ pub Reader :: core.Reader
 ```
 
 A source of bytes (`core.Reader`).
+
+## `Writer`
+
+```w
+pub Writer :: core.Writer
+```
+
+A sink of bytes (`core.Writer`).
+
+## `Fs`, `Clock`, `Process`
+
+```w
+pub Fs      :: core.Fs
+pub Clock   :: core.Clock
+pub Process :: core.Process
+```
+
+The capabilities the fakes implement.
+
+## `File`, `OpenMode`, `FsDetail`, `FileInfo`, `Command`, `Child`, `ExitStatus`, `ProcDetail`
+
+```w
+pub File       :: core.File
+pub OpenMode   :: core.OpenMode
+pub FsDetail   :: core.FsDetail
+pub FileInfo   :: core.FileInfo
+pub Command    :: core.Command
+pub Child      :: core.Child
+pub ExitStatus :: core.ExitStatus
+pub ProcDetail :: core.ProcDetail
+```
+
+The types of their members.
 
 ## `Failing`
 
@@ -137,4 +175,141 @@ assert(n == 1 && err == ok)
 n, err = io.read(&r, buf[..])
 assert(n == 0 && err == testing.IoFailure)
 ```
+
+## `MemFiles`
+
+```w
+pub MemFiles :: struct {
+    pub now: i64        // the mtime_ns that writes and new entries get
+    // … internal fields
+}
+```
+
+The state of a file system in memory (`mem_files`): its files and
+directories, and its open files. Paths are names: `a/b` is the entry
+`b` of the directory `a`; `.` (and "") is the top directory, which
+always exists.
+
+## `mem_files`
+
+```w
+pub mem_files :: fn(a: *Allocator) -> MemFiles
+```
+
+Returns an empty file system in memory whose entries are allocated
+from a.
+
+Release it with `mem_files_release`.
+
+## `mem_files_release`
+
+```w
+pub mem_files_release :: fn(m: *MemFiles)
+```
+
+Frees everything m allocated; m is then empty.
+
+## `mem_files_fs`
+
+```w
+pub mem_files_fs :: fn(m: *MemFiles) -> Fs
+```
+
+Returns the Fs of m: every member, failing as spec core.fs.errors says
+(a directory that is not empty cannot be removed: `IoFailure`).
+
+m must outlive it. Its details have `os` 0.
+
+## `mem_files_add`
+
+```w
+pub mem_files_add :: fn(m: *MemFiles, path: string, contents: string) -> Error
+```
+
+Adds a file at path with the given contents (replacing one), for a
+test's setup; its directory must exist.
+
+Errors: as `Fs.open` with `.write_create`, and `OutOfMemory`.
+
+## `FakeClock`
+
+```w
+pub FakeClock :: struct {
+    pub mono: i64       // what monotonic returns
+    pub wall: i64       // what wall returns
+    pub slept: i64      // the nanoseconds sleep was asked for in total
+}
+```
+
+The state of a fake clock (`fake_clock`): plain data, so a literal makes
+one, and a test sets or advances the times directly.
+
+## `fake_clock`
+
+```w
+pub fake_clock :: fn(c: *FakeClock) -> Clock
+```
+
+Returns a Clock that reads c's times; its sleep advances both by the
+time asked for (and adds it to c.slept) instead of waiting.
+
+c must outlive it.
+
+## `FakeProgram`
+
+```w
+pub FakeProgram :: fn(ctx: any, cmd: Command, out: *Writer) -> int
+```
+
+A child program of `fake_process`: it may write its standard output to
+out, and returns its exit status.
+
+## `FakeProcess`
+
+```w
+pub FakeProcess :: struct {
+    pub files:   *MemFiles      // where the children's pipes are: use mem_files_fs(files) to read them
+    pub env:     []string       // the environment, NAME=VALUE entries
+    pub ctx:     any            // passed to program
+    pub program: FakeProgram
+    pub spawned: int            // the number of children spawned
+    // … internal fields
+}
+```
+
+The state of a fake process (`fake_process`): its environment and the
+function that plays every child program.
+
+## `fake_process_state`
+
+```w
+pub fake_process_state :: fn(files: *MemFiles, env: []string, ctx: any, program: FakeProgram) -> FakeProcess
+```
+
+Returns the state of a fake process with environment env (a view)
+whose children are calls of program, with their pipes in files.
+
+Release it with `fake_process_release`.
+
+## `fake_process_release`
+
+```w
+pub fake_process_release :: fn(p: *FakeProcess)
+```
+
+Frees what p allocated.
+
+## `fake_process`
+
+```w
+pub fake_process :: fn(p: *FakeProcess) -> Process
+```
+
+Returns the Process of p. Its spawn runs p.program at once, with the
+command and a writer: for a child whose stdout is `.pipe` the writer
+fills a file of p.files that the child's stdout handle reads (other
+streams are discarded, and a stdin or stderr pipe is an empty file);
+wait returns the program's status.
+
+p must outlive it.
 
