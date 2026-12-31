@@ -3583,7 +3583,7 @@ q4 := #quote { case .$(m): return $(m) }    // case clauses
 
   For codes without `type_ref` and `value` nodes, `ast.parse_expr` or `ast.parse_list` of the canonical text gives an equal tree.
 - [code.ast.parse] `ast.parse_expr(s)` and `ast.parse_list(s)` parse `s` as an `Expr`, respectively a `QuoteList`, under §2–§3 (as a file that consists of `s`). On failure they return `ast.SyntaxError` with the detail `ParseDetail.{offset, message}` (`offset` a byte offset into `s`; the message is not normative); this is not a compile error. The identifiers of the result have use-site context.
-- [code.ast.positions] No `std/ast` function reveals a source position. `ast.with_pos(c, like)` is `c` with `like`'s position (`macro.loc.rule`).
+- [code.ast.positions] No `std/ast` function reveals a source position. `ast.with_pos(c, like)` is `c` with `like`'s position (`macro.loc.rule`): the position of `like`'s first token (none if `like` is absent, an empty list or has no position). For a list `c` it is the list of `c`'s items, each with that position.
 - [code.ast.decl_of] `ast.decl_of(T)` is the code of the constant declaration whose initialiser created the nominal type `T` (for a type created by a type-function instantiation, `generic.typefn.created`, the type function's declaration), or absent for other types.
 - [code.ast.tags] `ast.type_tag(T, Tag)` reads the tags (`decl.tag.inert`) of the declaration `ast.decl_of(T)`; `ast.field_tag(T, i, Tag)`, `ast.member_tag(T, i, Tag)` and `ast.variant_tag(T, i, Tag)` those of the i-th field, member or variant of `T` (`requires` as for `field_info`, `member_info`, `variant_info`). `ast.doc(c)` is the doc comment (`lex.comment.doc`) of a declaration, field, member or variant of program text, and `none` otherwise.
 

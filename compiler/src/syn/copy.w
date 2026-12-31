@@ -539,12 +539,19 @@ pub valid_tree :: fn(s: *Store, h: u32) -> bool {
 }
 
 // ast.with_pos(h, like): h with like's position: a copy whose tokens have
-// no origin (macro.loc.rule: they are all located at like).
+// no origin (macro.loc.rule: they are all located at like); for a list,
+// the list of its items with like's position.
 pub with_pos :: fn(s: *Store, h: u32, like: u32) -> u32 {
     if h == 0 { return 0 }
     p := first_pos(s, like)
     e := s.ents.items[h]
-    if e.list { return h }
+    if e.list {
+        // each item with like's position
+        xs := vec.make(u32, s.a, count(s, h) + 1)
+        defer vec.free_slice(s.a, xs)
+        for i in 0..count(s, h) { xs[i] = with_pos(s, at(s, h, i), like) }
+        return list(s, xs[..count(s, h)])
+    }
     start(s)
     cp := copier(s, tree(s, e.tree), tree(s, -1), CM_REPOS)
     c := cp_node(&cp, e.idx)

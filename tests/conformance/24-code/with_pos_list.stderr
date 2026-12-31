@@ -1,0 +1,3 @@
+trap: assert: assertion failed
+  at with_pos_list.w:8:10 in main.main
+  condition: x == 2
