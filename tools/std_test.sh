@@ -19,6 +19,9 @@ if [ "$TARGET" = native ] && { [ "$(uname -s)" != Linux ] || [ "$(uname -m)" != 
     exit 0
 fi
 mkdir -p "$WORK"; WORK=$(cd "$WORK" && pwd)
+# every process started from here gets W_CPU_LIMIT seconds of CPU time
+# (default 120): a runaway loop fails, and machine load does not count
+ulimit -t "${W_CPU_LIMIT:-120}"
 status=0
 n=0
 for m in $(sh "$ROOT/tools/std_test_modules.sh"); do

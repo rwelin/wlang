@@ -15,11 +15,16 @@
 #                   line applies when CONFIG is W_CONFIG or *
 #   W_CONFIG=NAME   the configuration under test (default: the backend,
 #                   interp, c or native; e.g. c-asan)
-#   W_TIMEOUT=SECS  per-command time limit (default 180) if timeout(1) exists
+#   W_CPU_LIMIT=SECS  CPU time limit of each process a test runs (the
+#                   compiler, the C compiler, the program; default 120):
+#                   ulimit -t, which machine load does not inflate
+#   W_TIMEOUT=SECS  wall-clock limit per command (default 1200), a backstop
+#                   against a test that blocks, if timeout(1) exists
 #   VERBOSE=1       print every test, not only failures
 #   KEEP=1          keep the scratch directory
 #   W_BACKEND=c     run the run/trap/test/instr tests through the C target
-#                   instead of the compiler's own runner (default: interp):
+#                   instead of the compiler's own runner (default: interp),
+#                   and only the tests that run a program (README "Backends"):
 #                   w build --target=c FLAGS [--test] PROG, then
 #                   $W_CC -std=c89 -pedantic-errors $W_CFLAGS (W_CC
 #                   defaults to cc), then the executable, named PROG so that
@@ -48,9 +53,13 @@ BACKEND=${W_BACKEND:-interp}
 CONFIG=${W_CONFIG:-$BACKEND}
 XFAIL=${XFAIL:-/dev/null}
 case $XFAIL in /*) ;; *) XFAIL=$(pwd)/$XFAIL ;; esac
-TMO=${W_TIMEOUT:-180}
+# the limits of every command a test runs: CPU time (a runaway loop) and a
+# generous wall clock (a command that blocks); `limit;` begins the subshell
+# that runs the command (ulimit applies to each process separately)
+CPU=${W_CPU_LIMIT:-120}
+limit() { ulimit -t "$CPU"; }
 TO=
-if command -v timeout > /dev/null 2>&1; then TO="timeout $TMO"; fi
+if command -v timeout > /dev/null 2>&1; then TO="timeout ${W_TIMEOUT:-1200}"; fi
 
 # The normalisation applied to standard output and standard error before
 # comparison (README "Normalisation"): drop backtraces, mask generation
@@ -100,7 +109,10 @@ test_info() {
     rules=$(header "$meta" rules)
 }
 
-# W_BACKEND=c: the tests that run a program, and where their executable is
+# W_BACKEND=c/native: the tests that run a program, and where their
+# executable is. With W_BACKEND set only these tests run: the others
+# (check, compile-error) do exactly what they do in the interpreter
+# configuration.
 uses_c() {
     case $kind in
     c-run) return 0 ;;
@@ -125,7 +137,7 @@ cbuild() {
            [ "$cmd" = test ] && bflags="$bflags --test" ;;
     esac
     if [ "$BACKEND" = native ] && [ "$kind" != c-run ]; then
-        if (cd "$d/work" && $TO "$W" build --target=linux-aarch64 -o "$d/bin/$prog" $bflags $flags "$prog" \
+        if (limit; cd "$d/work" && $TO "$W" build --target=linux-aarch64 -o "$d/bin/$prog" $bflags $flags "$prog" \
                 < /dev/null > "$d/out" 2> "$d/err"); then
             echo 0 > "$d/status"
         else
@@ -133,9 +145,9 @@ cbuild() {
         fi
         return
     fi
-    if (cd "$d/work" && $TO "$W" build --target=c -o "$d/prog.c" $bflags $flags "$prog" \
+    if (limit; cd "$d/work" && $TO "$W" build --target=c -o "$d/prog.c" $bflags $flags "$prog" \
             < /dev/null > "$d/out" 2> "$d/err" &&
-        ${W_CC:-cc} -std=c89 -pedantic-errors ${W_CFLAGS:-} -o "$d/bin/$prog" "$d/prog.c" -lm \
+        $TO ${W_CC:-cc} -std=c89 -pedantic-errors ${W_CFLAGS:-} -o "$d/bin/$prog" "$d/prog.c" -lm \
             > "$d/out" 2> "$d/err"); then
         echo 0 > "$d/status"
     else
@@ -190,6 +202,9 @@ failed_list=
 for T in $tests; do
     selected || continue
     test_info "$T"
+    if [ "$BACKEND" != interp ] && [ -n "$kind" ] && ! uses_c; then
+        skipped=$((skipped + 1)); continue
+    fi
     if [ -z "$kind" ] || [ -z "$rules" ]; then
         echo "BAD  $T: missing kind: or rules: header"
         fail=$((fail + 1)); failed_list="$failed_list $T"
@@ -226,7 +241,7 @@ for T in $tests; do
         st=$(cat "$d/status")
         if [ "$st" = 0 ]; then
             # (the outer subshell reports a death by SIGABRT, to /dev/null)
-            ( (cd "$TMP/work" && PATH="$d/bin:$PATH" exec $TO "$prog" $args) < "$stdin" > "$TMP/out.raw" \
+            ( (limit; cd "$TMP/work" && PATH="$d/bin:$PATH" exec $TO "$prog" $args) < "$stdin" > "$TMP/out.raw" \
                 2> "$TMP/err.raw"; exit $?) 2> /dev/null
         else
             cp "$d/out" "$TMP/out.raw"; cp "$d/err" "$TMP/err.raw"
@@ -234,13 +249,13 @@ for T in $tests; do
         fi
     elif [ "$kind" = c-run ]; then
         # build C, compile it as C89, run the executable
-        (cd "$TMP/work" && rm -f "$TMP/prog.c" "$TMP/prog" &&
+        (limit; cd "$TMP/work" && rm -f "$TMP/prog.c" "$TMP/prog" &&
             $TO "$W" "$@" < /dev/null > "$TMP/out.raw" 2> "$TMP/err.raw" &&
-            ${W_CC:-cc} -std=c89 -pedantic-errors ${W_CFLAGS:-} -o "$TMP/prog" "$TMP/prog.c" -lm \
+            $TO ${W_CC:-cc} -std=c89 -pedantic-errors ${W_CFLAGS:-} -o "$TMP/prog" "$TMP/prog.c" -lm \
                 > "$TMP/out.raw" 2> "$TMP/err.raw" &&
             $TO "$TMP/prog" $args < "$stdin" > "$TMP/out.raw" 2> "$TMP/err.raw")
     else
-        (cd "$TMP/work" && $TO "$W" "$@" < "$stdin" > "$TMP/out.raw" 2> "$TMP/err.raw")
+        (limit; cd "$TMP/work" && $TO "$W" "$@" < "$stdin" > "$TMP/out.raw" 2> "$TMP/err.raw")
     fi
     code=$?
     normalise "$TMP/out.raw" > "$TMP/out"
@@ -301,5 +316,5 @@ for T in $tests; do
     fi
 done
 [ "${UPDATE:-}" = 1 ] && exit 0
-echo "conformance${W_BACKEND:+ ($BACKEND backend)}: $pass passed, $fail failed, $xfail expected failures, $xpass unexpected passes"
+echo "conformance${W_BACKEND:+ ($BACKEND backend)}: $pass passed, $fail failed, $xfail expected failures, $xpass unexpected passes${W_BACKEND:+; $skipped backend-independent tests not run (they run in the interpreter configuration)}"
 [ $fail = 0 ] && [ $xpass = 0 ]

@@ -15,6 +15,12 @@ programs run with `w run` and test with `w test`, and the C backend
 interpreter and compile-time execution are specified in `../docs/ir.md`;
 the C target in `../docs/design.md` §13.1.
 
+The top-level checks run only `make test` (the plain build on its
+interpreter) and the stage0 route of `make bootstrap-check`: stage0 is an
+optional differential tester. Its other targets below (the sanitizer and
+emulated-integer builds, the C target, fuzzing, benchmarks and
+bench-check) still work, by hand.
+
 ```
 make              build/w (-O2)
 make debug        build/w-debug (-O0 -g)

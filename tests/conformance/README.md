@@ -118,6 +118,24 @@ an identical earlier compilation (`tools/cc_cached.sh`).
 `W_BACKEND=native` does the same through the native target (`w build
 --target=linux-aarch64`).
 
+With `W_BACKEND` set, the runner runs only the tests that run a program:
+the kinds `run`, `trap`, `test`, `instr` and `c-run`. The other kinds,
+`check` and `compile-error`, run the same command in every configuration
+(`w check`, or the `cmd:` of a `compile-error` test, never depends on
+`W_BACKEND`), so they are run once, in the interpreter configuration (no
+`W_BACKEND`); the summary line counts them as not run. The kind in the
+header is the whole classification: a test that should run on every
+backend is given a kind that runs a program.
+
+### Time limits
+
+Every process a test runs (the compiler, the C compiler, the program) gets
+a CPU-time limit, `ulimit -t` of `W_CPU_LIMIT` seconds (default 120): a
+runaway loop fails the test, and machine load cannot make a test fail,
+since load does not add CPU time. Each command also has a generous
+wall-clock limit, `W_TIMEOUT` seconds (default 1200, through `timeout(1)`
+if it exists), against a command that blocks.
+
 ### Normalisation
 
 Before comparison, standard output and standard error (actual and expected)
@@ -168,9 +186,11 @@ tests/conformance/run.sh <w> [FILTER...]     run the tests whose path contains a
 UPDATE=1 tests/conformance/run.sh <w> ...    rewrite expected files (review the diff!)
 XFAIL=FILE [W_CONFIG=NAME]                   the implementation's known failures (default none)
 VERBOSE=1                                    list every test
-W_TIMEOUT=SECS                               per-command limit (default 180; needs timeout(1))
+W_CPU_LIMIT=SECS                             CPU time per process (default 120; see Time limits)
+W_TIMEOUT=SECS                               wall clock per command (default 1200; needs timeout(1))
 W_BACKEND=c|native [W_CC=cc] [W_CFLAGS=...] [JOBS=4]
-                                             run programs through a target (see Backends)
+                                             run programs through a target, and only the
+                                             tests that run one (see Backends)
 ```
 
 The runner needs only a POSIX shell and standard tools (`awk`, `sed`,

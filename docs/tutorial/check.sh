@@ -51,6 +51,9 @@ ln -s "$W1" "$TMP/bin/w1"
 W_STD="$ROOT/std"
 export W_STD
 
+# every process started from here gets W_CPU_LIMIT seconds of CPU time
+# (default 120): a runaway loop fails, and machine load does not count
+ulimit -t "${W_CPU_LIMIT:-120}"
 fail=0
 nout=0
 

@@ -6,8 +6,20 @@ there with the repository's own w1 and std; the real output is embedded.
 
     make tour                      # builds build/bin/w1 from bootstrap/w1.c first
     W1=compiler/build/w1 python3 docs/tour/gen.py
+    python3 docs/tour/gen.py --check    # (make tour-check) fail unless every
+                                        # command exits as expected.txt says
+    python3 docs/tour/gen.py --update   # rewrite expected.txt (review the diff)
+
+expected.txt has one line per command run, in page order: its exit status
+and the diagnostic codes it printed, then the command. Each process gets
+CPU_LIMIT seconds of CPU time.
 """
-import html, os, re, shutil, subprocess, sys, time
+import difflib, html, os, re, resource, shutil, subprocess, sys, time
+
+MODE = sys.argv[1] if len(sys.argv) > 1 else None
+if MODE not in (None, "--check", "--update"):
+    sys.exit("usage: gen.py [--check | --update]")
+CPU_LIMIT = 120
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -107,14 +119,20 @@ def run_cmd(kind, argv, extra_env=None, cwd=EX):
     merged = kind == "exe"
     t0 = time.monotonic()
     p = subprocess.run(real, cwd=cwd, env=env, stdout=subprocess.PIPE,
-                       stderr=subprocess.STDOUT if merged else subprocess.PIPE)
+                       stderr=subprocess.STDOUT if merged else subprocess.PIPE,
+                       preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CPU, (CPU_LIMIT, CPU_LIMIT)))
     run_cmd.elapsed = time.monotonic() - t0
     code = p.returncode
     if code < 0:
         code = 128 - code
     out = p.stdout.decode()
     err = "" if merged else p.stderr.decode()
+    codes = sorted(set(re.findall(r"(?:error|warning)\[([^\]\s]+)\]", out + err)))
+    RESULTS.append(" ".join([f"exit {code}"] + codes) + ": " + shown)
     return shown, out, err, code, merged
+
+
+RESULTS = []
 
 
 def run_block(cmds):
@@ -174,3 +192,17 @@ page = page.replace("{{TOC}}", toc).replace("{{MAIN}}", main)
 with open(os.path.join(TOUR, "index.html"), "w") as f:
     f.write(page)
 print("wrote", os.path.join(TOUR, "index.html"), len(page), "bytes")
+
+EXPECTED = os.path.join(HERE, "expected.txt")
+got = [r + "\n" for r in RESULTS]
+if MODE == "--update":
+    with open(EXPECTED, "w") as f:
+        f.writelines(got)
+    print("wrote", EXPECTED)
+elif MODE == "--check":
+    with open(EXPECTED) as f:
+        want = f.readlines()
+    if got != want:
+        sys.stdout.writelines(difflib.unified_diff(want, got, "expected.txt", "actual"))
+        sys.exit("tour-check: FAIL: a command's exit status or diagnostics differ from docs/tour/expected.txt")
+    print(f"tour-check: {len(got)} commands exit as expected")

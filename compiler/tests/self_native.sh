@@ -24,6 +24,7 @@ cmp "$DIR/w1n" "$DIR/w1n2"
 "$DIR/w1n" build --target=c -o "$DIR/w1n_out.c" src
 cmp "$DIR/w1n_ref.c" "$DIR/w1n_out.c"
 "$DIR/w1n" check src
-"$DIR/w1n" check --lib tests/std_all
+sh tests/std_all.sh "$DIR/std_all"
+"$DIR/w1n" check --lib "$DIR/std_all"
 XFAIL=$HERE/known-failures.txt sh ../tests/conformance/run.sh "$DIR/w1n"
 echo "self-native: w1n builds itself (identical), its C output equals build/w1's, conformance suite passes"

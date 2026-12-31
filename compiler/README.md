@@ -15,7 +15,7 @@ target (a static executable, no C toolchain).
 
 ```
 make -C compiler              build/w1
-make -C compiler test         the tests below (see the Makefile header for every target)
+make check                    (top level) the checks, w1's among them (see "Testing")
 make bootstrap                (top level) build/bin/w1 from bootstrap/w1.c with only a C compiler
 ```
 
@@ -456,7 +456,7 @@ generation are described in [docs/native-aarch64.md](../docs/native-aarch64.md).
 make bootstrap          build/bin/w1 from bootstrap/w1.c: cc -std=c89 -O2 -o build/bin/w1 bootstrap/w1.c -lm
 make bootstrap-check    the fixpoint in every configuration, and w1 built by stage0 agrees
 make bootstrap-update   regenerate bootstrap/w1.c after changing compiler/src or std
-make bootstrap-fresh    fail if bootstrap/w1.c is stale (also part of make -C compiler test)
+make bootstrap-fresh    fail if bootstrap/w1.c is stale (also part of make check)
 ```
 
 (top-level targets; `bootstrap/gen.sh`, `update.sh` and `check_fresh.sh` do
@@ -474,9 +474,9 @@ the work.)
   `ls` through `system()`, clocks use `clock()`/`time()`). The binary finds
   `std` through `--std`, `$W_STD`, or `../../std` from its own directory
   (`build/bin/w1` in this tree).
-- **Fixpoint.** `make bootstrap-check` compiles `bootstrap/w1.c` five ways
-  (`-DW_NATIVE_I64` and `-DW_EMULATE_I64`, each at -O0 and -O2, and
-  `-O1 -DW_EMULATE_I64 -DW_NO_POSIX`), always with `-std=c89
+- **Fixpoint.** `make bootstrap-check` compiles `bootstrap/w1.c` two ways
+  (`-O2 -DW_NATIVE_I64`, and `-O2 -DW_EMULATE_I64 -DW_NO_POSIX` as on a
+  C89-only host), always with `-std=c89
   -pedantic-errors -Wall -Wextra -Werror`, lets each binary regenerate the
   file from the sources and compares byte for byte; it does the same with
   `build/w1-stage0` (w1 built by stage0). Part of the top-level `check-all`.
@@ -496,17 +496,13 @@ the work.)
 
 ## Testing
 
-From the top level, `make check` (the quick check) runs `conformance`,
-`test-c`, `test-native`, `parse-all`, `check-valid`, `check-self` and
-`bootstrap-fresh` below, and `make check-all` runs every target of this
-section, `check-asan` and `test-c-asan` too; both skip a check whose inputs
-did not change since it last passed, and run the checks in parallel (see
-the top-level README). `make test` here runs its suites one after the
-other, every time. The C the tests generate is compiled through
-`../tools/cc_cached.sh` (cache `../build/cc-cache`; `W_CCACHE=` turns it
-off), so an unchanged test program, unit-test program or compiler is not
-compiled again; `JOBS=N` (default 4) is the number of parallel builds of
-the conformance runs on the C and native targets.
+The checks are the targets of [Makefile](Makefile) (its header says what
+each does); the top-level `make check` and `make check-all` run them, each
+only when its inputs changed, and the header of the top-level
+[Makefile](../Makefile) lists which run where. The C the tests generate is
+compiled through `../tools/cc_cached.sh` (cache `../build/cc-cache`;
+`W_CCACHE=` turns it off); `JOBS=N` (default 4) is the number of parallel
+builds of the conformance runs on the C and native targets.
 
 The known conformance failures of every configuration are in
 [known-failures.txt](known-failures.txt) (`tests/conformance/run.sh`
@@ -517,15 +513,17 @@ programs on the native target.
 - **Conformance**: `make conformance` runs the whole suite
   (`tests/conformance/run.sh build/w1`) on w1's interpreter; `c-run` tests
   go through the C target, as `run.sh` does for every implementation.
-- **C target**: `make test-c`, `test-c-emul`, `test-c-asan`
-  (`tests/backend_tests.sh`) run the whole conformance suite with
-  `W_BACKEND=c` (run/trap/test/instr/c-run tests are built with
+- **C target**: `make test-c`, `test-c-O0`, `test-c-emul`, `test-c-asan`
+  (`tests/backend_tests.sh`) run the conformance tests that run a program
+  with `W_BACKEND=c` (run/trap/test/instr/c-run tests are built with
   `w1 build --target=c` and compiled with `gcc -std=c89 -pedantic-errors
-  -Wall -Wextra -Werror` plus `-O2`, `-O2 -DW_EMULATE_I64 -DW_NO_POSIX`, or `-O1 -g
-  -fsanitize=address,undefined`), the std tests and the compiler's unit
-  tests as C programs.
+  -Wall -Wextra -Werror` plus `-O2`, `-O0`, `-O2 -DW_EMULATE_I64
+  -DW_NO_POSIX`, or `-O1 -g -fsanitize=address,undefined`), the std tests
+  and the compiler's unit tests as C programs. The check and
+  compile-error tests do not depend on the backend and run only in
+  `conformance`.
 - **Native target**: `make test-native` (`tests/backend_tests.sh`) runs the
-  whole conformance suite with `W_BACKEND=native`, the std tests and the
+  conformance tests that run a program with `W_BACKEND=native`, the std tests and the
   compiler's unit tests as native executables, and checks the `#foreign`
   diagnostic. `make self-native` (`tests/self_native.sh`): build/w1n is w1
   built natively; it builds itself into an identical executable, writes the
@@ -533,22 +531,24 @@ programs on the native target.
   conformance suite.
 - **Unit tests**: `test` blocks in the modules (`lex/tests.w`,
   `parse/tests.w`, and tests in `vec`, `intern`, `source`, `diag`, `load`,
-  `check`), run interpreted by stage0 (`make unit`: `cd src && w test --all
-  .`) and as C and native programs built by w1 (`make test-c*`,
+  `check`), run on w1's interpreter (`make unit`: `cd src && w1 test
+  --all .`) and as C and native programs built by w1 (`make test-c*`,
   `test-native`).
 - **std tests**: the std modules with test blocks
   (`../tools/std_test_modules.sh`; among them `std/rt/flt`: correct
   rounding at the edges, shortest round-trip formatting), on every
   implementation and target.
 - **Self-build**: `make self` (stage2 builds itself identically, and checks
-  the sources). stage2 is compiled at `SELF_CFLAGS` (default -O1): the
-  same C, `bootstrap/w1.c`, is compiled at -O0, -O1 and -O2 by
-  `make bootstrap-check`.
+  the sources; stage2 is compiled at `SELF_CFLAGS`, default -O1). It is
+  not one of the checks: when `bootstrap-fresh` passes, `bootstrap/w1.c` is
+  what build/w1 writes, and `make bootstrap-check` compiles it and checks
+  the same fixpoint.
 - **check-valid**: `tests/check_valid.sh` runs `w1 check` on every valid
   program of the suite that is run rather than checked (kinds run, trap,
   test, instr, c-run): no diagnostic at all is allowed.
-- **check-self**: `w1 check` on `src/` and on `tests/std_all`
-  (a program importing every std module, checked with `--lib`).
+- **check-self**: `w1 check` on `src/` and on `build/std_all`
+  (a library importing every std module, written by `tests/std_all.sh`,
+  checked with `--lib`).
 - **parse-all**: `make parse-all` lexes and parses every `.w` file of the
   suite and checks the lexical/syntax diagnostics are exactly the expected
   ones (none for all files except those whose test expects an E01xx/E02xx
