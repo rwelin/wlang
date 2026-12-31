@@ -247,7 +247,15 @@ ex("errors.w", [("w1", ["run", "errors.w"])]),
 The detail costs nothing on success: the callee stores it only on its error path, through a hidden pointer to the caller's
 slot, and only if the caller asked for it. Functions with a plain <code>Error</code> pay nothing at all. In the error path,
 <code>return _, Err</code> uses the placeholder <code>_</code> for results that have no meaningful value.</p>
-<h3>Wrapping causes</h3>
+<h3>Guards: the <code>else</code> clause</h3>
+<p>Most calls are followed by "if it failed, leave". An <code>else</code> clause on <code>:=</code>, <code>=</code> or a call
+statement says that in one line: <code>x := f() else err, d { … }</code> stores the results when the error is <code>ok</code>,
+and otherwise runs the block with the error (and, if you name it, the detail) bound. The block must leave with
+<code>return</code>, <code>break</code>, <code>continue</code> or <code>panic</code>, so <code>x</code> is always set afterwards,
+and <code>err</code> exists only inside it. On an optional, <code>else</code> runs the block on <code>none</code>.
+Every exit is still written out at the call: this is a guard, not propagation.</p>""",
+ex("guard.w", [("w1", ["run", "guard.w"])]),
+"""<h3>Wrapping causes</h3>
 <p>The standard library uses details where a failure has context worth keeping: <code>fs</code> functions return
 <code>Error(fs.Detail)</code> (the operation, the path, and an OS error number), and <code>str.from_bytes</code> returns the offset of the
 first invalid UTF-8 sequence. Each module that has a detail type also has a <code>show</code> function that prints it.
@@ -577,7 +585,7 @@ section("status", "Implemented today vs planned",
 <li>all primitive types, arrays, slices, pointers, optionals with niche layout, structs, enums, tagged unions, <code>any</code>, <code>distinct</code>, <code>rawptr</code>, function values</li>
 <li><code>if</code>/<code>while</code>/<code>for</code>/<code>switch</code> (including type switches), labels, <code>defer</code>, <code>unsafe</code></li>
 <li>contracts with <code>old</code>, <code>audit</code>, inferred purity, compile-time and constant-argument <code>requires</code></li>
-<li>errors as values, the must-use rule, error details <code>Error(D)</code>, <code>diag.Sink</code></li>
+<li>errors as values, the must-use rule, error details <code>Error(D)</code>, the <code>else</code> clause, <code>diag.Sink</code></li>
 <li>modules, <code>pub</code>, field visibility</li>
 <li>generics, type functions, constraints</li>
 <li><code>#run</code>, constant folding, fully checked compile-time execution</li>

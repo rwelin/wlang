@@ -22,8 +22,7 @@ parse_settings :: fn(text: string) -> (int, Error(Detail)) {
         if !found {
             return _, NoEquals, .{ line = n }
         }
-        v, err, d := str.parse_int(str.trim(value), 10)
-        if err != ok {
+        v := str.parse_int(str.trim(value), 10) else err, d {
             return _, err, .{ line = n, number = d }
         }
         total += v
@@ -41,8 +40,7 @@ show :: fn(w: *io.Writer, err: Error, d: Detail) -> Error {
 main :: fn(sys: *System) -> int {
     inputs := [_]string.{ "width = 80\nheight = 24\n", "width = 80\n\nheight: 24\n", "width = 8O\n" }
     for text in inputs {
-        total, err, d := parse_settings(text)
-        if err != ok {
+        total := parse_settings(text) else err, d {
             _ = show(sys.stdout, err, d)
             _ = io.write_str(sys.stdout, "\n")
             continue

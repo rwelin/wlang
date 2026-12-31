@@ -194,7 +194,7 @@ main :: fn(sys: *System) -> int { return 0 }
 <!-- output: 04-data/missing.out -->
 ```console
 $ w1 run missing.w
-missing.w:4:5: error[E0516]: the switch is not exhaustive and has no else clause
+missing.w:4:5: error[E0516]: the switch is not exhaustive and has no else clause: missing .mul
         switch op {
         ^
 [exit status 1]

@@ -26,6 +26,7 @@ exit 1: w1 test leak.w
 exit 1 E0501: w1 check ignore.w
 exit 1 E0502: w1 check unread.w
 exit 0: w1 run errors.w
+exit 0: w1 run guard.w
 exit 0: cat good.ini bad.ini
 exit 1: w1 run config.w good.ini missing.ini bad.ini
 exit 1 E0512: w1 check --lib forward.w

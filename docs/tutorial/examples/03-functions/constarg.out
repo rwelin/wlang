@@ -1,5 +1,7 @@
 $ w1 run constarg.w
-constarg.w:8:13: error[E0608]: the call's comptime-known arguments violate a requires clause of the callee
+constarg.w:8:13: error[E0608]: the call's comptime-known arguments violate a requires clause of main.divmod
+    condition: b != 0
+    b is 0
         q, r := divmod(17, 0)
                 ^
 [exit status 1]
