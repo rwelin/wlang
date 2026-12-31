@@ -23,11 +23,11 @@ module's tests named "example: …", run by `make std-test`, in which
 | [`std/core`](core.md) | the capabilities of `System` and the core errors |
 | [`std/derive`](derive.md) | equality and hashing of a type, declared at module scope by macros |
 | [`std/diag`](diag.md) | diagnostic sinks, for tools that report several diagnostics per call, such as compilers and linters |
-| [`std/enums`](enums.md) | functions over an enum type, declared at module scope by macros |
-| [`std/flags`](flags.md) | bit sets over an enum type, declared at module scope by a macro |
 | [`std/encoding/base64`](encoding-base64.md) | base64 text of bytes (RFC 4648 §4, §5) |
 | [`std/encoding/hex`](encoding-hex.md) | hexadecimal text of bytes (RFC 4648 §8, base16) |
 | [`std/encoding/utf16`](encoding-utf16.md) | UTF-16 (RFC 2781) |
+| [`std/enums`](enums.md) | functions over an enum type, declared at module scope by macros |
+| [`std/flags`](flags.md) | bit sets over an enum type, declared at module scope by a macro |
 | [`std/fmt`](fmt.md) | formatted output |
 | [`std/fs`](fs.md) | files and directories, through the `Fs` capability (`sys.fs`) |
 | [`std/hash`](hash.md) | non-cryptographic hashes and checksums |

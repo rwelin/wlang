@@ -33,10 +33,11 @@ test "eq" {
 test "hash" {
     p := p0()
     q := p0()
-    assert(point_hash(p) == point_hash(q))
+    assert(point_hash(0, p) == point_hash(0, q))
+    assert(point_hash(1, p) == point_hash(1, q) && point_hash(1, p) != point_hash(0, p))
     q.inner.k = .a
-    assert(point_hash(p) != point_hash(q))
+    assert(point_hash(0, p) != point_hash(0, q))
     q = p0()
     q.next = Inner.{}
-    assert(point_hash(p) != point_hash(q))
+    assert(point_hash(0, p) != point_hash(0, q))
 }

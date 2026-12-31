@@ -3,7 +3,9 @@
 //
 // `@derive.eq(Point, point_eq)` declares `point_eq :: fn(a: Point, b:
 // Point) -> bool`, which compares field by field; `@derive.hash(Point,
-// point_hash)` declares a hash function that agrees with it. Fields of
+// point_hash)` declares a seeded hash function that agrees with it, so
+// that `map.KeyOps(Point).{ hash = point_hash, eq = point_eq }` makes
+// Point a map key. Fields of
 // struct, array and optional types are compared and hashed element by
 // element, the others with `==` and the hashes of `std/map`.
 //
@@ -33,20 +35,23 @@ pub eq :: fn($T: type, name: code) -> (code, Error(ast.Failure)) {
     }, ok
 }
 
-// Declares the pure `name :: fn(v: T) -> u64`, which combines the hashes
-// of the fields in declaration order (strings with `map.hash_string`;
-// integers, enums, runes and `bool` with `map.hash_int`), so that values
-// equal by `eq` have equal hashes.
+// Declares the pure `name :: fn(seed: u64, v: T) -> u64` (the shape of
+// `map.KeyOps(T).hash`), which starts from the FNV offset basis ^ seed and
+// combines the hashes of the fields in declaration order (strings with
+// `map.hash_string`; integers, enums, runes and `bool` with
+// `map.hash_int`, each under seed 0), so that values equal by `eq` have
+// equal hashes under every seed.
 //
 // Errors: `Unsupported` if a part of T has no hash.
 pub hash :: fn($T: type, name: code) -> (code, Error(ast.Failure)) {
+    seed := ast.fresh("seed")
     v := ast.fresh("v")
     h := ast.fresh("h")
     body, why := mix(T, v, h)
     if why != "" { return ast.absent(), Unsupported, ast.Failure.{ note = why } }
     return #quote {
-        $(name) :: fn($(v): $(T)) -> u64 {
-            $(h): u64 = 14695981039346656037
+        $(name) :: fn($(seed): u64, $(v): $(T)) -> u64 {
+            $(h): u64 = 14695981039346656037 ^ $(seed)
             $(..body)
             return $(h)
         }
@@ -125,12 +130,12 @@ mix :: fn(t: type, x: code, h: code) -> (code, string) {
             }
         }, why
     case .string:
-        return #quote { $(h) = combine($(h), map.hash_string($(x))) }, ""
+        return #quote { $(h) = combine($(h), map.hash_string(0, $(x))) }, ""
     case .integer(ii):
-        if !ii.signed && ii.bits == 64 { return #quote { $(h) = combine($(h), map.hash_int(bitcast(i64, $(x)))) }, "" }
-        return #quote { $(h) = combine($(h), map.hash_int(cast(int, $(x)))) }, ""
+        if !ii.signed && ii.bits == 64 { return #quote { $(h) = combine($(h), map.hash_u64(0, $(x))) }, "" }
+        return #quote { $(h) = combine($(h), map.hash_int(0, cast(int, $(x)))) }, ""
     case .boolean, .rune, .enumeration:
-        return #quote { $(h) = combine($(h), map.hash_int(cast(int, $(x)))) }, ""
+        return #quote { $(h) = combine($(h), map.hash_int(0, cast(int, $(x)))) }, ""
     case .distinct_type(b):
         return mix(b, #quote(cast($(b), $(x))), h)
     else:
