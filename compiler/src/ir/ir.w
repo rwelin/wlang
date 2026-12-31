@@ -140,6 +140,7 @@ pub Site :: struct {
     pub fmt:      u32       // message format: data[fmt .. fmt + fmt_len)
     pub fmt_len:  u32
     pub has_fmt:  bool
+    pub notes:    Span      // in spliced code: where it came from (trap.report.expansion; data)
 }
 
 // Relocation kinds of blobs.

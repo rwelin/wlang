@@ -516,7 +516,7 @@ site_table :: fn(g: *Gen) {
     n := g.p.slist.n
     s(g, "static const w_u32 w_sites[")
     u(g, cast(u64, n + 1))
-    s(g, "][8] = {\n { 0, 0, 0, 0, 0, 0, 0, 0 },\n")
+    s(g, "][10] = {\n { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },\n")
     for i in 1..n {
         t := backend.site_text(g.p, i)
         s(g, " { ")
@@ -527,6 +527,8 @@ site_table :: fn(g: *Gen) {
         span(g, t.func)
         s(g, ", ")
         span(g, t.cond)
+        s(g, ", ")
+        span(g, t.notes)
         s(g, " },\n")
     }
     s(g, "};\n")

@@ -188,6 +188,12 @@ code_op :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
             if err == ok { msg = m2 }
         }
         s.fail_msg = syn.own_string(s, msg)
+        s.fail_name = ""
+        if cast(int, e) < it.m.err_name.n {
+            sp := it.m.err_name.items[cast(int, e)]
+            nm, errn := str.view_bytes(ir.data_bytes(it.m, sp.off, sp.len))
+            if errn == ok { s.fail_name = syn.own_string(s, nm) }
+        }
         s.fail_at = 0
         s.fail_note = ""
         if r64(fp, lo(it, b, 2)) != 0 {

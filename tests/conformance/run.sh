@@ -70,6 +70,7 @@ normalise() {
         bt && /^    / { next }
         { bt = 0 }
         $0 == "  backtrace:" { bt = 1; next }
+        /^  (in the expansion of |written by the quote at |written at )/ { next }
         { gsub(/generation [0-9]+/, "generation G")
           sub(/^trap: frame region: .*/, "trap: frame region: ...")
           sub(/^trap: stack overflow: .*/, "trap: stack overflow: ...")

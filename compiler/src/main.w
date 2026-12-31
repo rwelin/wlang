@@ -9,13 +9,15 @@
 //   w1 lex <file.w>              token dump (debugging)
 //   w1 parse [--stats] <prog>    lex and parse only (benchmarks, tests)
 //   w1 dump-ast <file.w>         the syntax tree as an s-expression
+//   w1 expand [--at [PATH:]L:C] [--depth N] <prog>
+//                                check, then write each macro expansion (debugging)
 //
 // main.w parses the arguments; the driver (driver/) runs the command.
 fmt    :: import "std/fmt"
 io     :: import "std/io"
 driver :: import "driver"
 
-USAGE :: "usage: w1 <command> [flags] <dir|file.w> [args...]\ncommands: check, run, test, build (spec §20.2); lex, parse, dump-ast, dump-ir (debugging)\n"
+USAGE :: "usage: w1 <command> [flags] <dir|file.w> [args...]\ncommands: check, run, test, build (spec §20.2); expand, lex, parse, dump-ast, dump-ir (debugging)\n"
 
 Options :: driver.Options
 
@@ -37,7 +39,7 @@ takes_value :: fn(name: string) -> bool {
     return name == "--diag-format" || name == "--audit" || name == "--ct-steps" ||
         name == "--target" || name == "-o" || name == "--instrument" || name == "--trace-out" ||
         name == "--profile-summary" || name == "--profile" || name == "--profile-compiler" || name == "--std" ||
-        name == "--cc" || name == "--lint"
+        name == "--cc" || name == "--lint" || name == "--at" || name == "--depth" || name == "--lint-trace"
 }
 
 main :: fn(sys: *System) -> int {
@@ -89,7 +91,7 @@ main :: fn(sys: *System) -> int {
         } else if name == "--std" {
             o.std = value
         } else if name == "--audit" && value != "on" && value != "off" ||
-                  name == "--ct-steps" && !is_number(value) ||
+                  name == "--ct-steps" && !is_number(value) || name == "--depth" && !is_number(value) ||
                   name == "--target" && value != "c" && value != "linux-aarch64" && value != "linux-x86_64" ||
                   name == "--instrument" && value != "off" && value != "zones" && value != "functions" ||
                   name == "--lint" && value != "on" && value != "off" && value != "deny" {
@@ -131,6 +133,16 @@ main :: fn(sys: *System) -> int {
             o.test_build = true
         } else if name == "--cc" {
             o.cc = value
+        } else if name == "--trace-ct" {
+            o.trace_ct = true
+        } else if name == "--explain-expansion" {
+            o.explain = true
+        } else if name == "--at" {
+            o.at = value
+        } else if name == "--depth" {
+            for ch in value { o.depth = o.depth * 10 + cast(int, ch) - 48 }
+        } else if name == "--lint-trace" {
+            o.lint_trace = value
         } else if takes_value(name) {
             // accepted and ignored (--profile, --profile-compiler)
         } else {
@@ -162,5 +174,5 @@ main :: fn(sys: *System) -> int {
 
 known_command :: fn(c: string) -> bool {
     return c == "check" || c == "run" || c == "test" || c == "build" || c == "dump-ir" || c == "lex" ||
-        c == "parse" || c == "dump-ast"
+        c == "parse" || c == "dump-ast" || c == "expand"
 }

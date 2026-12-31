@@ -843,6 +843,7 @@ check_inst_body :: fn(c: *Checker, fi: int) {
     c.fns.items[fi].ebase = c.evals.n
     sv := enter(c, f.file, new_unit(c, f.file), f.module)
     c.fns.items[fi].unit = c.unit
+    c.units.items[c.unit].node = f.node
     if c.fns.items[gen].flags & F_LOCALGEN != 0 { c.encl = gen }
     c.cur_inst = cast(int, ii)
     did := inst_enter(c, ii)

@@ -59,6 +59,13 @@ stmts :: fn(l: *Lowerer, li: u32) {
 // ---- statements ------------------------------------------------------------------------------------
 
 stmt :: fn(l: *Lowerer, s: u32) {
+    sv := l.cnode
+    l.cnode = s
+    stmt_(l, s)
+    l.cnode = sv
+}
+
+stmt_ :: fn(l: *Lowerer, s: u32) {
     nd := node(l, s)
     switch nd.kind {
     case .const_decl:

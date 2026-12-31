@@ -124,7 +124,10 @@ ct_run :: fn(c: *Checker, q: *CtQuery, at: u32, clause: bool) -> (u32, bool) {
     fr := c.evals.n - 1
     defer { c.evals.n = fr }
     rounds := 0
+    q.at_file = c.file
+    q.at = at
     while true {
+        q.round = rounds
         st := h.eval(h.ctx, c, q)
         if c.evals.items[fr].failed { return 0, false }
         switch st {

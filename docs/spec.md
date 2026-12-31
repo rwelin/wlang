@@ -1723,6 +1723,7 @@ audit(is_sorted(xs))
   - [trap.report.condition] The `condition:` line is present exactly for `assert` (including audits), `requires` and `ensures`; the source text is the condition's source from the first byte of its first token to the last byte of its last token, with each line break and the indentation after it replaced by one space. For a condition in spliced code whose first token's position is not direct (`macro.loc.direct`), the text is `ast.format` of the condition (§24.3).
   - [trap.report.called_from] The `called from` line is present exactly for `requires`, unless the function was called by the runtime (`main`, a test); it gives the location of the first token of the call expression in the caller. It is required on every backend (`opt.inline.reports`).
   - [trap.report.backtrace] An implementation may append a backtrace: a line `  backtrace:` followed by lines that each begin with four spaces. The backtrace is not observable behaviour (§7.12).
+  - [trap.report.expansion] For a trap in spliced code (§24.6), an implementation may write, after the lines above and before any backtrace, lines that each begin with `  in the expansion of `, `  written by the quote at ` or `  written at `, saying where the code came from. These lines are not observable behaviour (§7.12).
 - [trap.ct.error] At compile time, a trap is a compile error (E0901, `ct.trap.error`).
 
 ### 17.3 Trap locations and messages [v0]

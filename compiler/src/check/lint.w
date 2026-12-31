@@ -30,6 +30,7 @@ LintRun :: struct {
     deny: bool
     file: int
     tok:  u32
+    trace: bool         // --lint-trace names this lint (lint_trace)
 }
 
 // A `#lint` item of module m: a unit (resolved with the declarations).
@@ -102,7 +103,18 @@ run_lints :: fn(c: *Checker) {
         lv := c.vals.items[u.val]
         deny := c.opt.lint == .deny || lv.kind == .agg && lv.b > 1 && c.vals.items[c.velems.items[cast(int, lv.a) + 1]].bits != 0
         at := first_tok(c, node(c, u.node).a)
-        c.lrun = LintRun.{ deny = deny, file = u.file, tok = at }
+        c.lrun = LintRun.{ deny = deny, file = u.file, tok = at, trace = traced(c, node(c, u.node).a) }
+        if c.lrun.trace {
+            b := str.builder(c.ma)
+            _ = str.append(&b, "lint: run #lint ")
+            write_lint_operand(c, node(c, u.node).a, &b)
+            _ = str.append(&b, " (")
+            write_pos(c, u.file, node(c, u.node).tok, &b)
+            _ = str.append(&b, ") on module ")
+            _ = str.append(&b, c.prog.modules.items[u.module].path)
+            _ = str.append(&b, "\n")
+            trace_out(c, str.finish(&b))
+        }
         args := [2]u32.{ u.val, new_val(c, Val.{ kind = .int_, ty = T_INT, bits = cast(u64, u.module) }) }
         _, _ = ct_call(c, driver, args[..], types.T_CODE, at, false)
         restore(c, sv)
@@ -329,6 +341,85 @@ pub lint_emit :: fn(c: *Checker, name: string, file: string, line: i64, col: i64
         }
     }
     diag.add_lint(c.ds, c.a, fi, copy(c, file), cast(int, line), cast(int, col), copy(c, name), copy(c, msg), c.lrun.deny)
+}
+
+// ---- --lint-trace=NAME -------------------------------------------------------------------------
+
+// Whether --lint-trace names the #lint with operand e: NAME is the
+// operand's text (`lints.unused`), its last name (`unused`), or `*`.
+traced :: fn(c: *Checker, e: u32) -> bool {
+    nm := c.opt.lint_trace
+    if nm == "" { return false }
+    if nm == "*" { return true }
+    b := str.builder(c.ma)
+    write_lint_operand(c, e, &b)
+    t := str.finish(&b)
+    if t == nm { return true }
+    return len(t) > len(nm) && t[len(t) - len(nm)..] == nm && t[len(t) - len(nm) - 1] == '.'
+}
+
+write_lint_operand :: fn(c: *Checker, e: u32, b: *str.Builder) {
+    syn.write_node(c.ma, c.names, &c.tt, syn.file_tree(c.prog, c.file), e, b)
+}
+
+trace_out :: fn(c: *Checker, x: string) {
+    if w := c.opt.lint_out { _ = io.write_str(w, x) }
+}
+
+// The text of checker value v (as in diagnostics).
+pub ct_value_text :: fn(c: *Checker, v: u32) -> string { return ct_text(c, v) }
+
+// Whether the running lint is traced (--lint-trace).
+pub lint_tracing :: fn(c: *Checker) -> bool { return c.lrun.trace }
+
+// With --lint-trace: writes query op of the running lint, with operand
+// code h (0: none) or text arg, and its answer.
+pub lint_trace :: fn(c: *Checker, op: u32, h: u32, arg: string, answer: string) {
+    if !c.lrun.trace || op == syn.L_HEAP { return }
+    b := str.builder(c.ma)
+    _ = str.append(&b, "lint:   ")
+    if op == syn.LINT_OP { _ = str.append(&b, "tag") } else { _ = str.append(&b, syn.LINT_OPS[cast(int, op - syn.LINT_OP)]) }
+    _ = str.append(&b, "(")
+    if h != 0 { write_code(c, h, &b) }
+    if h != 0 && arg != "" { _ = str.append(&b, ", ") }
+    _ = str.append(&b, arg)
+    _ = str.append(&b, ")")
+    if answer != "" {
+        _ = str.append(&b, " = ")
+        _ = str.append(&b, answer)
+    }
+    _ = str.append(&b, "\n")
+    trace_out(c, str.finish(&b))
+}
+
+// Writes code h as `TEXT` (its canonical text, shortened past 60 bytes)
+// and its location.
+pub write_code :: fn(c: *Checker, h: u32, b: *str.Builder) {
+    if h == 0 {
+        _ = str.append(b, "absent")
+        return
+    }
+    t := syn.format(store(c), h)
+    _ = str.append(b, "`")
+    if len(t) > 60 {
+        _ = str.append(b, t[..57])
+        _ = str.append(b, "...")
+    } else {
+        _ = str.append(b, t)
+    }
+    _ = str.append(b, "` at ")
+    f, l, k := lint_position(c, h)
+    _ = str.append(b, f)
+    _ = str.append(b, ":")
+    _ = str.append_int(b, l)
+    _ = str.append(b, ":")
+    _ = str.append_int(b, k)
+}
+
+// The text of type t for a trace ("none" for 0).
+pub trace_type :: fn(c: *Checker, t: u32) -> string {
+    if t == 0 { return "none" }
+    return types.name(&c.tt, t, c.ma)
 }
 
 copy :: fn(c: *Checker, s: string) -> string {

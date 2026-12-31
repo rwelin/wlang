@@ -16,7 +16,7 @@ CALL_RT   : u32 : 0x4000_0000
 SITE_MASK : u32 : 0x3FFF_FFFF
 
 site_field :: fn(st: *State, k: u32, i: int) -> u64 {
-    return cast(u64, ld32(st.sites + cast(uint, 32 * cast(int, k) + 4 * i)))
+    return cast(u64, ld32(st.sites + cast(uint, 40 * cast(int, k) + 4 * i)))
 }
 
 // The call-table entry of return address ra (0: none).
@@ -81,6 +81,7 @@ rep_kind :: fn(st: *State, k: u32) -> *core.Writer {
 // precondition) and delivers it.
 rep_end :: fn(st: *State, k: u32, cs: u32) {
     report.location(&st.repw, site_text(st, k, 2), site_text(st, k, 4), site_text(st, k, 6), site_text(st, cs, 2))
+    report.put(&st.repw, site_text(st, k, 8))
     deliver(st)
 }
 

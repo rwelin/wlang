@@ -32,6 +32,7 @@
 // expression whose value is unknown after an error elsewhere has the
 // deferred value V_DEFER, compatible with everything.
 str    :: import "std/str"
+io     :: import "std/io"
 core   :: import "std/core"
 vec    :: import "vec"
 intern :: import "intern"
@@ -68,6 +69,9 @@ pub Options :: struct {
     pub instrument: string  // build_option("instrument"): "off" (also ""), "zones" or "functions"
     pub target:  string     // build_option("target"): "c", "linux-aarch64" or "" (interpreted: "interp")
     pub lint:    LintMode   // --lint (lint.when, lint.severity)
+    pub explain: bool       // --explain-expansion: the notes of a diagnostic show the expansion's code
+    pub lint_trace: string  // --lint-trace=NAME: the view queries and reports of lint NAME, to lint_out
+    pub lint_out: ?*io.Writer
 }
 
 // Phase times in nanoseconds (with Options.clock).
@@ -225,6 +229,10 @@ pub CtQuery :: struct {
     pub efile: int          // foreign, whole: the location of the call
     pub eoff:  int
     pub report: []u8        // trap, steps: the trap report (valid until the next query)
+    // for observers of evaluations (ct.Events)
+    pub round: int          // 0, then 1, 2, ... when it runs again after need
+    pub at_file: int        // the evaluation's position: an invocation, a #run, a constant, a call
+    pub at:    u32
 }
 
 pub CtHooks :: struct {
@@ -300,6 +308,7 @@ Unit :: struct {
     std:   bool
     soft:  bool     // every error recorded so far leaves the checking intact (soft_code)
     nerr:  int      // the errors reported
+    node:  u32      // a declaration's, body's or invocation's node (0: not recorded), for exp_notes
 }
 
 // ---- per-file annotations ---------------------------------------------------
@@ -433,6 +442,8 @@ pub Checker :: struct {
     // code values (spec §24)
     code:   ?*syn.Store         // created on first use
     pub exps: vec.Vec(Exp)      // expansions (macro.w)
+    xstack: vec.Vec(XNow)       // the expansions whose code is being checked (exp_notes)
+    waits:  vec.Vec(Wait)       // the lookups waiting for expansions (macro.phase.lookup)
     fexps:  []vec.Vec(u32)      // per file: its expansions, in order (their nodes are lo..hi, increasing)
     items:  vec.Vec(u32)        // the items spliced at module scope (Exp.ilo..ihi)
     exp_tab: []u32
@@ -440,6 +451,7 @@ pub Checker :: struct {
     pbad:   []bool              // per module: one of them failed (misses are silent, diag.report.cascade)
     npend:  int                 // the sum of pend
     hidden: syn.Map             // hidden declaration (macro.hyg.hidden) → its invocation's symbol
+    hidden_names: syn.Map       // a hidden declaration's name → the declaration (w1 expand)
     kpaths: vec.Vec(string)     // the K of module-scope invocations (macro.hyg.hidden; Sym.aux - 1)
     ninv:   []u32               // per module: its module-scope invocations written in program text
     pub tags: vec.Vec(Tag)      // tag values (decl.tag.value)
@@ -519,6 +531,7 @@ run :: fn(c: *Checker) {
     c.pbad = vec.make(bool, a, p.modules.n)
     c.ninv = vec.make(u32, a, p.modules.n)
     c.hidden = syn.map_init(a)
+    c.hidden_names = syn.map_init(a)
     c.tag_first = syn.map_init(a)
     declare_universe(c)
     for m in 0..p.modules.n { declare_module(c, m) }
@@ -569,6 +582,7 @@ pub release :: fn(c: *Checker) {
     vec.free_slice(a, c.pbad)
     vec.free_slice(a, c.ninv)
     syn.map_release(&c.hidden, a)
+    syn.map_release(&c.hidden_names, a)
     vec.free(&c.kpaths, a)
     vec.free(&c.tags, a)
     syn.map_release(&c.tag_first, a)
@@ -577,6 +591,8 @@ pub release :: fn(c: *Checker) {
     for i in 0..len(c.fexps) { vec.free(&c.fexps[i], a) }
     vec.free_slice(a, c.fexps)
     vec.free(&c.items, a)
+    vec.free(&c.xstack, a)
+    vec.free(&c.waits, a)
     vec.free(&c.lints, a)
     vec.free(&c.litems, a)
     vec.free(&c.test_at, a)
@@ -667,6 +683,7 @@ err :: fn(c: *Checker, code: int, t: u32, msg: string) {
     m := msg
     if c.cur_inst > 0 { m = inst_chain(c, msg) }
     diag.add(c.ds, c.a, c.file, tok_pos(c, t), code, m)
+    if c.exps.n > 0 || code == 907 && c.waits.n > 0 { diag.set_notes(c.ds, exp_notes(c, c.file, t)) }
 }
 
 MAX_UNIT_ERRORS :: 10
@@ -901,6 +918,7 @@ declare_module :: fn(c: *Checker, m: int) {
 // phase; k is its K (macro.hyg.hidden).
 declare_invocation :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node, k: string) {
     u := new_unit(c, fi)
+    c.units.items[u].node = d
     vec.push(&c.kpaths, c.a, k)
     s := new_sym(c, Sym.{ kind = .expand, file = fi, node = d, tok = nd.tok, module = m, unit = u, aux = cast(u32, c.kpaths.n) })
     c.ann.items[fi].sym[d] = s
@@ -1719,10 +1737,23 @@ lookup :: fn(c: *Checker, t: u32) -> u32 {
             c.units.items[c.unit].soft = false
             return 0
         }
-        err(c, 301, t, msg_name(c, "undefined name", name, ""))
+        err(c, 301, t, msg_name(c, "undefined name", name, hygiene_hint(c, name)))
         return 0
     }
     return s
+}
+
+// For E0301 of a name with quote or fresh context (macro.hyg.resolve):
+// why it did not resolve, and what to do.
+hygiene_hint :: fn(c: *Checker, name: u32) -> string {
+    if !intern.is_alias(c.names, name) { return "" }
+    m := syn.alias_module(store(c), c.names, name)
+    if m < 0 { return " (made by ast.fresh: it refers only to a declaration whose name is that same identifier)" }
+    b := str.builder(c.ma)
+    _ = str.append(&b, " (written in a quote of module ")
+    _ = str.append(&b, c.prog.modules.items[m].path)
+    _ = str.append(&b, ", so it resolves in the code the quote wrote and in that module, not at the invocation; pass the name as an argument, or make it with ast.ident)")
+    return str.finish(&b)
 }
 
 push_block :: fn(c: *Checker) { vec.push(&c.blocks, c.a, c.locals.n) }
@@ -1785,6 +1816,7 @@ check_body :: fn(c: *Checker, fi: int) {
     }
     sv := enter(c, f.file, new_unit(c, f.file), f.module)
     c.fns.items[fi].unit = c.unit
+    c.units.items[c.unit].node = f.node
     did := false
     if f.ictx != 0 {
         // a function nested in an instantiation: in its annotation set
@@ -1803,6 +1835,7 @@ check_body :: fn(c: *Checker, fi: int) {
 
 check_test_body :: fn(c: *Checker, fi: int, d: u32) {
     sv := enter(c, fi, new_unit(c, fi), c.prog.files.items[fi].module)
+    c.units.items[c.unit].node = d
     c.fc.in_test = true
     td := node(c, d)
     c.n_bodies += 1

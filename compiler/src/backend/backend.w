@@ -530,11 +530,17 @@ pub site :: fn(p: *Prog, k: u32) -> u32 {
 // The texts of the site with table index i (≥ 1) as static data spans:
 // kind, location (FILE:LINE:COL), function and condition source ("" for
 // none).  The runtimes' trap reports print them (spec §17.3).
+// The u32 fields of a row of the executables' site table: the spans
+// (offset, length) of kind, location, function, condition and notes
+// (std/rt/trap.w reads it).
+pub SITE_FIELDS :: 10
+
 pub SiteText :: struct {
     pub kind: ir.Span
     pub loc:  ir.Span
     pub func: ir.Span
     pub cond: ir.Span
+    pub notes: ir.Span      // trap.report.expansion
 }
 
 pub site_text :: fn(p: *Prog, i: int) -> SiteText {
@@ -558,6 +564,7 @@ pub site_text :: fn(p: *Prog, i: int) -> SiteText {
     put_dec(&loc, a, cast(u64, col))
     r.loc = ir.Span.{ off = ir.data_str(m, vec.view(&loc)), len = cast(u32, loc.n) }
     r.func = text(p, m.funcs.items[cast(int, st.func)].name)
+    r.notes = st.notes
     if st.cond_end > st.cond && (st.kind == .assert_ || st.kind == .audit_ || st.kind == .requires_ || st.kind == .ensures_) {
         src := f.src.bytes
         if st.cond_data { src = m.data.items[..m.data.n] }

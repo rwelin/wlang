@@ -151,6 +151,7 @@ pub raise :: fn(it: *Interp, k: u32) -> bool {
         caller := ""
         if s.kind == .requires_ && it.frames.n > 0 { caller = site_text(it, call_site(it, it.frames.n - 1)) }
         report.location(&w, loc, it.m.funcs.items[cast(int, s.func)].name, bstr(cond), caller)
+        if s.notes.len > 0 { report.put(&w, bstr(ir.data_bytes(it.m, s.notes.off, s.notes.len))) }
         free_text(it, caller)
         if has_cond { vec.free_slice(a, cond) }
         free_text(it, loc)

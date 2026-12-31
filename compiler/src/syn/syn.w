@@ -43,11 +43,29 @@ pub Ent :: struct {
     pub idx:  u32
 }
 
-// A store token's origin (file -1: none) and hygiene context.
+// A store token's origin (file -1: none) and hygiene context; and where
+// it was written, for diagnostics (`org`, origin).
 pub TokInfo :: struct {
     pub file: int
     pub tok:  u32
     pub ctx:  u32
+    org:      Org
+}
+
+// Where a token was written (file1 0: unknown): token tok of file file1 - 1,
+// in a quote (quote) or as program text.  For a synthetic token of a file
+// this is its quote origin (debugger.md §2.3): what diagnostics, trap
+// reports and `w1 expand` show as "written by the quote at".
+pub Org :: struct {
+    pub file1: int
+    pub tok:   u32
+    pub quote: bool
+}
+
+// The origin of synthetic token tok of a file (Store.origins).
+Origin :: struct {
+    tok: u32
+    org: Org
 }
 
 // A hygiene context: the quote context of module m with mark k (k 0: not
@@ -89,7 +107,9 @@ pub Store :: struct {
     pub failed:    bool
     pub fail_at:   u32
     pub fail_msg:  string
+    pub fail_name: string       // the error's canonical name
     pub fail_note: string
+    origins: []vec.Vec(Origin)      // per file: the origins of its synthetic tokens, by token
     old_nodes: vec.Vec([]ast.Node)  // arrays of files replaced while splicing (see splice)
     old_extra: vec.Vec([]u32)
     old_toks:  vec.Vec([]lex.Token)
@@ -113,6 +133,7 @@ start :: fn(s: *Store) {
     vec.push(&s.ctxs, s.a, Ctx.{})
     s.aliases = map_init(s.a)
     s.qctxs = map_init(s.a)
+    s.origins = vec.make(vec.Vec(Origin), s.a, s.prog.files.n)
 }
 
 pub release :: fn(s: *Store) {
@@ -128,6 +149,8 @@ pub release :: fn(s: *Store) {
     vec.free(&s.ctxs, s.a)
     map_release(&s.aliases, s.a)
     map_release(&s.qctxs, s.a)
+    for i in 0..len(s.origins) { vec.free(&s.origins[i], s.a) }
+    vec.free_slice(s.a, s.origins)
     vec.free(&s.stack, s.a)
     for i in 0..s.old_nodes.n { vec.free_slice(s.a, s.old_nodes.items[i]) }
     for i in 0..s.old_extra.n { vec.free_slice(s.a, s.old_extra.items[i]) }
@@ -204,6 +227,30 @@ stok :: fn(s: *Store, t: lex.Token, info: TokInfo) -> u32 {
 }
 
 pub tok_info :: fn(s: *Store, t: u32) -> TokInfo { return s.tinfo.items[t] }
+
+// Where token t of file f was written: for a synthetic token its recorded
+// origin (file1 0 if none: made by ast.make, ast.ident, a parse or an
+// unquote of a value), otherwise t itself (program text).
+pub origin :: fn(s: *Store, f: int, t: u32) -> Org {
+    tr := file_tree(s.prog, f)
+    if tr.lx.toks.items[t].flags & lex.SYNTH == 0 { return Org.{ file1 = f + 1, tok = t } }
+    if !s.started { return Org.{} }
+    xs := vec.view(&s.origins[f])
+    lo := 0
+    hi := len(xs)
+    while lo < hi {
+        mid := (lo + hi) / 2
+        if xs[mid].tok < t { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < len(xs) && xs[lo].tok == t { return xs[lo].org }
+    return Org.{}
+}
+
+// Records the origin of new synthetic token t of file f.
+add_origin :: fn(s: *Store, f: int, t: u32, o: Org) {
+    if o.file1 == 0 { return }
+    vec.push(&s.origins[f], s.a, Origin.{ tok = t, org = o })
+}
 
 // A string owned by the store.
 keep :: fn(s: *Store, b: []u8) -> string {

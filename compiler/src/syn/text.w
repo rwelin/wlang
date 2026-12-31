@@ -10,6 +10,17 @@ Printer :: struct {
     b:       *str.Builder
     glue:    bool       // no space before the next token
     started: bool
+    rename:  ?Rename
+    mark:    u32        // write_node_as: the node whose text's span is recorded (0: none)
+    m_lo:    int
+    m_hi:    int
+}
+
+// How write_node_as prints names: f gives the text of a name (interned
+// id), or "" for its own.
+pub Rename :: struct {
+    pub ctx: any
+    pub f:   fn(ctx: any, name: u32) -> string
 }
 
 // A token, after a space unless glued.
@@ -59,6 +70,15 @@ pub write_node :: fn(a: *Allocator, names: *intern.Interner, tt: *types.Table, t
     node(&p, n)
 }
 
+// write_node, with names printed by rn (w1 expand: hidden names as NAME@K);
+// returns the span of node mark's text in b (-1, -1: not written).
+pub write_node_as :: fn(a: *Allocator, names: *intern.Interner, tt: *types.Table, tr: Tr, n: u32, b: *str.Builder, rn: Rename,
+                        mark: u32) -> (int, int) {
+    p := Printer.{ a = a, names = names, tt = tt, tr = tr, b = b, rename = rn, mark = mark, m_lo = -1, m_hi = -1 }
+    node(&p, n)
+    return p.m_lo, p.m_hi
+}
+
 // The canonical text of code h (owned by the store).
 pub format :: fn(s: *Store, h: u32) -> string {
     b := str.builder(s.a)
@@ -89,7 +109,15 @@ items :: fn(p: *Printer, l: u32, sep: string) {
 
 name :: fn(p: *Printer, t: u32) {
     if t == 0 { return }
-    sp(p, intern.name(p.names, tk(p.tr, t).aux))
+    id := tk(p.tr, t).aux
+    if rn := p.rename {
+        x := rn.f(rn.ctx, id)
+        if x != "" {
+            sp(p, x)
+            return
+        }
+    }
+    sp(p, intern.name(p.names, id))
 }
 
 string_tok :: fn(p: *Printer, t: u32) {
@@ -154,6 +182,17 @@ args :: fn(p: *Printer, l: u32) {
 }
 
 node :: fn(p: *Printer, n: u32) {
+    if n == 0 || n != p.mark {
+        node_text(p, n)
+        return
+    }
+    p.m_lo = str.builder_len(p.b)
+    if p.started && !p.glue { p.m_lo += 1 }
+    node_text(p, n)
+    p.m_hi = str.builder_len(p.b)
+}
+
+node_text :: fn(p: *Printer, n: u32) {
     if n == 0 { return }
     s := p
     tr := p.tr

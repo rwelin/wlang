@@ -5,6 +5,7 @@
 // run.w     w run, w test and w dump-ir (the interpreter, ir.md §6, §7)
 // build.w   w build (the C and native targets)
 // debug.w   w lex, w dump-ast and --stats
+// expand.w  w1 expand and --trace-ct
 //
 // The driver owns every capability; each phase receives only what it
 // needs (an allocator, the source bytes, a writer).  See compiler/README.md.
@@ -28,6 +29,7 @@ check  :: import "check"
 ir     :: import "ir"
 lower  :: import "lower"
 ct     :: import "ct"
+syn    :: import "syn"
 interp :: import "interp"
 cgen   :: import "cgen"
 native :: import "native"
@@ -54,13 +56,18 @@ pub Options :: struct {
     pub cc:      string     // build --cc: the C compiler (default $CC, else cc)
     pub out:     string     // build -o
     pub test_build: bool    // build --test
+    pub trace_ct: bool      // --trace-ct
+    pub at:      string     // expand --at
+    pub depth:   int        // expand --depth (0: all)
+    pub lint_trace: string  // --lint-trace=NAME
+    pub explain: bool       // --explain-expansion
 }
 
 // Runs command o.cmd (a valid command with valid flags); the exit status.
 pub command :: fn(sys: *System, o: *Options) -> int {
     if o.cmd == "lex" { return dump_tokens(sys, o.prog) }
     if o.cmd == "dump-ast" { return dump_tree(sys, o.prog) }
-    if o.cmd == "test" || o.cmd == "build" && o.test_build { o.lib = true }
+    if o.cmd == "test" || o.cmd == "build" && o.test_build || o.cmd == "expand" { o.lib = true }
     return front(sys, o, o.cmd != "parse")
 }
 
@@ -127,10 +134,12 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
     if do_check && diag.count(&ds) == 0 && !syntactic_laters(&prog, &ds, a, &ma) {
         tc := time.monotonic_ns(sys.clock)
         cte := ct.init(a, sys)
+        tr := Tracer.{ sys = sys }
+        if o.trace_ct { cte.events = trace_events(&tr) }
         c := check.check(&prog, &names, &ds, check.Options.{ lib = o.lib, all_tests = o.all,
             audits = audits(o), clock = sys.clock,
             ct = ct.hooks(&cte), ct_steps = o.ct_steps, instrument = instrument_option(o), lint = o.lint,
-            target = build_target(o) }, a, &ma)
+            target = build_target(o), explain = o.explain, lint_trace = o.lint_trace, lint_out = sys.stderr }, a, &ma)
         n_evals := cte.evals
         ct.release(&cte)
         t_check = time.monotonic_ns(sys.clock) - tc
@@ -144,6 +153,13 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
                 if c.insts.items[i].fn_ >= 0 { n_inst += 1 }
             }
             _ = fmt.print(sys.stdout, "check: % instantiations, % compile-time evaluations\n", n_inst, n_evals)
+        }
+        if o.cmd == "expand" {
+            status := write_expansions(sys, &c, o)
+            check.release(&c)
+            if diag.total(&ds) > 0 { write_diags(sys, o, &prog, &ds) }
+            if diag.count(&ds) > 0 { return 1 }
+            return status
         }
         if diag.count(&ds) == 0 && o.cmd != "check" {
             // lint warnings come before the program's output (diag.lint.status)

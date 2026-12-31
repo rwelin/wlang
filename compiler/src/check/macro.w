@@ -19,12 +19,16 @@ MAX_NODES :: 1048576         // limit.macro.nodes
 pub Exp :: struct {
     pub file:  int
     pub node:  u32
+    pub tok:   u32      // the invocation's first token (@ or #insert)
     pub inst:  int
     pub root:  u32
-    list:  bool         // root is a list (module scope)
+    pub list:  bool     // root is a list (module scope)
     lo:    u32
     hi:    u32
-    depth: int
+    tlo:   u32          // its synthetic tokens are tlo..thi of the file
+    thi:   u32
+    pub parent: int     // the expansion whose code contains the invocation (-1: program text)
+    pub depth: int
     ilo:   int          // module scope: its items are c.items[ilo..ihi]
     ihi:   int
 }
@@ -94,6 +98,21 @@ depth_of :: fn(c: *Checker, n: u32) -> int {
     return c.exps.items[i].depth
 }
 
+// The expansion that made synthetic token t of file f (-1: none).
+pub exp_of_tok :: fn(c: *Checker, f: int, t: u32) -> int {
+    xs := vec.view(&c.fexps[f])
+    lo := 0
+    hi := len(xs)
+    while lo < hi {
+        mid := (lo + hi) / 2
+        if c.exps.items[cast(int, xs[mid])].tlo <= t { lo = mid + 1 } else { hi = mid }
+    }
+    if lo == 0 { return -1 }
+    e := cast(int, xs[lo - 1])
+    if t < c.exps.items[e].thi { return e }
+    return -1
+}
+
 // The expansion that spliced node n of file f (-1: program text): the
 // node ranges of a file's expansions are disjoint and increasing (an
 // expansion splices all of its nodes before anything in them is
@@ -152,6 +171,10 @@ scope_get :: fn(c: *Checker, m: int, name: u32) -> u32 {
 // decided: a cycle (E0907, macro.phase.cycle).
 wait :: fn(c: *Checker, m: int, name: u32) -> u32 {
     md := c.prog.modules.items[m]
+    r: u32 = 0
+    if c.resolving.n > 0 { r = c.resolving.items[c.resolving.n - 1] }
+    vec.push(&c.waits, c.a, Wait.{ name = name, sym = r })
+    defer { c.waits.n -= 1 }
     for pass in 0..2 {
         for fi in md.first..md.first + md.count {
             sv := save(c)
@@ -163,6 +186,48 @@ wait :: fn(c: *Checker, m: int, name: u32) -> u32 {
         if x != 0 || c.pend[m] == 0 { return x }
     }
     return 0
+}
+
+// A lookup of name that waits for expansions while symbol sym (0: none)
+// is being resolved: the context of an E0907 (cycle_notes).
+Wait :: struct {
+    name: u32
+    sym:  u32
+}
+
+// The notes of an E0907 reported while lookups wait for expansions: which
+// names they look up, for which declarations (macro.phase.cycle).
+cycle_notes :: fn(c: *Checker, b: *str.Builder) {
+    i := c.waits.n - 1
+    while i >= 0 {
+        w := c.waits.items[i]
+        _ = str.append(b, "  '")
+        _ = str.append(b, name_str(c, intern.base(c.names, w.name)))
+        _ = str.append(b, "' is not declared yet: ")
+        decl := ""
+        if w.sym == 0 {
+            _ = str.append(b, "a lookup of it")
+        } else {
+            sy := c.syms.items[w.sym]
+            if sy.kind == .expand {
+                write_inv_name(c, sy.file, sy.node, b)
+            } else {
+                decl = name_str(c, intern.base(c.names, sy.name))
+                _ = str.append(b, "the declaration of ")
+                _ = str.append(b, decl)
+            }
+            _ = str.append(b, " (")
+            write_pos(c, sy.file, sy.tok, b)
+            _ = str.append(b, ") looks it up")
+        }
+        _ = str.append(b, ", which waits for the module's expansions (one might declare it)")
+        if decl != "" {
+            _ = str.append(b, ", and an expansion needs ")
+            _ = str.append(b, decl)
+        }
+        _ = str.append(b, "\n")
+        i -= 1
+    }
 }
 
 // Walks the module-scope items of file fi in order, each followed by the
@@ -334,12 +399,12 @@ materialisable :: fn(c: *Checker, t: u32) -> bool {
 
 // The code of invocation or #insert n (0 and false after an error).
 evaluate :: fn(c: *Checker, n: u32, nd: ast.Node, stmt_pos: bool) -> (u32, bool) {
-    if nd.kind == .insert { return insert_operand(c, nd) }
+    if nd.kind == .insert { return insert_operand(c, n, nd) }
     return invoke(c, n, nd, stmt_pos)
 }
 
 // macro.insert.operand
-insert_operand :: fn(c: *Checker, nd: ast.Node) -> (u32, bool) {
+insert_operand :: fn(c: *Checker, n: u32, nd: ast.Node) -> (u32, bool) {
     e := nd.a
     c.ct_ctx += 1
     o := expr(c, e, types.T_CODE)
@@ -352,7 +417,7 @@ insert_operand :: fn(c: *Checker, nd: ast.Node) -> (u32, bool) {
             q := CtQuery.{ kind = .macro_expr, file = c.file, node = e, ty = types.T_CODE }
             v, okv := ct_run(c, &q, first_tok(c, e), false)
             if !okv { return 0, false }
-            return failed(c, v, nd.tok)
+            return failed(c, v, n)
         }
     }
     if o.mode != .value && o.mode != .place || o.ty != types.T_CODE && !absorbing(c, o.ty) {
@@ -371,22 +436,43 @@ insert_operand :: fn(c: *Checker, nd: ast.Node) -> (u32, bool) {
 }
 
 // The result of a compile-time evaluation with failure capture
-// (macro.fail.report): the code, or E0921.
-failed :: fn(c: *Checker, v: u32, at: u32) -> (u32, bool) {
+// (macro.fail.report) for invocation or #insert n: the code, or E0921,
+// whose message names the macro and the error: "@m failed: NAME (MSG):
+// NOTE".
+failed :: fn(c: *Checker, v: u32, n: u32) -> (u32, bool) {
     s := store(c)
     if !s.failed { return cast(u32, c.vals.items[v].bits), true }
     s.failed = false
     p := syn.position(s, s.fail_at)
-    t := at
+    t := node(c, n).tok
     if p.file == c.file { t = p.tok }
     b := str.builder(c.ma)
-    _ = str.append(&b, "the expansion failed: ")
-    _ = str.append(&b, s.fail_msg)
+    write_inv_name(c, c.file, n, &b)
+    _ = str.append(&b, " failed: ")
+    if s.fail_name != "" {
+        _ = str.append(&b, s.fail_name)
+        _ = str.append(&b, " (")
+        _ = str.append(&b, s.fail_msg)
+        _ = str.append(&b, ")")
+    } else {
+        _ = str.append(&b, s.fail_msg)
+    }
     if s.fail_note != "" {
         _ = str.append(&b, ": ")
         _ = str.append(&b, s.fail_note)
     }
+    nd0 := c.ds.list.n
     err(c, 921, t, str.finish(&b))
+    if p.file >= 0 && p.file != c.file && c.ds.list.n > nd0 {
+        // macro.loc.rule: a position in another file is not the location
+        nb := str.builder(c.ma)
+        _ = str.append(&nb, "  the failure's position is ")
+        write_pos(c, p.file, p.tok, &nb)
+        _ = str.append(&nb, "\n")
+        n0 := c.ds.list.items[c.ds.list.n - 1].notes
+        _ = str.append(&nb, n0)
+        diag.set_notes(c.ds, str.finish(&nb))
+    }
     return 0, false
 }
 
@@ -471,7 +557,7 @@ invoke :: fn(c: *Checker, n: u32, nd: ast.Node, stmt_pos: bool) -> (u32, bool) {
     q := CtQuery.{ kind = .macro, file = c.file, node = n, fn_ = fi, args = vec.view(&vals), ty = types.T_CODE }
     v, okv := ct_run(c, &q, nd.tok, false)
     if !okv { return 0, false }
-    return failed(c, v, nd.tok)
+    return failed(c, v, n)
 }
 
 // The instantiation of generic macro gi for the `$` arguments of
@@ -544,19 +630,19 @@ P_DECL :: 2
 // Evaluates invocation n (in the current file) in position pos and
 // splices the result into the file: the spliced node or list (0: absent),
 // the first new node of the file, or false after an error.
-splice :: fn(c: *Checker, n: u32, pos: int) -> (syn.Spliced, u32, bool) {
+splice :: fn(c: *Checker, n: u32, pos: int) -> (syn.Spliced, Exp, bool) {
     nd := node(c, n)
     at := nd.tok
     if depth_of(c, n) + 1 > MAX_DEPTH {
         err(c, 990, at, "the macro expansions are nested too deeply (limit.macro.depth)")
-        return syn.Spliced.{}, 0, false
+        return syn.Spliced.{}, Exp.{}, false
     }
     h, ok_ := evaluate(c, n, nd, pos == P_STMT)
-    if !ok_ { return syn.Spliced.{}, 0, false }
+    if !ok_ { return syn.Spliced.{}, Exp.{}, false }
     s := store(c)
     if syn.size(s, h, MAX_NODES) > MAX_NODES {
         err(c, 991, at, "the expansion's result is too large (limit.macro.nodes)")
-        return syn.Spliced.{}, 0, false
+        return syn.Spliced.{}, Exp.{}, false
     }
     if !suits(c, h, pos) {
         switch pos {
@@ -564,14 +650,17 @@ splice :: fn(c: *Checker, n: u32, pos: int) -> (syn.Spliced, u32, bool) {
         case P_DECL: err(c, 922, at, "the expansion at module scope must be absent, a declaration or a list of declarations")
         else: err(c, 922, at, "the expansion in an expression position must be an expression")
         }
-        return syn.Spliced.{}, 0, false
+        return syn.Spliced.{}, Exp.{}, false
     }
     callee: u32 = 0
     if nd.kind == .macro_call { callee = path_first(c, nd.a) }
-    lo := cast(u32, c.t.nodes.n)
+    // the expansion's record (exp_add completes it)
+    x := Exp.{ file = c.file, node = n, tok = at, inst = cur_inst(c), lo = cast(u32, c.t.nodes.n), tlo = cast(u32, c.prog.files.items[c.file].lexed.toks.n),
+        parent = exp_of_node(c, c.file, n), depth = depth_of(c, n) + 1 }
     sp := syn.splice(s, h, c.file, at, callee)
     grown(c)
-    return sp, lo, true
+    x.thi = cast(u32, c.prog.files.items[c.file].lexed.toks.n)
+    return sp, x, true
 }
 
 // Expands invocation n (in the current file) and splices the result:
@@ -581,10 +670,9 @@ expand :: fn(c: *Checker, n: u32, stmt_pos: bool) -> (u32, bool) {
     i := exp_find(c, c.file, n, inst)
     if i >= 0 { return c.exps.items[i].root, true }
     at := node(c, n).tok
-    depth := depth_of(c, n) + 1
     pos := P_EXPR
     if stmt_pos { pos = P_STMT }
-    sp, lo, ok_ := splice(c, n, pos)
+    sp, x, ok_ := splice(c, n, pos)
     if !ok_ { return 0, false }
     root := sp.root
     if sp.list {
@@ -595,7 +683,9 @@ expand :: fn(c: *Checker, n: u32, stmt_pos: bool) -> (u32, bool) {
         root = ast.add(c.t, c.a, ast.Node.{ kind = .expr_stmt, tok = first_tok(c, root), a = root })
         grown(c)
     }
-    exp_add(c, Exp.{ file = c.file, node = n, inst = inst, root = root, lo = lo, hi = cast(u32, c.t.nodes.n), depth = depth })
+    x.root = root
+    x.hi = cast(u32, c.t.nodes.n)
+    exp_add(c, x)
     return root, true
 }
 
@@ -638,7 +728,10 @@ top_item :: fn(s: *syn.Store, h: u32) -> bool {
 expand_expr :: fn(c: *Checker, n: u32, expected: u32) -> Opnd {
     root, ok_ := expand(c, n, false)
     if !ok_ { return err_opnd() }
-    return expr1(c, root, expected)
+    x_push(c, root)
+    o := expr1(c, root, expected)
+    c.xstack.n -= 1
+    return o
 }
 
 // An invocation or #insert in statement position; returns whether it
@@ -646,6 +739,8 @@ expand_expr :: fn(c: *Checker, n: u32, expected: u32) -> Opnd {
 expand_stmt :: fn(c: *Checker, n: u32) -> bool {
     root, ok_ := expand(c, n, true)
     if !ok_ || root == 0 { return false }
+    x_push(c, root)
+    defer { c.xstack.n -= 1 }
     nd := node(c, root)
     if nd.kind == .expr_stmt && !simple_call(c, nd.a) {
         // stmt.expr.call, located by macro.loc.rule
@@ -653,6 +748,171 @@ expand_stmt :: fn(c: *Checker, n: u32) -> bool {
         return false
     }
     return stmt(c, root)
+}
+
+// ---- notes: where spliced code came from (diag notes, human format) -------------------------------
+
+// An expansion whose code is being checked in a unit.
+XNow :: struct {
+    exp:  int
+    unit: int
+}
+
+x_push :: fn(c: *Checker, root: u32) {
+    vec.push(&c.xstack, c.a, XNow.{ exp = exp_of_node(c, c.file, root), unit = c.unit })
+}
+
+// The expansion whose code the checker is in, for a diagnostic at a token
+// of program text (a macro argument): the innermost expansion checked in
+// this unit, else the one that spliced the unit's declaration or body
+// (-1: none).
+exp_now :: fn(c: *Checker) -> int {
+    if c.xstack.n > 0 && c.xstack.items[c.xstack.n - 1].unit == c.unit { return c.xstack.items[c.xstack.n - 1].exp }
+    u := c.units.items[c.unit]
+    if u.node == 0 || u.file < 0 { return -1 }
+    return exp_of_node(c, u.file, u.node)
+}
+
+// The notes of a trap at token t of file f, in construct n
+// (trap.report.expansion): as for a diagnostic ("" outside expansions).
+pub tok_notes :: fn(c: *Checker, f: int, t: u32, n: u32) -> string {
+    b := str.builder(c.ma)
+    e := -1
+    if c.prog.files.items[f].lexed.toks.items[t].flags & lex.SYNTH != 0 {
+        write_origin(c, f, t, &b)
+        e = exp_of_tok(c, f, t)
+    } else if n != 0 {
+        e = exp_of_node(c, f, n)
+    }
+    write_chain(c, e, "  in the expansion of ", "\n", &b)
+    return str.finish(&b)
+}
+
+// "  written by the quote at Q:L:C" for synthetic token t of file f, if
+// its origin is known.
+write_origin :: fn(c: *Checker, f: int, t: u32, b: *str.Builder) {
+    o := syn.origin(store(c), f, t)
+    if o.file1 == 0 { return }
+    if o.quote { _ = str.append(b, "  written by the quote at ") } else { _ = str.append(b, "  written at ") }
+    write_pos(c, o.file1 - 1, o.tok, b)
+    _ = str.append(b, "\n")
+}
+
+// The notes of a diagnostic at token t of file f: where the construct was
+// written (a quote's position), and the chain of the invocations whose
+// expansions contain it, innermost first ("" if it is not spliced code).
+pub exp_notes :: fn(c: *Checker, f: int, t: u32) -> string {
+    e := -1
+    b := str.builder(c.ma)
+    if c.prog.files.items[f].lexed.toks.items[t].flags & lex.SYNTH != 0 {
+        e = exp_of_tok(c, f, t)
+        write_origin(c, f, t, &b)
+    } else {
+        e = exp_now(c)
+    }
+    write_chain(c, e, "  in the expansion of ", "\n", &b)
+    if c.opt.explain && e >= 0 { explain(c, e, t, &b) }
+    if c.waits.n > 0 && c.ds.list.items[c.ds.list.n - 1].code == 907 { cycle_notes(c, &b) }
+    return str.finish(&b)
+}
+
+// --explain-expansion: writes the code of expansion e in canonical text,
+// an item per line, with carets under the construct at token t.
+explain :: fn(c: *Checker, e: int, t: u32, b: *str.Builder) {
+    x := c.exps.items[e]
+    tr := syn.file_tree(c.prog, x.file)
+    // the outermost expression that begins at t (else any construct)
+    mark: u32 = 0
+    for n in x.lo..x.hi {
+        if ast.first_token(tr.t, n) != t { continue }
+        if mark == 0 || syn.kind_category(tr.t.nodes.items[n].kind) == .expr { mark = n }
+    }
+    _ = str.append(b, "  the code of the expansion of ")
+    write_exp(c, e, b)
+    _ = str.append(b, ":\n")
+    if x.root == 0 {
+        _ = str.append(b, "    (nothing)\n")
+    } else if x.list {
+        for it in ast.list_items(tr.t, x.root) { explain_item(c, tr, it, mark, b) }
+    } else {
+        explain_item(c, tr, x.root, mark, b)
+    }
+}
+
+explain_item :: fn(c: *Checker, tr: syn.Tr, n: u32, mark: u32, b: *str.Builder) {
+    lb := str.builder(c.ma)
+    lo, hi := syn.write_node_as(c.ma, c.names, &c.tt, tr, n, &lb, renamer(c), mark)
+    _ = str.append(b, "    ")
+    _ = str.append(b, str.finish(&lb))
+    _ = str.append(b, "\n")
+    if lo < 0 { return }
+    _ = str.append(b, "    ")
+    for _ in 0..lo { _ = str.append(b, " ") }
+    for _ in lo..hi { _ = str.append(b, "^") }
+    _ = str.append(b, "\n")
+}
+
+// The names of canonical text, a hidden declaration's as NAME@K.
+pub renamer :: fn(c: *Checker) -> syn.Rename { return syn.Rename.{ ctx = to_any(c), f = rename_hidden } }
+
+rename_hidden :: fn(ctx: any, name: u32) -> string { return hidden_name(from_any(Checker, ctx), name) }
+
+// Writes, for expansion e and each enclosing one, PRE @m at PATH:L:C SUF.
+pub write_chain :: fn(c: *Checker, e: int, pre: string, suf: string, b: *str.Builder) {
+    i := e
+    while i >= 0 {
+        _ = str.append(b, pre)
+        write_exp(c, i, b)
+        _ = str.append(b, suf)
+        i = c.exps.items[i].parent
+    }
+}
+
+// Writes "@m at PATH:L:C" for expansion e: the position where its
+// invocation was written (in a quote, for a nested one).
+pub write_exp :: fn(c: *Checker, e: int, b: *str.Builder) {
+    x := c.exps.items[e]
+    write_inv_name(c, x.file, x.node, b)
+    _ = str.append(b, " at ")
+    write_exp_pos(c, x, b)
+}
+
+pub write_exp_pos :: fn(c: *Checker, x: Exp, b: *str.Builder) {
+    o := syn.origin(store(c), x.file, x.tok)
+    if o.file1 > 0 { write_pos(c, o.file1 - 1, o.tok, b) } else { write_pos(c, x.file, x.tok, b) }
+}
+
+// Writes "PATH:LINE:COL" of token t of file f.
+pub write_pos :: fn(c: *Checker, f: int, t: u32, b: *str.Builder) {
+    fl := &c.prog.files.items[f]
+    line, col := source.line_col(&fl.src, c.a, cast(int, fl.lexed.toks.items[t].pos))
+    _ = str.append(b, fl.src.display)
+    _ = str.append(b, ":")
+    _ = str.append_int(b, cast(i64, line))
+    _ = str.append(b, ":")
+    _ = str.append_int(b, cast(i64, col))
+}
+
+// Writes the name of invocation n of file f: `@P` (its path) or `#insert`.
+pub write_inv_name :: fn(c: *Checker, f: int, n: u32, b: *str.Builder) {
+    t := &c.prog.files.items[f].parsed.tree
+    x := t.nodes.items[n]
+    if x.kind != .macro_call {
+        _ = str.append(b, "#insert")
+        return
+    }
+    _ = str.append(b, "@")
+    write_path(c, f, x.a, b)
+}
+
+write_path :: fn(c: *Checker, f: int, p: u32, b: *str.Builder) {
+    fl := &c.prog.files.items[f]
+    x := fl.parsed.tree.nodes.items[p]
+    if x.kind == .select {
+        write_path(c, f, x.a, b)
+        _ = str.append(b, ".")
+    }
+    _ = str.append(b, name_str(c, intern.base(c.names, fl.lexed.toks.items[x.tok].aux)))
 }
 
 // syn.simple.shape: an expression statement is a call (or an invocation,
@@ -672,8 +932,7 @@ expand_decl :: fn(c: *Checker, s: u32) {
     sy := c.syms.items[s]
     n := sy.node
     m := sy.module
-    depth := depth_of(c, n) + 1
-    sp, lo, ok_ := splice(c, n, P_DECL)
+    sp, x, ok_ := splice(c, n, P_DECL)
     c.pend[m] -= 1
     c.npend -= 1
     if !ok_ {
@@ -684,7 +943,7 @@ expand_decl :: fn(c: *Checker, s: u32) {
     // the items follow the invocation in the file (walk_items, file_items)
     ilo := c.items.n
     if sp.list {
-        for x in ast.list_items(c.t, sp.root) { vec.push(&c.items, c.a, x) }
+        for it in ast.list_items(c.t, sp.root) { vec.push(&c.items, c.a, it) }
     } else if sp.root != 0 {
         vec.push(&c.items, c.a, sp.root)
     }
@@ -693,8 +952,12 @@ expand_decl :: fn(c: *Checker, s: u32) {
         if node(c, c.items.items[j]).kind == .expr_stmt { c.items.items[j] = node(c, c.items.items[j]).a }
     }
     ihi := c.items.n
-    exp_add(c, Exp.{ file = c.file, node = n, inst = 0, root = sp.root, list = sp.list, lo = lo, hi = cast(u32, c.t.nodes.n),
-        depth = depth, ilo = ilo, ihi = ihi })
+    x.root = sp.root
+    x.list = sp.list
+    x.hi = cast(u32, c.t.nodes.n)
+    x.ilo = ilo
+    x.ihi = ihi
+    exp_add(c, x)
     fi := c.file
     at := tok_pos(c, sy.tok)
     j := 0
@@ -729,6 +992,7 @@ declare_generated :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node, xs: 
     u := new_unit(c, fi)
     flags: u16 = 0
     if nd.flags & ast.PUB != 0 { flags |= S_PUB }
+    c.units.items[u].node = d
     s := new_sym(c, Sym.{ kind = .const_, name = name, file = fi, node = d, tok = nd.tok, module = m, unit = u, flags = flags })
     c.ann.items[fi].sym[d] = s
     if name == c.n_blank { return }
@@ -740,6 +1004,7 @@ declare_generated :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node, xs: 
             c.syms.items[s].flags |= S_ERR
         }
         syn.map_put(&c.hidden, c.a, cast(u64, s), xs)
+        syn.map_put(&c.hidden_names, c.a, cast(u64, name), s)
     }
     prev := scope_find(c, m, name)
     if prev == 0 {
@@ -774,6 +1039,24 @@ pub hidden_k :: fn(c: *Checker, s: u32) -> string {
     xs := syn.map_get(&c.hidden, cast(u64, s))
     if xs == 0 { return "" }
     return c.kpaths.items[cast(int, c.syms.items[xs].aux) - 1]
+}
+
+// The K of module-scope expansion e (macro.hyg.hidden), else "".
+pub exp_k :: fn(c: *Checker, e: int) -> string {
+    x := c.exps.items[e]
+    s := c.ann.items[x.file].sym[x.node]
+    if s == 0 || c.syms.items[s].kind != .expand { return "" }
+    return c.kpaths.items[cast(int, c.syms.items[s].aux) - 1]
+}
+
+// The display name of function f.
+pub fn_name :: fn(c: *Checker, f: int) -> string { return fn_display(c, f) }
+
+// NAME@K if name is the name of a hidden declaration, else "".
+pub hidden_name :: fn(c: *Checker, name: u32) -> string {
+    s := syn.map_get(&c.hidden_names, cast(u64, name))
+    if s == 0 { return "" }
+    return sym_display(c, s)
 }
 
 // The name of module-scope symbol s for display and canonical names:
@@ -907,4 +1190,22 @@ pub tag_find :: fn(c: *Checker, key: u32, which: u8, idx: int, tt: u32) -> u32 {
         j = x.next
     }
     return 0
+}
+
+// ---- compile-time evaluations, for observers (w1 --trace-ct, w1 expand) -------------------------
+
+// Writes what evaluation q is: "@m F:L:C", "#insert F:L:C", "call f F:L:C"
+// or "expr F:L:C" (a #run, a constant, an array length, a clause...).
+pub write_ct_query :: fn(c: *Checker, q: *CtQuery, b: *str.Builder) {
+    switch q.kind {
+    case .macro: write_inv_name(c, q.file, q.node, b)
+    case .macro_expr: _ = str.append(b, "#insert")
+    case .call:
+        _ = str.append(b, "call ")
+        _ = str.append(b, fn_display(c, q.fn_))
+    else:
+        _ = str.append(b, "expr")
+    }
+    _ = str.append(b, " ")
+    write_pos(c, q.at_file, q.at, b)
 }

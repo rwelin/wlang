@@ -24,6 +24,9 @@ pub Diag :: struct {
     pub line: int
     pub col:  int
     pub warn: bool
+    // informative lines written after it in the human format, each
+    // "  text\n" (spliced code: where it came from; "": none)
+    pub notes: string
 }
 
 pub Diags :: struct {
@@ -44,6 +47,11 @@ pub add_lint :: fn(d: *Diags, a: *Allocator, file: int, path: string, line: int,
     if !deny { d.warns += 1 }
 }
 
+// Sets the notes of the diagnostic added last.
+pub set_notes :: fn(d: *Diags, notes: string) {
+    if d.list.n > 0 { d.list.items[d.list.n - 1].notes = notes }
+}
+
 // The number of errors (diag.report.status: warnings do not count).
 pub count :: fn(d: *Diags) -> int { return d.list.n - d.warns }
 
@@ -62,6 +70,7 @@ Line :: struct {
     warn: bool
     file: int
     msg:  string
+    notes: string
 }
 
 less :: fn(x: *Line, y: *Line) -> bool {
@@ -174,12 +183,12 @@ pub write :: fn(d: *Diags, srcs: []source.Source, a: *Allocator, w: *io.Writer, 
     for i in 0..n {
         g := d.list.items[i]
         if len(g.name) > 0 {
-            lines[i] = Line.{ path = g.path, line = g.line, col = g.col, name = g.name, warn = g.warn, file = g.file, msg = g.msg }
+            lines[i] = Line.{ path = g.path, line = g.line, col = g.col, name = g.name, warn = g.warn, file = g.file, msg = g.msg, notes = g.notes }
             continue
         }
         s := &srcs[g.file]
         l, c := source.line_col(s, a, g.off)
-        lines[i] = Line.{ path = s.display, line = l, col = c, code = g.code, file = g.file, msg = g.msg }
+        lines[i] = Line.{ path = s.display, line = l, col = c, code = g.code, file = g.file, msg = g.msg, notes = g.notes }
     }
     sort_lines(lines, tmp)
     for i in 0..n {
@@ -212,11 +221,17 @@ write_one :: fn(l: *Line, srcs: []source.Source, a: *Allocator, w: *io.Writer, f
     if err == ok { err = io.write_str(w, "]: ") }
     if err == ok { err = io.write_str(w, l.msg) }
     if err == ok { err = io.write_str(w, "\n") }
-    if err != ok || l.file < 0 { return err }
-    // the source line and a caret under the column
+    if err == ok && l.file >= 0 { err = write_source(l, srcs, a, w) }
+    if err == ok { err = io.write_str(w, l.notes) }
+    return err
+}
+
+// The source line of l and a caret under the column.
+write_source :: fn(l: *Line, srcs: []source.Source, a: *Allocator, w: *io.Writer) -> Error {
     text := source.line_text(&srcs[l.file], a, l.line)
     if len(text) == 0 && l.col > 1 { return ok }
-    err = io.write_str(w, "    ")
+    err := ok
+    if err == ok { err = io.write_str(w, "    ") }
     if err == ok { err = write_printable(w, text) }
     if err == ok { err = io.write_str(w, "\n    ") }
     for i in 0..l.col - 1 {

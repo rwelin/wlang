@@ -91,7 +91,13 @@ content :: fn(s: *Store, tr: Tr, t: u32, lx: *lex.Lexed) -> lex.Token {
 
 // The store copy of token t of file tree tr (remembering its origin).
 token_from :: fn(s: *Store, tr: Tr, t: u32) -> u32 {
-    return stok(s, content(s, tr, t, &s.lx), TokInfo.{ file = tr.file, tok = t })
+    return stok(s, content(s, tr, t, &s.lx), TokInfo.{ file = tr.file, tok = t, org = origin(s, tr.file, t) })
+}
+
+// Where token t of the copier's source was written.
+src_org :: fn(cp: *Copier, t: u32) -> Org {
+    if cp.src.file >= 0 { return origin(cp.s, cp.src.file, t) }
+    return cp.s.tinfo.items[t].org
 }
 
 copier :: fn(s: *Store, src: Tr, dst: Tr, mode: u8) -> Copier {
@@ -216,7 +222,7 @@ cp_tok :: fn(cp: *Copier, t: u32, role: u8) -> u32 {
         // a token of program text keeps its name as it is (CTX_FINAL)
         ctx := CTX_FINAL
         if cp.src.file < 0 && s.tinfo.items[t].file < 0 { ctx = s.tinfo.items[t].ctx }
-        return stok(s, content(s, cp.src, t, &s.lx), TokInfo.{ file = -1, ctx = ctx })
+        return stok(s, content(s, cp.src, t, &s.lx), TokInfo.{ file = -1, ctx = ctx, org = src_org(cp, t) })
     case CM_QUOTE:
         // (a 'p' token that is an unquote's `$(` only locates its node, as
         // the first token of an expression statement does)
@@ -225,21 +231,23 @@ cp_tok :: fn(cp: *Copier, t: u32, role: u8) -> u32 {
         // (macro.hyg.access)
         ctx: u32 = 0
         if k == .ident || k == .dotbrace { ctx = cp.ctx }
-        return stok(s, content(s, cp.src, t, &s.lx), TokInfo.{ file = -1, ctx = ctx })
+        org := origin(s, cp.src.file, t)
+        if org.file1 - 1 == cp.src.file && org.tok == t { org.quote = true }    // written in the quote
+        return stok(s, content(s, cp.src, t, &s.lx), TokInfo.{ file = -1, ctx = ctx, org = org })
     else:
     }
     // CM_SPLICE
     if cp.src.file >= 0 {
         if cp.src.file == cp.dst.file { return t }
-        return synth(cp, content(s, cp.src, t, cp.dst.lx))
+        return synth(cp, content(s, cp.src, t, cp.dst.lx), origin(s, cp.src.file, t))
     }
     info := s.tinfo.items[t]
     if info.file >= 0 {
         if info.file == cp.dst.file { return info.tok }
-        return synth(cp, content(s, tree(s, info.file), info.tok, cp.dst.lx))
+        return synth(cp, content(s, tree(s, info.file), info.tok, cp.dst.lx), info.org)
     }
     o := content(s, cp.src, t, cp.dst.lx)
-    if info.ctx == CTX_FINAL { return synth(cp, o) }
+    if info.ctx == CTX_FINAL { return synth(cp, o, info.org) }
     if o.kind == .dotbrace && info.ctx != 0 && !s.ctxs.items[info.ctx].fresh {
         // the module the literal was written in, + 1 (literal_module)
         o.aux = cast(u32, s.ctxs.items[info.ctx].m + 1)
@@ -260,15 +268,17 @@ cp_tok :: fn(cp: *Copier, t: u32, role: u8) -> u32 {
             }
         }
     }
-    return synth(cp, o)
+    return synth(cp, o, info.org)
 }
 
-// A new synthetic token of the destination file.
-synth :: fn(cp: *Copier, o: lex.Token) -> u32 {
+// A new synthetic token of the destination file, written at org.
+synth :: fn(cp: *Copier, o: lex.Token, org: Org) -> u32 {
     x := o
     x.flags |= lex.SYNTH
     x.pos = cp.pos
-    return lex.add_token(cp.dst.lx, cp.s.a, x)
+    t := lex.add_token(cp.dst.lx, cp.s.a, x)
+    add_origin(cp.s, cp.dst.file, t, org)
+    return t
 }
 
 // ---- quotes (code.quote.eval) ----------------------------------------------------------------

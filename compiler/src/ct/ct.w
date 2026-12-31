@@ -24,6 +24,7 @@ lower  :: import "lower"
 interp :: import "interp"
 
 mem    :: import "std/mem"
+str    :: import "std/str"
 syn    :: import "syn"
 
 pub Ct :: struct {
@@ -34,6 +35,18 @@ pub Ct :: struct {
     it:     ?*interp.Interp
     pub evals: int              // evaluations (for --stats)
     chk:    ?*check.Checker     // the checker of the current evaluation (for value_cb)
+    pub events: ?Events         // observers of the evaluations (none: no cost)
+    used:   i64                 // the steps the last evaluation took
+}
+
+// The compile-time event hook (docs/plans/debugger.md §4.1): begin fires
+// before each evaluation, end after it with its status and the steps it
+// took.  A begin with q.round > 0 is a restart: the evaluation runs again
+// after checking the body of the function it needed (status need).
+pub Events :: struct {
+    pub ctx:   any
+    pub begin: fn(ctx: any, c: *check.Checker, q: *check.CtQuery)
+    pub end:   fn(ctx: any, c: *check.Checker, q: *check.CtQuery, st: check.CtStatus, steps: i64)
 }
 
 pub init :: fn(a: *Allocator, sys: *System) -> Ct {
@@ -79,6 +92,17 @@ start :: fn(x: *Ct, c: *check.Checker) {
 
 eval_cb :: fn(ctx: any, c: *check.Checker, q: *check.CtQuery) -> check.CtStatus {
     x := from_any(Ct, ctx)
+    if ev := x.events {
+        ev.begin(ev.ctx, c, q)
+        x.used = 0
+        st := eval(x, c, q)
+        ev.end(ev.ctx, c, q, st, x.used)
+        return st
+    }
+    return eval(x, c, q)
+}
+
+eval :: fn(x: *Ct, c: *check.Checker, q: *check.CtQuery) -> check.CtStatus {
     if x.it == none { start(x, c) }
     x.evals += 1
     lw := unwrap(x.lw)
@@ -95,6 +119,7 @@ eval_cb :: fn(ctx: any, c: *check.Checker, q: *check.CtQuery) -> check.CtStatus 
     }
     it.steps = q.steps
     st := interp.call_func(it, g, []u8.{})
+    x.used = q.steps - it.steps
     if st == .ok {
         v, ok_ := to_val(x, c, interp.result(it), 0, q.ty)
         if !ok_ { return .refs }
@@ -273,6 +298,11 @@ tag_cb :: fn(ctx: any, t: u32, which: int, i: i64, ot: u32, out: []u8) -> bool {
     v: u32 = 0
     if which == 4 {
         v = check.lint_tag(c, t, et)       // lint.tag: t is the declaration's code
+        if check.lint_tracing(c) {
+            ans := "none"
+            if v != 0 { ans = check.ct_value_text(c, v) }
+            check.lint_trace(c, syn.LINT_OP, t, check.trace_type(c, et), ans)
+        }
     } else {
         v = check.tag_value(c, t, which, cast(int, i), et)
     }
@@ -304,6 +334,76 @@ lint_cb :: fn(ctx: any, q: *interp.LintQ) {
     case syn.L_EMIT: check.lint_emit(c, q.s[0], q.s[1], q.i, q.j, q.s[2])
     else:
     }
+    if check.lint_tracing(c) { trace_lint(c, q, x.a) }
+}
+
+// --lint-trace: the query and its answer.
+trace_lint :: fn(c: *check.Checker, q: *interp.LintQ, al: *Allocator) {
+    b := mem.arena(al, 256)
+    defer mem.arena_release(&b)
+    a := mem.arena_allocator(&b)
+    s := str.builder(&a)
+    arg := ""
+    h := q.h
+    switch q.op {
+    case syn.L_ITEMS:
+        h = 0
+        arg = module_path(c, q.i)
+        _ = str.append_int(&s, q.ri)
+    case syn.L_ITEM:
+        h = 0
+        arg = module_path(c, q.i)
+        ab := str.builder(&a)
+        _ = str.append(&ab, arg)
+        _ = str.append(&ab, ", ")
+        _ = str.append_int(&ab, q.j)
+        arg = str.finish(&ab)
+        check.write_code(c, q.rh, &s)
+    case syn.L_PATH:
+        h = 0
+        _ = str.append_int(&s, q.i)
+        arg = str.finish(&s)
+        s = str.builder(&a)
+        _ = str.append(&s, q.rs)
+    case syn.L_EXPANSION, syn.L_CALLEE: check.write_code(c, q.rh, &s)
+    case syn.L_EXPR_TYPE, syn.L_DENOTED: _ = str.append(&s, check.trace_type(c, q.rt))
+    case syn.L_TARGET:
+        _ = str.append_int(&s, q.ri)
+        _ = str.append(&s, ", ")
+        check.write_code(c, q.rh, &s)
+        _ = str.append(&s, ", \"")
+        _ = str.append(&s, q.rs)
+        _ = str.append(&s, "\"")
+    case syn.L_BUILTIN, syn.L_PURE:
+        if q.rb { _ = str.append(&s, "true") } else { _ = str.append(&s, "false") }
+    case syn.L_MODULE_OF: _ = str.append(&s, q.rs)
+    case syn.L_POSITION:
+        _ = str.append(&s, q.rs)
+        _ = str.append(&s, ":")
+        _ = str.append_int(&s, q.ri)
+        _ = str.append(&s, ":")
+        _ = str.append_int(&s, q.rj)
+    case syn.L_EMIT:
+        h = 0
+        ab := str.builder(&a)
+        _ = str.append(&ab, q.s[0])
+        _ = str.append(&ab, " at ")
+        _ = str.append(&ab, q.s[1])
+        _ = str.append(&ab, ":")
+        _ = str.append_int(&ab, q.i)
+        _ = str.append(&ab, ":")
+        _ = str.append_int(&ab, q.j)
+        _ = str.append(&ab, ": ")
+        _ = str.append(&ab, q.s[2])
+        arg = str.finish(&ab)
+    else:
+    }
+    check.lint_trace(c, q.op, h, arg, str.finish(&s))
+}
+
+module_path :: fn(c: *check.Checker, m: i64) -> string {
+    if m >= 0 && m < cast(i64, c.prog.modules.n) { return c.prog.modules.items[cast(int, m)].path }
+    return "?"
 }
 
 put :: fn(b: []u8, at: int, v: u64, n: int) {

@@ -329,7 +329,16 @@ opt_payload :: fn(l: *Lowerer, r: u32, ot: u32) -> u32 {
 // ---- expressions ---------------------------------------------------------------------------------------
 
 // The value of expression n, in its annotated type.
+// (l.cnode: the construct being lowered, for site_notes)
 expr :: fn(l: *Lowerer, n: u32) -> u32 {
+    sv := l.cnode
+    l.cnode = n
+    r := expr_(l, n)
+    l.cnode = sv
+    return r
+}
+
+expr_ :: fn(l: *Lowerer, n: u32) -> u32 {
     v := l.a_val[n]
     t := l.a_ty[n]
     if known(v) {
@@ -435,6 +444,14 @@ pub Place :: struct {
 
 // The place denoted by expression n (any expression: values become P_VAL).
 place :: fn(l: *Lowerer, n: u32) -> Place {
+    sv := l.cnode
+    l.cnode = n
+    r := place_(l, n)
+    l.cnode = sv
+    return r
+}
+
+place_ :: fn(l: *Lowerer, n: u32) -> Place {
     t := l.a_ty[n]
     nd := node(l, n)
     if known(l.a_val[n]) {
@@ -869,6 +886,13 @@ arith :: fn(l: *Lowerer, op: lex.Tok, t: u32, x: u32, y: u32, tok: u32) -> u32 {
 
 // Branches on boolean expression n: to tb if true, else fb.
 cond :: fn(l: *Lowerer, n: u32, tb: u32, fb: u32) {
+    sv := l.cnode
+    l.cnode = n
+    cond_(l, n, tb, fb)
+    l.cnode = sv
+}
+
+cond_ :: fn(l: *Lowerer, n: u32, tb: u32, fb: u32) {
     v := l.a_val[n]
     if known(v) {
         if l.c.vals.items[v].bits != 0 { jmp(l, tb) } else { jmp(l, fb) }

@@ -249,8 +249,9 @@ pair: `buf` receives sp, x29, a resume address, x19–x28, d8–d15;
 `ctx_save` returns 0, and 1… when resumed; the register allocator treats
 it as a call).
 
-**Sites.** A site is an index into the site table (8 `u32` per site:
-kind, location `PATH:LINE:COL`, function display name and condition text,
+**Sites.** A site is an index into the site table (10 `u32` per site:
+kind, location `PATH:LINE:COL`, function display name, condition text and
+the expansion notes of a site in spliced code (`trap.report.expansion`),
 each an offset/length pair into the static data's texts). Generated code
 passes site indices as immediates.
 

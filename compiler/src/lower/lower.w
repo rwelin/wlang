@@ -93,6 +93,7 @@ pub Lowerer :: struct {
     // the function being lowered
     f:      u32
     file:   int
+    cnode:  u32         // the expression or statement being lowered (site_notes)
     t:      *ast.Ast
     lx:     *lex.Lexed
     nodes:  []ast.Node
@@ -691,7 +692,16 @@ alloc_box :: fn(l: *Lowerer, size: i64, al: i64) -> i64 {
 // ---- sites -----------------------------------------------------------------------------------
 
 site :: fn(l: *Lowerer, kind: ir.SiteKind, t: u32, op: u8) -> u32 {
-    return ir.add_site(l.m, ir.Site.{ kind = kind, op = op, file = l.file, off = tok_pos(l, t), func = l.f })
+    return ir.add_site(l.m, ir.Site.{ kind = kind, op = op, file = l.file, off = tok_pos(l, t), func = l.f, notes = site_notes(l, t) })
+}
+
+// The informative lines of a trap at token t (trap.report.expansion): for
+// spliced code, the quote position and the chain of invocations.
+site_notes :: fn(l: *Lowerer, t: u32) -> ir.Span {
+    if l.c.exps.n == 0 { return ir.Span.{} }
+    x := check.tok_notes(l.c, l.file, t, l.cnode)
+    if x == "" { return ir.Span.{} }
+    return ir.Span.{ off = ir.data_string(l.m, x), len = cast(u32, len(x)) }
 }
 
 // A site with a condition: the source of expression n (trap.report.condition);
@@ -705,10 +715,10 @@ cond_site :: fn(l: *Lowerer, kind: ir.SiteKind, at: u32, n: u32) -> u32 {
         t := str.finish(&b)
         off := ir.data_string(l.m, t)
         return ir.add_site(l.m, ir.Site.{ kind = kind, file = l.file, off = tok_pos(l, at), func = l.f,
-            cond = cast(int, off), cond_end = cast(int, off) + len(t), cond_data = true })
+            cond = cast(int, off), cond_end = cast(int, off) + len(t), cond_data = true, notes = site_notes(l, at) })
     }
     return ir.add_site(l.m, ir.Site.{ kind = kind, file = l.file, off = tok_pos(l, at), func = l.f,
-        cond = tok_pos(l, ft), cond_end = expr_end(l, ft) })
+        cond = tok_pos(l, ft), cond_end = expr_end(l, ft), notes = site_notes(l, at) })
 }
 
 // The byte offset just after the expression starting at token ft: the end

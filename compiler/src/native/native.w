@@ -550,7 +550,7 @@ build_tables :: fn(g: *Gen, main_f: u32, tests: []u32) -> Tables {
 }
 
 site_table :: fn(g: *Gen) {
-    for i in 0..8 { ro_u32(g, 0) }
+    for i in 0..backend.SITE_FIELDS { ro_u32(g, 0) }
     for i in 1..g.p.slist.n {
         t := backend.site_text(g.p, i)
         ro_u32(g, t.kind.off)
@@ -561,6 +561,8 @@ site_table :: fn(g: *Gen) {
         ro_u32(g, t.func.len)
         ro_u32(g, t.cond.off)
         ro_u32(g, t.cond.len)
+        ro_u32(g, t.notes.off)
+        ro_u32(g, t.notes.len)
     }
 }
 
