@@ -17,6 +17,9 @@ if [ "$TARGET" = native ] && { [ "$(uname -s)" != Linux ] || [ "$(uname -m)" != 
     exit 0
 fi
 mkdir -p "$WORK"; WORK=$(cd "$WORK" && pwd)
+# every process started from here gets W_CPU_LIMIT seconds of CPU time
+# (as tools/std_test.sh)
+ulimit -t "${W_CPU_LIMIT:-120}"
 status=0
 n=0
 for t in "$ROOT"/tests/std/*/*.w; do
