@@ -26,6 +26,7 @@ Planning documents and what retires them:
 | `docs/plans/macro-review.md` | MX |
 | `docs/plans/spec-gaps.md` | SG |
 | `docs/plans/tutorial-review.md` | TU |
+| `docs/plans/concurrency.md` | sections as T1–T3 land; the file after T3 |
 | `docs/simplicity-audit-2.md` | CL14 (the last cleanup milestone; each CL milestone deletes its section) |
 | `docs/macros-decision.md` | M6; what stays true moves to design.md, the rest is already the spec (§24) |
 | `docs/std-plan.md` | its conventions (§2) are already `std/STYLE.md`; CL12 removes them here; the file after the last S milestone it plans |
@@ -103,7 +104,19 @@ Planning documents and what retires them:
     `std/rt` in the interpreter spike** (`docs/simplicity-audit-2.md` §11).
 12. **M5: macro tooling; M6: w1's own sources use macros** (after CL9;
     scope in design.md §16.1; `docs/macros-decision.md`).
-13. **S3 and later std milestones** (`docs/std-plan.md` §4).
+13. **T1: tasks in the runtime** (`docs/plans/concurrency.md` §12.3 steps
+    1–3; design.md decision 80): stacks and frame regions per task, the
+    switch on native, the interpreter's call stack per task, the C shim's
+    switch; per-task limits with their own spec minimums.
+14. **T2: `std/task`** (step 4): executor and event loop, timers, groups,
+    `core.Canceled`, deadlines, `Chan`, the suspending `Net` and `Clock`,
+    `@task.atomic`, the unjoined-group lint; spec §15 "Tasks".
+15. **S3 and later std milestones** (`docs/std-plan.md` §4). S7's HTTP
+    server is built on tasks from the start (user decision 2026-12-31,
+    replacing std-plan Q4's poll-loop first step).
+16. **T3: shared-nothing threads** (step 6): `std/thread` start/wait, a
+    `System` per thread, `sendable`, `thread.Chan`, buffer handoff; spec §15
+    "Threads". Then `Versioned`/`Locked` and io_uring (step 7) when needed.
 
 ## Later goals (not yet planned in detail)
 
