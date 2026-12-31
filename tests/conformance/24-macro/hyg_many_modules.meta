@@ -1,0 +1,2 @@
+rules: macro.hyg.resolve macro.hyg.unique macro.hyg.context
+kind: run

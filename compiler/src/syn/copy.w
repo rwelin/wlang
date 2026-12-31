@@ -19,6 +19,12 @@ CM_QUOTE  : u8 : 3
 CM_SPLICE : u8 : 4
 CM_REPOS  : u8 : 5     // ast.with_pos: into the store, every token without its origin
 
+// The context of a store token copied from program text by ast.with_pos:
+// its name is final (spliced unchanged: macro.hyg.mark, identifiers that
+// already have a mark keep it; program text is not use-site code of a
+// nested expansion).
+CTX_FINAL : u32 : 0xFFFF_FFFF
+
 // The kinds of unquote values.
 pub U_CODE   : u8 : 1
 pub U_STRING : u8 : 2
@@ -207,8 +213,9 @@ cp_tok :: fn(cp: *Copier, t: u32, role: u8) -> u32 {
     case CM_PARSED:
         return stok(s, content(s, cp.src, t, &s.lx), TokInfo.{ file = -1 })
     case CM_REPOS:
-        ctx: u32 = 0
-        if cp.src.file < 0 { ctx = s.tinfo.items[t].ctx }
+        // a token of program text keeps its name as it is (CTX_FINAL)
+        ctx := CTX_FINAL
+        if cp.src.file < 0 && s.tinfo.items[t].file < 0 { ctx = s.tinfo.items[t].ctx }
         return stok(s, content(s, cp.src, t, &s.lx), TokInfo.{ file = -1, ctx = ctx })
     case CM_QUOTE:
         // (a 'p' token that is an unquote's `$(` only locates its node, as
@@ -232,6 +239,7 @@ cp_tok :: fn(cp: *Copier, t: u32, role: u8) -> u32 {
         return synth(cp, content(s, tree(s, info.file), info.tok, cp.dst.lx))
     }
     o := content(s, cp.src, t, cp.dst.lx)
+    if info.ctx == CTX_FINAL { return synth(cp, o) }
     if o.kind == .dotbrace && info.ctx != 0 && !s.ctxs.items[info.ctx].fresh {
         // the module the literal was written in, + 1 (literal_module)
         o.aux = cast(u32, s.ctxs.items[info.ctx].m + 1)

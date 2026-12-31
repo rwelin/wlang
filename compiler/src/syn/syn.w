@@ -80,9 +80,8 @@ pub Store :: struct {
     pub ents: vec.Vec(Ent)
     strs:   vec.Vec(string)     // strings handed out (texts), owned by the store
     pub ctxs: vec.Vec(Ctx)
-    amap:   []u64               // aliases: (ctx << 32 | name) + 1 → alias, open addressing
-    aval:   []u32
-    aused:  int
+    aliases: Map                // (ctx << 32 | name) → alias
+    qctxs:  Map                 // ((m + 1) << 32 | mark) → the index of a quote context
     nfresh: u32
     stack:  vec.Vec(u32)        // scratch for list items
     pub marks: u32              // expansions so far (the mark of the next one)
@@ -112,8 +111,8 @@ start :: fn(s: *Store) {
     vec.push(&s.npos, s.a, Pos.{ file = -1 })
     vec.push(&s.ents, s.a, Ent.{ tree = -1 })
     vec.push(&s.ctxs, s.a, Ctx.{})
-    s.amap = vec.make(u64, s.a, 256)
-    s.aval = vec.make(u32, s.a, 256)
+    s.aliases = map_init(s.a)
+    s.qctxs = map_init(s.a)
 }
 
 pub release :: fn(s: *Store) {
@@ -127,8 +126,8 @@ pub release :: fn(s: *Store) {
     for i in 0..s.strs.n { str.free(s.a, s.strs.items[i]) }
     vec.free(&s.strs, s.a)
     vec.free(&s.ctxs, s.a)
-    vec.free_slice(s.a, s.amap)
-    vec.free_slice(s.a, s.aval)
+    map_release(&s.aliases, s.a)
+    map_release(&s.qctxs, s.a)
     vec.free(&s.stack, s.a)
     for i in 0..s.old_nodes.n { vec.free_slice(s.a, s.old_nodes.items[i]) }
     for i in 0..s.old_extra.n { vec.free_slice(s.a, s.old_extra.items[i]) }
@@ -413,46 +412,73 @@ pub fresh :: fn(s: *Store, name: string) -> u32 {
 // The index of the quote context of module m with mark k.
 pub quote_ctx :: fn(s: *Store, m: int, k: u32) -> u32 {
     start(s)
-    i := s.ctxs.n - 1
-    while i >= 1 && i >= s.ctxs.n - 8 {
-        x := s.ctxs.items[i]
-        if !x.fresh && x.m == m && x.k == k { return cast(u32, i) }
-        i -= 1
-    }
+    key := cast(u64, m + 1) << 32 | cast(u64, k)
+    x := map_get(&s.qctxs, key)
+    if x != 0 { return x }
     vec.push(&s.ctxs, s.a, Ctx.{ m = m, k = k })
-    return cast(u32, s.ctxs.n - 1)
+    x = cast(u32, s.ctxs.n - 1)
+    map_put(&s.qctxs, s.a, key, x)
+    return x
 }
 
 // The alias of name with context index ctx (made once per pair).
 pub alias :: fn(s: *Store, name: u32, ctx: u32) -> u32 {
-    key := (cast(u64, ctx) << 32 | cast(u64, name)) + 1
-    mask := len(s.amap) - 1
-    i := cast(int, (key *% 0x9E3779B97F4A7C15) >> 40) & mask
-    while s.amap[i] != 0 {
-        if s.amap[i] == key { return s.aval[i] }
-        i = (i + 1) & mask
-    }
-    id := intern.alias(s.names, name, ctx)
-    s.amap[i] = key
-    s.aval[i] = id
-    s.aused += 1
-    if s.aused * 2 > len(s.amap) {
-        ok_ := s.amap
-        ov := s.aval
-        s.amap = vec.make(u64, s.a, 2 * len(ok_))
-        s.aval = vec.make(u32, s.a, 2 * len(ok_))
-        m2 := len(s.amap) - 1
-        for j in 0..len(ok_) {
-            if ok_[j] == 0 { continue }
-            p := cast(int, (ok_[j] *% 0x9E3779B97F4A7C15) >> 40) & m2
-            while s.amap[p] != 0 { p = (p + 1) & m2 }
-            s.amap[p] = ok_[j]
-            s.aval[p] = ov[j]
-        }
-        vec.free_slice(s.a, ok_)
-        vec.free_slice(s.a, ov)
-    }
+    key := cast(u64, ctx) << 32 | cast(u64, name)
+    id := map_get(&s.aliases, key)
+    if id != 0 { return id }
+    id = intern.alias(s.names, name, ctx)
+    map_put(&s.aliases, s.a, key, id)
     return id
+}
+
+// A map from u64 keys to non-zero u32 values (open addressing; a slot
+// holds key + 1, 0 is empty).
+Map :: struct {
+    keys: []u64
+    vals: []u32
+    used: int
+}
+
+map_init :: fn(a: *Allocator) -> Map { return Map.{ keys = vec.make(u64, a, 256), vals = vec.make(u32, a, 256) } }
+
+map_release :: fn(m: *Map, a: *Allocator) {
+    vec.free_slice(a, m.keys)
+    vec.free_slice(a, m.vals)
+}
+
+map_slot :: fn(keys: []u64, key: u64) -> int {
+    mask := len(keys) - 1
+    i := cast(int, ((key + 1) *% 0x9E3779B97F4A7C15) >> 40) & mask
+    while keys[i] != 0 && keys[i] != key + 1 { i = (i + 1) & mask }
+    return i
+}
+
+// The value of key (0: none).
+map_get :: fn(m: *Map, key: u64) -> u32 {
+    i := map_slot(m.keys, key)
+    if m.keys[i] == 0 { return 0 }
+    return m.vals[i]
+}
+
+// Adds key (not in m) with value v.
+map_put :: fn(m: *Map, a: *Allocator, key: u64, v: u32) {
+    i := map_slot(m.keys, key)
+    m.keys[i] = key + 1
+    m.vals[i] = v
+    m.used += 1
+    if m.used * 2 <= len(m.keys) { return }
+    ok_ := m.keys
+    ov := m.vals
+    m.keys = vec.make(u64, a, 2 * len(ok_))
+    m.vals = vec.make(u32, a, 2 * len(ok_))
+    for j in 0..len(ok_) {
+        if ok_[j] == 0 { continue }
+        p := map_slot(m.keys, ok_[j] - 1)
+        m.keys[p] = ok_[j]
+        m.vals[p] = ov[j]
+    }
+    vec.free_slice(a, ok_)
+    vec.free_slice(a, ov)
 }
 
 // The module of the quote context of alias name id: -1 for a fresh
