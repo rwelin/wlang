@@ -267,7 +267,8 @@ Stmt         = Block
              | UnsafeStmt | UncheckedStmt | AssertStmt
              | SimpleStmt .
 
-SimpleStmt   = ExprList [ SimpleTail | Block ] .     (Block: a trailing block argument, §24.4)
+SimpleStmt   = ExprList [ SimpleTail | Block ] [ OrElse ] .   (Block: a trailing block argument, §24.4)
+OrElse       = "else" [ Name [ "," Name ] ] Block .               (§8.12)
 SimpleTail   = ":=" ExprList
              | "=" ExprList
              | AssignOp Expr
@@ -313,6 +314,7 @@ AssertStmt   = ( "assert" | "audit" ) "(" Expr [ "," Str { "," Expr } ] [ "," ] 
 | `x :: e` | exactly one left element, an IDENT; local constant | E0212 / E0213 |
 | `x : T`, `x : T = e`, `x : T : e` | exactly one left element, an IDENT; variable / typed constant | E0212 / E0213 |
 | `name : while…` / `for…` / `parallel…` | exactly one left element, an IDENT: a loop label | E0212 / E0213 |
+| `… OrElse` | [syn.else.shape] only after `ExprList ":=" Expr` or `ExprList "=" Expr` (one right expression), or after an `ExprList` alone that is a single call (§8.12) | E0201 (`diag.loc.syntax`: the `else` itself after `:=`/`=` with several right expressions); E0210 at the expression after an `ExprList` alone that is not a call |
 
 E0212 is located at the second left element; E0213 (left element not an IDENT) at the left element. An `Unquote` without `..` is accepted wherever these shapes, `syn.cond.ident`, `syn.expr.elem_named` and `syn.results.named` require an IDENT (so `$(n) :: e` and `$(l): while …` are a constant and a label).
 
@@ -995,6 +997,25 @@ else: stmts
 
 [stmt.unsafe.block] `unsafe { … }` makes its body an unsafe context (§14.9). `#unchecked { … }` [later] removes implicit checks in its body (§14.10). Neither introduces anything else; both are ordinary blocks for scoping and `defer`.
 
+### 8.12 The `else` clause
+
+```
+x := parse(s) else err { return _, err }                 // an error function's call
+x := parse(s) else err, d { return _, err, .x(d) }       // with its detail
+x, y = pair() else { return 1 }                           // the error is not needed
+list.push(&l, a, n) else err { return err }              // a call statement
+comma := str.find(s, ",") else { return _, NoComma }     // an optional
+```
+
+A define, an assignment with one right expression and a call statement may end with an `else` clause (`OrElse`, §3.2). The clause is a guard: when the right side fails, its block runs and must leave; otherwise the statement stores as without the clause.
+
+- [stmt.else.error] If the right side is a call of an error function (§10.5) with N results, the left side has N − 1 elements (a call statement has none, so N = 1) (E0526 at the first left expression; for a call statement at the call). The call runs. If its `Error` result is `ok`, the N − 1 other results are stored as by `:=` or `=` (`stmt.define.reuse`, `stmt.define.new`, `stmt.assign.order` and `expr.assignable` unchanged). Otherwise nothing is stored and the block runs; the first name after `else`, if any, is bound to the `Error` and the second, if any, to the call's detail result (`err.detail.bind`: the detail is received only when the second name is present and not `_`).
+- [stmt.else.optional] Otherwise the right side must have type `?T` (E0504 at it) and the left side has one element (E0526), which receives the `T` (an exact type match, E0450). If the value is `none`, nothing is stored and the block runs. No names may follow `else` (E0528 at the first).
+- [stmt.else.leaves] The block must not complete normally: it terminates (`stmt.term.def`) or its last statement is a `break` or `continue` (E0527 at `else`). So the left side's names are always initialised after the statement. The statement itself does not terminate.
+- [stmt.else.scope] The names after `else` are block-scope variables of the clause's block, visible in it only (`_` declares nothing). `decl.shadow.local` applies to them (E0304). Nothing is declared in the enclosing scope by the clause, so sibling clauses may use the same names; the new variables of a define are declared after the statement and are not visible in the block.
+- [stmt.else.must_use] `stmt.error.unread_var` applies to the error name (E0502 if the block never reads it: write `else {` instead). The clause handles the error for `stmt.error.ignored_call`.
+- [stmt.else.order] Evaluation: as `:=` or `=` without the clause (for `=`, the left places' operands first), then the test, then either the stores or the block. In checking order (`diag.report.per_unit`) the statement is checked as: its left side, the right side, the names (E0528, E0304), the block, then E0527 and E0502.
+
 ## 9. Functions and contracts [v0]
 
 ### 9.1 Declaration
@@ -1109,6 +1130,8 @@ pub NotFound :: error "file not found"
 data, err := fs.read_all(sys.fs, sys.alloc, path)
 if err != ok { return _, err }
 switch err { case ok: … case core.NotFound: … else: … }
+
+text := fs.read_all(sys.fs, sys.alloc, path) else err { return _, err }    // the same guard (§8.12)
 ```
 
 - §8.2 forbids silently dropping an `Error`.
@@ -2369,7 +2392,7 @@ The normative interface of code values (§24.3, `code.ast.normative`). Every fun
 
 ```
 // std/ast — code as data (§24)
-pub VERSION :: 2
+pub VERSION :: 3
 
 pub UnOp     :: enum { neg; not; bit_not; addr }                                   // - ! ~ &
 pub BinOp    :: enum { or; and; eq; ne; lt; le; gt; ge; add; sub; add_wrap; sub_wrap; bit_or; bit_xor;
@@ -2440,6 +2463,7 @@ pub Node :: union {
     assign:        Assign              // left = right
     op_assign:     OpAssign
     var_decl:      VarDecl             // Name : T [= e]
+    or_else:       OrElse              // SimpleStmt OrElse: stmt else [err [, detail]] body
     // declarations (decl)
     const_decl:    ConstDecl           // [pub] Name [: T] :: e  /  Name : T : e   (module or block scope)
     test_decl:     TestDecl
@@ -2480,6 +2504,7 @@ pub Parallel  :: struct { pub pool: code; pub head: code; pub reductions: code
 pub Assert    :: struct { pub is_audit: bool; pub cond: code; pub message: code; pub args: code }
 pub Assign    :: struct { pub left: code; pub right: code }
 pub OpAssign  :: struct { pub op: AssignOp; pub place: code; pub value: code }
+pub OrElse    :: struct { pub stmt: code; pub err: code; pub detail: code; pub body: code }   // stmt: a define or assign with one value, or an expr_stmt of a call (syn.else.shape); err, detail: idents or absent (detail only with err)
 pub VarDecl   :: struct { pub name: code; pub type: code; pub init: code }
 pub ConstDecl :: struct { pub is_pub: bool; pub tags: code; pub name: code; pub type: code; pub value: code }
 pub TestDecl  :: struct { pub name: string; pub param: code; pub body: code }
@@ -2538,7 +2563,7 @@ pub member_tag  :: fn(t: type, i: int, $Tag: type) -> ?Tag
 pub variant_tag :: fn(t: type, i: int, $Tag: type) -> ?Tag
 ```
 
-- [std.ast.categories] **Categories for `valid`.** Expression children (`paren`, `unary.operand`, `binary.*`, `call.callee`, `index.*`, `slice.base`, `select.base`, `deref`, the operands of the type constructors, `run`, `insert`, conditions, values, sequence expressions) must be `expr`. `call.args` is a list of `expr` with an optional last `spread`; `composite.elems` a list of `expr` or of `field_init`. `block`, `case.body` and the bodies of statements are blocks or lists of `stmt` and `decl` (`const_decl` only). `fn_expr.params` and `.results` are lists of `param` and `result`, `.contracts` a list of `contract`. `struct_type` takes a list of `field`, `enum_type.members` of `member`, `union_type` of `variant`; `switch.cases` a list of `case_clause`; the `tags` of a declaration, field, member or variant a list of `expr`. All names (`select.name`, `implicit_sel`, `dollar`, declared names, labels, `macro_call.path` items) are `ident`. `Composite.type`, `Slice.low` and `.high`, `If.bind` and `.els`, `While.bind`, `For.second` and `.end`, `Fn.body`, `VarDecl.type` and `.init`, `ConstDecl.type`, `Result.name`, `Member.value`, `Variant.payload`, `MacroCall.block`, `TestDecl.param`, `Parallel.head`, `.reductions` and `.worker_clause`, `break_stmt` and `continue_stmt` may be absent. A `list` where a single child is expected is invalid.
+- [std.ast.categories] **Categories for `valid`.** Expression children (`paren`, `unary.operand`, `binary.*`, `call.callee`, `index.*`, `slice.base`, `select.base`, `deref`, the operands of the type constructors, `run`, `insert`, conditions, values, sequence expressions) must be `expr`. `call.args` is a list of `expr` with an optional last `spread`; `composite.elems` a list of `expr` or of `field_init`. `block`, `case.body` and the bodies of statements are blocks or lists of `stmt` and `decl` (`const_decl` only). `fn_expr.params` and `.results` are lists of `param` and `result`, `.contracts` a list of `contract`. `struct_type` takes a list of `field`, `enum_type.members` of `member`, `union_type` of `variant`; `switch.cases` a list of `case_clause`; the `tags` of a declaration, field, member or variant a list of `expr`. All names (`select.name`, `implicit_sel`, `dollar`, declared names, labels, `macro_call.path` items) are `ident`. `Composite.type`, `Slice.low` and `.high`, `If.bind` and `.els`, `While.bind`, `For.second` and `.end`, `Fn.body`, `VarDecl.type` and `.init`, `ConstDecl.type`, `Result.name`, `Member.value`, `Variant.payload`, `MacroCall.block`, `TestDecl.param`, `Parallel.head`, `.reductions` and `.worker_clause`, `break_stmt` and `continue_stmt`, and `OrElse.err` and `.detail` may be absent (`.detail` only if `.err` is present). `OrElse.stmt` is a `stmt`. A `list` where a single child is expected is invalid.
 
 ### 18.11 `std/lint` [v0]
 
@@ -3541,11 +3566,11 @@ q4 := #quote { case .$(m): return $(m) }    // case clauses
 
 ### 24.3 The `std/ast` library
 
-- [code.ast.normative] `std/ast` (§18.10) is part of this specification: its `Node` union, its auxiliary types and the behaviour of its functions are normative. `ast.VERSION` is the version of the node set. Adding a construct to the grammar adds variants and increments it; existing variants keep their meaning, except that removing a construct from the language (as `#zone` and `#count` were, `VERSION` 2) removes its variants and increments it too. *Note:* macros should give their `switch`es on `Node` an `else`.
+- [code.ast.normative] `std/ast` (§18.10) is part of this specification: its `Node` union, its auxiliary types and the behaviour of its functions are normative. `ast.VERSION` is the version of the node set. Adding a construct to the grammar adds variants and increments it; existing variants keep their meaning, except that removing a construct from the language (as `#zone` and `#count` were, `VERSION` 2) removes its variants and increments it too. `VERSION` 3 added `OrElse` (§8.12). *Note:* macros should give their `switch`es on `Node` an `else`.
 - [code.ast.map] The code of program text is given by the mapping from the productions of §3 to `Node` variants (the comments of §18.10). Parentheses are kept as `paren`. Automatic semicolons, the parentheses of a one-result `Results` list and the spelling of literals are not represented (`int_lit` holds the value, `float_lit` the digits without `_`, `string_lit` the decoded value, `char_lit` the rune). A statement that is an expression is an `expr_stmt`; a trailing block argument is the `block` of its `macro_call`.
 - [code.ast.roundtrip] For every `Node` `n` with `ast.valid(n)`, `ast.node(ast.make(n))` equals `n` (children compared by `ast.equal`).
 - [code.ast.pure] Every `std/ast` function is pure (`fn.contract.pure`) and compile-time-only. Their allocations (of nodes, lists and strings) are not allocations of the evaluation's heap (`limit.ct.heap_what`) and are not observable.
-- [code.ast.valid] `ast.valid(n)` holds if and only if every child has the category `std.ast.categories` requires (`absent` only where it is optional there); every `ident` name satisfies `ast.is_name` (an IDENT that is not a keyword; `_` is one, in any position: where `_` may stand is checked when the code is, as for program text); and the restrictions `syn.simple.shape`, `syn.cond.ident`, `syn.expr.elem_named` and `syn.results.all_or_none` hold. `ast.make` requires it.
+- [code.ast.valid] `ast.valid(n)` holds if and only if every child has the category `std.ast.categories` requires (`absent` only where it is optional there); every `ident` name satisfies `ast.is_name` (an IDENT that is not a keyword; `_` is one, in any position: where `_` may stand is checked when the code is, as for program text); and the restrictions `syn.simple.shape`, `syn.else.shape`, `syn.cond.ident`, `syn.expr.elem_named` and `syn.results.all_or_none` hold. `ast.make` requires it.
 - [code.ast.source] `ast.source(c)` is the program text of `c`, from the first byte of its first token to the last byte of its last token, if `c` is a view of program text (`code.value.kinds`), and `none` otherwise.
 - [code.ast.format] `ast.format(c)` is the **canonical text** of `c`, on one line: the tokens of `c`, in grammar order, each spelled canonically, separated by one space, except that:
   - there is no space after `(` `[` `.{` `.` `$` `@`, a prefix operator or a type prefix (`*` `?` `[]` `[N]`), or the `..` of a spread, a variadic parameter, a slice or a range;
@@ -3675,7 +3700,7 @@ The grammar is LL(1) with one token of lookahead and no symbol table, given thes
 6. **Prefix vs. infix.** `*`, `&`, `-` and `[` are prefix (type/address/negation/array-type) at the start of a `Unary` and infix/postfix after an operand; the position decides.
 7. **Selection vs. deref vs. literal** after an operand is decided by the token: `.` IDENT, `.*`, `.{`.
 8. **`enum` backing type** is present iff `enum` is not followed by `{`.
-9. **Switch clauses** end at `case`, `else` or `}`, none of which can start a statement. An `else` directly after the block of an `if` always belongs to that `if` (so in a case clause, `if c { … } else: …` on one line is a syntax error; end the `if` with a newline or `;` first).
+9. **Switch clauses** end at `case`, `else` or `}`, none of which can start a statement. An `else` directly after the block of an `if` always belongs to that `if` (so in a case clause, `if c { … } else: …` on one line is a syntax error; end the `if` with a newline or `;` first). Likewise an `else` directly after a define, an assignment or a call statement begins an `OrElse` (§8.12): `case 1: f() else: …` on one line is a syntax error.
 10. **Directives** are distinct tokens: `#run`, `#system`, `#foreign` and `#export` start an Operand; `#unchecked` starts a statement; `#insert` starts an Operand (so in statement position it is a `SimpleStmt`) and a top-level declaration. The operand of `#foreign STRING` is parsed in type context.
 11. **Spread arguments** start with `..`, which cannot start an `Expr`; a variadic parameter's `..` follows the `:` and cannot start a `TypeExpr`.
 12. **Parallel statements.** After `parallel ( Expr )`, `for` selects a loop and `worker` or `{` a task block; in a loop, the `ForHead` expression ends at `reduce`, `worker` or `{` (keywords, never part of an `Expr`).
@@ -3732,7 +3757,7 @@ The code and primary location are normative (§0.4); the condition column summar
 | Code | Condition | Primary location | Rule |
 |---|---|---|---|
 | E0201 | unexpected token | `diag.loc.syntax` | `syn.grammar.full` |
-| E0210 | expression statement that is not a single call (with §24: a call, `#insert` or macro invocation) | the first expression | `syn.simple.shape`, `stmt.expr.call` |
+| E0210 | expression statement that is not a single call (with §24: a call, `#insert` or macro invocation); an `else` clause after an expression statement that is not a call | the first expression | `syn.simple.shape`, `stmt.expr.call`, `syn.else.shape` |
 | E0211 | left side of `:=` not identifiers | the first offending left expression | `syn.simple.shape` |
 | E0212 | `op=`, `::`, `:` or a label with more than one left element | the second left element | `syn.simple.shape` |
 | E0213 | left side of `::`, `:` or a label not an identifier | the left element | `syn.simple.shape` |
@@ -3848,7 +3873,7 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0501 | call statement ignores an `Error` result | the call | `stmt.error.ignored_call` |
 | E0502 | `Error` variable never read | the variable's name in its declaration | `stmt.error.unread_var` |
 | E0503 | condition not `bool` | the condition | `stmt.if.bool`, `stmt.while.loop` |
-| E0504 | `x := e` condition where `e` is not optional | `e` | `stmt.if.unwrap`, `stmt.while.unwrap` |
+| E0504 | `x := e` condition where `e` is not optional; the right side of an `else` clause neither an error function's call nor optional | `e` | `stmt.if.unwrap`, `stmt.while.unwrap`, `stmt.else.optional` |
 | E0505 | `break`/`continue` outside a loop | the keyword | `stmt.break.target` |
 | E0506 | no enclosing loop with that label | the label | `stmt.break.label` |
 | E0507 | label repeats an enclosing loop's label | the label | `decl.scope.labels` |
@@ -3868,7 +3893,9 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0523 | range loop with two bindings | the second binding | `stmt.for.range_types` |
 | E0524 | range bounds not integers of one type | the offending bound | `stmt.for.range_types` |
 | E0525 | `:=` declares no new variable | the first left expression | `stmt.define.new` |
-| E0526 | number of left elements and values differ | the first left expression | `stmt.define.multi`, `stmt.assign.count`, `err.detail.bind` |
+| E0526 | number of left elements and values differ | the first left expression (a call statement with an `else` clause: the call) | `stmt.define.multi`, `stmt.assign.count`, `err.detail.bind`, `stmt.else.error`, `stmt.else.optional` |
+| E0527 | the block of an `else` clause can complete normally | `else` | `stmt.else.leaves` |
+| E0528 | a name after the `else` of an optional | the first name | `stmt.else.optional` |
 | E0530 | *retired* (`#zone`/`#count` name not comptime-known; now E0486, `instr.prof.zone`) | — | — |
 | E0531 | *retired* (`#zone`/`#count` name empty; now E0921, `instr.prof.zone`) | — | — |
 | E0550 | [later] `break`/`return` leaves a parallel loop body | the keyword | `par.loop.exits`, `stmt.break.parallel` |

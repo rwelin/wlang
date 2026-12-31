@@ -1,0 +1,5 @@
+x := f(a) else err, d { return _, err, .x(d) } | x := f(a) | x := f(a) else err, d { return _, err, .x(d) } | invalid
+x, y = g() else { return 1 } | x, y = g() | x, y = g() else { return 1 } | valid
+h(1) else e { return e } | h(1) | h(1) else e { return e } | invalid
+v := opt else { continue } | v := opt | v := opt else { continue } | valid
+x := f() else e { return e }

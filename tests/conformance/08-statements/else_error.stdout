@@ -1,0 +1,8 @@
+4 4 5 5
+half(-3): main.Neg at -3
+half(200): main.Big at 0
+check(20): main.Big
+0 0
+30 15
+2 skipped (main.Big)
+3 skipped (main.Big)

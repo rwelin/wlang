@@ -809,21 +809,18 @@ simple_stmt :: fn(p: *Parser) -> u32 {
             p.t.nodes.items[first].c = block(p)
             return node(p, .expr_stmt, first_tok(p, first), first, 0, 0)
         }
-        if is_else(p) && count == 1 && k != .call {
+        if p.k == .kw_else && count == 1 && k != .call {
             shape(p, 210, first_tok(p, first), "only a call can have an else clause")
         }
         return else_tail(p, node(p, .expr_stmt, first_tok(p, first), first, 0, 0), count == 1, "a single call")
     }
 }
 
-// Does an OrElse start here?  `else :` is the next CaseClause (syn.case.end).
-is_else :: fn(p: *Parser) -> bool { return p.k == .kw_else && peek(p) != .colon }
-
 // [ OrElse ] after statement s (syn.else.shape): OrElse = "else" [ Name
 // [ "," Name ] ] Block .  `single` says whether s may have one: `what`
 // is what it needs otherwise.
 else_tail :: fn(p: *Parser, s: u32, single: bool, what: string) -> u32 {
-    if !is_else(p) || p.failed { return s }
+    if p.k != .kw_else || p.failed { return s }
     t := cur(p)
     if !single {
         b := str.builder(p.ma)
