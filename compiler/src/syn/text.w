@@ -415,6 +415,11 @@ node :: fn(p: *Printer, n: u32) {
         node(p, x.a)
         sp(p, lex.spelling(x.op))
         node(p, x.b)
+    case .or_else:
+        node(p, x.a)
+        sp(p, "else")
+        if x.c != 0 { items(p, x.c, ", ") }
+        pbody(p, x.b)
     case .var_decl:
         name(p, x.tok)
         tight(p, ":")

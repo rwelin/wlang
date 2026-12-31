@@ -66,9 +66,18 @@ stmt :: fn(l: *Lowerer, s: u32) {
     case .var_decl:
         var_decl(l, s, nd)
     case .define:
-        define(l, nd)
+        define(l, nd, 0)
     case .assign:
-        assign(l, nd)
+        assign(l, nd, 0)
+    case .or_else:
+        inner := node(l, nd.a)
+        if inner.kind == .define {
+            define(l, inner, s)
+        } else if inner.kind == .assign {
+            assign(l, inner, s)
+        } else {
+            else_rhs(l, inner.a, l.scratch.items[..0], s)
+        }
     case .op_assign:
         op_assign(l, s, nd)
     case .expr_stmt:
@@ -199,7 +208,8 @@ is_blank :: fn(l: *Lowerer, n: u32) -> bool {
     return nd.kind == .ident && intern_name(l, l.toks[nd.tok].aux) == "_"
 }
 
-define :: fn(l: *Lowerer, nd: ast.Node) {
+// `:=`; oe is its else clause (0: none).
+define :: fn(l: *Lowerer, nd: ast.Node, oe: u32) {
     nl := list_len(l, nd.a)
     want := vec.make(u32, l.a, nl)
     defer vec.free_slice(l.a, want)
@@ -210,7 +220,7 @@ define :: fn(l: *Lowerer, nd: ast.Node) {
         s := l.a_sym[left]
         if s != 0 { want[i] = l.c.syms.items[s].ty }
     }
-    rhs(l, nd.b, want, vals)
+    if oe != 0 { else_rhs(l, list_at(l, nd.b, 0), vals, oe) } else { rhs(l, nd.b, want, vals) }
     if nl > 1 { copy_vars(l, vals) }
     for i in 0..nl {
         left := list_at(l, nd.a, i)
@@ -237,7 +247,8 @@ copy_vars :: fn(l: *Lowerer, vals: []u32) {
     }
 }
 
-assign :: fn(l: *Lowerer, nd: ast.Node) {
+// `=`; oe is its else clause (0: none).
+assign :: fn(l: *Lowerer, nd: ast.Node, oe: u32) {
     nl := list_len(l, nd.a)
     places := vec.make(Place, l.a, nl)
     defer vec.free_slice(l.a, places)
@@ -255,9 +266,45 @@ assign :: fn(l: *Lowerer, nd: ast.Node) {
         want[i] = places[i].ty
         if nl > 1 && places[i].kind == P_MEM { freeze_place(l, &places[i]) }
     }
-    rhs(l, nd.b, want, vals)
+    if oe != 0 { else_rhs(l, list_at(l, nd.b, 0), vals, oe) } else { rhs(l, nd.b, want, vals) }
     if nl > 1 { copy_vars(l, vals) }
     for i in 0..nl { store_place(l, places[i], vals[i]) }
+}
+
+// The right side v of a statement with else clause oe (stmt.else.*):
+// evaluates it, runs the clause's block (which leaves) if the error is
+// not ok or the optional is none, and otherwise continues with the values
+// for the stores in out.  The checker put T_ERROR (a call of an error
+// function) or the optional type on the clause.
+else_rhs :: fn(l: *Lowerer, v: u32, out: []u32, oe: u32) {
+    on := node(l, oe)
+    ot := l.a_ty[oe]
+    fail := new_block(l)
+    cont := new_block(l)
+    x: u32 = 0
+    if ot == T_ERROR {
+        nl := len(out)
+        mode := LC_PLAIN
+        names := on.c
+        if list_len(l, names) > 1 && !is_blank(l, list_at(l, names, 1)) { mode = LC_DETAIL }
+        res := call_m(l, unparen(l, v), mode)
+        for i in 0..nl { out[i] = ir.list_at(l.m, res, i) }
+        e := ir.list_at(l.m, res, nl)
+        br(l, op2(l, .ne, T_BOOL, T_ERROR, e, kint(l, T_ERROR, 0), 0), fail, cont)
+        set_block(l, fail)
+        for i in 0..list_len(l, names) {
+            n := list_at(l, names, i)
+            if !is_blank(l, n) { declare_var(l, l.a_sym[n], ir.list_at(l.m, res, nl + i)) }
+        }
+    } else {
+        x = expr(l, v)
+        br(l, opt_present(l, x, ot), cont, fail)
+        set_block(l, fail)
+    }
+    lower_block(l, on.b)
+    if l.reach { jmp(l, cont) }
+    set_block(l, cont)
+    if ot != T_ERROR { out[0] = opt_payload(l, x, ot) }
 }
 
 // Copies the variable registers a memory place depends on (multiple

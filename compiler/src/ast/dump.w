@@ -212,6 +212,10 @@ dnode :: fn(d: *Dumper, n: u32) {
     case .define, .assign:
         klist(d, x.a)
         klist(d, x.b)
+    case .or_else:
+        kid(d, x.a)
+        klist(d, x.c)
+        kid(d, x.b)
     case .op_assign, .binary, .unary:
         w(d, " ")
         op(d, x.op)
@@ -309,6 +313,7 @@ kind_label :: fn(k: Kind) -> string {
     case .define: return "define"
     case .assign: return "assign"
     case .op_assign: return "op_assign"
+    case .or_else: return "or_else"
     case .ident: return "ident"
     case .int_lit: return "int"
     case .float_lit: return "float"

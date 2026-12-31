@@ -51,6 +51,8 @@
 //   define       tok = ':='; a = list of left expressions; b = list of values
 //   assign       tok = '='; a = list of places; b = list of values
 //   op_assign    tok = operator; op = its token kind; a = place; b = value
+//   or_else      tok = else; a = the statement (define, assign or expr_stmt);
+//                b = block; c = list of the names (ident nodes: error, detail)
 //
 //   ident        tok (name = token aux)
 //   int_lit, float_lit, char_lit, string_lit, true_lit, false_lit, none_lit   tok
@@ -109,7 +111,7 @@ pub Kind :: enum u8 {
     block; if_stmt; cond_bind; while_stmt; for_stmt; for_head; parallel_stmt; worker_clause; reduction
     labeled; switch_stmt; case_clause; return_stmt; break_stmt; continue_stmt
     defer_stmt; unsafe_block; unchecked; assert_stmt
-    expr_stmt; define; assign; op_assign
+    expr_stmt; define; assign; op_assign; or_else
     ident; int_lit; float_lit; char_lit; string_lit; true_lit; false_lit; none_lit
     paren; implicit_sel; composite; field_init; dollar
     fn_expr; param; result; contract
@@ -129,12 +131,12 @@ pub Kind :: enum u8 {
 //   'f' the fn_expr record [contracts list, body, first node]
 //   'r' the parallel_stmt record [body, worker, reductions list]
 //   'q' the quote operand: a list with flag LIST, else a node
-pub SHAPES :: [77]string.{
+pub SHAPES :: [78]string.{
     "----", "-l--", "innl", "inn-", "snn-", "pn--", "pnln", "pn--",
     "plp-", "pnnn", "in--", "pnn-", "pnn-", "iinn", "pnnr", "pin-",
     "ppi-", "in--", "pnl-", "pll-", "pl--", "pi--", "pi--", "pn--",
     "pn--", "pn--", "pnsl", "pn--", "pll-", "pll-",
-    "pnn-", "i---", "p---", "p---", "p---", "p---", "p---", "p---",
+    "pnn-", "pnnl", "i---", "p---", "p---", "p---", "p---", "p---", "p---",
     "p---", "pn--", "pi--", "pnl-", "in--", "pi--", "pllf", "in--",
     "in--", "pn--", "pl--", "inl-", "pnl-", "inl-", "pl--", "inl-",
     "pn--", "ps--", "ps--", "pn--", "p---", "psn-", "psn-", "pq--",
@@ -257,7 +259,7 @@ pub first_token :: fn(t: *Ast, n: u32) -> u32 {
         case .composite:
             if node.a == 0 { return node.tok }
             m = node.a
-        case .expr_stmt, .op_assign:
+        case .expr_stmt, .op_assign, .or_else:
             m = node.a
         case .define, .assign:
             m = list_at(t, node.a, 0)

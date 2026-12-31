@@ -14,7 +14,7 @@ fmt :: import "std/fmt"
 str :: import "std/str"
 
 // The version of the node set (spec code.ast.normative).
-pub VERSION :: 2
+pub VERSION :: 3
 
 // The prefix operators `-` `!` `~` `&`.
 pub UnOp     :: enum { neg; not; bit_not; addr }
@@ -89,6 +89,7 @@ pub Node :: union {
     assign:        Assign               // left = right
     op_assign:     OpAssign             // place op= value
     var_decl:      VarDecl              // Name : T [= e]
+    or_else:       OrElse               // s else [err [, detail]] body
     const_decl:    ConstDecl            // [pub] Name [: T] :: e
     test_decl:     TestDecl             // test "name" [(param)] body
     case_clause:   Case                 // case values: body / else:
@@ -151,6 +152,10 @@ pub Parallel  :: struct { pub pool: code; pub head: code; pub reductions: code
 pub Assert    :: struct { pub is_audit: bool; pub cond: code; pub message: code; pub args: code }
 // The sides of `:=` and `=` (lists).
 pub Assign    :: struct { pub left: code; pub right: code }
+// A statement with an else clause: stmt is a `define` or `assign` with
+// one value, or an `expr_stmt` of a call; err and detail are idents or
+// absent.
+pub OrElse    :: struct { pub stmt: code; pub err: code; pub detail: code; pub body: code }
 // The parts of a compound assignment.
 pub OpAssign  :: struct { pub op: AssignOp; pub place: code; pub value: code }
 // The parts of a variable declaration.

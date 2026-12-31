@@ -246,7 +246,7 @@ pub kind_category :: fn(k: Kind) -> Category {
         return .part
     case .block, .if_stmt, .while_stmt, .for_stmt, .switch_stmt, .return_stmt, .break_stmt, .continue_stmt,
          .labeled, .defer_stmt, .unsafe_block, .unchecked, .parallel_stmt, .assert_stmt,
-         .expr_stmt, .define, .assign, .op_assign, .var_decl:
+         .expr_stmt, .define, .assign, .op_assign, .or_else, .var_decl:
         return .stmt
     case .const_decl, .test_decl:
         return .decl
@@ -476,7 +476,7 @@ pub V :: enum u8 {
     macro_call
     block; if_stmt; while_stmt; for_stmt; switch_stmt; return_stmt; break_stmt; continue_stmt
     labeled; defer_stmt; unsafe_block; unchecked; parallel_stmt; assert_stmt
-    expr_stmt; define; assign; op_assign; var_decl
+    expr_stmt; define; assign; op_assign; var_decl; or_else
     const_decl; test_decl
     case_clause; param; result; contract; field; member; variant
 }
@@ -492,7 +492,7 @@ pub V :: enum u8 {
 //   W variants   K cases   T tags   H a path (idents, at least one)
 //   scalars: f bool   k enum   u u64   r rune   s string   t type
 //   c int   v value id
-ROLES :: [70]string.{
+ROLES :: [71]string.{
     "", "c", "s", "u", "s", "r", "s", "", "", "",
     "tsv", "t",
     "e", "n", "oZ", "ne", "n", "ke", "kee", "eA", "e", "ee", "eoo",
@@ -501,7 +501,7 @@ ROLES :: [70]string.{
     "HAB",
     "S", "NebE", "Neb", "fnNeob", "eK", "Y", "N", "N",
     "nL", "q", "b", "b", "-", "feGY",
-    "e", "XY", "XY", "kee", "noo",
+    "e", "XY", "XY", "kee", "noo", "qNNb",
     "fTnoe", "smb",
     "fYS", "ffne", "Ne", "ffe", "fTne", "Tno", "Tno",
 }
@@ -783,6 +783,13 @@ pub decode :: fn(s: *Store, h: u32) -> Fields {
         f.x[0] = cast(u64, hlist(s, tr, n.b))
         f.x[1] = cast(u64, hname(s, tr, n.tok))
         f.x[2] = cast(u64, hnode(s, tr, n.a))
+    case .or_else:
+        f.v = .or_else
+        f.x[0] = cast(u64, hnode(s, tr, n.a))
+        nn := ast.list_len(tr.t, n.c)
+        if nn > 0 { f.x[1] = cast(u64, hnode(s, tr, ast.list_at(tr.t, n.c, 0))) }
+        if nn > 1 { f.x[2] = cast(u64, hnode(s, tr, ast.list_at(tr.t, n.c, 1))) }
+        f.x[3] = cast(u64, hnode(s, tr, n.b))
     else:
         // quotes, unquotes and parallel statements have no Node
     }
@@ -881,6 +888,12 @@ pub valid :: fn(s: *Store, f: Fields) -> bool {
     case .expr_stmt:
         k := kind_of(s, cast(u32, f.x[0]))
         return k == .call || k == .macro_call || k == .insert       // syn.simple.shape
+    case .or_else:
+        // syn.else.shape: after `:=` or `=` with one value, or a call
+        st := decode(s, cast(u32, f.x[0]))
+        if f.x[2] != 0 && f.x[1] == 0 { return false }
+        if st.v == .define || st.v == .assign { return count(s, cast(u32, st.x[1])) == 1 }
+        return st.v == .expr_stmt && kind_of(s, cast(u32, st.x[0])) == .call
     case .fn_expr:
         // syn.results.all_or_none
         l := cast(u32, f.x[2])
@@ -1163,6 +1176,15 @@ pub make :: fn(s: *Store, f: Fields) -> u32 {
         k := ast.Kind.member
         if f.v == .variant { k = .variant }
         n = ast.Node.{ kind = k, tok = name_tok(s, c[1]), a = own(s, cast(u32, c[2])), b = own_list(s, cast(u32, c[0])) }
+    case .or_else:
+        st := own(s, cast(u32, c[0]))
+        e := own(s, cast(u32, c[1]))
+        d := own(s, cast(u32, c[2]))
+        b := body(s, cast(u32, c[3]))
+        from := s.stack.n
+        if e != 0 { vec.push(&s.stack, s.a, e) }
+        if d != 0 { vec.push(&s.stack, s.a, d) }
+        n = ast.Node.{ kind = .or_else, tok = new_tok(s, .kw_else, 0, 0), a = st, b = b, c = slist(s, from) }
     else:
         return 0
     }

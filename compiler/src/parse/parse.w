@@ -734,7 +734,8 @@ simple_stmt :: fn(p: *Parser) -> u32 {
             return 0
         }
         expr_list(p)
-        return node(p, .define, t, lhs, list(p, f2), 0)
+        n := p.stack.n - f2
+        return else_tail(p, node(p, .define, t, lhs, list(p, f2), 0), n == 1, "a single value on the right of ':='")
     case .assign:
         lhs := list(p, from)
         advance(p)
@@ -744,7 +745,8 @@ simple_stmt :: fn(p: *Parser) -> u32 {
             return 0
         }
         expr_list(p)
-        return node(p, .assign, t, lhs, list(p, f2), 0)
+        n := p.stack.n - f2
+        return else_tail(p, node(p, .assign, t, lhs, list(p, f2), 0), n == 1, "a single value on the right of '='")
     case .coloncolon:
         name := single_left(p, from, count, "a local constant")
         advance(p)
@@ -805,9 +807,49 @@ simple_stmt :: fn(p: *Parser) -> u32 {
                 return 0
             }
             p.t.nodes.items[first].c = block(p)
+            return node(p, .expr_stmt, first_tok(p, first), first, 0, 0)
         }
-        return node(p, .expr_stmt, first_tok(p, first), first, 0, 0)
+        if is_else(p) && count == 1 && k != .call {
+            shape(p, 210, first_tok(p, first), "only a call can have an else clause")
+        }
+        return else_tail(p, node(p, .expr_stmt, first_tok(p, first), first, 0, 0), count == 1, "a single call")
     }
+}
+
+// Does an OrElse start here?  `else :` is the next CaseClause (syn.case.end).
+is_else :: fn(p: *Parser) -> bool { return p.k == .kw_else && peek(p) != .colon }
+
+// [ OrElse ] after statement s (syn.else.shape): OrElse = "else" [ Name
+// [ "," Name ] ] Block .  `single` says whether s may have one: `what`
+// is what it needs otherwise.
+else_tail :: fn(p: *Parser, s: u32, single: bool, what: string) -> u32 {
+    if !is_else(p) || p.failed { return s }
+    t := cur(p)
+    if !single {
+        b := str.builder(p.ma)
+        _ = str.append(&b, "an else clause needs ")
+        _ = str.append(&b, what)
+        fail(p, str.finish(&b))
+        return 0
+    }
+    advance(p)
+    from := mark(p)
+    if p.k != .lbrace {
+        push(p, else_name(p))
+        if p.k == .comma {
+            advance(p)
+            push(p, else_name(p))
+        }
+    }
+    names := list(p, from)
+    blk := block(p)
+    return node(p, .or_else, t, s, blk, names)
+}
+
+else_name :: fn(p: *Parser) -> u32 {
+    if p.k == .unquote { return unquote(p) }
+    t := expect(p, .ident, "a name or '{' after 'else'")
+    return node(p, .ident, t, 0, 0, 0)
 }
 
 // The single IDENT on the left of `::`, `:` or a label (E0212/E0213);

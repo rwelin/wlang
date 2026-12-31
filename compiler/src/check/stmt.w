@@ -128,10 +128,20 @@ stmt :: fn(c: *Checker, s: u32) -> bool {
         var_decl(c, s, nd)
         return false
     case .define:
-        define(c, s, nd)
+        define(c, s, nd, 0)
         return false
     case .assign:
-        assign(c, s, nd)
+        assign(c, s, nd, 0)
+        return false
+    case .or_else:
+        inner := node(c, nd.a)
+        if inner.kind == .define {
+            define(c, nd.a, inner, s)
+        } else if inner.kind == .assign {
+            assign(c, nd.a, inner, s)
+        } else {
+            _ = else_values(c, inner.a, 0, c.scratch.items[..0], first_tok(c, inner.a), s)
+        }
         return false
     case .op_assign:
         op_assign(c, s, nd)
@@ -298,7 +308,8 @@ rhs_values :: fn(c: *Checker, rl: u32, want: int, exp: []u32, first_left: u32) -
     return true
 }
 
-define :: fn(c: *Checker, s: u32, nd: ast.Node) {
+// `:=`; oe is its else clause (0: none).
+define :: fn(c: *Checker, s: u32, nd: ast.Node, oe: u32) {
     nl := ast.list_len(c.t, nd.a)
     first_left := first_tok(c, ast.list_at(c.t, nd.a, 0))
     exp := vec.make(u32, c.a, nl)
@@ -347,7 +358,12 @@ define :: fn(c: *Checker, s: u32, nd: ast.Node) {
         return
     }
     start := c.scratch.n
-    ok_ := rhs_values(c, nd.b, nl, exp, first_left)
+    ok_ := false
+    if oe != 0 {
+        ok_ = else_values(c, ast.list_at(c.t, nd.b, 0), nl, exp, first_left, oe)
+    } else {
+        ok_ = rhs_values(c, nd.b, nl, exp, first_left)
+    }
     for i in 0..nl {
         ln := node(c, ast.list_at(c.t, nd.a, i))
         name := tok_name(c, ln.tok)
@@ -384,7 +400,8 @@ target :: fn(c: *Checker, n: u32) -> Opnd {
     return o
 }
 
-assign :: fn(c: *Checker, s: u32, nd: ast.Node) {
+// `=`; oe is its else clause (0: none).
+assign :: fn(c: *Checker, s: u32, nd: ast.Node, oe: u32) {
     nl := ast.list_len(c.t, nd.a)
     first_left := first_tok(c, ast.list_at(c.t, nd.a, 0))
     exp := vec.make(u32, c.a, nl)
@@ -396,8 +413,117 @@ assign :: fn(c: *Checker, s: u32, nd: ast.Node) {
         if o.flags & O_BLANK == 0 && (o.ty == 0 || absorbing(c, o.ty)) { exp[i] = T_UNKNOWN }
     }
     start := c.scratch.n
-    _ = rhs_values(c, nd.b, nl, exp, first_left)
+    if oe != 0 {
+        _ = else_values(c, ast.list_at(c.t, nd.b, 0), nl, exp, first_left, oe)
+    } else {
+        _ = rhs_values(c, nd.b, nl, exp, first_left)
+    }
     c.scratch.n = start
+}
+
+// The right side v of a statement with else clause oe, and the clause
+// (stmt.else.error, stmt.else.optional): pushes the types of the nl
+// values on c.scratch, or returns false after an error.  The clause is
+// checked before the statement declares its new variables, which it does
+// not see.  The right side's kind is put on the clause for lowering:
+// T_ERROR (a call of an error function) or the optional type.
+else_values :: fn(c: *Checker, v: u32, nl: int, exp: []u32, first_left: u32, oe: u32) -> bool {
+    on := node(c, oe)
+    o := expr(c, v, 0)
+    ok_ := o.mode != .err
+    et := T_ERR     // the types of the bindings
+    dt := T_ERR
+    start := c.scratch.n
+    d: u32 = 0
+    if o.flags & O_CALL != 0 && (o.mode == .value || o.mode == .multi) { d = fn_detail(c, o.x) }
+    if !ok_ {
+    } else if o.mode == .value && absorbing(c, o.ty) {
+        for i in 0..nl { vec.push(&c.scratch, c.a, T_UNKNOWN) }
+        et = T_UNKNOWN
+        dt = T_UNKNOWN
+    } else if d != 0 {
+        // stmt.else.error: N results, N - 1 left elements
+        nr := types.nresults(&c.tt, o.x)
+        et = T_ERROR
+        dt = d
+        c.a_ty[oe] = T_ERROR
+        if nr - 1 != nl {
+            if nl == 0 {
+                err(c, 526, first_left, "the call's results before its Error must be assigned ('_ = f() else …' discards them)")
+            } else {
+                err(c, 526, first_left, "with an else clause, the left side has one element per result before the Error")
+            }
+            ok_ = false
+        }
+        for i in 0..nl {
+            if !ok_ { break }
+            rt := types.result(&c.tt, o.x, i)
+            if exp[i] != 0 && !absorbing(c, exp[i]) && !absorbing(c, rt) && rt != exp[i] {
+                err(c, 450, first_tok(c, v), msg_types(c, "a value of type", rt, " is not assignable to ", exp[i]))
+                ok_ = false
+                break
+            }
+            vec.push(&c.scratch, c.a, rt)
+        }
+    } else {
+        // stmt.else.optional
+        if o.mode == .novalue || o.mode == .multi {
+            err_at(c, 504, v, "an else clause needs a call of an error function or an optional")
+            ok_ = false
+        } else {
+            o = rvalue(c, o, v)
+            ok_ = o.mode != .err
+        }
+        if !ok_ {
+        } else if absorbing(c, o.ty) {
+            for i in 0..nl { vec.push(&c.scratch, c.a, T_UNKNOWN) }
+        } else if tkind(c, o.ty) != .opt {
+            err_at(c, 504, v, msg_type(c, "an else clause needs a call of an error function or an optional, not a value of type", o.ty, ""))
+            ok_ = false
+        } else if nl != 1 {
+            err(c, 526, first_left, "an optional supplies one value")
+            ok_ = false
+        } else if ast.list_len(c.t, on.c) > 0 {
+            err_at(c, 528, ast.list_at(c.t, on.c, 0), "the else clause of an optional binds nothing: there is no error (write 'else {')")
+            ok_ = false
+        } else {
+            t := elem_of(c, o.ty)
+            if exp[0] != 0 && !absorbing(c, exp[0]) && t != exp[0] {
+                err(c, 450, first_tok(c, v), msg_types(c, "a value of type", t, " is not assignable to ", exp[0]))
+                ok_ = false
+            } else {
+                vec.push(&c.scratch, c.a, t)
+                c.a_ty[oe] = o.ty
+            }
+        }
+    }
+    // the clause: its bindings are declarations of its block (stmt.else.scope)
+    saved := c.scratch.n
+    push_block(c)
+    for i in 0..ast.list_len(c.t, on.c) {
+        n := ast.list_at(c.t, on.c, i)
+        t := et
+        if i == 1 { t = dt }
+        b := new_var(c, n, node(c, n).tok, t)
+        c.a_sym[n] = b
+        _ = declare_local(c, b)
+    }
+    if !check_block(c, on.b) && !ends_in_jump(c, on.b) {
+        err(c, 527, on.tok, "the else block must leave: end it with return, break, continue or a call of panic")
+    }
+    pop_block(c)
+    c.scratch.n = saved
+    if !ok_ { c.scratch.n = start }
+    return ok_
+}
+
+// Is the last statement of block b a break or continue (stmt.else.leaves)?
+ends_in_jump :: fn(c: *Checker, b: u32) -> bool {
+    l := node(c, b).a
+    n := ast.list_len(c.t, l)
+    if n == 0 { return false }
+    k := node(c, ast.list_at(c.t, l, n - 1)).kind
+    return k == .break_stmt || k == .continue_stmt
 }
 
 op_assign :: fn(c: *Checker, s: u32, nd: ast.Node) {

@@ -439,20 +439,25 @@ walk_node :: fn(tr: Tr, n: u32, a: *Allocator, out: *vec.Vec(u32), pos: u8) {
     walk_field(tr, x, x.tok, sh[0], a, out)
     if x.kind == .define {
         // the left side is names (syn.simple.shape): unquotes there are Names
-        for i in 0..ast.list_len(tr.t, x.a) {
-            e := ast.list_at(tr.t, x.a, i)
-            if nd(tr, e).kind == .unquote && nd(tr, e).flags & ast.SPLICE == 0 {
-                vec.push(out, a, e)
-                vec.push(out, a, cast(u32, UP_NAME))
-            } else {
-                walk_node(tr, e, a, out, UP_OPERAND)
-            }
-        }
+        walk_names(tr, x.a, a, out)
     } else {
         walk_field(tr, x, x.a, sh[1], a, out)
     }
     walk_field(tr, x, x.b, sh[2], a, out)
-    walk_field(tr, x, x.c, sh[3], a, out)
+    if x.kind == .or_else { walk_names(tr, x.c, a, out) } else { walk_field(tr, x, x.c, sh[3], a, out) }
+}
+
+// A list of names that the parser read as expressions.
+walk_names :: fn(tr: Tr, l: u32, a: *Allocator, out: *vec.Vec(u32)) {
+    for i in 0..ast.list_len(tr.t, l) {
+        e := ast.list_at(tr.t, l, i)
+        if nd(tr, e).kind == .unquote && nd(tr, e).flags & ast.SPLICE == 0 {
+            vec.push(out, a, e)
+            vec.push(out, a, cast(u32, UP_NAME))
+        } else {
+            walk_node(tr, e, a, out, UP_OPERAND)
+        }
+    }
 }
 
 walk_field :: fn(tr: Tr, x: ast.Node, v: u32, role: u8, a: *Allocator, out: *vec.Vec(u32)) {

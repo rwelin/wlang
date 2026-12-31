@@ -210,6 +210,11 @@ discards_in_item :: fn(v: *View, d: *diag.Sink, x: code) {
 // invocations among them.
 discards :: fn(v: *View, d: *diag.Sink, c: code) {
     n := ast.node(c)
+    if x := n.or_else {
+        // the else clause handles the error: its left side gets the other results
+        discards(v, d, x.body)
+        return
+    }
     if x := n.assign { discards_in(v, d, x) }
     if x := n.define { discards_in(v, d, x) }
     if n.macro_call != none || n.insert != none {
