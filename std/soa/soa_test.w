@@ -13,3 +13,15 @@ test "make, set, get, free" (sys: *System) {
     q := particle_get(&ps, 0)
     assert(q.x == 0.0 && !q.alive)
 }
+
+// a struct without fields has only `len`
+Unit :: struct {}
+@derive(Unit, Units, units_make, units_free, unit_get, unit_set)
+
+test "a struct without fields" (sys: *System) {
+    us, err := units_make(sys.alloc, 2)
+    assert(err == ok && us.len == 2)
+    unit_set(&us, 1, Unit.{})
+    _ = unit_get(&us, 0)
+    units_free(sys.alloc, us)
+}

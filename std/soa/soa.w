@@ -12,7 +12,7 @@ ast :: import "std/ast"
 mem :: import "std/mem"
 
 // The type argument is not a struct type, or it has a field whose type is
-// not zeroable.
+// not zeroable or a field named `len`.
 pub NotAStruct :: error "the type is not a struct type with zeroable fields"
 
 // Declares the struct-of-arrays type `s` of struct type T (a `pub len`
@@ -23,7 +23,7 @@ pub NotAStruct :: error "the type is not a struct type with zeroable fields"
 // v.len`).
 //
 // Errors: `NotAStruct` if T is not a struct type whose fields are
-// zeroable.
+// zeroable and not named `len`.
 pub derive :: fn($T: type, s: code, make: code, free: code, get: code, set: code) -> (code, Error(ast.Failure)) {
     n := type_info(T).record
     if n == none { return ast.absent(), NotAStruct, ast.Failure.{ note = type_name(T) } }
@@ -34,7 +34,7 @@ pub derive :: fn($T: type, s: code, make: code, free: code, get: code, set: code
     writes := ast.list()
     for i in 0..unwrap(n) {
         f := field_info(T, i)
-        if !is_zeroable(f.type) { return ast.absent(), NotAStruct, ast.Failure.{ note = f.name } }
+        if !is_zeroable(f.type) || f.name == "len" { return ast.absent(), NotAStruct, ast.Failure.{ note = f.name } }
         if st := ast.node(#quote(struct { pub $(f.name): []$(f.type) })).struct_type { fields = ast.concat(fields, st) }
         allocs = ast.concat(allocs, #quote {
             v.$(f.name), err = mem.make($(f.type), a, n)
@@ -47,6 +47,9 @@ pub derive :: fn($T: type, s: code, make: code, free: code, get: code, set: code
         reads = ast.concat(reads, #quote { x.$(f.name) = v.$(f.name)[i] })
         writes = ast.concat(writes, #quote { v.$(f.name)[i] = x.$(f.name) })
     }
+    // the error of the allocations (none for a struct without fields)
+    err_decl := ast.list()
+    if unwrap(n) > 0 { err_decl = #quote { err := ok } }
     return #quote {
         $(s) :: struct {
             pub len: int
@@ -56,7 +59,7 @@ pub derive :: fn($T: type, s: code, make: code, free: code, get: code, set: code
             requires n >= 0
         {
             v := $(s).{ len = n }
-            err := ok
+            $(..err_decl)
             $(..allocs)
             return v, ok
         }
