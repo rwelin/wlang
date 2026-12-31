@@ -558,7 +558,9 @@ op_assign :: fn(c: *Checker, s: u32, nd: ast.Node) {
             _ = rawptr_err(c, first_tok(c, s))
             return
         }
-        err(c, 446, first_tok(c, s), msg_type(c, "the operator is not defined on", o.ty, ""))
+        hint := ""
+        if bkind(c, o.ty) == .rune { hint = "; runes are not numbers (type.rune.ops): cast to an integer type first" }
+        err(c, 446, first_tok(c, s), msg_type(c, "the operator is not defined on", o.ty, hint))
     }
 }
 
@@ -988,11 +990,51 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
         else:
         }
         if !exhaustive {
-            err(c, 516, nd.tok, "the switch is not exhaustive and has no else clause")
+            err(c, 516, nd.tok, missing_cases(c, k, bt, &seen))
             return false
         }
     }
     return all_term
+}
+
+// The E0516 message: up to three missing members, variants or values.
+missing_cases :: fn(c: *Checker, k: types.Kind, bt: u32, seen: *vec.Vec(u64)) -> string {
+    b := str.builder(c.ma)
+    _ = str.append(&b, "the switch is not exhaustive and has no else clause")
+    if k != .enum_t && k != .union_t && k != .boolean { return str.finish(&b) }
+    n := 2
+    if k != .boolean { n = types.count(&c.tt, bt) }
+    shown := 0
+    more := 0
+    for i in 0..n {
+        x := cast(u64, i)
+        if k == .enum_t { x = types.member(&c.tt, bt, i).value }
+        found := false
+        for y in seen.items[..seen.n] {
+            if y == x { found = true }
+        }
+        if found { continue }
+        if shown == 3 {
+            more += 1
+            continue
+        }
+        if shown == 0 { _ = str.append(&b, ": missing ") } else { _ = str.append(&b, ", ") }
+        if k == .boolean {
+            if i == 0 { _ = str.append(&b, "false") } else { _ = str.append(&b, "true") }
+        } else {
+            nm: u32 = 0
+            if k == .enum_t { nm = types.member(&c.tt, bt, i).name } else { nm = types.variant(&c.tt, bt, i).name }
+            _ = str.append(&b, ".")
+            _ = str.append(&b, name_str(c, nm))
+        }
+        shown += 1
+    }
+    if more > 0 {
+        _ = str.append(&b, " and ")
+        _ = str.append_int(&b, more)
+        _ = str.append(&b, " more")
+    }
+    return str.finish(&b)
 }
 
 // A case item of a switch on an unknown type: values are checked, `.v(x)`

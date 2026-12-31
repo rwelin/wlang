@@ -1031,7 +1031,9 @@ binary :: fn(c: *Checker, n: u32, nd: ast.Node, expected: u32) -> Opnd {
     }
     if !arith_defined(c, op, t) {
         if k == .rawptr && c.fc.unsafe_lvl == 0 { return rawptr_err(c, first_tok(c, n)) }
-        err_at(c, 446, n, msg_type(c, "the operator is not defined on", t, ""))
+        hint := ""
+        if k == .rune { hint = "; runes are not numbers (type.rune.ops): write cast(int, c) - '0'" }
+        err_at(c, 446, n, msg_type(c, "the operator is not defined on", t, hint))
         return err_opnd()
     }
     v := fold_binary(c, n, op, t, t, x.val, y.val)

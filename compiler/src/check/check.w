@@ -1943,6 +1943,57 @@ mat_use :: fn(c: *Checker, v: u32, tok: u32) {
     vec.push(&c.matuses, c.a, MatUse.{ from = from, val = v, unit = c.unit, file = c.file, tok = tok })
 }
 
+// The E0485 message for a run-time use of compile-time-only function f:
+// why it is (its signature, or the chain of callees that made it so).
+ct_only_why :: fn(c: *Checker, f: int, why: []int) -> string {
+    b := str.builder(c.ma)
+    _ = str.append(&b, "'")
+    _ = str.append(&b, fn_display(c, f))
+    _ = str.append(&b, "' is compile-time-only and cannot be used at run time: ")
+    g := f
+    depth := 0
+    while why[g] >= 0 && depth < 8 {
+        _ = str.append(&b, "it calls '")
+        _ = str.append(&b, fn_display(c, why[g]))
+        _ = str.append(&b, "', which is compile-time-only; ")
+        g = why[g]
+        depth += 1
+    }
+    ft := c.fns.items[g].ty
+    found := false
+    if ft != 0 && !types.is_absorbing(&c.tt, ft) && types.kind(&c.tt, ft) == .func {
+        fl := &c.prog.files.items[c.fns.items[g].file]
+        fe := fl.parsed.tree.nodes.items[c.fns.items[g].node]
+        for i in 0..types.nparams(&c.tt, ft) {
+            pt := types.param(&c.tt, ft, i)
+            if !ct_only_type(c, pt) || i >= ast.list_len(&fl.parsed.tree, fe.a) { continue }
+            pn := fl.parsed.tree.nodes.items[ast.list_at(&fl.parsed.tree, fe.a, i)]
+            nm := intern.name(c.names, fl.lexed.toks.items[pn.tok].aux)
+            _ = str.append(&b, "its parameter '")
+            _ = str.append(&b, nm)
+            _ = str.append(&b, "' has type '")
+            types.write_name(&c.tt, pt, &b)
+            _ = str.append(&b, "'")
+            found = true
+            break
+        }
+        if !found {
+            for i in 0..types.nresults(&c.tt, ft) {
+                rt := types.result(&c.tt, ft, i)
+                if !ct_only_type(c, rt) { continue }
+                _ = str.append(&b, "its result has type '")
+                types.write_name(&c.tt, rt, &b)
+                _ = str.append(&b, "'")
+                found = true
+                break
+            }
+        }
+    }
+    if !found { _ = str.append(&b, "it uses compile-time-only values") }
+    _ = str.append(&b, " (call it in '#run' or another compile-time position, or make the parameter a '$' parameter)")
+    return str.finish(&b)
+}
+
 // ct.only.fn: the least fixpoint over the uses, from the functions with
 // compile-time-only signatures; then E0485 for every use by run-time code
 // (main and the tests) and E0906 for compile-time-only function values
@@ -1972,13 +2023,21 @@ ct_only_fixpoint :: fn(c: *Checker) {
     for e in vec.view(&c.ctuses) {
         if e.to < 0 && e.from >= 0 { vec.push(&work, c.a, e.from) }
     }
-    for f in vec.view(&work) { c.fns.items[f].flags |= F_CTONLY }
+    // why each function is compile-time-only (for E0485): -1 its signature
+    // or a call through a compile-time-only function type, else the callee
+    why := vec.make(int, c.a, n + 1)
+    defer vec.free_slice(c.a, why)
+    for f in vec.view(&work) {
+        c.fns.items[f].flags |= F_CTONLY
+        why[f] = -1
+    }
     while work.n > 0 {
         g := vec.pop(&work)
         for k in count[g]..count[g + 1] {
             f := users[k]
             if c.fns.items[f].flags & F_CTONLY == 0 {
                 c.fns.items[f].flags |= F_CTONLY
+                why[f] = g
                 vec.push(&work, c.a, f)
             }
         }
@@ -1995,7 +2054,11 @@ ct_only_fixpoint :: fn(c: *Checker) {
         if e.to >= 0 && c.fns.items[e.to].flags & F_CTONLY == 0 { continue }
         set_file(c, e.file)
         c.unit = e.unit
-        err(c, 485, e.tok, "a compile-time-only function cannot be used at run time")
+        if e.to >= 0 {
+            err(c, 485, e.tok, ct_only_why(c, e.to, why))
+        } else {
+            err(c, 485, e.tok, "a compile-time-only function cannot be used at run time")
+        }
     }
     for m in vec.view(&c.matuses) {
         if m.from >= 0 && c.fns.items[m.from].flags & F_CTONLY != 0 { continue }

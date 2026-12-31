@@ -1516,6 +1516,7 @@ const_calls :: fn(c: *Checker) {
         if f.ictx != 0 { did = inst_enter(c, f.ictx) }
         fe := node(c, f.node)
         bad := false
+        msg := ""
         for kk in ast.list_items(c.t, c.t.extra.items[fe.c]) {
             kn := node(c, kk)
             if kn.flags & ast.ENSURES != 0 { continue }
@@ -1524,15 +1525,44 @@ const_calls :: fn(c: *Checker) {
             if !ok_ || c.vals.items[v].kind != .int_ { continue }
             if c.vals.items[v].bits == 0 {
                 bad = true
+                msg = violated_msg(c, r, f, kn.a)
                 break
             }
         }
         if did { inst_leave(c, f.ictx) }
         if bad {
             set_file(c, r.file)
-            err(c, 608, r.tok, "the call's comptime-known arguments violate a requires clause of the callee")
+            err(c, 608, r.tok, msg)
         }
     }
+}
+
+// The E0608 message for the violated clause e of f (in f's file): the
+// clause and, for a comparison, the values of its operands.
+violated_msg :: fn(c: *Checker, r: ConstCall, f: Func, e: u32) -> string {
+    b := str.builder(c.ma)
+    _ = str.append(&b, "the call's comptime-known arguments violate a requires clause of ")
+    _ = str.append(&b, fn_display(c, r.fn_))
+    _ = str.append(&b, "\n    condition: ")
+    syn.write_node(c.a, c.names, &c.tt, syn.file_tree(c.prog, c.file), e, &b)
+    x := e
+    while node(c, x).kind == .paren { x = node(c, x).a }
+    xn := node(c, x)
+    if xn.kind == .binary && (xn.op == .eq || xn.op == .ne || xn.op == .lt || xn.op == .le || xn.op == .gt || xn.op == .ge) {
+        l, okl := ceval(c, xn.a, r, f)
+        rv, okr := ceval(c, xn.b, r, f)
+        if okl && okr {
+            _ = str.append(&b, "\n    ")
+            syn.write_node(c.a, c.names, &c.tt, syn.file_tree(c.prog, c.file), xn.a, &b)
+            _ = str.append(&b, " is ")
+            write_ct_val(c, l, &b)
+            _ = str.append(&b, ", ")
+            syn.write_node(c.a, c.names, &c.tt, syn.file_tree(c.prog, c.file), xn.b, &b)
+            _ = str.append(&b, " is ")
+            write_ct_val(c, rv, &b)
+        }
+    }
+    return str.finish(&b)
 }
 
 // A call of function fi with constant arguments inside a constant-argument
