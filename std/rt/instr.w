@@ -79,12 +79,6 @@ key_of :: fn(id: u32) -> string {
     return text(st, cast(u64, ld32(p)), cast(u64, ld32(p + 4)))
 }
 
-// Entry points of the runtime of compilers before M7 (bootstrap/w1.c
-// built from older sources must find them); never called.
-zone_begin :: fn(off: u32, n: u32) {}
-zone_end :: fn() {}
-count :: fn(off: u32, n: u32, v: i64) {}
-
 write_file :: fn(st: *State, path: string, b: *Buf) {
     tmp: Buf
     p := cpath(st, &tmp, path)
