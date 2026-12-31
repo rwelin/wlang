@@ -13,53 +13,23 @@ words :: import "words"
 
 pub Usage :: error "usage: wf [-n N] [FILE...]"
 
+MAX_INPUT :: 1 << 30        // bytes read from standard input at most
+
 Options :: struct {
     top:   int
     files: []string
-}
-
-parse_count :: fn(s: string) -> (int, Error) {
-    if len(s) == 0 || len(s) > 6 { return _, Usage }
-    n := 0
-    for c in s {
-        if c < '0' || c > '9' { return _, Usage }
-        n = n * 10 + cast(int, cast(u32, c) - '0')
-    }
-    return n, ok
 }
 
 parse_args :: fn(args: []string) -> (Options, Error) {
     opts := Options.{ top = 10, files = args }
     if len(args) >= 1 && args[0] == "-n" {
         if len(args) < 2 { return _, Usage }
-        n, err := parse_count(args[1])
-        if err != ok { return _, err }
+        n, err := str.parse_int(args[1], 10)
+        if err != ok || n < 0 { return _, Usage }
         opts.top = n
         opts.files = args[2..]
     }
     return opts, ok
-}
-
-// Reads all of r, in memory from a.
-read_stream :: fn(r: *io.Reader, a: *Allocator) -> ([]u8, Error) {
-    data : []u8                        // empty: mem.grow can start from it
-    buf : [4096]u8
-    while true {
-        n, err := io.read(r, buf[..])
-        if err == ok && n == 0 {
-            return data, ok
-        }
-        more := data
-        if err == ok {
-            more, err = mem.grow(a, data, len(data) + n, 0)
-        }
-        if err != ok {
-            mem.free_slice(a, data)
-            return _, err
-        }
-        mem.copy(more[len(data)..], buf[..n])
-        data = more
-    }
 }
 
 // Where counting failed: reading a file, decoding its text, or another
@@ -67,13 +37,16 @@ read_stream :: fn(r: *io.Reader, a: *Allocator) -> ([]u8, Error) {
 pub Detail :: union {
     other
     read: fs.Detail
-    text: str.Utf8Detail
+    text: str.Detail
 }
 
 show :: fn(w: *io.Writer, err: Error, name: string, d: Detail) -> Error {
     switch d {
     case .read(r): return fs.show(w, err, r)
-    case .text(u): return fmt.print(w, "%: byte %: %", name, u.offset, error_message(err))
+    case .text(t):
+        e := fmt.print(w, "%: ", name)
+        if e != ok { return e }
+        return str.show(w, err, t)
     case .other:   return fmt.print(w, "%: %", name, error_message(err))
     }
 }
@@ -94,7 +67,7 @@ count_file :: fn(c: *words.Counter, sys: *System, path: string) -> Error(Detail)
 }
 
 count_stdin :: fn(c: *words.Counter, sys: *System) -> Error(Detail) {
-    data, err := read_stream(sys.stdin, sys.alloc)
+    data, err := io.read_all(sys.stdin, sys.alloc, MAX_INPUT)
     if err != ok { return err }
     defer mem.free_slice(sys.alloc, data)
     return count_bytes(c, sys.alloc, data)
@@ -130,7 +103,7 @@ main :: fn(sys: *System) -> int {
     if terr != ok { return 1 }
     defer mem.free_slice(sys.alloc, top)
     for e in top {
-        _ = fmt.print(sys.stdout, "% %\n", e.count, e.word)
+        _ = fmt.print(sys.stdout, "% %\n", fmt.pad(4, e.count), e.word)
     }
     _ = fmt.print(sys.stdout, "(% words)\n", words.total(&c))
     return status

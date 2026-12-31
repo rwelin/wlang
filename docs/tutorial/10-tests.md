@@ -173,6 +173,18 @@ The test `System` has the real `fs`, `clock` and `process`; its
 must not touch the disk take a fake, as in chapter 8. Tests run in debug
 mode, so `audit` checks are on.
 
+## Testing the error paths
+
+The paths a program takes when something fails are the ones that run
+least, so they hide the most bugs. `std/testing` has two fakes for
+them. `testing.failing(parent, n)` is an allocator whose first `n`
+allocations succeed and whose later ones fail with `OutOfMemory`: run
+an operation with n = 0, 1, 2, … until it succeeds, and check after
+each failure that nothing leaked and nothing is half-changed. And
+`testing.faulty_reader` hands out its data in small pieces and can
+fail at a chosen offset, which tests every consumer of a stream against
+short reads and I/O errors. Chapter 14 has an out-of-memory sweep.
+
 ## Where to put tests
 
 Put a module's tests in the module, in the same file or in a

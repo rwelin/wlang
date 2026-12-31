@@ -173,6 +173,83 @@ the standard library has one: `fs` functions return
 `Error(fs.Detail)`, with the operation and the path, and
 `str.from_bytes` the offset of the first invalid byte.
 
+## Details in the standard library
+
+You rarely parse numbers by hand: `str.parse_int(s, base)` and
+`str.parse_float(s)` do it, and their errors carry a `str.Detail`, the
+offset of the problem, which `str.show` prints. Every parser in the
+standard library works this way. Here they are together with the
+string iterators of chapter 5, in a parser for `name = number` lines:
+
+<!-- example: 07-errors/settings.w -->
+```w
+fmt :: import "std/fmt"
+io  :: import "std/io"
+str :: import "std/str"
+
+pub NoEquals :: error "expected name = value"
+
+// The detail of parse_settings: the line, and str's detail for a bad number.
+pub Detail :: struct {
+    pub line:   int
+    pub number: str.Detail
+}
+
+// The sum of the values of lines "name = number".
+parse_settings :: fn(text: string) -> (int, Error(Detail)) {
+    total := 0
+    n := 0
+    lines := str.lines(text)
+    while line := str.lines_next(&lines) {
+        n += 1
+        if str.trim(line) == "" { continue }
+        _, value, found := str.cut(line, "=")
+        if !found {
+            return _, NoEquals, .{ line = n }
+        }
+        v, err, d := str.parse_int(str.trim(value), 10)
+        if err != ok {
+            return _, err, .{ line = n, number = d }
+        }
+        total += v
+    }
+    return total, ok
+}
+
+show :: fn(w: *io.Writer, err: Error, d: Detail) -> Error {
+    e := fmt.print(w, "line %: ", d.line)
+    if e != ok { return e }
+    if err == NoEquals { return io.write_str(w, error_message(err)) }
+    return str.show(w, err, d.number)
+}
+
+main :: fn(sys: *System) -> int {
+    inputs := [_]string.{ "width = 80\nheight = 24\n", "width = 80\n\nheight: 24\n", "width = 8O\n" }
+    for text in inputs {
+        total, err, d := parse_settings(text)
+        if err != ok {
+            _ = show(sys.stdout, err, d)
+            _ = io.write_str(sys.stdout, "\n")
+            continue
+        }
+        _ = fmt.print(sys.stdout, "total %\n", total)
+    }
+    return 0
+}
+```
+
+<!-- output: 07-errors/settings.out -->
+```console
+$ w1 run settings.w
+total 104
+line 3: expected name = value
+line 1: byte 1: invalid data
+```
+
+`parse_settings` adds what it knows, the line number, to the detail it
+got from `str.parse_int`: the offset within the value. That is the
+pattern of the next section.
+
 ## Layers
 
 A function that calls fallible functions usually passes their errors

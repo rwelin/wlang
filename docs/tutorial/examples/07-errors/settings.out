@@ -1,0 +1,4 @@
+$ w1 run settings.w
+total 104
+line 3: expected name = value
+line 1: byte 1: invalid data

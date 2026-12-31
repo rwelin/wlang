@@ -1,14 +1,16 @@
 // Words of a text, and how often each occurs.
 
-list :: import "std/list"
-map  :: import "std/map"
-mem  :: import "std/mem"
-str  :: import "std/str"
+list    :: import "std/list"
+map     :: import "std/map"
+mem     :: import "std/mem"
+sort    :: import "std/sort"
+str     :: import "std/str"
+unicode :: import "std/unicode"
 
 // ---- splitting a text into words ----------------------------------------
 
 // An iterator over the words of a text: runs of letters, digits and
-// apostrophes, where every non-ASCII rune counts as a letter.
+// apostrophes.
 pub Words :: struct {
     text: string
     pos:  int
@@ -20,8 +22,7 @@ pub words :: fn(text: string) -> Words {
 }
 
 is_word_rune :: fn(r: rune) -> bool {
-    return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
-           (r >= '0' && r <= '9') || r == '\'' || r >= 0x80
+    return unicode.is_letter(r) || unicode.is_digit(r) || r == '\''
 }
 
 // Returns the next word, a view of the text, or none at the end.
@@ -49,11 +50,11 @@ pub Entry :: struct {
     pub count: int
 }
 
-// The number of times each word occurs, ignoring ASCII case.
+// The number of times each word occurs, ignoring case.
 pub Counter :: struct {
     alloc:   *Allocator
     entries: list.List(Entry)                       // owns the words
-    index:   map.Map(string, int, map.hash_string)  // word -> entry
+    index:   map.Map(string, int, map.STRING)   // word -> entry
     total:   int
 }
 
@@ -62,7 +63,7 @@ pub counter :: fn(a: *Allocator) -> Counter {
     return .{
         alloc = a,
         entries = list.init(Entry, a),
-        index = map.init(string, int, map.hash_string, a),
+        index = map.init(string, int, map.STRING, a),
     }
 }
 
@@ -79,9 +80,7 @@ pub release :: fn(c: *Counter) {
 lower :: fn(a: *Allocator, word: string) -> (string, Error) {
     b := str.builder(a)
     for r in word {
-        lr := r
-        if r >= 'A' && r <= 'Z' { lr = cast(rune, cast(u32, r) + 32) }
-        err := str.append_rune(&b, lr)
+        err := str.append_rune(&b, unicode.to_lower(r))
         if err != ok {
             str.builder_release(&b)
             return _, err
@@ -147,39 +146,17 @@ before :: fn(x: Entry, y: Entry) -> bool {
     return str.compare(x.word, y.word) < 0
 }
 
-is_sorted :: fn(xs: []$T, $less: fn(a: T, b: T) -> bool) -> bool {
-    for i in 1..len(xs) {
-        if less(xs[i], xs[i - 1]) { return false }
-    }
-    return true
-}
-
-// Sorts xs by less, stably (insertion sort: for short slices).
-sort :: fn(xs: []$T, $less: fn(a: T, b: T) -> bool)
-    ensures is_sorted(xs, less)
-{
-    for i in 1..len(xs) {
-        x := xs[i]
-        j := i
-        while j > 0 && less(x, xs[j - 1]) {
-            xs[j] = xs[j - 1]
-            j -= 1
-        }
-        xs[j] = x
-    }
-}
-
 // Returns at most n entries, the most frequent first, in memory from a;
 // free the slice with mem.free_slice. The words are views into c.
 pub top :: fn(c: *Counter, a: *Allocator, n: int) -> (entries: []Entry, err: Error)
     requires n >= 0
-    ensures  len(entries) <= n
+    ensures  len(entries) <= n && sort.is_sorted(entries, before)
 {
     all := list.items(&c.entries)
     sorted, err := mem.make(Entry, a, len(all))
     if err != ok { return _, err }
     mem.copy(sorted, all)
-    sort(sorted, before)
+    sort.sort(sorted, before)
     if len(sorted) <= n { return sorted, ok }
     result, err2 := mem.make(Entry, a, n)
     if err2 != ok {

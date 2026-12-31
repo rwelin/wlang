@@ -176,16 +176,20 @@ modules you will use first:
 
 | module | for |
 |---|---|
-| `std/fmt` | `fmt.print`, `fmt.append`: formatted output |
+| `std/fmt` | `fmt.print`, `fmt.append`, `fmt.sprint`; `pad`, `hex`, `fixed` for layout |
 | `std/io` | `Reader`, `Writer`: byte streams |
 | `std/fs` | files and directories through `sys.fs` |
-| `std/str` | `Builder`, `find`, `compare`, conversions from bytes |
+| `std/str` | `Builder`, `find`, `cut`, `trim`, `split`, `fields`, `lines`, `parse_int`, `parse_float`, conversions from bytes |
 | `std/mem` | `new`, `make`, `free`, arenas, the tracking allocator |
 | `std/list` | `List(T)`, the growable array |
 | `std/map` | `Map(K, V, hash)`, the hash map |
+| `std/sort` | sorting and binary search, generic over the element type |
 | `std/pool` | generational handles for linked data |
+| `std/bufio` | buffered input and output: `read_line`, `flush` |
+| `std/unicode` | properties of code points: `is_letter`, `to_lower` |
+| `std/path`, `std/hash` | slash-separated paths; hashes and checksums |
 | `std/time`, `std/proc` | the clock and the environment |
-| `std/check` | test assertions that show their operands (chapter 10) |
+| `std/check`, `std/testing` | test assertions that show their operands; a failing allocator and a faulty reader (chapter 10) |
 | `std/meta`, `std/ast`, `std/lint` | types and code as data (chapters 11 and 12) |
 
 Each module follows the conventions of

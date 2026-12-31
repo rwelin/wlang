@@ -1,0 +1,5 @@
+$ w1 run pieces.w
+[the][quick][brown][fox]
+<a><b><><c>
+true "lang" "W"
+5 runes, ends with "fox": true

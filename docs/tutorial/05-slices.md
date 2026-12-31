@@ -136,6 +136,54 @@ item 1, item 2, item 3 (22 bytes)
 - `std/str` has the basic string functions: `find`, `starts_with`,
   `compare`, `clone`, and the `Builder`.
 
+`std/str` also takes strings apart without copying them. Its
+iterators return views, one piece at a time:
+
+<!-- example: 05-slices/pieces.w -->
+```w
+fmt :: import "std/fmt"
+str :: import "std/str"
+
+main :: fn(sys: *System) -> int {
+    out := sys.stdout
+    // Iterators over the pieces of a string; each piece is a view.
+    it := str.fields("  the quick   brown fox ")
+    while w := str.fields_next(&it) {
+        _ = fmt.print(out, "[%]", w)
+    }
+    _ = fmt.print(out, "\n")
+
+    parts := str.split("a,b,,c", ",")
+    while p := str.split_next(&parts) {
+        _ = fmt.print(out, "<%>", p)
+    }
+    _ = fmt.print(out, "\n")
+
+    key, value, found := str.cut("lang = W ", "=")
+    _ = fmt.print(out, "% \"%\" \"%\"\n", found, str.trim(key), str.trim(value))
+    _ = fmt.print(out, "% runes, ends with \"fox\": %\n",
+                  str.rune_count("Grüße"), str.ends_with("brown fox", "fox"))
+    return 0
+}
+```
+
+<!-- output: 05-slices/pieces.out -->
+```console
+$ w1 run pieces.w
+[the][quick][brown][fox]
+<a><b><><c>
+true "lang" "W"
+5 runes, ends with "fox": true
+```
+
+`str.fields` splits at runs of white space, `str.split` at every
+separator (so it yields the empty piece between `,,`), and `str.lines`
+at line ends. Each iterator follows the same pattern: a constructor
+that returns a small struct, and a `_next` function that returns the
+next piece as an optional, so `while p := str.split_next(&parts)` stops
+at the end. `str.cut` splits once and says whether it found the
+separator; `str.trim` drops white space at both ends.
+
 There is no `+` on strings: concatenation allocates, and W never
 allocates behind your back. To build a string, append to a
 `str.Builder`. It takes an **allocator** (`sys.alloc`, the program's

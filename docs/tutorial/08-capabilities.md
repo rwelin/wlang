@@ -110,6 +110,9 @@ Look at the signatures before the bodies:
 
 `io.read` fills as much of the buffer as it can and returns the count,
 which is 0 at the end of the stream. `buf[..n]` is the part it filled.
+(`count_stream` reads in pieces, so it works on input of any size.
+To read a whole stream into memory instead, `io.read_all(r, a, limit)`
+does it; `std/bufio` buffers a stream and reads it line by line.)
 `fs.read_all` reads a whole file into memory from the allocator it is
 given, and its errors carry an `fs.Detail` with the operation and the
 path, which `fs.show` prints.

@@ -3,8 +3,9 @@
 This chapter builds a complete program, `wf`, which prints the most
 frequent words of some text files or of its standard input. It uses
 most of what the earlier chapters introduced: a module with an opaque
-type, an iterator, a map and a list, a generic function with a
-contract, error details across layers, and tests that check for leaks.
+type, an iterator, a map and a list, sorting with a contract, error
+details across layers, and tests that check for leaks and for running
+out of memory.
 
 ```
 wf/
@@ -22,23 +23,23 @@ not UTF-8:
 <!-- output: 14-project/wf.out -->
 ```console
 $ w1 run wf -n 5 lear.txt
-5 a
-5 pussy
-4 are
-4 the
-4 you
+   5 a
+   5 pussy
+   4 are
+   4 the
+   4 you
 (67 words)
 $ printf 'to be or not to be\n' | w1 run wf -n 3
-2 be
-2 to
-1 not
+   2 be
+   2 to
+   1 not
 (6 words)
 $ w1 run wf -n 3 lear.txt latin1.txt missing.txt
 wf: latin1.txt: byte 3: invalid UTF-8
 wf: open missing.txt: not found
-5 a
-5 pussy
-4 are
+   5 a
+   5 pussy
+   4 are
 (67 words)
 [exit status 1]
 $ w1 run wf -n x
@@ -48,7 +49,8 @@ $ w1 test --all wf
 test "words are runs of letters" ... ok
 test "counting ignores case" ... ok
 test "top sorts by count, then alphabetically" ... ok
-3 passed, 0 failed
+test "add survives running out of memory" ... ok
+4 passed, 0 failed
 ```
 
 ## The `words` module
@@ -57,15 +59,17 @@ test "top sorts by count, then alphabetically" ... ok
 ```w
 // Words of a text, and how often each occurs.
 
-list :: import "std/list"
-map  :: import "std/map"
-mem  :: import "std/mem"
-str  :: import "std/str"
+list    :: import "std/list"
+map     :: import "std/map"
+mem     :: import "std/mem"
+sort    :: import "std/sort"
+str     :: import "std/str"
+unicode :: import "std/unicode"
 
 // ---- splitting a text into words ----------------------------------------
 
 // An iterator over the words of a text: runs of letters, digits and
-// apostrophes, where every non-ASCII rune counts as a letter.
+// apostrophes.
 pub Words :: struct {
     text: string
     pos:  int
@@ -77,8 +81,7 @@ pub words :: fn(text: string) -> Words {
 }
 
 is_word_rune :: fn(r: rune) -> bool {
-    return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') ||
-           (r >= '0' && r <= '9') || r == '\'' || r >= 0x80
+    return unicode.is_letter(r) || unicode.is_digit(r) || r == '\''
 }
 
 // Returns the next word, a view of the text, or none at the end.
@@ -106,11 +109,11 @@ pub Entry :: struct {
     pub count: int
 }
 
-// The number of times each word occurs, ignoring ASCII case.
+// The number of times each word occurs, ignoring case.
 pub Counter :: struct {
     alloc:   *Allocator
     entries: list.List(Entry)                       // owns the words
-    index:   map.Map(string, int, map.hash_string)  // word -> entry
+    index:   map.Map(string, int, map.STRING)   // word -> entry
     total:   int
 }
 
@@ -119,7 +122,7 @@ pub counter :: fn(a: *Allocator) -> Counter {
     return .{
         alloc = a,
         entries = list.init(Entry, a),
-        index = map.init(string, int, map.hash_string, a),
+        index = map.init(string, int, map.STRING, a),
     }
 }
 
@@ -136,9 +139,7 @@ pub release :: fn(c: *Counter) {
 lower :: fn(a: *Allocator, word: string) -> (string, Error) {
     b := str.builder(a)
     for r in word {
-        lr := r
-        if r >= 'A' && r <= 'Z' { lr = cast(rune, cast(u32, r) + 32) }
-        err := str.append_rune(&b, lr)
+        err := str.append_rune(&b, unicode.to_lower(r))
         if err != ok {
             str.builder_release(&b)
             return _, err
@@ -204,39 +205,17 @@ before :: fn(x: Entry, y: Entry) -> bool {
     return str.compare(x.word, y.word) < 0
 }
 
-is_sorted :: fn(xs: []$T, $less: fn(a: T, b: T) -> bool) -> bool {
-    for i in 1..len(xs) {
-        if less(xs[i], xs[i - 1]) { return false }
-    }
-    return true
-}
-
-// Sorts xs by less, stably (insertion sort: for short slices).
-sort :: fn(xs: []$T, $less: fn(a: T, b: T) -> bool)
-    ensures is_sorted(xs, less)
-{
-    for i in 1..len(xs) {
-        x := xs[i]
-        j := i
-        while j > 0 && less(x, xs[j - 1]) {
-            xs[j] = xs[j - 1]
-            j -= 1
-        }
-        xs[j] = x
-    }
-}
-
 // Returns at most n entries, the most frequent first, in memory from a;
 // free the slice with mem.free_slice. The words are views into c.
 pub top :: fn(c: *Counter, a: *Allocator, n: int) -> (entries: []Entry, err: Error)
     requires n >= 0
-    ensures  len(entries) <= n
+    ensures  len(entries) <= n && sort.is_sorted(entries, before)
 {
     all := list.items(&c.entries)
     sorted, err := mem.make(Entry, a, len(all))
     if err != ok { return _, err }
     mem.copy(sorted, all)
-    sort(sorted, before)
+    sort.sort(sorted, before)
     if len(sorted) <= n { return sorted, ok }
     result, err2 := mem.make(Entry, a, n)
     if err2 != ok {
@@ -259,10 +238,9 @@ the rune at a byte offset and returns its size, so the loop can step
 through UTF-8 by hand; cutting at ASCII characters keeps every slice on
 a code point boundary.
 
-The rule for what makes a word is deliberately simple: ASCII letters,
-digits and apostrophes, and every non-ASCII rune. That puts `é` inside
-words, but an em dash too; telling them apart needs Unicode tables,
-which this chapter leaves out.
+A word is a run of letters, digits and apostrophes. `std/unicode`
+knows which runes are letters, so `café's` is one word and the em dash
+of `panic—the` separates two.
 
 **The counter.** `Counter`'s fields are all internal: users create it
 with `counter`, feed it with `add_text`, ask with `count`, `total` and
@@ -271,8 +249,8 @@ an `Entry` in a `list.List`, and a `map.Map` from each word to its
 entry's index. The list **owns** the strings; the map's keys are the
 same strings, so `release` frees each word once.
 
-`add` lower-cases its word into a new string (`str.Builder` with
-`append_rune`), then looks it up. If the word is known, it frees the new
+`add` lower-cases its word into a new string (`str.Builder`,
+`append_rune` and `unicode.to_lower`), then looks it up. If the word is known, it frees the new
 copy and increments the entry. Its `ensures` clause states the one
 thing every call does, whatever path it takes: `total` goes up by one.
 
@@ -282,29 +260,30 @@ entry back off the list) before it returns the error, so the counter is
 unchanged. That is the standard library's rule too, and it is what lets
 a caller continue after an error.
 
-**Sorting.** `sort` is generic over the element type and takes the
-comparison as a compile-time parameter, `$less`. That makes each call
-of `less` a direct call, and keeps `is_sorted` pure, so the postcondition
-`ensures is_sorted(xs, less)` can call it. A function *value* could not
-be called there, because a call through a function value could do
-anything. Insertion sort is quadratic, which is fine for the few
-thousand distinct words of a text, and the contract checks the result
-on every call.
+**Sorting.** `top` copies the entries, sorts them with `std/sort` and
+returns at most `n` of them in memory from the caller's allocator. Its
+doc comment says what a caller must know: how to free the result
+(`mem.free_slice`), and that the words are views into the counter,
+valid while it lives.
 
-`top` copies the entries, sorts them and returns at most `n` of them in
-memory from the caller's allocator. Its doc comment says what a caller
-must know: how to free the result (`mem.free_slice`), and that the
-words are views into the counter, valid while it lives.
+`sort.sort(xs, $less)` is generic over the element type and takes the
+comparison as a **compile-time parameter**. Each instantiation calls
+`before` directly, so `sort.is_sorted(entries, before)` is a pure
+function, and `top`'s postcondition can state that the result is
+sorted. A function *value* could not be called there, because a call
+through a function value could do anything. So the contract checks the
+ordering on every call, and documents it for every reader.
 
 ## The tests
 
 <!-- example: 14-project/wf/words/words_test.w -->
 ```w
-check :: import "std/check"
+check   :: import "std/check"
+testing :: import "std/testing"
 
 test "words are runs of letters" {
     it := words("Don't panic—the café's open, 24/7!")
-    expected := [_]string.{ "Don't", "panic—the", "café's", "open", "24", "7" }
+    expected := [_]string.{ "Don't", "panic", "the", "café's", "open", "24", "7" }
     for want in expected {
         @check.eq(unwrap(next(&it)), want)
     }
@@ -314,11 +293,12 @@ test "words are runs of letters" {
 test "counting ignores case" (sys: *System) {
     c := counter(sys.alloc)
     defer release(&c)
-    @check.eq(add_text(&c, "The cat saw the other cat. THE END"), ok)
-    @check.eq(total(&c), 8)
+    @check.eq(add_text(&c, "The cat saw the other cat. THE END, Ünïcode ünïcode"), ok)
+    @check.eq(total(&c), 10)
     @check.eq(count(&c, "the"), 3)
     @check.eq(count(&c, "cat"), 2)
     @check.eq(count(&c, "dog"), 0)
+    @check.eq(count(&c, "ünïcode"), 2)
 }
 
 test "top sorts by count, then alphabetically" (sys: *System) {
@@ -333,14 +313,53 @@ test "top sorts by count, then alphabetically" (sys: *System) {
     @check.eq(top2[1].word, "a")
     @check.eq(top2[1].count, 2)
 }
+
+sum_of_counts :: fn(c: *Counter) -> int {
+    n := 0
+    for e in list.items(&c.entries) { n += e.count }
+    return n
+}
+
+// Every allocation add makes fails once: the counter must stay as it
+// was, and nothing may leak.
+test "add survives running out of memory" (sys: *System) {
+    n := 0
+    while true {
+        f := testing.failing(sys.alloc, n)
+        a := testing.failing_allocator(&f)
+        c := counter(&a)
+        err := add_text(&c, "one two one")
+        if err == ok {
+            @check.eq(total(&c), 3)
+            release(&c)
+            break
+        }
+        @check.eq(err, testing.OutOfMemory)
+        @check.eq(sum_of_counts(&c), total(&c))      // still consistent
+        release(&c)
+        n += 1
+    }
+    @check.eq(n, 7)          // the run that succeeded made 7 allocations
+}
 ```
 
 `words_test.w` is another file of the module `words`, so the tests can
-call `count` and `words` directly and see internal declarations. All
-files of a module share one namespace, imports included: this file uses
-`mem`, imported by `words.w`, and importing it again would be an error.
-The tests that take `sys` check for leaks, so `release` and the
-`mem.free_slice` of `top`'s result are tested too.
+call `count` and `words` directly and see internal declarations such as
+`c.entries`. All files of a module share one namespace, imports
+included: this file uses `mem` and `list`, imported by `words.w`, and
+importing them again would be an error. The tests that take `sys` check
+for leaks, so `release` and the `mem.free_slice` of `top`'s result are
+tested too.
+
+The last test is an **out-of-memory sweep**. `testing.failing(parent,
+n)` is an allocator whose first `n` allocations succeed and whose later
+ones fail with `OutOfMemory`. The test runs `add_text` with n = 0, 1,
+2, … until it succeeds, and checks after each failure that the counter
+is still consistent; the leak checker, underneath, checks that each
+failed attempt freed what it allocated. Error paths are the code that
+runs least often, and this is how to run every one of them. (`std/testing`
+also has `faulty_reader`, a reader that delivers its data in small
+pieces and can fail at a chosen offset.)
 
 ## The command
 
@@ -361,53 +380,23 @@ words :: import "words"
 
 pub Usage :: error "usage: wf [-n N] [FILE...]"
 
+MAX_INPUT :: 1 << 30        // bytes read from standard input at most
+
 Options :: struct {
     top:   int
     files: []string
-}
-
-parse_count :: fn(s: string) -> (int, Error) {
-    if len(s) == 0 || len(s) > 6 { return _, Usage }
-    n := 0
-    for c in s {
-        if c < '0' || c > '9' { return _, Usage }
-        n = n * 10 + cast(int, cast(u32, c) - '0')
-    }
-    return n, ok
 }
 
 parse_args :: fn(args: []string) -> (Options, Error) {
     opts := Options.{ top = 10, files = args }
     if len(args) >= 1 && args[0] == "-n" {
         if len(args) < 2 { return _, Usage }
-        n, err := parse_count(args[1])
-        if err != ok { return _, err }
+        n, err := str.parse_int(args[1], 10)
+        if err != ok || n < 0 { return _, Usage }
         opts.top = n
         opts.files = args[2..]
     }
     return opts, ok
-}
-
-// Reads all of r, in memory from a.
-read_stream :: fn(r: *io.Reader, a: *Allocator) -> ([]u8, Error) {
-    data : []u8                        // empty: mem.grow can start from it
-    buf : [4096]u8
-    while true {
-        n, err := io.read(r, buf[..])
-        if err == ok && n == 0 {
-            return data, ok
-        }
-        more := data
-        if err == ok {
-            more, err = mem.grow(a, data, len(data) + n, 0)
-        }
-        if err != ok {
-            mem.free_slice(a, data)
-            return _, err
-        }
-        mem.copy(more[len(data)..], buf[..n])
-        data = more
-    }
 }
 
 // Where counting failed: reading a file, decoding its text, or another
@@ -415,13 +404,16 @@ read_stream :: fn(r: *io.Reader, a: *Allocator) -> ([]u8, Error) {
 pub Detail :: union {
     other
     read: fs.Detail
-    text: str.Utf8Detail
+    text: str.Detail
 }
 
 show :: fn(w: *io.Writer, err: Error, name: string, d: Detail) -> Error {
     switch d {
     case .read(r): return fs.show(w, err, r)
-    case .text(u): return fmt.print(w, "%: byte %: %", name, u.offset, error_message(err))
+    case .text(t):
+        e := fmt.print(w, "%: ", name)
+        if e != ok { return e }
+        return str.show(w, err, t)
     case .other:   return fmt.print(w, "%: %", name, error_message(err))
     }
 }
@@ -442,7 +434,7 @@ count_file :: fn(c: *words.Counter, sys: *System, path: string) -> Error(Detail)
 }
 
 count_stdin :: fn(c: *words.Counter, sys: *System) -> Error(Detail) {
-    data, err := read_stream(sys.stdin, sys.alloc)
+    data, err := io.read_all(sys.stdin, sys.alloc, MAX_INPUT)
     if err != ok { return err }
     defer mem.free_slice(sys.alloc, data)
     return count_bytes(c, sys.alloc, data)
@@ -478,7 +470,7 @@ main :: fn(sys: *System) -> int {
     if terr != ok { return 1 }
     defer mem.free_slice(sys.alloc, top)
     for e in top {
-        _ = fmt.print(sys.stdout, "% %\n", e.count, e.word)
+        _ = fmt.print(sys.stdout, "% %\n", fmt.pad(4, e.count), e.word)
     }
     _ = fmt.print(sys.stdout, "(% words)\n", words.total(&c))
     return status
@@ -490,10 +482,14 @@ main :: fn(sys: *System) -> int {
   `sys.fs`, `read_stream` through a reader.
 - `parse_args` returns an `Options` or `Usage`. `main` prints the
   message and returns 2, the conventional exit status for a usage error.
-- `read_stream` reads standard input to its end, growing its buffer
-  with `mem.grow` (which can start from an empty slice).
+- `str.parse_int(s, 10)` parses the number after `-n`; any error, or a
+  negative number, is a usage error.
+- `io.read_all` reads standard input to its end, up to a limit: a
+  program that reads unbounded input into memory should say how much it
+  accepts.
 - `count_bytes` turns bytes into a string with `str.from_bytes`, which
-  rejects invalid UTF-8 with the offset of the first bad byte. The
+  rejects invalid UTF-8 with a `str.Detail` holding the offset of the
+  first bad byte; `str.show` prints it. The
   string must be valid for the word iterator's slicing to be safe, and
   the type system guarantees it is.
 - `Detail` is the detail of the counting functions: which step failed,
@@ -505,10 +501,12 @@ main :: fn(sys: *System) -> int {
   is allowed: there is no detail to lose.
 - A file that can't be read doesn't stop the program: `main` reports
   it, counts the other files, and exits with 1.
+- `fmt.pad(4, e.count)` right-aligns the count in four columns.
 
 ## What the checks caught
 
-The first version of `add` looked like this:
+The first version of `add`, with a map that owned the words, looked
+like this:
 
 ```w
     if n := map.get(&c.counts, key) {
@@ -541,7 +539,7 @@ Things to try with `wf`:
 
 - add a `-i` option that keeps case, by passing a flag through to the
   counter;
-- replace the insertion sort with a merge sort, keeping the
+- write your own sort instead of `sort.sort`, and keep `top`'s
   postcondition: it will tell you if you get it wrong;
 - build it with `w1 build --target=linux-aarch64` or `--target=c` and
   run it on a large file;
