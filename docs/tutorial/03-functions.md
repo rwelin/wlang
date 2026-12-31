@@ -247,7 +247,7 @@ main :: fn(sys: *System) -> int {
 <!-- output: 03-functions/impure.out -->
 ```console
 $ w1 run impure.w
-impure.w:8:12: error[E0602]: a contract, assert or #count value can only call pure functions; 'log' is impure
+impure.w:8:12: error[E0602]: a contract or assert can only call pure functions; 'log' is impure
         assert(log(sys.stdout, "checking\n"))
                ^
 [exit status 1]

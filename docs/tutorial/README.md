@@ -80,7 +80,3 @@ code blocks to the chapter, and run `--update`. Only interpreter
 commands belong in transcripts, to keep the check fast; chapter 13
 shows builds with the C and native targets in blocks that are not
 checked.
-
-Chapter 13's section on instrumentation is marked
-`<!-- update after M7 -->`: it is to be rewritten for `std/prof` once
-that lands.

@@ -42,7 +42,7 @@ Contents: 0 Conventions and conformance · 1 Overview · 2 Lexical structure · 
 - [diag.loc.path] The *display path* of a source file is its path relative to the project directory (§11.1), with `/` separators and no leading `./`; for a file of the standard library it is `std/` followed by the module path and the file name (`std/str/str.w`). For a single-file program (`mod.root.file`) the project directory is the file's directory, so the file's display path is its file name (`w check dir/f.w` reports `f.w:…`). Diagnostics and trap reports use display paths.
 - [diag.loc.syntax] For E0201 (unexpected token), the primary location is the first token at which the token sequence stops being a prefix of any syntactically valid file (for an automatic `;`, its position is the end of the line on which it was inserted, i.e. the column just after the last token's last byte (`lex.semi.position`); at end of file, the position just after the last byte of the file — after a final line feed that is line N+1, column 1, where N is the number of line feeds in the file).
 
-**Reporting.** Checking is divided into **units**: each source file (lexing and parsing, including the shape checks of §3.2); each module-scope declaration (including imports and test declarations' headers); each function body (the body of a function literal belongs to the unit that contains the literal); each test body; and each instantiation of a generic function (its body, §12.4; the instantiating call belongs to the caller's unit). [later] Each module-scope macro invocation and each declaration it generates is a unit too, and an expansion in a body belongs to the body's unit (`macro.phase.module`).
+**Reporting.** Checking is divided into **units**: each source file (lexing and parsing, including the shape checks of §3.2); each module-scope declaration (including imports and test declarations' headers); each function body (the body of a function literal belongs to the unit that contains the literal); each test body; and each instantiation of a generic function (its body, §12.4; the instantiating call belongs to the caller's unit). Each module-scope macro invocation and each declaration it generates is a unit too, and an expansion in a body belongs to the body's unit (`macro.phase.module`).
 
 - [diag.report.syntax_first] If any file of the program has a lexical or syntax error (codes E01xx, E02xx), the implementation reports, for each such file, exactly one error — its first lexical error in source order if it has one, otherwise its first syntax error — and reports nothing else. [diag.report.lex_token] A token has at most one lexical error, determined by the token's own rules (`lex.num.order`, `lex.literal.order`); the file's first lexical error is that of the first token (or byte outside tokens, e.g. in a comment) that has one, in source order, even when another problem of that token would be located earlier. (Files are those of the root module and of every module reachable through imports whose paths resolve, §11.2.)
 - [diag.report.per_unit] Otherwise, for each unit that contains at least one error, the implementation reports at least one error and the first error it reports for the unit is the first error in that unit in checking order (a left-to-right, depth-first walk of the unit; for a function: parameters, results, contracts, then the body). It reports no error for a unit that contains none.
@@ -101,7 +101,7 @@ A W program is a set of **modules** (§11). A module is a directory of `.w` sour
 
 - [lex.ws.separate] Space, tab and LF separate tokens. LF is significant for semicolon insertion (§2.11).
 - [lex.comment.line] A comment starts with `//` and extends to the end of the line. There are no block comments. [lex.comment.lf] A comment does not hide the line's LF from semicolon insertion.
-- [lex.comment.doc] The **doc comment** of a module-scope constant declaration, a field, an enum member or a union variant is the text of the maximal run of lines directly above the item's first token — above its `#tag` items (§6.6), if it has any — that each consist of optional spaces and tabs followed by a comment, with no other line between them and the item. Each line contributes the comment's text after `//`, with one leading space removed if present; the lines are joined with LF. An item without such lines has no doc comment. A doc comment has no meaning in the language: programs cannot observe it except through `ast.doc` (§24.3) and ([later]) `std/lint`; tools such as the library reference generator read it.
+- [lex.comment.doc] The **doc comment** of a module-scope constant declaration, a field, an enum member or a union variant is the text of the maximal run of lines directly above the item's first token — above its `#tag` items (§6.6), if it has any — that each consist of optional spaces and tabs followed by a comment, with no other line between them and the item. Each line contributes the comment's text after `//`, with one leading space removed if present; the lines are joined with LF. An item without such lines has no doc comment. A doc comment has no meaning in the language: programs cannot observe it except through `ast.doc` (§24.3) and `std/lint`; tools such as the library reference generator read it.
 
 ### 2.3 Tokens
 
@@ -136,7 +136,7 @@ unsafe    while     worker
 ### 2.6 Directives
 
 - [lex.directive.form] A directive is `#` immediately followed by an identifier; `#` followed by anything else is an error (E0107).
-- [lex.directive.known] The known directives are `#run` [v0], `#foreign` [v0], `#unchecked` [later], `#insert` [later], `#system` [later], `#export` [later], `#quote` [later], `#tag` [later], `#lint` [v0] (§24, §6.6). Any other directive is an error (E0106 at the `#`), including `#zone` and `#count`, which were removed from the language (instrumentation is `std/prof`, §23.9).
+- [lex.directive.known] The known directives are `#run` [v0], `#foreign` [v0], `#unchecked` [later], `#insert` [v0], `#system` [later], `#export` [later], `#quote` [v0], `#tag` [v0], `#lint` [v0] (§24, §6.6). Any other directive is an error (E0106 at the `#`), including `#zone` and `#count`, which were removed from the language (instrumentation is `std/prof`, §23.9).
 
 ### 2.7 Operators and punctuation
 
@@ -237,18 +237,18 @@ File        = { [ TopDecl ] ";" } .
 TopDecl     = [ "pub" ] Name ConstRest
             | TestDecl
             | InsertDecl
-            | MacroCall                              [later] (§24.4)
-            | TagItem                                [later] (§6.6)
+            | MacroCall                              (§24.4)
+            | TagItem                                (§6.6)
             | LintDecl .                             (§24.8)
 ConstRest   = "::" Expr
             | ":" TypeExpr ":" Expr .
 TestDecl    = "test" Str [ "(" [ Param ] ")" ] Block .
-InsertDecl  = "#insert" Expr .                       [later] (§24.4)
-TagItem     = "#tag" Expr .                          [later] (§6.6)
+InsertDecl  = "#insert" Expr .                       (§24.4)
+TagItem     = "#tag" Expr .                          (§6.6)
 LintDecl    = "#lint" Expr .                         (§24.8)
 
-Name        = IDENT | Unquote .                      (Unquote: [later], §24.2)
-Str         = STRING | Unquote .                     (Unquote: [later], §24.2)
+Name        = IDENT | Unquote .                      (Unquote: §24.2)
+Str         = STRING | Unquote .                     (Unquote: §24.2)
 ```
 
 - [syn.name.unquote] `Name` and `Str` stand for an IDENT and a STRING; their `Unquote` alternative is valid only inside a `Quote` (`syn.unquote.where`), where it is replaced by an identifier or a string when the quote is evaluated (`code.quote.convert`). Outside quotes, `Name` is IDENT and `Str` is STRING.
@@ -267,7 +267,7 @@ Stmt         = Block
              | UnsafeStmt | UncheckedStmt | AssertStmt
              | SimpleStmt .
 
-SimpleStmt   = ExprList [ SimpleTail | Block ] .     (Block: a trailing block argument, [later], §24.4)
+SimpleStmt   = ExprList [ SimpleTail | Block ] .     (Block: a trailing block argument, §24.4)
 SimpleTail   = ":=" ExprList
              | "=" ExprList
              | AssignOp Expr
@@ -288,7 +288,7 @@ ParallelStmt = "parallel" "(" Expr ")"
 WorkerClause = "worker" "(" IDENT "," Expr ")" .
 Reduction    = "reduce" "(" ReduceOp ")" IDENT .
 ReduceOp     = "+" | "*" | "&" | "|" | "^" | IDENT .
-SwitchStmt   = "switch" Expr "{" { Unquote [ ";" ] } { CaseClause } "}" .   (Unquote: [later], §24.2)
+SwitchStmt   = "switch" Expr "{" { Unquote [ ";" ] } { CaseClause } "}" .   (Unquote: §24.2)
 CaseClause   = ( "case" ExprList | "else" ) ":" StmtList .
 ReturnStmt   = "return" [ ExprList ] .
 BreakStmt    = "break" [ Name ] .
@@ -305,8 +305,8 @@ AssertStmt   = ( "assert" | "audit" ) "(" Expr [ "," Str { "," Expr } ] [ "," ] 
 
 | Form | Restriction | Code |
 |---|---|---|
-| `ExprList` alone | exactly one expression, which must be a call (§8.3), or [later] an `#insert`, a macro invocation (§24.4) or an `Unquote` (§24.2) | E0210 at the first expression |
-| `ExprList Block` [later] | exactly one expression, which must be a macro invocation (a `MacroCall` without a suffix): an invocation with a trailing block argument (§24.4) | E0201 at the `{` (as if the production did not exist) |
+| `ExprList` alone | exactly one expression, which must be a call (§8.3), an `#insert`, a macro invocation (§24.4) or an `Unquote` (§24.2) | E0210 at the first expression |
+| `ExprList Block` | exactly one expression, which must be a macro invocation (a `MacroCall` without a suffix): an invocation with a trailing block argument (§24.4) | E0201 at the `{` (as if the production did not exist) |
 | `a, b := e1, e2` / `a, b := f()` | every left expression is an IDENT (or `_`) | E0211 at the first offending left expression |
 | `a = e`, `a, b = e1, e2` | left expressions are places (checked later, §7.11) | — |
 | `a op= e` | exactly one left expression | E0212 at the second left expression |
@@ -374,10 +374,10 @@ Operand     = IDENT | INT | FLOAT | CHAR | STRING
             | "#system"                              [later] (§13.4)
             | "#foreign" STRING Unary                (Unary in type context; §14.12)
             | "#export" STRING FnExpr                [later] (§14.12)
-            | MacroCall                              [later] (§24.4)
-            | "#insert" Unary                        [later] (§24.4)
-            | Quote                                  [later] (§24.2)
-            | Unquote .                              [later] (§24.2; only inside a Quote)
+            | MacroCall                              (§24.4)
+            | "#insert" Unary                        (§24.4)
+            | Quote                                  (§24.2)
+            | Unquote .                              (§24.2; only inside a Quote)
 
 MacroCall   = "@" IDENT { "." IDENT } "(" [ ArgList ] ")" .
 Quote       = "#quote" ( "(" Expr ")" | "{" QuoteList "}" ) .
@@ -408,7 +408,7 @@ Contract    = ( "requires" | "ensures" ) [ "audit" ] Expr .
 
 StructType  = "struct" "{" FieldList "}" .
 FieldList   = [ FieldItem ] { ";" [ FieldItem ] } .
-FieldItem   = Field | TagItem .                       (TagItem: [later], §6.6)
+FieldItem   = Field | TagItem .                       (TagItem: §6.6)
 Field       = [ "pub" ] Name ":" TypeExpr | Unquote .
 EnumType    = "enum" [ TypeExpr ] "{" MemberList "}" .
 MemberList  = [ MemberItem ] { ";" [ MemberItem ] } .
@@ -463,7 +463,7 @@ Variant     = Name [ ":" TypeExpr ] | Unquote .
 | `rune` | 4 | 4 | yes | U+0000 | — |
 | `Error` | 4 | 4 | yes | `ok` | — |
 | `string` | 24 | 8 | yes | `""` | `len` = all ones |
-| `bytes` [later] | 24 | 8 | yes | empty | `len` = all ones |
+| `bytes` | 24 | 8 | yes | empty | `len` = all ones |
 | `[]T` | 24 | 8 | yes | empty | `len` = all ones |
 | `*T` | 16 | 8 | **no** | — | `addr` = 0 |
 | `any` | 24 | 8 | **no** | — | `addr` = 0 |
@@ -648,7 +648,7 @@ Variant     = Name [ ":" TypeExpr ] | Unquote .
   - for structs, arrays and unions it is built element-wise (unions: first variant with a poison payload).
 - Definite initialisation rules are in §6.5.
 
-### 5.22 `bytes` [later]
+### 5.22 `bytes` [v0]
 
 - [type.bytes.form] `bytes` is a predeclared type: an immutable view of a sequence of bytes, with no UTF-8 invariant. Its representation is that of `string` (§5.1, §14.2), but it is a different type from `string` and from `[]u8`: no value of either is assignable to `bytes` (E0450), and conversions are explicit (`expr.conv.bytes`). `type_info(bytes)` is `.bytes_value` (`ct.typeinfo.def`). *(It serves binary data that must not be copied or written: embedded tables, fonts and test vectors, and decoder input that may come from a string.)*
 - [type.bytes.ops] `len(b)` is the byte length (`int`). `b[i]` is the byte at `i` (`u8`, bounds-checked); like a string's bytes it is not a place, so it cannot be assigned (E0477) or addressed (E0478). The bytes behind a `bytes` value are never written through any safe-code reference.
@@ -856,15 +856,15 @@ The primary location of E0471–E0475 is the first token of the literal (the typ
 | | `bool` → integer | `0` / `1` |
 | | `distinct T` ↔ `T` | no check |
 | | `rawptr` ↔ `uint` | **unsafe only** (E0702) |
-| | `string` → `bytes` [later] | a view of the same bytes; no check |
-| | `[N]u8` → `bytes` [later] | the array must be comptime-known (E0486); its bytes become static data (§14.4) |
-| | `bytes` ↔ `[]u8` [later] | a view of the same bytes; **unsafe only** (E0702) |
+| | `string` → `bytes` | a view of the same bytes; no check |
+| | `[N]u8` → `bytes` | the array must be comptime-known (E0486); its bytes become static data (§14.4) |
+| | `bytes` ↔ `[]u8` | a view of the same bytes; **unsafe only** (E0702) |
 | `truncate(T, x)` | integer → narrower or equal integer | keeps the low bits |
 | `bitcast(T, x)` | between `f32`/`i32`/`u32`, or between `f64`/`i64`/`u64` | reinterprets bits |
 | `to_any(p)` | `*T` → `any` | references `p.*`; records `type_id(T)` |
 | `from_any(T, a)` | `any` → `*T` | traps (`any type`) if the recorded type id is not `type_id(T)` |
 
-- [expr.conv.bytes] [later] The `bytes` rows: `cast(bytes, s)` of a string costs nothing and keeps `s`'s allocation alive like any view. A `bytes` made from a `[]u8` must not be written through the slice while the view is in use, and a `[]u8` made from a `bytes` must not be written through at all; both are therefore unsafe. There is no cast from `bytes` to `string`, since the bytes may not be valid UTF-8 (E0467); a validating view belongs in `std/str`.
+- [expr.conv.bytes] The `bytes` rows: `cast(bytes, s)` of a string costs nothing and keeps `s`'s allocation alive like any view. A `bytes` made from a `[]u8` must not be written through the slice while the view is in use, and a `[]u8` made from a `bytes` must not be written through at all; both are therefore unsafe. There is no cast from `bytes` to `string`, since the bytes may not be valid UTF-8 (E0467); a validating view belongs in `std/str`.
 - [expr.conv.cast_identity] `cast(T, x)` where `x` already has type `T` is permitted and is the identity. *(It also covers the `distinct` row.)*
 
 ### 7.10 Evaluation order
@@ -921,7 +921,7 @@ Discard explicitly with `_` (`_ = io.write_str(w, s)`, `n, _ := f()`).
 
 ### 8.3 Expression statements
 
-[stmt.expr.call] The only expression permitted as a statement is a call (E0210). Its results, if any, are discarded, subject to §8.2. [later] An `#insert` and a macro invocation (§24.4) are permitted as statements too; they are spliced by `macro.splice.category`. So is an `Unquote` in a `Quote` (§24.2).
+[stmt.expr.call] The only expression permitted as a statement is a call (E0210). Its results, if any, are discarded, subject to §8.2. An `#insert` and a macro invocation (§24.4) are permitted as statements too; they are spliced by `macro.splice.category`. So is an `Unquote` in a `Quote` (§24.2).
 
 ### 8.4 `if` and `while`
 
@@ -1299,7 +1299,7 @@ pub Writer :: struct {
 
 ### 13.3 Results that cross into the program [v0]
 
-- [ct.materialise.ok] A compile-time value used at runtime is **materialised** into the program's read-only static data. Permitted: numbers, `bool`, `rune`, enums, `Error`, `string` and `bytes` [later] (the bytes are placed in static data, §14.4), function values, and arrays/structs/optionals/unions of these.
+- [ct.materialise.ok] A compile-time value used at runtime is **materialised** into the program's read-only static data. Permitted: numbers, `bool`, `rune`, enums, `Error`, `string` and `bytes` (the bytes are placed in static data, §14.4), function values, and arrays/structs/optionals/unions of these.
 - [ct.materialise.refs] Values containing `*T`, `[]T`, `any` or `rawptr` cannot be materialised (E0906 at the first token of the compile-time expression), and `type` values exist only at compile time (E0485).
 - [ct.materialise.no_memory] Memory allocated during a compile-time evaluation is not reachable from the program.
 
@@ -1353,7 +1353,7 @@ pub Writer :: struct {
   VariantInfo :: struct { name: string; has_payload: bool; payload: type }
   ```
 
-  (All fields of these types are visible everywhere; they are compile-time-only types, `ct.only.types`, except `IntInfo` and `MemberInfo`. `record` is a struct, `tagged` a union; `bytes_value` [later] is the kind of `bytes`, §5.22, and `code_value` that of `code`, §24.1. `StaticId`, §13.11, is described as a `record`.)
+  (All fields of these types are visible everywhere; they are compile-time-only types, `ct.only.types`, except `IntInfo` and `MemberInfo`. `record` is a struct, `tagged` a union; `bytes_value` is the kind of `bytes`, §5.22, and `code_value` that of `code`, §24.1. `StaticId`, §13.11, is described as a `record`.)
   - [ct.typeinfo.def] `type_info(T) -> TypeInfo` gives the variant for T's kind. For a `distinct` type the result is `.distinct_type(base)`; for `int` and `uint` it is that of `i64` and `u64`. Aggregates are described by counts, and their parts are read with `field_info(T, i) -> FieldInfo` (structs, in declaration order), `member_info(T, i) -> MemberInfo` (enums, in declaration order; `pattern` is the member's value, zero- or sign-extended from the backing type to 64 bits), `variant_info(T, i) -> VariantInfo` (unions, in declaration order; `payload` is `NoDetail` when `has_payload` is false), `param_info(T, i) -> type` and `result_info(T, i) -> type` (function types; for a variadic last parameter `..E`, the slice type `[]E`; the results include a last `Error` result and exclude the detail, which is `FnInfo.detail`, `NoDetail` for a plain `Error` and for functions that are not error functions). Each accessor `requires 0 <= i && i < N` for the corresponding count N, and `requires` the kind it reads: with comptime-known arguments a violation is an error at the call (E0444, `ct.known.fold`), otherwise a trap (`requires`; E0901 when evaluated at compile time).
   - [ct.typeinfo.offset] *Retired* (`offset_of` is the library function `std/meta.offset_of`, §18.4).
   - [ct.typeinfo.complete] These builtins need T's definition complete (and its layout, for `size_of`, `align_of`, `is_zeroable` and `field_info`). Needing them during the evaluation on which T's completion depends is an error (E0907, `ct.cycle`; for example `S :: struct { a: [type_info(S).record]int }`).
@@ -2657,8 +2657,8 @@ v0 is what every conforming v0 implementation — first the C89 prototype compil
 **In v0:**
 
 - Lexical structure (§2) complete, including raw strings and automatic semicolons; directives `#run`, `#foreign`.
-- Grammar (§3) complete, including the syntax of the [later] features (`v0.parse.full`): the tokens `@` and `$(`, the directives `#quote`, `#tag` and `#lint`, and the shape checks E0222–E0225.
-- Types (§5): all primitive types, `int`/`uint`, arrays (incl. `[_]`), slices, pointers, optionals with niche layout, structs, enums, tagged unions (construction, `switch`, `u.v`), function types and values (no closures), `string`, `Error`, `any`, `distinct`, `rawptr`, `type` (compile time only). Zero values, poison values, canonical names.
+- Grammar (§3) complete, including the syntax of the [later] features (`v0.parse.full`), the tokens `@` and `$(`, the directives `#insert`, `#quote`, `#tag` and `#lint`, and the shape checks E0222–E0225.
+- Types (§5): all primitive types, `int`/`uint`, arrays (incl. `[_]`), slices, pointers, optionals with niche layout, structs, enums, tagged unions (construction, `switch`, `u.v`), function types and values (no closures), `string`, `Error`, `any`, `distinct`, `rawptr`, `type` (compile time only), `bytes`. Zero values, poison values, canonical names.
 - Declarations, scopes, order independence, no-shadowing, typed constants (§6). Definite initialisation by declaration-site rules (§6.5).
 - Expressions (§7): literal typing, selection with auto-deref, implicit selectors, indexing, slicing, calls, composite literals, all operators including wrapping ones, `cast`/`truncate`/`bitcast`, `to_any`/`from_any`/`any_is`/`any_id`/`any_type_name`, evaluation order, observable behaviour.
 - Statements (§8): declarations, multiple assignment, `if`/`while` (incl. optional binding), all `for` forms, `switch` with exhaustiveness (including type switches on `any`), labels, `break`/`continue`, `defer`, `return`, `unsafe` blocks, terminating-statement analysis, the must-use rule for `Error`.
@@ -3538,7 +3538,7 @@ hash :: fn(s: string) -> u64 { … }
 
 ## Appendix A. Universe scope
 
-**Types:** `bool` `i8` `i16` `i32` `i64` `int` `u8` `u16` `u32` `u64` `uint` `f32` `f64` `rune` `string` `Error` `rawptr` `any` `type` `TypeInfo` `IntInfo` `ArrayInfo` `EnumInfo` `FnInfo` `FieldInfo` `MemberInfo` `VariantInfo` (§13.7), `bytes` [later] (§5.22); aliases `System`, `Allocator`, `NoDetail`, `StaticId` (from `std/core`, §13.11); `code` (§24.1).
+**Types:** `bool` `i8` `i16` `i32` `i64` `int` `u8` `u16` `u32` `u64` `uint` `f32` `f64` `rune` `string` `Error` `rawptr` `any` `type` `TypeInfo` `IntInfo` `ArrayInfo` `EnumInfo` `FnInfo` `FieldInfo` `MemberInfo` `VariantInfo` (§13.7), `bytes` (§5.22); aliases `System`, `Allocator`, `NoDetail`, `StaticId` (from `std/core`, §13.11); `code` (§24.1).
 
 **Constants:** `ok` (keywords `true`, `false`, `none` are literals).
 
@@ -3546,7 +3546,7 @@ hash :: fn(s: string) -> u64 { … }
 
 | Builtin | Signature / meaning | v0 |
 |---|---|---|
-| `len(x)` | `int`: arrays, `*[N]T`, slices, strings; `bytes` [later] | v0 |
+| `len(x)` | `int`: arrays, `*[N]T`, slices, strings; `bytes` | v0 |
 | `cast(T, x)`, `truncate(T, x)`, `bitcast(T, x)` | §7.9 | v0 |
 | `to_any(p)`, `from_any(T, a)`, `any_is(a, T)`, `any_id(a)`, `any_type_name(a)` | §5.16, §12.5 | v0 |
 | `unwrap(o)` | `?T -> T`, traps (`unwrap`) on `none` | v0 |
@@ -3584,13 +3584,13 @@ The grammar is LL(1) with one token of lookahead and no symbol table, given thes
 10. **Directives** are distinct tokens: `#run`, `#system`, `#foreign` and `#export` start an Operand; `#unchecked` starts a statement; `#insert` starts an Operand (so in statement position it is a `SimpleStmt`) and a top-level declaration. The operand of `#foreign STRING` is parsed in type context.
 11. **Spread arguments** start with `..`, which cannot start an `Expr`; a variadic parameter's `..` follows the `:` and cannot start a `TypeExpr`.
 12. **Parallel statements.** After `parallel ( Expr )`, `for` selects a loop and `worker` or `{` a task block; in a loop, the `ForHead` expression ends at `reduce`, `worker` or `{` (keywords, never part of an `Expr`).
-13. [later] **Macro invocations.** `@` is a distinct token and starts only a `MacroCall`; its path `IDENT { "." IDENT }` is followed by a mandatory `(` and is decided token by token. Whether an argument is passed as syntax is decided by the checker from the callee's parameter types, never by the parser.
-14. [later] **Trailing blocks.** A `{` directly after a `SimpleStmt`'s `ExprList` is never valid otherwise (no statement continues with `{`), so `ExprList Block` is decided by that token; that the `ExprList` is a single invocation is a shape check (`syn.simple.shape`). The `{` must be on the line of the `)`: after a line break, the automatic `;` ends the invocation.
-15. [later] **Quotes.** `#quote` is followed by `(`, which selects an expression, or `{`, which selects a `QuoteList`. In a `QuoteList`, `pub`, `test`, `#tag`, `case` and `else` cannot start a `Stmt`, so items are decided by their first token; a `CaseClause`'s statements end at `case`, `else` or `}`, as in a `switch`.
-16. [later] **Unquotes.** `$(` is one token, distinct from `$`. Right after it, `..` selects a list splice. In `Param`, `Field`, `Member` and `Variant`, an item that starts with `$(` is a list splice if `..` follows, and otherwise a `Name` after which the production continues as for an IDENT (`:` or `=`, or the end of the item): a left factoring of `$(`, not a second token of lookahead. In statement position `$(n) :: e` and `$(l): while …` are parsed by the `SimpleStmt` cover grammar, whose shape check accepts an `Unquote` wherever it accepts an IDENT. The leading list splices of a `SwitchStmt` come before its first `case`, so `case` after an unquote item is never ambiguous.
+13. **Macro invocations.** `@` is a distinct token and starts only a `MacroCall`; its path `IDENT { "." IDENT }` is followed by a mandatory `(` and is decided token by token. Whether an argument is passed as syntax is decided by the checker from the callee's parameter types, never by the parser.
+14. **Trailing blocks.** A `{` directly after a `SimpleStmt`'s `ExprList` is never valid otherwise (no statement continues with `{`), so `ExprList Block` is decided by that token; that the `ExprList` is a single invocation is a shape check (`syn.simple.shape`). The `{` must be on the line of the `)`: after a line break, the automatic `;` ends the invocation.
+15. **Quotes.** `#quote` is followed by `(`, which selects an expression, or `{`, which selects a `QuoteList`. In a `QuoteList`, `pub`, `test`, `#tag`, `case` and `else` cannot start a `Stmt`, so items are decided by their first token; a `CaseClause`'s statements end at `case`, `else` or `}`, as in a `switch`.
+16. **Unquotes.** `$(` is one token, distinct from `$`. Right after it, `..` selects a list splice. In `Param`, `Field`, `Member` and `Variant`, an item that starts with `$(` is a list splice if `..` follows, and otherwise a `Name` after which the production continues as for an IDENT (`:` or `=`, or the end of the item): a left factoring of `$(`, not a second token of lookahead. In statement position `$(n) :: e` and `$(l): while …` are parsed by the `SimpleStmt` cover grammar, whose shape check accepts an `Unquote` wherever it accepts an IDENT. The leading list splices of a `SwitchStmt` come before its first `case`, so `case` after an unquote item is never ambiguous.
 17. **Tags and lints.** `#tag` starts only list items (top level, field, member and variant lists, quote lists) and `#lint` only top-level items. Lines that end in `)` (invocations, unquotes) or `}` (quotes, trailing blocks) end statements as before.
 
-FIRST sets of the `Unary` alternatives are disjoint: PrefixOp `{- ! ~ &}`, TypeOp `{* ? [}`, Operand `{IDENT INT FLOAT CHAR STRING true false none ( . .{ $ fn unsafe struct enum union distinct import error #run #system #foreign #export}` ([later] plus `@ #insert #quote $(`, which are disjoint from the others). No statement-level construct starts with a token in FIRST(Expr) except `SimpleStmt`, and `unsafe` at statement start is always followed by `{` (`UnsafeStmt`), while `unsafe fn` occurs only inside expressions. At top level, `pub`, IDENT, `$(` ([later], `Name`), `test`, `#insert`, `@`, `#tag` and `#lint` select the alternative of `TopDecl`.
+FIRST sets of the `Unary` alternatives are disjoint: PrefixOp `{- ! ~ &}`, TypeOp `{* ? [}`, Operand `{IDENT INT FLOAT CHAR STRING true false none ( . .{ $ fn unsafe struct enum union distinct import error #run #system #foreign #export}` (plus `@ #insert #quote $(`, which are disjoint from the others). No statement-level construct starts with a token in FIRST(Expr) except `SimpleStmt`, and `unsafe` at statement start is always followed by `{` (`UnsafeStmt`), while `unsafe fn` occurs only inside expressions. At top level, `pub`, IDENT, `$(` (`Name`), `test`, `#insert`, `@`, `#tag` and `#lint` select the alternative of `TopDecl`.
 
 ## Appendix C. Diagnostic codes
 

@@ -122,22 +122,74 @@ calls and the C library.
 
 ## Instrumentation and profiling
 
-<!-- update after M7 -->
+Profiling is a library, `std/prof`, whose macros mark what you want
+measured: `@prof.zone("name") { … }` times a block,
+`@prof.zoned("name", fn(…) { … })` times every call of a function, and
+`@prof.count("name", n)` adds `n` (or 1) to a counter:
 
-Profiling is built into the language: you mark the zones of a program
-that you want timed, and they cost nothing unless instrumentation is
-turned on with `--instrument=zones`. Instrumentation is moving from
-the `#zone` statement of today to the macros of a new module,
-`std/prof` (`@prof.zone("name") { … }` and `@prof.count`); this section
-will show them once they have landed. Two outputs exist either way:
+<!-- example: 13-building/profile.w -->
+```w
+fmt :: import "std/fmt"
+prof :: import "std/prof"
 
-- `--profile-summary=PATH` writes a deterministic summary: how often
-  each zone was entered and the totals of each counter, with no
-  timings, so it is identical on every run and every backend, and can
-  be compared in a test;
+// The number of primes below n, by trial division.
+count_primes :: fn(n: int) -> int {
+    found := 0
+    @prof.zone("count_primes") {
+        for k in 2..n {
+            if is_prime(k) { found += 1 }
+        }
+    }
+    return found
+}
+
+is_prime :: @prof.zoned("is_prime", fn(k: int) -> bool {
+    d := 2
+    while d * d <= k {
+        @prof.count("divisions")
+        if k % d == 0 { return false }
+        d += 1
+    }
+    return true
+})
+
+main :: fn(sys: *System) -> int {
+    _ = fmt.print(sys.stdout, "% primes below 100\n", count_primes(100))
+    return 0
+}
+```
+
+The macros read `build_option("instrument")`. With instrumentation off,
+the default, a zone expands to its block and a count to nothing, so a
+marked program is exactly as fast as an unmarked one. With
+`--instrument=zones` they record events into a buffer that belongs to
+the runtime. Recording is not an observable effect, so `is_prime` is
+still pure and could be called from a contract.
+
+<!-- output: 13-building/profile.out -->
+```console
+$ w1 run profile.w
+25 primes below 100
+$ w1 run --instrument=zones --profile-summary=- profile.w
+25 primes below 100
+count divisions 235
+zone count_primes 1
+zone is_prime 98
+```
+
+Two outputs exist:
+
+- `--profile-summary=PATH` (`-` for standard error) writes a
+  deterministic summary: how often each zone was entered and the total
+  of each counter, with no timings, so it is identical on every run and
+  every backend, and can be compared in a test;
 - `--trace-out=PATH` writes a trace in the Chrome trace-event format,
-  which opens in Perfetto or `chrome://tracing`.
+  with the time of every zone, which opens in Perfetto or
+  `chrome://tracing`.
 
-See [the Tour](../tour/README.md) and spec §23 for the current form.
+For `w1 build`, instrumentation is chosen at build time: an executable
+built without `--instrument=zones` contains no instrumentation code at
+all. If the program traps, the zones that are open are closed at the
+trap and both outputs are still written.
 
 Next: [14. Project: a word-frequency tool](14-project.md).

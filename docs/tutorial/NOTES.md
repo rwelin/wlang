@@ -45,16 +45,3 @@ for whoever owns the spec, the compiler or std.
    will hit this in the first hour; chapter 12 works around it with
    `@enums.to_string`. A `fmt` rule for enums (member name via
    `type_info`) might be worth considering.
-5. The E0602 message names `#count` ("a contract, assert or #count
-   value can only call pure functions"); it shows up in chapter 3's
-   transcript `03-functions/impure.out` and will change with M7. Run
-   `sh docs/tutorial/check.sh --update` after M7 lands.
-
-## To update after M7
-
-6. Chapter 13's instrumentation section is marked
-   `<!-- update after M7 -->`: rewrite it with `@prof.zone` /
-   `@prof.count` and add a checked example
-   (`w1 run --instrument=zones --profile-summary=- …`), once `#zone` is
-   gone. Until then it has no checked example, on purpose, so that the
-   removal of `#zone` doesn't break `make tutorial-check`.
