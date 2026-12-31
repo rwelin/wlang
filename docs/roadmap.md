@@ -32,10 +32,6 @@ Planning documents and what retires them:
 
 ## In progress
 
-- **M7: instrumentation as std macros.** `std/prof` (`@prof.zone`,
-  `@prof.count`, `@prof.zoned`), registries, removal of `#zone` and
-  `#count`; tutorial chapter 13; stale [later] tags of features that exist
-  (`docs/macros-decision.md`).
 - **S2: OS basics** (`docs/std-plan.md` §4): `proc.run` and `cc` in the
   driver, `Random`, `Clock.sleep`, time and RFC 3339, `cli`, `log`,
   testing fakes.
@@ -64,7 +60,7 @@ Planning documents and what retires them:
 3. **CL7: spec hygiene; CL8: small compiler cleanups**
    (`docs/simplicity-audit-2.md` §11). CL7 also retires the
    `extract-examples` check.
-4. **TU: tutorial fixes** (`docs/plans/tutorial-review.md`), after M7 and E1.
+4. **TU: tutorial fixes** (`docs/plans/tutorial-review.md`), after E1.
 5. **CL9: delete stage0** (tag `stage0-final`; add `boot-asan`; keep
    `self-native`) and replace [v0]/[later] with a single [later] tag
    (user decisions 2026-12-31). In the same milestone, now that std no

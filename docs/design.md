@@ -491,7 +491,7 @@ stage0 implements it in `stage0/src/cgen.c` (the translator, from the IR) and `s
 
 ## 16. Roadmap
 
-> The current plan is `docs/roadmap.md`. This section is the earlier plan: items 1–9 record how the project was built, and §16.1 still holds the scope of M5–M7. CL12 retires this section.
+> The current plan is `docs/roadmap.md`. This section is the earlier plan: items 1–9 record how the project was built, and §16.1 still holds the scope of M5 and M6. CL12 retires this section.
 
 1. Prototype compiler in C89: lexer, parser, type checker, IR (v0 subset, spec §21).
 2. IR interpreter (compile-time execution works early; also runs tests).
