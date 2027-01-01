@@ -35,8 +35,7 @@ pub count :: fn(q: *Queue($T, $less)) -> int { return list.count(&q.heap) }
 //
 // Errors: `OutOfMemory` (q is unchanged). Cost: O(log n), amortised.
 pub push :: fn(q: *Queue($T, $less), v: T) -> Error {
-    err := list.push(&q.heap, v)
-    if err != ok { return err }
+    list.push(&q.heap, v) else return
     h := list.items(&q.heap)
     i := len(h) - 1
     while i > 0 {

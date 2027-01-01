@@ -153,8 +153,7 @@ rehash :: fn(m: *Map($K, $V, $ops), n: int, k: K, v: V) -> Error {
 // Errors: `OutOfMemory` (m is unchanged). Cost: amortised O(1).
 pub put :: fn(m: *Map($K, $V, $ops), k: K, v: V) -> Error {
     if (m.count + 1) * 4 > len(m.keys) * 3 {
-        err := rehash(m, max(2 * len(m.keys), 8), k, v)
-        if err != ok { return err }
+        rehash(m, max(2 * len(m.keys), 8), k, v) else return
     }
     i := find(m, k)
     if !m.used[i] {
@@ -249,8 +248,7 @@ pub clear :: fn(m: *Map($K, $V, $ops)) {
 // Free the slice with `mem.free_slice`. Errors: `OutOfMemory`.
 pub keys :: fn(m: *Map($K, $V, $ops), a: *Allocator) -> ([]K, Error) {
     if m.count == 0 { return []K.{}, ok }
-    r, err := mem.make_fill(a, m.count, m.keys[0])
-    if err != ok { return _, err }
+    r := mem.make_fill(a, m.count, m.keys[0]) else return
     n := 0
     for i in 0..len(m.keys) {
         if m.used[i] {

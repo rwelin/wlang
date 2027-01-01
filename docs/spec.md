@@ -275,7 +275,7 @@ Stmt         = Block
              | SimpleStmt .
 
 SimpleStmt   = ExprList [ SimpleTail | Block ] [ OrElse ] .   (Block: a trailing block argument, §24.4)
-OrElse       = "else" [ Name [ "," Name ] ] Block .               (§8.12)
+OrElse       = "else" ( [ Name [ "," Name ] ] Block | "return" [ "." Name ] ) .   (§8.12)
 SimpleTail   = ":=" ExprList
              | "=" ExprList
              | AssignOp Expr
@@ -1012,9 +1012,11 @@ x := parse(s) else err, d { return _, err, .x(d) }       // with its detail
 x, y = pair() else { return 1 }                           // the error is not needed
 list.push(&l, a, n) else err { return err }              // a call statement
 comma := str.find(s, ",") else { return _, NoComma }     // an optional
+x := parse(s) else return                                  // passes the error and detail up
+x := parse(s) else return .x                               // … wrapping the detail in variant x
 ```
 
-A define, an assignment with one right expression and a call statement may end with an `else` clause (`OrElse`, §3.2). The clause is a guard: when the right side fails, its block runs and must leave; otherwise the statement stores as without the clause.
+A define, an assignment with one right expression and a call statement may end with an `else` clause (`OrElse`, §3.2). The clause is a guard: when the right side fails, its block runs and must leave; otherwise the statement stores as without the clause. The form `else return` has no block: it returns the error to the caller.
 
 - [stmt.else.error] If the right side is a call of an error function (§10.5) with N results, the left side has N − 1 elements (a call statement has none, so N = 1) (E0526 at the first left expression; for a call statement at the call). The call runs. If its `Error` result is `ok`, the N − 1 other results are stored as by `:=` or `=` (`stmt.define.reuse`, `stmt.define.new`, `stmt.assign.order` and `expr.assignable` unchanged). Otherwise nothing is stored and the block runs; the first name after `else`, if any, is bound to the `Error` and the second, if any, to the call's detail result (`err.detail.bind`: the detail is received only when the second name is present and not `_`).
 - [stmt.else.optional] Otherwise the right side must have type `?T` (E0504 at it) and the left side has one element (E0526), which receives the `T` (an exact type match, E0450). If the value is `none`, nothing is stored and the block runs. No names may follow `else` (E0528 at the first).
@@ -1022,6 +1024,18 @@ A define, an assignment with one right expression and a call statement may end w
 - [stmt.else.scope] The names after `else` are block-scope variables of the clause's block, visible in it only (`_` declares nothing). `decl.shadow.local` applies to them (E0304). Nothing is declared in the enclosing scope by the clause, so sibling clauses may use the same names; the new variables of a define are declared after the statement and are not visible in the block.
 - [stmt.else.must_use] `stmt.error.unread_var` applies to the error name (E0502 if the block never reads it: write `else {` instead). The clause handles the error for `stmt.error.ignored_call`.
 - [stmt.else.order] Evaluation: as `:=` or `=` without the clause (for `=`, the left places' operands first), then the test, then either the stores or the block. In checking order (`diag.report.per_unit`) the statement is checked as: its left side, the right side, the names (E0528, E0304), the block, then E0527 and E0502.
+- [stmt.else.return] `S else return` is permitted where `S else err, d { … }` is (`stmt.else.error`): only on a call of an error function (E0504 at the right side otherwise, for an optional too: there is no error to return), and only in an error function (E0613 at `return`; so not in `main`, in a test or in a function whose last result is not `Error`). It is E0510 in a `defer` body and [later] E0550 in a `parallel` body. When the call's error `e` is `ok`, the statement stores as `stmt.else.error` says. Otherwise nothing is stored and the statement executes `return _, …, _, e, d`, with a `_` for each result before the `Error` (`fn.placeholder.where`) and `d` the call's detail result. The detail is passed as by `err.detail.forward`: it is the call's when the two detail types are identical, otherwise the zero value, and E0512 at the call when the detail types differ and neither is `NoDetail`. `stmt.else.leaves` holds trivially.
+- [stmt.else.return_variant] In `S else return .v`, the enclosing function's detail type must be a union type with a variant `v` (E0532 at `v`) whose payload type is the call's detail type, and the returned detail is `.v(d)`. When the call's detail type is `NoDetail`, `v` may instead be payloadless, and the returned detail is `.v`. Any other payload is E0533 at `v` (when the two detail types are identical, write plain `else return`).
+
+The two forms are shorthand for a block, written out:
+
+```
+x := parse(s) else return        // x := parse(s) else err, d { return _, err, d }
+x := parse(s) else return .x     // x := parse(s) else err, d { return _, err, .x(d) }
+check(x) else return .no_memory  // check(x) else err { return err, .no_memory }   (check: NoDetail)
+```
+
+(The first line is literal only when the detail types are identical; with `NoDetail` on either side the detail is the zero value, as for `return f()`.) `else return .red` is not `return .red`: the error returned is always the call's.
 
 ## 9. Functions and contracts
 
@@ -1139,6 +1153,7 @@ if err != ok { return _, err }
 switch err { case ok: … case core.NotFound: … else: … }
 
 text := fs.read_all(sys.fs, sys.alloc, path) else err { return _, err }    // the same guard (§8.12)
+text := fs.read_all(sys.fs, sys.alloc, path) else return                   // the same, with the detail (§8.12)
 ```
 
 - §8.2 forbids silently dropping an `Error`.
@@ -1173,7 +1188,7 @@ return _, NotFound, Detail.{ op = .open, path = path, os = 2 }
 - [err.detail.forward] A `return` whose single operand is a call `f(…)` of an error function (`stmt.return.call_types`) is permitted when `f`'s result types equal the function's result types and the detail types are identical (the detail result is `f`'s), or when either detail type is `NoDetail` (the detail result is the zero value). Otherwise it is E0512 at the call. This applies to functions with one result too: `return check(x)` in a function returning `Error(D1)` is E0512 when `check` returns `Error(D2)`; `e := check(x); return e` drops the detail explicitly.
 - [err.detail.unobservable] Whether a caller receives the detail result is not observable by the callee: an invocation's behaviour is the same in both cases. Producing a detail result is not a write to a place (`fn.pure.local`) and not an observable effect (§7.12).
 
-*Note:* the idioms. A layer propagates the code and wraps the detail: `return _, err, Config.{ path = p, cause = .read(rd) }`, so that `main` can still `switch err` across layers. A layer that maps an error to its own code keeps the original in its detail (`inner: Error`). A module with a detail type exports `show :: fn(w: *io.Writer, err: Error, d: Detail) -> Error`, which writes a one-line description without a newline; wrappers call the inner `show` (§22.12). Detail types hold scalars, enums, static strings and strings the caller owns, such as a path argument, not slices of buffers the callee frees: a detail must not refer to memory that a defer of the callee frees. A detail is a fixed value; a variable-depth chain keeps the innermost location plus a depth, or a fixed-size array.
+*Note:* the idioms. A layer passes an error up unchanged with `else return` (§8.12), or propagates the code and wraps the detail: `else return .read` when its detail type is a union with a variant per failing step, or `return _, err, Config.{ path = p, cause = .read(rd) }`, so that `main` can still `switch err` across layers. A layer that maps an error to its own code keeps the original in its detail (`inner: Error`). A module with a detail type exports `show :: fn(w: *io.Writer, err: Error, d: Detail) -> Error`, which writes a one-line description without a newline; wrappers call the inner `show` (§22.12). Detail types hold scalars, enums, static strings and strings the caller owns, such as a path argument, not slices of buffers the callee frees: a detail must not refer to memory that a defer of the callee frees. A detail is a fixed value; a variable-depth chain keeps the innermost location plus a depth, or a fixed-size array.
 
 ## 11. Modules
 
@@ -2500,7 +2515,7 @@ pub Node :: union {
     assign:        Assign              // left = right
     op_assign:     OpAssign
     var_decl:      VarDecl             // Name : T [= e]
-    or_else:       OrElse              // SimpleStmt OrElse: stmt else [err [, detail]] body
+    or_else:       OrElse              // SimpleStmt OrElse: stmt else [err [, detail]] body, or stmt else return [.variant]
     // declarations (decl)
     const_decl:    ConstDecl           // [pub] Name [: T] :: e  /  Name : T : e   (module or block scope)
     test_decl:     TestDecl
@@ -2541,7 +2556,8 @@ pub Parallel  :: struct { pub pool: code; pub head: code; pub reductions: code
 pub Assert    :: struct { pub is_audit: bool; pub cond: code; pub message: code; pub args: code }
 pub Assign    :: struct { pub left: code; pub right: code }
 pub OpAssign  :: struct { pub op: AssignOp; pub place: code; pub value: code }
-pub OrElse    :: struct { pub stmt: code; pub err: code; pub detail: code; pub body: code }   // stmt: a define or assign with one value, or an expr_stmt of a call (syn.else.shape); err, detail: idents or absent (detail only with err)
+pub OrElse    :: struct { pub stmt: code; pub err: code; pub detail: code; pub body: code
+                          pub ret: bool; pub variant: code }   // stmt: a define or assign with one value, or an expr_stmt of a call (syn.else.shape); err, detail: idents or absent (detail only with err); ret: `else return`, whose variant (`.v`) is an ident or absent
 pub VarDecl   :: struct { pub name: code; pub type: code; pub init: code }
 pub ConstDecl :: struct { pub is_pub: bool; pub tags: code; pub name: code; pub type: code; pub value: code }
 pub TestDecl  :: struct { pub name: string; pub param: code; pub body: code }
@@ -2600,7 +2616,7 @@ pub member_tag  :: fn(t: type, i: int, $Tag: type) -> ?Tag
 pub variant_tag :: fn(t: type, i: int, $Tag: type) -> ?Tag
 ```
 
-- [std.ast.categories] **Categories for `valid`.** Expression children (`paren`, `unary.operand`, `binary.*`, `call.callee`, `index.*`, `slice.base`, `select.base`, `deref`, the operands of the type constructors, `run`, `insert`, conditions, values, sequence expressions) must be `expr`. `call.args` is a list of `expr` with an optional last `spread`; `composite.elems` a list of `expr` or of `field_init`. `block`, `case.body` and the bodies of statements are blocks or lists of `stmt` and `decl` (`const_decl` only). `fn_expr.params` and `.results` are lists of `param` and `result`, `.contracts` a list of `contract`. `struct_type` takes a list of `field`, `enum_type.members` of `member`, `union_type` of `variant`; `switch.cases` a list of `case_clause`; the `tags` of a declaration, field, member or variant a list of `expr`. All names (`select.name`, `implicit_sel`, `dollar`, declared names, labels, `macro_call.path` items) are `ident`. `Composite.type`, `Slice.low` and `.high`, `If.bind` and `.els`, `While.bind`, `For.second` and `.end`, `Fn.body`, `VarDecl.type` and `.init`, `ConstDecl.type`, `Result.name`, `Member.value`, `Variant.payload`, `MacroCall.block`, `TestDecl.param`, `Parallel.head`, `.reductions` and `.worker_clause`, `break_stmt` and `continue_stmt`, and `OrElse.err` and `.detail` may be absent (`.detail` only if `.err` is present). `OrElse.stmt` is a `stmt`. A `list` where a single child is expected is invalid.
+- [std.ast.categories] **Categories for `valid`.** Expression children (`paren`, `unary.operand`, `binary.*`, `call.callee`, `index.*`, `slice.base`, `select.base`, `deref`, the operands of the type constructors, `run`, `insert`, conditions, values, sequence expressions) must be `expr`. `call.args` is a list of `expr` with an optional last `spread`; `composite.elems` a list of `expr` or of `field_init`. `block`, `case.body` and the bodies of statements are blocks or lists of `stmt` and `decl` (`const_decl` only). `fn_expr.params` and `.results` are lists of `param` and `result`, `.contracts` a list of `contract`. `struct_type` takes a list of `field`, `enum_type.members` of `member`, `union_type` of `variant`; `switch.cases` a list of `case_clause`; the `tags` of a declaration, field, member or variant a list of `expr`. All names (`select.name`, `implicit_sel`, `dollar`, declared names, labels, `macro_call.path` items) are `ident`. `Composite.type`, `Slice.low` and `.high`, `If.bind` and `.els`, `While.bind`, `For.second` and `.end`, `Fn.body`, `VarDecl.type` and `.init`, `ConstDecl.type`, `Result.name`, `Member.value`, `Variant.payload`, `MacroCall.block`, `TestDecl.param`, `Parallel.head`, `.reductions` and `.worker_clause`, `break_stmt` and `continue_stmt`, and `OrElse.err`, `.detail` and `.variant` may be absent (`.detail` only if `.err` is present). `OrElse.stmt` is a `stmt`. With `OrElse.ret`, `.err`, `.detail` and `.body` are absent; without it, `.body` is present and `.variant` absent. A `list` where a single child is expected is invalid.
 
 ### 18.11 `std/lint`
 
@@ -3415,16 +3431,14 @@ parse :: fn(text: string) -> (int, Error(int)) {
     return count, ok
 }
 
+// Each step that fails passes its error up, with its detail wrapped in
+// the step's variant of LoadDetail (stmt.else.return_variant).
 pub load :: fn(sys: *System, path: string) -> (pairs: int, err: Error(LoadDetail)) {
-    data, err, rd := fs.read_all(sys.fs, sys.alloc, path)
-    if err != ok { return _, err, .read(rd) }
+    data := fs.read_all(sys.fs, sys.alloc, path) else return .read
     defer mem.free_slice(sys.alloc, data)
     text := ""
-    ud := str.Detail.{}
-    unsafe { text, err, ud = str.view_bytes(data) }
-    if err != ok { return _, err, .utf8(ud) }
-    n, perr, line := parse(text)
-    if perr != ok { return _, perr, .parse(line) }
+    unsafe { text = str.view_bytes(data) else return .utf8 }
+    n := parse(text) else return .parse
     return n, ok
 }
 
@@ -3453,7 +3467,7 @@ main :: fn(sys: *System) -> int {
 }
 ```
 
-Each layer keeps its callee's detail as a payload of its own detail type and passes the error code up unchanged, so `main` can still compare `err == fs.NotFound`. The error codes stay plain `Error` values; only the functions that fail in more than one way say how. With the files `good.ini` (`a=1`), `bad.ini` (`a=1`, `oops`) and no `missing.ini`, `config good.ini missing.ini bad.ini` prints `good.ini: 1 pairs` and reports `config missing.ini: open missing.ini: not found` and `config bad.ini: line 2: malformed key=value line`.
+Each layer keeps its callee's detail as a payload of its own detail type and passes the error code up unchanged (`else return .read` is `else err, d { return _, err, .read(d) }`), so `main` can still compare `err == fs.NotFound`. The error codes stay plain `Error` values; only the functions that fail in more than one way say how. With the files `good.ini` (`a=1`), `bad.ini` (`a=1`, `oops`) and no `missing.ini`, `config good.ini missing.ini bad.ini` prints `good.ini: 1 pairs` and reports `config missing.ini: open missing.ini: not found` and `config bad.ini: line 2: malformed key=value line`.
 
 ## 23. Instrumentation and profiling
 
@@ -3588,7 +3602,7 @@ q4 := #quote { case .$(m): return $(m) }    // case clauses
 
 ### 24.3 The `std/ast` library
 
-- [code.ast.normative] `std/ast` (§18.10) is part of this specification: its `Node` union, its auxiliary types and the behaviour of its functions are normative. `ast.VERSION` is the version of the node set. Adding a construct to the grammar adds variants and increments it; existing variants keep their meaning, except that removing a construct from the language (as `#zone` and `#count` were, `VERSION` 2) removes its variants and increments it too. `VERSION` 3 added `OrElse` (§8.12). *Note:* macros should give their `switch`es on `Node` an `else`.
+- [code.ast.normative] `std/ast` (§18.10) is part of this specification: its `Node` union, its auxiliary types and the behaviour of its functions are normative. `ast.VERSION` is the version of the node set. Adding a construct to the grammar adds variants and increments it; existing variants keep their meaning, except that removing a construct from the language (as `#zone` and `#count` were, `VERSION` 2) removes its variants and increments it too. `VERSION` 3 added `OrElse` (§8.12), and `VERSION` 4 its `ret` and `variant` (`else return`). *Note:* macros should give their `switch`es on `Node` an `else`.
 - [code.ast.map] The code of program text is given by the mapping from the productions of §3 to `Node` variants (the comments of §18.10). Parentheses are kept as `paren`. Automatic semicolons, the parentheses of a one-result `Results` list and the spelling of literals are not represented (`int_lit` holds the value, `float_lit` the digits without `_`, `string_lit` the decoded value, `char_lit` the rune). A statement that is an expression is an `expr_stmt`; a trailing block argument is the `block` of its `macro_call`.
 - [code.ast.roundtrip] For every `Node` `n` with `ast.valid(n)`, `ast.node(ast.make(n))` equals `n` (children compared by `ast.equal`).
 - [code.ast.pure] Every `std/ast` function is pure (`fn.contract.pure`) and compile-time-only. Their allocations (of nodes, lists and strings) are not allocations of the evaluation's heap (`limit.ct.heap_what`) and are not observable.
@@ -3897,14 +3911,14 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0501 | call statement ignores an `Error` result | the call | `stmt.error.ignored_call` |
 | E0502 | `Error` variable never read | the variable's name in its declaration | `stmt.error.unread_var` |
 | E0503 | condition not `bool` | the condition | `stmt.if.bool`, `stmt.while.loop` |
-| E0504 | `x := e` condition where `e` is not optional; the right side of an `else` clause neither an error function's call nor optional | `e` | `stmt.if.unwrap`, `stmt.while.unwrap`, `stmt.else.optional` |
+| E0504 | `x := e` condition where `e` is not optional; the right side of an `else` clause neither an error function's call nor optional; the right side of `else return` not an error function's call | `e` | `stmt.if.unwrap`, `stmt.while.unwrap`, `stmt.else.optional`, `stmt.else.return` |
 | E0505 | `break`/`continue` outside a loop | the keyword | `stmt.break.target` |
 | E0506 | no enclosing loop with that label | the label | `stmt.break.label` |
 | E0507 | label repeats an enclosing loop's label | the label | `decl.scope.labels` |
 | E0508 | `break`/`continue` leaves a `defer` body | the keyword | `stmt.break.defer`, `stmt.defer.no_return` |
-| E0510 | `return` in a `defer` body | `return` | `stmt.defer.no_return` |
+| E0510 | `return` (including `else return`) in a `defer` body | `return` | `stmt.defer.no_return`, `stmt.else.return` |
 | E0511 | wrong number of return values | `return` | `stmt.return.count`, `err.detail.return` |
-| E0512 | returned call's result types differ from the function's, or its detail type differs and neither is `NoDetail` | the call | `stmt.return.call_types`, `err.detail.forward` |
+| E0512 | returned call's result types differ from the function's, or its detail type differs and neither is `NoDetail` (also for the call of `else return`) | the call | `stmt.return.call_types`, `err.detail.forward`, `stmt.else.return` |
 | E0513 | function with results can reach the end of its body | the body's closing `}` | `stmt.term.missing` |
 | E0514 | switch on a type that cannot be switched on | the operand | `stmt.switch.types` |
 | E0515 | duplicate case value, variant or type | the duplicate | `stmt.switch.dup`, `stmt.switch.union`, `stmt.switch.any` |
@@ -3922,6 +3936,8 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0528 | a name after the `else` of an optional | the first name | `stmt.else.optional` |
 | E0530 | *retired* (`#zone`/`#count` name not comptime-known; now E0486, `instr.prof.zone`) | — | — |
 | E0531 | *retired* (`#zone`/`#count` name empty; now E0921, `instr.prof.zone`) | — | — |
+| E0532 | `else return .v`: the function's detail type is not a union with a variant `v` | `v` | `stmt.else.return_variant` |
+| E0533 | `else return .v`: the payload of `v` is not the call's detail type (nor absent for a `NoDetail` call) | `v` | `stmt.else.return_variant` |
 | E0550 | [later] `break`/`return` leaves a parallel loop body | the keyword | `par.loop.exits`, `stmt.break.parallel` |
 | E0551 | [later] captured variable assigned or addressed | the target / operand | `par.shared.readonly` |
 | E0552 | [later] write through a shared reference | the target | `par.shared.no_write` |
@@ -3949,7 +3965,7 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0610 | assert/panic message not a string literal | the message argument | `assert.format.literal` |
 | E0611 | placeholder count differs from argument count | the message literal | `assert.format.count` |
 | E0612 | message argument of a type that cannot be formatted | the argument | `assert.format.types` |
-| E0613 | `_` returned where not permitted (including as the detail operand) | the `_` | `fn.placeholder.where`, `err.detail.return` |
+| E0613 | `_` returned where not permitted (including as the detail operand); `else return` outside an error function | the `_`; `return` | `fn.placeholder.where`, `err.detail.return`, `stmt.else.return` |
 | E0614 | `_` returned together with the literal `ok` | `ok` | `fn.placeholder.not_ok` |
 | E0615 | variadic parameter not last, `$`, or of type `type` | the `..` | `fn.variadic.last`, `fn.variadic.not_ct` |
 | E0616 | duplicate result name, or result name equal to a parameter name | the result name | `fn.result.unique` |

@@ -188,14 +188,53 @@ call: the clause only moves the test next to it. Use the long form,
 `v, err := f()` and `if err != ok`, when you want to do something else
 than leave, such as `switch err` over the codes, as `number.w` does.
 
+## Passing an error up: `else return`
+
+The two `parse_int` clauses of `parse_time` do what most clauses do:
+they hand the error to the caller. That case has a form of its own:
+
+```w
+    h := str.parse_int(s[..colon], 10) else return
+    m := str.parse_int(s[colon + 1..], 10) else return
+```
+
+Each line means exactly the block it replaces:
+
+```
+h := str.parse_int(s[..colon], 10) else return
+h := str.parse_int(s[..colon], 10) else err { return _, err }     // the same
+```
+
+- `else return` returns the call's error, with `_` for every other
+  result of the function. It works wherever the block form does: on
+  `:=`, on `=` and on a call statement (`check(x) else return`).
+- It is still a `return` you can see at the call; only the error is
+  implied, never the place where the function leaves.
+- The function must be able to return an error, so its last result must
+  be `Error`. `main` returns an `int`, and a test returns nothing, so
+  there `else return` is an error:
+
+<!-- example: 07-errors/forward_main.w -->
+```w
+```
+
+<!-- output: 07-errors/forward_main.out -->
+```console
+```
+
+Chapter 8 adds details to errors; `else return` passes them along too.
+
 ## Why not exceptions?
 
 Every way out of a W function is a `return` or a trap. Reading a
 function, you see every place where it can fail and what it does about
 it; reading its signature, you see whether it can fail at all. The
-cost is a written `else err { return _, err }` at each call. W accepts
-it, because explicit failure handling is the part of a program you most
-need to see.
+cost is a written clause at each call that can fail: `else return`
+where the error only goes up, a block where you handle it. Nothing
+propagates by itself, as an exception would, and no `?` or `try` hides
+an exit inside an expression: `else return` is a statement, and each
+exit is a `return` at the call. W accepts that cost, because explicit
+failure handling is the part of a program you most need to see.
 
 The two kinds of failure stay apart: an error is a value that the
 caller handles, and a trap (chapter 3) is a bug that ends the program.
@@ -209,6 +248,9 @@ bug left behind.
   discards an error visibly.
 - `x := f() else err { … }` stores on success and runs a block that
   must leave on failure; it works on optionals too.
+- `x := f() else return` passes the error up: it is short for
+  `else err { return _, err }`, and only allowed in a function whose
+  last result is `Error`.
 - Errors are values and traps are bugs: there are no exceptions, and a
   trap can't be caught.
 

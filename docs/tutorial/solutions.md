@@ -487,7 +487,7 @@ str :: import "std/str"
 sum :: fn(xs: []string) -> (int, Error) {
     total := 0
     for x in xs {
-        n := str.parse_int(x, 10) else err { return _, err }
+        n := str.parse_int(x, 10) else return
         total += n
     }
     return total, ok

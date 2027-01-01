@@ -36,16 +36,14 @@ parse :: fn(text: string) -> (int, Error(int)) {
     return count, ok
 }
 
+// Each step that fails passes its error up, with its detail wrapped in
+// the step's variant of LoadDetail (stmt.else.return_variant).
 pub load :: fn(sys: *System, path: string) -> (pairs: int, err: Error(LoadDetail)) {
-    data, err, rd := fs.read_all(sys.fs, sys.alloc, path)
-    if err != ok { return _, err, .read(rd) }
+    data := fs.read_all(sys.fs, sys.alloc, path) else return .read
     defer mem.free_slice(sys.alloc, data)
     text := ""
-    ud := str.Detail.{}
-    unsafe { text, err, ud = str.view_bytes(data) }
-    if err != ok { return _, err, .utf8(ud) }
-    n, perr, line := parse(text)
-    if perr != ok { return _, perr, .parse(line) }
+    unsafe { text = str.view_bytes(data) else return .utf8 }
+    n := parse(text) else return .parse
     return n, ok
 }
 

@@ -1,0 +1,12 @@
+[quarter left] quarter(12): 3 ok 0
+sum3(12): 0  main.Big 0
+plain(12): ok
+[quarter left] quarter(8): 2 ok 0
+sum3(8): 17 sum ok 0
+plain(8): ok
+[quarter left] quarter(-3): 0 main.Neg -3
+sum3(-3): 0  main.Neg 0
+plain(-3): main.Neg
+[quarter left] quarter(300): 0 main.Big 0
+sum3(300): 0  main.Big 0
+plain(300): main.Big

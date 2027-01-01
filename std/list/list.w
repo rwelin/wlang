@@ -50,8 +50,7 @@ pub push :: fn(l: *List($T), v: T) -> Error
     if l.count == len(l.buf) {
         n := 2 * len(l.buf)
         if n < 4 { n = 4 }
-        b, err := mem.grow(l.alloc, l.buf, n, v)
-        if err != ok { return err }
+        b := mem.grow(l.alloc, l.buf, n, v) else return
         l.buf = b
     }
     l.buf[l.count] = v
@@ -89,8 +88,7 @@ pub set :: fn(l: *List($T), i: int, v: T)
 pub insert :: fn(l: *List($T), i: int, v: T) -> Error
     requires i >= 0 && i <= l.count
 {
-    err := push(l, v)
-    if err != ok { return err }
+    push(l, v) else return
     k := l.count - 1
     while k > i {
         l.buf[k] = l.buf[k - 1]
@@ -126,8 +124,7 @@ pub reserve :: fn(l: *List($T), n: int) -> Error
 {
     if l.count + n <= len(l.buf) { return ok }
     zero: T
-    b, err := mem.grow(l.alloc, l.buf, max(l.count + n, 2 * len(l.buf)), zero)
-    if err != ok { return err }
+    b := mem.grow(l.alloc, l.buf, max(l.count + n, 2 * len(l.buf)), zero) else return
     l.buf = b
     return ok
 }
@@ -138,8 +135,7 @@ pub reserve :: fn(l: *List($T), n: int) -> Error
 pub push_slice :: fn(l: *List($T), xs: []T) -> Error {
     if len(xs) == 0 { return ok }
     if l.count + len(xs) > len(l.buf) {
-        b, err := mem.grow(l.alloc, l.buf, max(l.count + len(xs), 2 * len(l.buf)), xs[0])
-        if err != ok { return err }
+        b := mem.grow(l.alloc, l.buf, max(l.count + len(xs), 2 * len(l.buf)), xs[0]) else return
         l.buf = b
     }
     for x, i in xs { l.buf[l.count + i] = x }

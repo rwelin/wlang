@@ -163,8 +163,7 @@ pub write_all :: fn(f: *Fs, path: string, bytes: []u8) -> Error(Detail) {
 // Free it with `str.free`. Errors: those of `read_all`, and `InvalidUtf8`
 // (op `.read`) if the contents are not UTF-8.
 pub read_text :: fn(f: *Fs, a: *Allocator, path: string) -> (string, Error(Detail)) {
-    b, err, d := read_all(f, a, path)
-    if err != ok { return _, err, d }
+    b := read_all(f, a, path) else return
     s := ""
     e := ok
     unsafe { s, e = str.view_bytes(b) }

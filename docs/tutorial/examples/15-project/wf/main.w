@@ -53,14 +53,14 @@ show :: fn(w: *io.Writer, err: Error, name: string, d: Detail) -> Error {
 
 // Counts the words of data, which is named name.
 count_bytes :: fn(c: *words.Counter, a: *Allocator, data: []u8) -> Error(Detail) {
-    text := str.from_bytes(a, data) else err, d { return err, .text(d) }
+    text := str.from_bytes(a, data) else return .text
     defer str.free(a, text)
     return words.add_text(c, text)
 }
 
 // Counts the words of the file path, which it reads through f.
 count_file :: fn(c: *words.Counter, f: *fs.Fs, a: *Allocator, path: string) -> Error(Detail) {
-    data := fs.read_all(f, a, path) else err, d { return err, .read(d) }
+    data := fs.read_all(f, a, path) else return .read
     defer mem.free_slice(a, data)
     return count_bytes(c, a, data)
 }

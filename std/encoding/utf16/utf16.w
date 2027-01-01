@@ -82,8 +82,7 @@ pub encode_into :: fn(dst: []u16, s: string) -> int
 // Free them with `mem.free_slice`. Errors: `OutOfMemory`.
 pub encode :: fn(a: *Allocator, s: string) -> ([]u16, Error) {
     units: []u16
-    units, err := mem.make(a, encoded_len(s))
-    if err != ok { return _, err }
+    units = mem.make(a, encoded_len(s)) else return
     _ = encode_into(units, s)
     return units, ok
 }

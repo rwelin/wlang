@@ -29,8 +29,8 @@ PointDetail :: union {
 
 parse_point :: fn(s: string) -> (Point, Error(PointDetail)) {
     comma := str.find(s, ",") else { return _, NoComma, .no_comma }
-    x := parse_uint(s[..comma]) else err, d { return _, err, .x(d) }    // the same code, a wrapped detail
-    y := parse_uint(s[comma + 1..]) else err, d { return _, err, .y(d) }
+    x := parse_uint(s[..comma]) else return .x    // the same code, the detail wrapped: .x(d)
+    y := parse_uint(s[comma + 1..]) else return .y
     return .{ x = x, y = y }, ok
 }
 

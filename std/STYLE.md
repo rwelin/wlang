@@ -118,6 +118,23 @@ fake.read = mem_read
 - A module with a `Detail` has `show(w: *Writer, err: Error, d: Detail) ->
   Error`, which writes one line without a newline, `<where>: <message>`,
   and never an `os` number (so output is the same on every backend).
+- Pass an error up with `else return` (`else return .step` to wrap the
+  detail in your union), or test it with `if err != ok` right after the
+  call; write a block only where the error is handled. A union detail's
+  first variant is payloadless and means "no further detail".
+- **Log once, where the error is handled.** A function that passes an
+  error up does not also log it: the error and its detail carry what
+  each layer would have logged, and the boundary that handles it (a
+  request handler, `main`, a task's top level) logs or prints it once.
+  A std function never logs.
+
+  ```
+  load :: fn(…) -> (Config, Error(LoadDetail)) {
+      data := fs.read_all(f, a, path) else return .read   // no logging here
+      …
+  }
+  main: cfg := load(…) else err, d { log the error once; return 1 }
+  ```
 - A precondition the caller can check is a `requires`, never an error.
   No external input can make a std function trap: decoders check every
   index derived from input and return `InvalidData`/`UnexpectedEof`.

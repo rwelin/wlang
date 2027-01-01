@@ -753,12 +753,17 @@ construct :: fn(l: *Lowerer, n: u32, nd: ast.Node, ut: u32) -> u32 {
     if cn.kind == .implicit_sel { nt = cn.a }
     vi := types.find_variant(l.tt, ub, l.toks[nt].aux)
     vt := types.variant(l.tt, ub, vi).ty
-    pv := expr_to(l, list_at(l, nd.b, 0), vt)
+    return union_value(l, ut, vi, expr_to(l, list_at(l, nd.b, 0), vt))
+}
+
+// A value of union type ut: variant vi with payload register pv (0: none).
+union_value :: fn(l: *Lowerer, ut: u32, vi: int, pv: u32) -> u32 {
+    ub := types.base(l.tt, ut)
     d := fresh_zero(l, ut)
     tagt := T_U8
     if ir.union_tag_size(l.tt, ub) == 2 { tagt = types.T_U16 }
     insert(l, d, 0, kint(l, tagt, cast(u64, vi)))
-    insert(l, d, ir.union_payload_off(l.tt, ub), pv)
+    if pv != 0 { insert(l, d, ir.union_payload_off(l.tt, ub), pv) }
     return d
 }
 

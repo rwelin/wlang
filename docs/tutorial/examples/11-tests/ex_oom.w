@@ -7,7 +7,7 @@ repeat :: fn(a: *Allocator, x: int, n: int) -> ([]int, Error)
     requires n >= 0
 {
     xs: []int
-    xs = mem.make(a, n) else err { return _, err }
+    xs = mem.make(a, n) else return
     for &v in xs { v.* = x }
     return xs, ok
 }

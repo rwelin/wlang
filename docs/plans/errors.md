@@ -159,13 +159,11 @@ the `fs.Detail` inside" (`errors.As`); (b) each module's `show` must print
 the inner levels itself; (c) the planned trace clears at
 `return …, ConfigUnreadable`, so the trace of the `NotFound` is gone.
 
-### 1.6 Q5, terse propagation: today
+### 1.6 Q5, terse propagation: landed (ER2)
 
-The shortest forward is `x := f() else err { return _, err }` (or
-`else err, d { return _, err, d }`), 30–40 characters, with the placeholders
-written out once per non-error result. Decision 1 and the tutorial ("Why not
-exceptions?": "The cost is a written `else err { return _, err }` at each
-call. W accepts it") chose this verbosity deliberately.
+`x := f() else return` and `else return .v` are in the language (spec
+§8.12 `stmt.else.return`, `stmt.else.return_variant`; design.md
+decision 84). §7 records what is left of the question.
 
 ## 2. Prior art, briefly
 
@@ -616,111 +614,15 @@ This needs storage per error. With no GC and injected allocators, that is
 either a hidden allocation (ruled out) or a per-task pool that is reused
 under the program's feet. Rejected.
 
-## 7. Question 5: terse propagation
+## 7. Question 5: terse propagation (landed in ER2)
 
-### 7.1 Constraints, checked against the spec
-
-- **Non-error results**: the terse form returns `_` for each of them, which
-  is exactly `fn.placeholder.where`: the zero value, or poison for
-  non-zeroable types. W has no nil and result names are not variables
-  (`fn.result.names`), so there is nothing like Odin's "named results keep
-  their values", and no defaults are needed. `fn.placeholder.trap` cannot
-  fire, because the error is known not to be `ok`. The form is allowed only
-  in a function whose last result is `Error` (the E0613 condition).
-- **The detail**: forwarded when the detail types agree or one is
-  `NoDetail`, which is exactly `err.detail.forward`, so no new conversion
-  rule. Otherwise it is E0512, and the wrapping form applies.
-- **The site**: it is a `return`, so the trace (§3.1) records it. This
-  is how the terse form "retains information about where the error came
-  from", and it is one reason to record in every build.
-- **No hidden control flow**: the form is statement-level only, like the
-  `else` clause, and the keyword `return` is written at the exit.
-
-### 7.2 Option 5A: `else return`, with a variant to wrap (recommended)
-
-```
-x := f(a) else return                   // = else err, d { return _, …, _, err, d }
-list.push(&l, v) else return            // a call statement
-y := parse_uint(s) else return .x       // = else err, d { return _, err, .x(d) }
-```
-
-Grammar: `OrElse = "else" ( [Names] Block | "return" [ "." IDENT ] )`.
-After `else`, the token `return` selects the terse form, a one-token
-decision with no new keyword.
-
-Rules (new ids under §8.12):
-
-- `stmt.else.return`: the right side is a call of an error function and the
-  enclosing function is an error function (E0613-like at `return`). When
-  the call fails, the statement stores nothing and executes `return _, …,
-  _, e, d`, where `e` is the call's error and `d` its detail, with the
-  detail passed as by `err.detail.forward` (E0512 at the call if the detail
-  types differ and neither is `NoDetail`).
-- `stmt.else.return_variant`: with `.v`, the enclosing function's detail type
-  must be a union with a variant `v` whose payload type is the call's detail
-  type (E-new at `v`), and the returned detail is `.v(d)`. This covers the
-  6 wrapping forwards found in the repo and the §22.12 / tutorial "Layers"
-  idiom.
-- Not on optionals (`stmt.else.optional`): there is no error to return.
-  (An option is `x := find(s) else return NoComma`, the operand being the
-  error constant. It is left out: two meanings for the operand would be
-  confusing.)
-- It composes with result-`$` inference unchanged
-  (`index := map.init(a) else return`): only the block changes.
-
-Examples, before and after:
-
-```
-// tutorial ch. 7, Layers
-x := parse_uint(s[..comma]) else err, d { return _, err, .x(d) }
-x := parse_uint(s[..comma]) else return .x
-
-// compiler style (94 one-liners today)
-n, err := read(f, buf)
-if err != ok { return _, err }
-n := read(f, buf) else return
-```
-
-Cost: none at run time (the same code as the block). Implementation: parser
-~20 lines, checker ~60 (it reuses the `else` and `return` checks),
-lowering ~20 (it builds the return). Spec: 2 rules plus a grammar line.
-Tests: `08-statements/else_return_*` with E0512, E0613 and the variant
-errors.
-
-**Tension to decide**: decision 1 says "no implicit propagation, no `try`",
-and the tutorial's "Why not exceptions?" defends the verbosity. `else return`
-is still explicit: every exit is a statement that says `return`. But it is a
-deliberate softening, the user's call, and that tutorial paragraph must be
-rewritten.
-
-### 7.3 Option 5B: prefix `try` (Zig)
-
-`x := try f(a)`. At statement level only, it is 5A with a new keyword and a
-wrap syntax that reads worse (`try f(a) with .x`). At expression level
-(`g(try f(a))`), it puts exits inside expressions: evaluation order and
-"every exit is a statement" (`stmt.else.leaves`, the debugger's statement
-stepping) get harder. Rejected.
-
-### 7.4 Option 5C: postfix `?` (Rust, Hare)
-
-`x := f(a)?`. It is the tersest, but `?` already means "optional" in types
-(`?T`) and in `if v := e` unwrapping, so the meaning would depend on
-position. It is easy to miss at the end of a long line and tempting inside
-expressions (same objection as 5B). Rejected.
-
-### 7.5 Option 5D: implicit wrapping
-
-Pick the union variant automatically when exactly one variant has the
-callee's detail type. Fragile: `PointDetail` has `x` and `y`, both
-`NumberDetail`, and adding a variant silently changes which code compiles.
-Rejected, because `.v` costs two tokens.
-
-### 7.6 The `else` clause itself
-
-With `else return` for the pure forward, the block form is left for real
-handling, and its current verbosity is justified there. One small
-additional relief: allow `else err, d return …` without braces? Not
-recommended: it makes the block optional only in some positions.
+Option 5A, `else return` with `.v` to wrap the detail, landed in ER2:
+the rules are spec §8.12 (`stmt.else.return`, `stmt.else.return_variant`,
+E0532, E0533), the rationale and the rejected options (prefix `try`,
+postfix `?`, implicit wrapping) are design.md decision 84, and the
+tutorial teaches it in chapters 7 and 8. What remains for ER3: the
+implied `return` of `else return` is an error `return` like any other,
+so the trace (§3.1) records it at the `return` keyword.
 
 ## 8. Recommendation: one design
 
@@ -797,13 +699,7 @@ module" (softened to a preference, since `errors.show` removes the reason).
    `hex`, `base64`, `utf16`, and `show` functions for `ast.ParseDetail` and
    `ast.Failure`. Best after CL11's aggregate formatting (fallback 3), or
    with a minimal fallback until then.
-2. **ER2, `else return`**: parser, checker, lowering, §8.12 rules, tests.
-   Tutorial ch. 7: a short section after "Guards", and "Layers" uses
-   `else return .x`. Rewrite "Why not exceptions?". §22.12 and the §10.5 note. The
-   existing `else err { return _, err }` forms stay valid, so no test
-   breaks. Optionally, a mechanical pass over w1's ~94
-   `if err != ok { return _, err }` lines (a "simplicity" cleanup, not
-   required).
+2. **ER2, `else return`**: landed (§7).
 3. **ER3, the trace**: §10.4 rewritten (drop `[later]` and the clearing
    rule), rt ring per thread, then per task at T1, `diag.trace`,
    `write_trace`, test-runner lines, interpreter ring, conformance tests.
@@ -818,8 +714,7 @@ Existing tests: nothing breaks. §10.4 was `[later]` with no tests, and
 
 ## 9. Decisions for the user
 
-1. **Terse form** (Q5): adopt `else return` / `else return .v`, softening
-   decision 1's stance? Or prefix `try` (5B) instead? Or nothing?
+1. **Terse form** (Q5): decided and landed (ER2, §7).
 2. **Trace builds** (Q1): record in every build (recommended,
    `--error-trace=off` to opt out), or only in debug and test builds as
    §10.4 says now?
@@ -849,7 +744,8 @@ arguments, and a kept first write error. The error design adds:
 1. **Log once, where the error is handled.** Errors are forwarded with
    `else return` and logged at the boundary (request handler, `main`, a
    task's top level). The trace and the `Cause` chain carry what each layer
-   would otherwise log. Convention in `std/STYLE.md` (ER2); a later lint may
+   would otherwise log. The convention is in `std/STYLE.md` §5 (landed
+   with ER2); a later lint may
    flag a function that both logs an error and returns it.
 2. **One call to log an error** (ER1; the trace part in ER3):
 

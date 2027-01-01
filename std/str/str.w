@@ -102,8 +102,7 @@ pub from_bytes :: fn(a: *Allocator, b: []u8) -> (string, Error(Detail)) {
     if len(b) == 0 { return "", ok }
     src := raw.Block.{}
     unsafe { src = raw.slice_block(b) }
-    blk, err := copy_out(a, src.addr, len(b))
-    if err != ok { return _, err }
+    blk := copy_out(a, src.addr, len(b)) else return
     s := ""
     unsafe { s = raw.make_string(blk, len(b)) }
     return s, ok
@@ -262,8 +261,7 @@ reserve :: fn(b: *Builder, k: int) -> Error {
 }
 
 append_raw :: fn(b: *Builder, src: rawptr, k: int) -> Error {
-    err := reserve(b, k)
-    if err != ok { return err }
+    reserve(b, k) else return
     unsafe { raw.copy(raw.offset(raw.slice_block(b.buf).addr, b.n), src, k) }
     b.n += k
     return ok

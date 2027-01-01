@@ -574,7 +574,7 @@ ROLES :: [71]string.{
     "HAB",
     "S", "NebE", "Neb", "fnNeob", "eK", "Y", "N", "N",
     "nL", "q", "b", "b", "-", "feGY",
-    "e", "XY", "XY", "kee", "noo", "qNNb",
+    "e", "XY", "XY", "kee", "noo", "qNNBfN",
     "fTnoe", "smb",
     "fYS", "ffne", "Ne", "ffe", "fTne", "Tno", "Tno",
 }
@@ -860,9 +860,15 @@ pub decode :: fn(s: *Store, h: u32) -> Fields {
         f.v = .or_else
         f.x[0] = cast(u64, hnode(s, tr, n.a))
         nn := ast.list_len(tr.t, n.c)
-        if nn > 0 { f.x[1] = cast(u64, hnode(s, tr, ast.list_at(tr.t, n.c, 0))) }
-        if nn > 1 { f.x[2] = cast(u64, hnode(s, tr, ast.list_at(tr.t, n.c, 1))) }
-        f.x[3] = cast(u64, hnode(s, tr, n.b))
+        if n.flags & ast.RETURN != 0 {
+            // else return [.v]: ret, variant
+            f.x[4] = 1
+            if nn > 0 { f.x[5] = cast(u64, hnode(s, tr, ast.list_at(tr.t, n.c, 0))) }
+        } else {
+            if nn > 0 { f.x[1] = cast(u64, hnode(s, tr, ast.list_at(tr.t, n.c, 0))) }
+            if nn > 1 { f.x[2] = cast(u64, hnode(s, tr, ast.list_at(tr.t, n.c, 1))) }
+            f.x[3] = cast(u64, hnode(s, tr, n.b))
+        }
     else:
         // quotes, unquotes and parallel statements have no Node
     }
@@ -965,6 +971,9 @@ pub valid :: fn(s: *Store, f: Fields) -> bool {
         // syn.else.shape: after `:=` or `=` with one value, or a call
         st := decode(s, cast(u32, f.x[0]))
         if f.x[2] != 0 && f.x[1] == 0 { return false }
+        // with ret (else return [.v]) no names and no body; without it a body and no variant
+        if f.x[4] != 0 && (f.x[1] != 0 || f.x[3] != 0) { return false }
+        if f.x[4] == 0 && (f.x[3] == 0 || f.x[5] != 0) { return false }
         if st.v == .define || st.v == .assign { return count(s, cast(u32, st.x[1])) == 1 }
         return st.v == .expr_stmt && kind_of(s, cast(u32, st.x[0])) == .call
     case .fn_expr:
@@ -1251,13 +1260,21 @@ pub make :: fn(s: *Store, f: Fields) -> u32 {
         n = ast.Node.{ kind = k, tok = name_tok(s, c[1]), a = own(s, cast(u32, c[2])), b = own_list(s, cast(u32, c[0])) }
     case .or_else:
         st := own(s, cast(u32, c[0]))
-        e := own(s, cast(u32, c[1]))
-        d := own(s, cast(u32, c[2]))
-        b := body(s, cast(u32, c[3]))
-        from := s.stack.n
-        if e != 0 { vec.push(&s.stack, s.a, e) }
-        if d != 0 { vec.push(&s.stack, s.a, d) }
-        n = ast.Node.{ kind = .or_else, tok = new_tok(s, .kw_else, 0, 0), a = st, b = b, c = slist(s, from) }
+        if c[4] != 0 {
+            // else return [.v]
+            v := own(s, cast(u32, c[5]))
+            from := s.stack.n
+            if v != 0 { vec.push(&s.stack, s.a, v) }
+            n = ast.Node.{ kind = .or_else, flags = ast.RETURN, tok = new_tok(s, .kw_return, 0, 0), a = st, c = slist(s, from) }
+        } else {
+            e := own(s, cast(u32, c[1]))
+            d := own(s, cast(u32, c[2]))
+            b := body(s, cast(u32, c[3]))
+            from := s.stack.n
+            if e != 0 { vec.push(&s.stack, s.a, e) }
+            if d != 0 { vec.push(&s.stack, s.a, d) }
+            n = ast.Node.{ kind = .or_else, tok = new_tok(s, .kw_else, 0, 0), a = st, b = b, c = slist(s, from) }
+        }
     else:
         return 0
     }

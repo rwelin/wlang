@@ -22,8 +22,7 @@ bytes_for :: fn(n: int, size: int) -> (int, Error) {
 // Free it with `free`. Errors: `OutOfMemory`.
 pub new :: fn(a: *Allocator, v: $T) -> (*T, Error) {
     unsafe {
-        b, err := a.alloc(a.data, size_of(T), align_of(T))
-        if err != ok { return _, err }
+        b := a.alloc(a.data, size_of(T), align_of(T)) else return
         p := raw.make_ptr(T, b)
         p.* = v
         return p, ok
@@ -40,11 +39,9 @@ pub make :: fn(a: *Allocator, n: int) -> ([]$T, Error)
     requires is_zeroable(T)
 {
     if n == 0 { return []T.{}, ok }
-    size, serr := bytes_for(n, size_of(T))
-    if serr != ok { return _, serr }
+    size := bytes_for(n, size_of(T)) else return
     unsafe {
-        b, err := a.alloc(a.data, size, align_of(T))
-        if err != ok { return _, err }
+        b := a.alloc(a.data, size, align_of(T)) else return
         raw.fill(b.addr, 0, size)
         return raw.make_slice(T, b, n), ok
     }
@@ -57,12 +54,10 @@ pub make_fill :: fn(a: *Allocator, n: int, v: $T) -> ([]T, Error)
     requires n >= 0
 {
     if n == 0 { return []T.{}, ok }
-    size, serr := bytes_for(n, size_of(T))
-    if serr != ok { return _, serr }
+    size := bytes_for(n, size_of(T)) else return
     s: []T = []T.{}
     unsafe {
-        b, err := a.alloc(a.data, size, align_of(T))
-        if err != ok { return _, err }
+        b := a.alloc(a.data, size, align_of(T)) else return
         s = raw.make_slice(T, b, n)
         for i in 0..n { raw.store(raw.offset(b.addr, i * size_of(T)), v) }
     }
@@ -79,8 +74,7 @@ pub grow :: fn(a: *Allocator, s: []$T, n: int, fill: T) -> ([]T, Error)
     requires n >= len(s)
 {
     if n == 0 { return []T.{}, ok }
-    size, serr := bytes_for(n, size_of(T))
-    if serr != ok { return _, serr }
+    size := bytes_for(n, size_of(T)) else return
     r: []T = []T.{}
     unsafe {
         if resize := a.resize {
@@ -93,8 +87,7 @@ pub grow :: fn(a: *Allocator, s: []$T, n: int, fill: T) -> ([]T, Error)
                 }
             }
         }
-        b, err := a.alloc(a.data, size, align_of(T))
-        if err != ok { return _, err }
+        b := a.alloc(a.data, size, align_of(T)) else return
         k := len(s)
         if k > 0 { raw.copy(b.addr, raw.slice_block(s).addr, k * size_of(T)) }
         for i in k..n { raw.store(raw.offset(b.addr, i * size_of(T)), fill) }

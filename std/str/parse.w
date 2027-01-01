@@ -44,8 +44,7 @@ pub parse_int :: fn(s: string, base: int) -> (i64, Error(Detail))
     }
     limit: u64 = 0x7FFF_FFFF_FFFF_FFFF
     if neg { limit += 1 }
-    v, err, d := parse_digits(s, i, base, limit)
-    if err != ok { return _, err, d }
+    v := parse_digits(s, i, base, limit) else return
     if neg && v > 0 { return -cast(i64, v - 1) - 1, ok }     // -2^63 has no positive i64
     return cast(i64, v), ok
 }

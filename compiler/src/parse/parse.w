@@ -816,9 +816,9 @@ simple_stmt :: fn(p: *Parser) -> u32 {
     }
 }
 
-// [ OrElse ] after statement s (syn.else.shape): OrElse = "else" [ Name
-// [ "," Name ] ] Block .  `single` says whether s may have one: `what`
-// is what it needs otherwise.
+// [ OrElse ] after statement s (syn.else.shape): OrElse = "else" ( [ Name
+// [ "," Name ] ] Block | "return" [ "." Name ] ) .  `single` says whether
+// s may have one: `what` is what it needs otherwise.
 else_tail :: fn(p: *Parser, s: u32, single: bool, what: string) -> u32 {
     if p.k != .kw_else || p.failed { return s }
     t := cur(p)
@@ -831,11 +831,23 @@ else_tail :: fn(p: *Parser, s: u32, single: bool, what: string) -> u32 {
     }
     advance(p)
     from := mark(p)
+    if p.k == .kw_return {
+        // else return [.v] (stmt.else.return): located at `return`
+        t = cur(p)
+        advance(p)
+        if p.k == .dot {
+            advance(p)
+            push(p, else_name(p, "a variant name after '.'"))
+        }
+        n := node(p, .or_else, t, s, 0, list(p, from))
+        set_flags(p, n, ast.RETURN)
+        return n
+    }
     if p.k != .lbrace {
-        push(p, else_name(p))
+        push(p, else_name(p, "a name or '{' after 'else'"))
         if p.k == .comma {
             advance(p)
-            push(p, else_name(p))
+            push(p, else_name(p, "a name or '{' after 'else'"))
         }
     }
     names := list(p, from)
@@ -843,9 +855,9 @@ else_tail :: fn(p: *Parser, s: u32, single: bool, what: string) -> u32 {
     return node(p, .or_else, t, s, blk, names)
 }
 
-else_name :: fn(p: *Parser) -> u32 {
+else_name :: fn(p: *Parser, what: string) -> u32 {
     if p.k == .unquote { return unquote(p) }
-    t := expect(p, .ident, "a name or '{' after 'else'")
+    t := expect(p, .ident, what)
     return node(p, .ident, t, 0, 0, 0)
 }
 

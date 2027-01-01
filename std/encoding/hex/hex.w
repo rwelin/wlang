@@ -130,13 +130,11 @@ pub decode :: fn(a: *Allocator, src: $B) -> ([]u8, Error(Detail))
 {
     n := decoded_len(len(src))
     if n == 0 {
-        k, err, d := decode_into([]u8.{}, src)
-        if err != ok { return _, err, d }
+        _ = decode_into([]u8.{}, src) else return
         return []u8.{}, ok
     }
     dst: []u8
-    dst, err := mem.make(a, n)
-    if err != ok { return _, err }
+    dst = mem.make(a, n) else return
     k, e2, d := decode_into(dst, src)
     if e2 != ok {
         mem.free_slice(a, dst)

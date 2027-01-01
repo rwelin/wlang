@@ -484,7 +484,10 @@ else_values :: fn(c: *Checker, v: u32, nl: int, exp: []u32, first_left: u32, oe:
         }
     } else {
         // stmt.else.optional
-        if o.mode == .novalue || o.mode == .multi {
+        if on.flags & ast.RETURN != 0 {
+            err_at(c, 504, v, "'else return' needs a call of an error function (an optional has no error to return)")
+            ok_ = false
+        } else if o.mode == .novalue || o.mode == .multi {
             err_at(c, 504, v, "an else clause needs a call of an error function or an optional")
             ok_ = false
         } else {
@@ -514,6 +517,11 @@ else_values :: fn(c: *Checker, v: u32, nl: int, exp: []u32, first_left: u32, oe:
             }
         }
     }
+    if on.flags & ast.RETURN != 0 {
+        if !else_return(c, on, v, d) { ok_ = false }
+        if !ok_ { c.scratch.n = start }
+        return ok_
+    }
     // the clause: its bindings are declarations of its block (stmt.else.scope)
     saved := c.scratch.n
     push_block(c)
@@ -532,6 +540,55 @@ else_values :: fn(c: *Checker, v: u32, nl: int, exp: []u32, first_left: u32, oe:
     c.scratch.n = saved
     if !ok_ { c.scratch.n = start }
     return ok_
+}
+
+// The clause `else return [.v]` on, whose right side v is a call of an
+// error function with detail type d (0: not one, already reported):
+// stmt.else.return, stmt.else.return_variant.
+else_return :: fn(c: *Checker, on: ast.Node, v: u32, d: u32) -> bool {
+    if c.fc.defers > 0 {
+        err(c, 510, on.tok, "'return' is not permitted in a defer body")
+        return false
+    }
+    if c.fc.fn_ < 0 && c.fc.ty == 0 || c.fc.nres >= 0 && !c.fc.err_last {
+        err(c, 613, on.tok, "'else return' returns '_' for the other results: it needs a function whose last result is Error")
+        return false
+    }
+    mine := fn_detail(c, c.fc.ty)
+    if d == 0 || mine == 0 || absorbing(c, d) || absorbing(c, mine) { return true }
+    nd := nodetail_type(c)
+    if ast.list_len(c.t, on.c) == 0 {
+        // err.detail.forward
+        if mine != d && mine != nd && d != nd {
+            err(c, 512, first_tok(c, v), msg_types(c, "the call's detail type", d, " differs from the function's detail type ", mine))
+            return false
+        }
+        return true
+    }
+    vn := ast.list_at(c.t, on.c, 0)
+    vt := node(c, vn).tok
+    name := intern.base(c.names, tok_name(c, vt))
+    ub := types.base(&c.tt, mine)
+    if tkind(c, ub) != .union_t {
+        err(c, 532, vt, msg_type(c, "'else return .v' needs a union detail type, not", mine, ""))
+        return false
+    }
+    if types.get(&c.tt, ub).flags & types.F_BAD != 0 { return false }
+    i := types.find_variant(&c.tt, ub, name)
+    if i < 0 {
+        err(c, 532, vt, msg_name(c, "the detail type has no variant", name, ""))
+        return false
+    }
+    pt := types.variant(&c.tt, ub, i).ty
+    if pt == d || pt == 0 && d == nd || pt != 0 && absorbing(c, pt) { return true }
+    hint := ""
+    if mine == d { hint = " (the detail types are the same: write 'else return')" }
+    if pt == 0 {
+        err(c, 533, vt, msg_type(c, "the variant has no payload, but the call's detail type is", d, hint))
+    } else {
+        err(c, 533, vt, msg_types(c, "the variant's payload type", pt, " differs from the call's detail type ", d))
+    }
+    return false
 }
 
 // Is the last statement of block b a break or continue (stmt.else.leaves)?

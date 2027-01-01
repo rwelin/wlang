@@ -144,8 +144,10 @@ $ w1 run time.w
 
 - `else err, d { … }` binds the detail too; with one name, the detail
   isn't even received.
-- `return _, err, d` passes both on unchanged. The clause for the
-  minutes changes the detail instead: `str.parse_int` saw only the part
+- `else return` passes both on unchanged: with a detail it is short for
+  `else err, d { return _, err, d }`. That needs the two detail types
+  to be the same (or one side to have none), as here. The clause for
+  the minutes changes the detail instead: `str.parse_int` saw only the part
   after the colon, so its offset is one in that part, and `parse_time`
   turns it into an offset in `s`.
 - `parse_time`'s own error, `NoColon`, is returned without a detail, so
@@ -321,7 +323,19 @@ a,4: a typo? x, byte 0: not a decimal digit
 ```
 
 `PointDetail` is a union with one variant per step of `parse_point`, and
-`show` delegates to the inner detail. `main` handles `BadDigit` itself
+`show` delegates to the inner detail. `else return .x` passes the error
+up and wraps the detail in the variant `x`; written out, it is
+
+```
+x := parse_uint(s[..comma]) else return .x
+x := parse_uint(s[..comma]) else err, d { return _, err, .x(d) }    // the same
+```
+
+Despite the look, `else return .x` does not return `.x` as the error:
+the error is always the call's, and `.x` names only the variant of the
+detail. The variant's payload must be the call's detail type. For a call
+without a detail, the variant may have no payload: `else return
+.no_comma` on such a call returns its error with the detail `.no_comma`. `main` handles `BadDigit` itself
 and can still print the whole story. The code and the detail travel up
 on two different tracks:
 
@@ -386,7 +400,9 @@ forward.w:25:12: error[E0512]: the call's detail type main.LengthDetail differs 
 `Error` and an `Error(D)` is allowed, because there is no detail to lose
 on one side. To drop a detail on purpose, write
 `err := check_length(s, 6)` and `return err`, or
-`check_length(s, 6) else err { return err }`.
+`check_length(s, 6) else err { return err }`. `else return` follows the
+same rule as `return f()`: `check_length(s, 6) else return` in
+`check_code` is the same error.
 
 ## In short
 
@@ -395,7 +411,7 @@ on one side. To drop a detail on purpose, write
 - The caller asks for it with one more name: `n, err, d := f()` or
   `else err, d`.
 - Pass the code up unchanged and wrap the detail in one of your own,
-  often a union with a variant per step.
+  often a union with a variant per step: `else return .step`.
 - `return f()` forwards results only when the detail types agree.
 
 ## Exercises

@@ -469,6 +469,14 @@ node_text :: fn(p: *Printer, n: u32) {
     case .or_else:
         node(p, x.a)
         sp(p, "else")
+        if x.flags & ast.RETURN != 0 {
+            sp(p, "return")
+            if ast.list_len(p.tr.t, x.c) > 0 {
+                open(p, ".")
+                node(p, ast.list_at(p.tr.t, x.c, 0))
+            }
+            return
+        }
         if x.c != 0 { items(p, x.c, ", ") }
         pbody(p, x.b)
     case .var_decl:

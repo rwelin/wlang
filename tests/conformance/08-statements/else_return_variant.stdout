@@ -1,0 +1,4 @@
+8: 4 'half' ok none
+-5: 0 '' main.Neg halving -5
+200: 0 '' main.Full space
+14: 0 '' main.Neg halving 700

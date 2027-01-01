@@ -289,16 +289,26 @@ else_rhs :: fn(l: *Lowerer, v: u32, out: []u32, oe: u32) {
     fail := new_block(l)
     cont := new_block(l)
     x: u32 = 0
+    ret := on.flags & ast.RETURN != 0
     if ot == T_ERROR {
         nl := len(out)
         mode := LC_PLAIN
         names := on.c
-        if list_len(l, names) > 1 && !is_blank(l, list_at(l, names, 1)) { mode = LC_DETAIL }
+        if ret {
+            if list_len(l, names) > 0 { mode = LC_DETAIL } else if forwards(l, v) { mode = LC_FORWARD }
+        } else if list_len(l, names) > 1 && !is_blank(l, list_at(l, names, 1)) {
+            mode = LC_DETAIL
+        }
         res := call_m(l, unparen(l, v), mode)
         for i in 0..nl { out[i] = ir.list_at(l.m, res, i) }
         e := ir.list_at(l.m, res, nl)
         br(l, op2(l, .ne, T_BOOL, T_ERROR, e, kint(l, T_ERROR, 0), 0), fail, cont)
         set_block(l, fail)
+        if ret {
+            else_return(l, on, e, res, nl)
+            set_block(l, cont)
+            return
+        }
         for i in 0..list_len(l, names) {
             n := list_at(l, names, i)
             if !is_blank(l, n) { declare_var(l, l.a_sym[n], ir.list_at(l.m, res, nl + i)) }
@@ -312,6 +322,27 @@ else_rhs :: fn(l: *Lowerer, v: u32, out: []u32, oe: u32) {
     if l.reach { jmp(l, cont) }
     set_block(l, cont)
     if ot != T_ERROR { out[0] = opt_payload(l, x, ot) }
+}
+
+// The return of `else return [.v]` on (stmt.else.return,
+// stmt.else.return_variant) after a call with results res, whose error
+// e (at index nl) is not ok: `_` for the other results, e, and with .v
+// the detail .v(d) (.v for a payloadless variant).  Without .v the
+// detail was forwarded by the call (LC_FORWARD) or is the zero value.
+else_return :: fn(l: *Lowerer, on: ast.Node, e: u32, res: u32, nl: int) {
+    if list_len(l, on.c) > 0 && has_slot(l, l.ftype) {
+        ut := ldetail(l, l.ftype)
+        ub := types.base(l.tt, ut)
+        vt := node(l, list_at(l, on.c, 0)).tok
+        vi := types.find_variant(l.tt, ub, intern.base(l.c.names, l.toks[vt].aux))
+        pv: u32 = 0
+        if types.variant(l.tt, ub, vi).ty != 0 { pv = ir.list_at(l.m, res, nl + 1) }
+        emit(l, Ins.{ op = .dstore, ty = ut, a = union_value(l, ut, vi, pv) })
+    }
+    for i in 0..l.nres - 1 { assign_reg(l, l.res.items[i], poison_reg(l, types.result(l.tt, l.ftype, i))) }
+    assign_reg(l, l.res.items[l.nres - 1], e)
+    defers_to(l, 0)
+    to_epilogue(l)
 }
 
 // Copies the variable registers a memory place depends on (multiple

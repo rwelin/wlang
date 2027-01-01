@@ -79,8 +79,7 @@ pub ext :: fn(p: string) -> string {
 pub clean :: fn(a: *Allocator, p: string) -> (string, Error) {
     if len(p) == 0 { return str.clone(a, ".") }
     out: []u8
-    out, err := mem.make(a, len(p))
-    if err != ok { return _, err }
+    out = mem.make(a, len(p)) else return
     w := clean_into(out, p)
     if w == 0 {
         mem.free_slice(a, out)

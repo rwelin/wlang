@@ -90,8 +90,7 @@ pub add :: fn(p: *Pool($T), v: T) -> (Handle(T), Error) {
         p.nfree -= 1
         i = cast(int, p.free[p.nfree])
     } else {
-        err := reserve(p, v)
-        if err != ok { return _, err }
+        reserve(p, v) else return
         i = p.used
         p.used += 1
         p.gens[i] = 1

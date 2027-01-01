@@ -60,8 +60,7 @@ pub gen :: fn(seed: u64) -> Gen {
 //
 // Errors: r's.
 pub gen_from :: fn(r: *Random) -> (Gen, Error) {
-    seed, err := bits64(r)
-    if err != ok { return _, err }
+    seed := bits64(r) else return
     return gen(seed), ok
 }
 

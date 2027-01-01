@@ -791,7 +791,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 - **Fix.** `@f(...)` with a function that returns `code` or `(code,
   Error(D))` covers it: `#insert ast.parse_list("…")` is
   `@ast.parse_list("…")`. Remove it and increment `ast.VERSION`
-  (ER2 takes it from 3 to 4, so after ER2 this makes it 5).
+  (4 since ER2, so this makes it 5).
 - **Size:** S–M, about −25 spec and −60 impl lines. **Risk:** low;
   visible: syntax. **Status:** approved 2027-01-01 (user), CL17. **Source:** audit 3 L1.
 

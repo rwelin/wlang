@@ -149,7 +149,7 @@ pub top :: fn(c: *Counter, a: *Allocator, n: int) -> (entries: []Entry, err: Err
 {
     all := list.items(&c.entries)
     sorted: []Entry
-    sorted = mem.make(a, len(all)) else err { return _, err }
+    sorted = mem.make(a, len(all)) else return
     mem.copy(sorted, all)
     sort.sort(sorted, before)
     if len(sorted) <= n { return sorted, ok }

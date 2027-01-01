@@ -53,6 +53,8 @@
 //   op_assign    tok = operator; op = its token kind; a = place; b = value
 //   or_else      tok = else; a = the statement (define, assign or expr_stmt);
 //                b = block; c = list of the names (ident nodes: error, detail)
+//                flag RETURN (`else return [.v]`): tok = return; b = 0;
+//                c = list of the variant name (ident node; empty without .v)
 //
 //   ident        tok (name = token aux)
 //   int_lit, float_lit, char_lit, string_lit, true_lit, false_lit, none_lit   tok
@@ -161,6 +163,7 @@ pub VARIADIC      : u16 : 2048  // param: name: ..T
 pub SPLICE        : u16 : 4096  // unquote: a list splice $(..e)
 pub LIST          : u16 : 8192  // quote: #quote { items }
 pub NOSCOPE       : u16 : 16384 // block: spliced statements, in the enclosing scope (macro.splice.category)
+pub RETURN        : u16 : 32768 // or_else: `else return [.v]` (stmt.else.return)
 
 pub Node :: struct {
     pub kind:  Kind

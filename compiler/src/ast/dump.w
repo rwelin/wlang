@@ -88,7 +88,7 @@ klist :: fn(d: *Dumper, l: u32) {
 
 // The names of the node flags the dump shows, by bit (spec-visible syntax
 // only: RESULTS_PAREN, RESULTS_NAMED, LIST and NOSCOPE are not shown).
-FLAG_NAMES :: [15]string.{ "pub", "()", "&", "else", "audit", "ensures", "unsafe", "type", "", "", "$", "..", "..", "", "" }
+FLAG_NAMES :: [16]string.{ "pub", "()", "&", "else", "audit", "ensures", "unsafe", "type", "", "", "$", "..", "..", "", "", "return" }
 
 // Walks the node by its shape (ast.SHAPES): the flags, the operator, a
 // name token, then the children in the order tok, a, b, c.  Per kind only:

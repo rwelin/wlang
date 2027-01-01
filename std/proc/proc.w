@@ -92,8 +92,7 @@ pub run :: fn(p: *Process, f: *fs.Fs, a: *Allocator, cmd: Command, limit: int) -
 {
     c := cmd
     c.stdout = .pipe
-    child, err, d := spawn(p, c)
-    if err != ok { return _, err, d }
+    child := spawn(p, c) else return
     out: list.List(u8) = list.init(a)
     buf: [4096]u8
     rerr := ok
