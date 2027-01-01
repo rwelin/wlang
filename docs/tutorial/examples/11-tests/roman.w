@@ -10,14 +10,11 @@ roman :: fn(a: *Allocator, n: int) -> (string, Error)
     requires n > 0 && n < 4000
 {
     b := str.builder(a)
+    defer str.builder_release(&b)      // does nothing after finish
     rest := n
     for v, i in VALUES {
         while rest >= v {
-            err := str.append(&b, NUMERAL[i])
-            if err != ok {
-                str.builder_release(&b)
-                return _, err
-            }
+            str.append(&b, NUMERAL[i]) else return
             rest -= v
         }
     }

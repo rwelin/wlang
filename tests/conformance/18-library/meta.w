@@ -18,6 +18,7 @@ OFFSETS :: [_]int.{ meta.offset_of(S, "a"), meta.offset_of(S, "b"), meta.offset_
 main :: fn(sys: *System) -> int {
     for o in OFFSETS { _ = fmt.print(sys.stdout, "% ", o) }
     _ = fmt.print(sys.stdout, "\n% % %\n", #run meta.field_index(S, "c"), #run meta.field_index(S, "z"), #run meta.field_index(int, "a"))
+    _ = fmt.print(sys.stdout, "% % % %\n", #run meta.field_count(S), #run meta.field_count(Cs), #run meta.member_count(E), #run meta.variant_count(U))
     ok := [_]bool.{ #run meta.is_c_compatible(i8), #run meta.is_c_compatible(f32), #run meta.is_c_compatible(bool),
         #run meta.is_c_compatible(rawptr), #run meta.is_c_compatible(E), #run meta.is_c_compatible([4]u16),
         #run meta.is_c_compatible(S), #run meta.is_c_compatible(Cs), #run meta.is_c_compatible(D), #run meta.is_c_compatible(F) }

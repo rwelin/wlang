@@ -7,7 +7,7 @@ Every function here takes a `type` value, so it is compile-time-only
 a type, `#run`, a `requires` clause on `$` parameters, or other
 compile-time-only code).
 
-Declarations: [`field_index`](#field_index) · [`offset_of`](#offset_of) · [`is_c_compatible`](#is_c_compatible)
+Declarations: [`field_index`](#field_index) · [`field_count`](#field_count) · [`member_count`](#member_count) · [`variant_count`](#variant_count) · [`offset_of`](#offset_of) · [`is_c_compatible`](#is_c_compatible)
 
 ## `field_index`
 
@@ -17,6 +17,33 @@ pub field_index :: fn(t: type, name: string) -> int
 
 Returns the index of the field `name` of t; -1 if t is not a struct type or has
 no such field.
+
+## `field_count`
+
+```w
+pub field_count :: fn(t: type) -> int
+    requires type_info(t).record != none
+```
+
+Returns the number of fields of struct type t.
+
+## `member_count`
+
+```w
+pub member_count :: fn(t: type) -> int
+    requires type_info(t).enumeration != none
+```
+
+Returns the number of members of enum type t.
+
+## `variant_count`
+
+```w
+pub variant_count :: fn(t: type) -> int
+    requires type_info(t).tagged != none
+```
+
+Returns the number of variants of union type t.
 
 ## `offset_of`
 

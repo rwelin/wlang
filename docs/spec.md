@@ -2046,7 +2046,7 @@ pub InvalidUtf8   :: core.InvalidUtf8
 pub InvalidData   :: core.InvalidData
 pub LimitExceeded :: core.LimitExceeded
 pub Writer       :: core.Writer
-pub Detail       :: struct { pub offset: int }                          // where the input is wrong (std.str.detail)
+pub Detail       :: struct { pub offset: int; pub expected: string }    // where the input is wrong, and what it needed (std.str.detail)
 pub show         :: fn(w: *Writer, err: Error, d: Detail) -> Error      // "byte OFFSET: MSG" (std.str.show)
 pub from_bytes   :: fn(a: *Allocator, b: []u8) -> (string, Error(Detail))   // InvalidUtf8
 pub view_bytes   :: unsafe fn(b: []u8) -> (string, Error(Detail))      // no copy; caller must not mutate b while viewed
@@ -2092,7 +2092,7 @@ pub append_int   :: fn(b: *Builder, x: i64) -> Error
 pub builder_writer :: fn(b: *Builder) -> Writer         // appends; write fails with InvalidUtf8 unless its bytes are UTF-8
 pub builder_len  :: fn(b: *Builder) -> int              // bytes appended so far
 pub builder_reset :: fn(b: *Builder)                    // empties b, keeps its buffer
-pub finish       :: fn(b: *Builder) -> string        // transfers the buffer; b becomes empty; free with str.free
+pub finish       :: fn(b: *Builder) -> string        // transfers the buffer; b becomes empty (a later builder_release does nothing); free with str.free
 pub builder_release :: fn(b: *Builder)                 // frees the buffer; b becomes empty
 
 // std/io
@@ -2277,6 +2277,12 @@ pub fma        :: fn(x: f64, y: f64, z: f64) -> f64    // x * y + z with one rou
 
 ```
 pub field_index     :: fn(t: type, name: string) -> int    // the index of t's field name; -1 if none or t is not a struct
+pub field_count     :: fn(t: type) -> int                  // type_info(t).record
+                           requires type_info(t).record != none
+pub member_count    :: fn(t: type) -> int                  // type_info(t).enumeration's members
+                           requires type_info(t).enumeration != none
+pub variant_count   :: fn(t: type) -> int                  // type_info(t).tagged
+                           requires type_info(t).tagged != none
 pub offset_of       :: fn(t: type, name: string) -> int    // field_info(t, field_index(t, name)).offset
                            requires field_index(t, name) >= 0
 pub is_c_compatible :: fn(t: type) -> bool                 // ffi.ctype.def
@@ -2297,9 +2303,9 @@ pub is_c_compatible :: fn(t: type) -> bool                 // ffi.ctype.def
 - [std.proc.run] `proc.run(p, a, cmd, limit)` spawns `cmd` with `stdout` replaced by a pipe, reads the pipe (through the `Child`'s `fs`) until its end, closes it, waits, and returns the status and the bytes read (in a new allocation from `a`). If the output exceeds `limit` bytes it stops reading, closes the pipe, waits, and returns `LimitExceeded`; a failed read or allocation is returned likewise; these errors have op `.wait` and `cmd.path`. On every error nothing it allocated remains allocated.
 - [std.proc.show] `proc.show(w, err, d)` writes `OP PATH: MSG` like `fs.show` (`spawn` or `wait`; PATH and its space are left out when empty).
 - [std.str.utf8_detail] When `str.from_bytes` or `str.view_bytes` fails with `InvalidUtf8`, the detail's `offset` is the byte offset in `b` of the first byte of the first sequence that is not well-formed UTF-8.
-- [std.str.detail] `str.Detail` is the detail of every `std/str` error except `OutOfMemory`; `show(w, err, d)` writes `byte OFFSET: MSG` to `w`, where OFFSET is `d.offset` in decimal and MSG is `error_message(err)`, writes no newline, and returns the writer's error.
-- [std.str.parse] `str.parse_int(s, base)` accepts exactly an optional `+` or `-` followed by one or more digits of `base` (`0`–`9`, then `a`–`z` or `A`–`Z` for the values 10–35), and returns their value, negated for `-`; `parse_uint` accepts the digits alone. If the value is outside `i64` (`u64`), the error is `LimitExceeded` and `offset` is the index of the first digit at which the value of the digits up to it leaves the range. Otherwise, if `s` is not of that form, the error is `InvalidData` and `offset` is the index of the first byte that cannot continue a number of that form, or `len(s)` if `s` is a proper prefix of one.
-- [std.str.parse_float] `str.parse_float(s)` accepts exactly an optional sign followed by `inf`, by `nan`, or by a decimal number: digits with at most one `.`, at least one digit, then optionally `e` or `E`, an optional sign and one or more digits. For a decimal number the result is what the FLOAT literal with the same digits, `.` and exponent denotes as an `f64` (`lex.float.round`: the nearest value, ties to even), negated for `-` (so `-0` and `-1e-400` are `-0.0`), on every implementation; if that literal would round to an infinity, the error is `LimitExceeded` with `offset` 0. `inf` is +∞ (−∞ after `-`) and `nan` a NaN. Malformed text is `InvalidData` with `offset` as in `std.str.parse`. *(Every result of `fmt.write_float` reads back as the same value.)*
+- [std.str.detail] `str.Detail` is the detail of every `std/str` error except `OutOfMemory`; `d.expected` is `""` or a static text that names what the input should have had at `d.offset` (set as `std.str.parse` and `std.str.parse_float` say; `""` for every other error). `show(w, err, d)` writes `byte OFFSET: MSG` to `w`, where OFFSET is `d.offset` in decimal and MSG is `error_message(err)`, or `byte OFFSET: expected EXPECTED` when `d.expected` is not `""`; it writes no newline and returns the writer's error.
+- [std.str.parse] `str.parse_int(s, base)` accepts exactly an optional `+` or `-` followed by one or more digits of `base` (`0`–`9`, then `a`–`z` or `A`–`Z` for the values 10–35), and returns their value, negated for `-`; `parse_uint` accepts the digits alone. If the value is outside `i64` (`u64`), the error is `LimitExceeded` and `offset` is the index of the first digit at which the value of the digits up to it leaves the range. Otherwise, if `s` is not of that form, the error is `InvalidData` and `offset` is the index of the first byte that cannot continue a number of that form, or `len(s)` if `s` is a proper prefix of one; `expected` is `"a digit"` when no digit precedes `offset`, and `"a digit or the end"` otherwise.
+- [std.str.parse_float] `str.parse_float(s)` accepts exactly an optional sign followed by `inf`, by `nan`, or by a decimal number: digits with at most one `.`, at least one digit, then optionally `e` or `E`, an optional sign and one or more digits. For a decimal number the result is what the FLOAT literal with the same digits, `.` and exponent denotes as an `f64` (`lex.float.round`: the nearest value, ties to even), negated for `-` (so `-0` and `-1e-400` are `-0.0`), on every implementation; if that literal would round to an infinity, the error is `LimitExceeded` with `offset` 0. `inf` is +∞ (−∞ after `-`) and `nan` a NaN. Malformed text is `InvalidData` with `offset` as in `std.str.parse`, and `expected` `"a digit"` when the number has no digit before `offset` or an exponent marker and sign have no digit after them (`""` otherwise). *(Every result of `fmt.write_float` reads back as the same value.)*
 - [std.str.iter] The iterators return views into `s` and then `none`. `split(s, sep)` yields the pieces between the non-overlapping occurrences of `sep`, found from the start: one more piece than occurrences, so `split("", ",")` yields one empty piece. `fields(s)` yields the maximal runs of bytes that are not ASCII white space (space, HT, LF, VT, FF, CR; the bytes `trim` removes). `lines(s)` yields the pieces between LFs, each without one final CR, except that the empty piece after a final LF (or of an empty `s`) is not a line.
 - [std.cap.unsupported] Each capability's module has a function that returns a capability whose members do nothing, with the given `data`: `fs.unsupported`'s members fail with `Unsupported` (their details have `op` set to the member, and `path` to the path argument where there is one), `io.unsupported_reader`'s `read` returns `0, Unsupported`, `io.unsupported_writer`'s members return `Unsupported`, `time.unsupported`'s members return 0, and `proc.unsupported`'s `env` returns `none`; their optional members are absent, so the wrappers of those fail with `Unsupported` (`time.sleep`, `proc.spawn`, `proc.wait`, `fs.stat`, …). A fake capability starts from one and replaces the members it implements, so a member added later (`core.cap.optional`) does not break it.
 - [std.diag.writer_sink] `diag.writer_sink(w)` reports by writing `FILE:LINE:COL: MSG` and LF to `w`.
@@ -2376,6 +2382,7 @@ pub count     :: fn(l: *List($T)) -> int                          // pure
 pub items     :: fn(l: *List($T)) -> []T                          // the elements in order; stale once the list grows or is released
 pub push      :: fn(l: *List($T), v: T) -> Error                  // appends; OutOfMemory leaves l unchanged
 pub pop       :: fn(l: *List($T)) -> T                 requires count(l) > 0
+pub last      :: fn(l: *List($T)) -> T                 requires count(l) > 0   // the last element; pure
 pub get       :: fn(l: *List($T), i: int) -> T         requires 0 <= i && i < count(l)
 pub set       :: fn(l: *List($T), i: int, v: T)        requires 0 <= i && i < count(l)
 pub insert    :: fn(l: *List($T), i: int, v: T) -> Error  requires 0 <= i && i <= count(l)   // shifts i.. up

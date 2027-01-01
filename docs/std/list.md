@@ -15,11 +15,12 @@ for i in 0..10 {
 }
 sum := 0
 for x in list.items(&l) { sum += x }
-last := list.pop(&l)
-assert(sum == 285 && last == 81 && list.count(&l) == 9)
+assert(list.last(&l) == 81)      // reads the last element
+top := list.pop(&l)              // removes it
+assert(sum == 285 && top == 81 && list.count(&l) == 9)
 ```
 
-Declarations: [`List`](#list) · [`init`](#init) · [`release`](#release) · [`count`](#count) · [`items`](#items) · [`push`](#push) · [`pop`](#pop) · [`get`](#get) · [`set`](#set) · [`insert`](#insert) · [`remove_at`](#remove_at) · [`clear`](#clear) · [`reserve`](#reserve) · [`push_slice`](#push_slice) · [`shrink`](#shrink) · [`swap_remove`](#swap_remove) · [`take`](#take)
+Declarations: [`List`](#list) · [`init`](#init) · [`release`](#release) · [`count`](#count) · [`items`](#items) · [`push`](#push) · [`pop`](#pop) · [`last`](#last) · [`get`](#get) · [`set`](#set) · [`insert`](#insert) · [`remove_at`](#remove_at) · [`clear`](#clear) · [`reserve`](#reserve) · [`push_slice`](#push_slice) · [`shrink`](#shrink) · [`swap_remove`](#swap_remove) · [`take`](#take)
 
 ## `List`
 
@@ -89,6 +90,17 @@ pub pop :: fn(l: *List($T)) -> T
 ```
 
 Removes the last element of l and returns it.
+
+## `last`
+
+```w
+pub last :: fn(l: *List($T)) -> T
+    requires l.count > 0
+```
+
+Returns the last element of l.
+
+Pure.
 
 ## `get`
 

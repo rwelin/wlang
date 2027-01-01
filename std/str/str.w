@@ -21,11 +21,13 @@ pub Writer :: core.Writer
 // Where the input is wrong: the detail of every error of this module but
 // `OutOfMemory` (spec std.str.detail).
 pub Detail :: struct {
-    pub offset: int     // byte offset in the input (see the function)
+    pub offset: int         // byte offset in the input (see the function)
+    pub expected: string    // what the input should have had there, or "" (a static text)
 }
 
 // Writes err and its detail to w as "byte OFFSET: MSG", for example
-// "byte 3: invalid UTF-8" (spec std.str.show).
+// "byte 3: invalid UTF-8", or as "byte OFFSET: expected EXPECTED" when
+// d.expected is not "" (spec std.str.detail).
 //
 // No newline is written. Errors: the writer's.
 pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error {
@@ -33,6 +35,11 @@ pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error {
     n := format_int(&buf, cast(i64, d.offset))
     e := w.write_str(w.data, "byte ")
     if e == ok { e = w.write(w.data, buf[20 - n..]) }
+    if e == ok && len(d.expected) > 0 {
+        e = w.write_str(w.data, ": expected ")
+        if e == ok { e = w.write_str(w.data, d.expected) }
+        return e
+    }
     if e == ok { e = w.write_str(w.data, ": ") }
     if e == ok { e = w.write_str(w.data, error_message(err)) }
     return e
@@ -339,7 +346,9 @@ format_int :: fn(out: *[20]u8, x: i64) -> int {
 
 // Returns the built string and leaves b empty.
 //
-// The string owns b's memory: free it with `free`.
+// The string owns b's memory: free it with `free`. A `builder_release`
+// afterwards does nothing, so `defer str.builder_release(&b)` right after
+// `builder` frees b on every early return and is harmless after `finish`.
 pub finish :: fn(b: *Builder) -> string {
     if b.n == 0 {
         builder_release(b)

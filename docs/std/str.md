@@ -56,7 +56,8 @@ A sink of bytes (`core.Writer`), for `show`.
 
 ```w
 pub Detail :: struct {
-    pub offset: int     // byte offset in the input (see the function)
+    pub offset: int         // byte offset in the input (see the function)
+    pub expected: string    // what the input should have had there, or "" (a static text)
 }
 ```
 
@@ -70,7 +71,8 @@ pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error
 ```
 
 Writes err and its detail to w as "byte OFFSET: MSG", for example
-"byte 3: invalid UTF-8" (spec std.str.show).
+"byte 3: invalid UTF-8", or as "byte OFFSET: expected EXPECTED" when
+d.expected is not "" (spec std.str.detail).
 
 No newline is written. Errors: the writer's.
 
@@ -79,7 +81,7 @@ Example:
 ```w
 _, err, d := str.parse_uint("12a", 10)
 if err != ok {
-    e := str.show(sys.stdout, err, d)       // "byte 2: invalid data"
+    e := str.show(sys.stdout, err, d)       // "byte 2: expected a digit or the end"
     assert(e == ok)
 }
 ```
@@ -268,7 +270,9 @@ pub finish :: fn(b: *Builder) -> string
 
 Returns the built string and leaves b empty.
 
-The string owns b's memory: free it with `free`.
+The string owns b's memory: free it with `free`. A `builder_release`
+afterwards does nothing, so `defer str.builder_release(&b)` right after
+`builder` frees b on every early return and is harmless after `finish`.
 
 ## `builder_writer`
 

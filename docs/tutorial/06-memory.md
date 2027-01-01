@@ -55,7 +55,7 @@ main :: fn(sys: *System) -> int {
     }
     _ = fmt.print(out, "p = (%, %), xs[7] = %\n", p.x, p.y, xs[7])
     _ = fmt.print(out, "% even squares, the last is %\n",
-                  list.count(&squares), list.get(&squares, list.count(&squares) - 1))
+                  list.count(&squares), list.last(&squares))
     return 0
 }
 ```
@@ -80,6 +80,11 @@ p = (1, 2), xs[7] = 49
   is `list.release(&l)`. The standard library is consistent about these
   names: `release` for objects that keep their allocator, `free(a, v)`
   for values that don't.
+- W has no methods and no indexing of a `List`: `list.get(&l, i)`,
+  `list.last(&l)` and `list.set(&l, i, v)` read and write elements, and
+  `list.items(&l)` is the elements as a slice, so
+  `list.items(&l)[i].count += 1` updates one in place (until the list
+  grows).
 
 ## `defer`
 

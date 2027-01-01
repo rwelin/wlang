@@ -1,4 +1,5 @@
-fmt :: import "std/fmt"
+fmt  :: import "std/fmt"
+meta :: import "std/meta"
 
 Order :: struct {
     id:       int
@@ -11,7 +12,7 @@ Order :: struct {
 // time: t is a type parameter without $.
 int_fields :: fn(t: type) -> int {
     n := 0
-    for i in 0..unwrap(type_info(t).record) {
+    for i in 0..meta.field_count(t) {
         if field_info(t, i).type == int { n += 1 }
     }
     return n

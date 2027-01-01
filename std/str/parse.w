@@ -12,12 +12,13 @@ digit_value :: fn(c: u8) -> u64 {
 // The digits of s from byte i on, in base, as a u64 of at most limit
 // (error offsets are those of s).
 parse_digits :: fn(s: string, i: int, base: int, limit: u64) -> (u64, Error(Detail)) {
-    if i == len(s) { return _, InvalidData, Detail.{ offset = i } }
+    if i == len(s) { return _, InvalidData, Detail.{ offset = i, expected = "a digit" } }
     b := cast(u64, base)
     v: u64 = 0
     for k in i..len(s) {
         d := digit_value(s[k])
-        if d >= b { return _, InvalidData, Detail.{ offset = k } }
+        if d >= b && k == i { return _, InvalidData, Detail.{ offset = k, expected = "a digit" } }
+        if d >= b { return _, InvalidData, Detail.{ offset = k, expected = "a digit or the end" } }
         if v > (limit - d) / b { return _, LimitExceeded, Detail.{ offset = k } }
         v = v * b + d
     }
@@ -101,14 +102,11 @@ pub parse_float :: fn(s: string) -> (f64, Error(Detail)) {
             digits += 1
         }
     }
-    if digits == 0 {
-        if i < len(s) { return _, InvalidData, Detail.{ offset = i } }
-        return _, InvalidData, Detail.{ offset = len(s) }
-    }
+    if digits == 0 { return _, InvalidData, Detail.{ offset = i, expected = "a digit" } }
     if i < len(s) && (s[i] == 'e' || s[i] == 'E') {
         i += 1
         if i < len(s) && (s[i] == '+' || s[i] == '-') { i += 1 }
-        if i == len(s) { return _, InvalidData, Detail.{ offset = i } }
+        if i == len(s) || s[i] < '0' || s[i] > '9' { return _, InvalidData, Detail.{ offset = i, expected = "a digit" } }
         while i < len(s) && s[i] >= '0' && s[i] <= '9' { i += 1 }
     }
     if i < len(s) { return _, InvalidData, Detail.{ offset = i } }

@@ -113,7 +113,7 @@ parse_time :: fn(s: string) -> (int, Error(str.Detail)) {
     colon := str.find(s, ":") else { return _, NoColon }
     h := str.parse_int(s[..colon], 10) else return    // error and detail unchanged
     m := str.parse_int(s[colon + 1..], 10) else err, d {
-        return _, err, .{ offset = colon + 1 + d.offset }    // an offset in s
+        return _, err, .{ offset = colon + 1 + d.offset, expected = d.expected }    // an offset in s
     }
     return h * 60 + m, ok
 }
@@ -138,7 +138,7 @@ main :: fn(sys: *System) -> int {
 $ w1 run time.w
 9:30 is minute 570
 930: byte 0: expected hours:minutes
-9:3x: byte 3: invalid data
+9:3x: byte 3: expected a digit or the end
 12:05 is minute 725
 ```
 
@@ -149,9 +149,11 @@ $ w1 run time.w
   to be the same (or one side to have none), as here. The clause for
   the minutes changes the detail instead: `str.parse_int` saw only the part
   after the colon, so its offset is one in that part, and `parse_time`
-  turns it into an offset in `s`.
+  turns it into an offset in `s`. It keeps `expected`, the text that says what
+  the input needed there: `str.show` prints it instead of the error's
+  message when it is set.
 - `parse_time`'s own error, `NoColon`, is returned without a detail, so
-  its offset is the zero value: 0.
+  its offset is the zero value, 0, and its `expected` is `""`.
 
 ## Details in the standard library
 
@@ -189,7 +191,7 @@ parse_settings :: fn(text: string) -> (int, Error(Detail)) {
         start := eq + 1 + unwrap(str.find(line[eq + 1..], value))   // value's offset in line
         v := str.parse_int(value, 10) else err, d {
             // str's detail has the offset in value: make it one in line
-            return _, err, .{ line = n, number = .{ offset = start + d.offset } }
+            return _, err, .{ line = n, number = .{ offset = start + d.offset, expected = d.expected } }
         }
         total += v
     }
@@ -222,7 +224,7 @@ main :: fn(sys: *System) -> int {
 $ w1 run settings.w
 total 104
 line 3: expected name = value
-line 1: byte 9: invalid data
+line 1: byte 9: expected a digit or the end
 ```
 
 `parse_settings` adds what it knows to the detail it got from

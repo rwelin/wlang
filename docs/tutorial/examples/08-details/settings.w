@@ -24,7 +24,7 @@ parse_settings :: fn(text: string) -> (int, Error(Detail)) {
         start := eq + 1 + unwrap(str.find(line[eq + 1..], value))   // value's offset in line
         v := str.parse_int(value, 10) else err, d {
             // str's detail has the offset in value: make it one in line
-            return _, err, .{ line = n, number = .{ offset = start + d.offset } }
+            return _, err, .{ line = n, number = .{ offset = start + d.offset, expected = d.expected } }
         }
         total += v
     }

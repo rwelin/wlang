@@ -37,6 +37,6 @@ main :: fn(sys: *System) -> int {
     }
     _ = fmt.print(out, "p = (%, %), xs[7] = %\n", p.x, p.y, xs[7])
     _ = fmt.print(out, "% even squares, the last is %\n",
-                  list.count(&squares), list.get(&squares, list.count(&squares) - 1))
+                  list.count(&squares), list.last(&squares))
     return 0
 }

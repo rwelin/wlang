@@ -16,6 +16,27 @@ pub field_index :: fn(t: type, name: string) -> int {
     return -1
 }
 
+// Returns the number of fields of struct type t.
+pub field_count :: fn(t: type) -> int
+    requires type_info(t).record != none
+{
+    return unwrap(type_info(t).record)
+}
+
+// Returns the number of members of enum type t.
+pub member_count :: fn(t: type) -> int
+    requires type_info(t).enumeration != none
+{
+    return unwrap(type_info(t).enumeration).members
+}
+
+// Returns the number of variants of union type t.
+pub variant_count :: fn(t: type) -> int
+    requires type_info(t).tagged != none
+{
+    return unwrap(type_info(t).tagged)
+}
+
 // Returns the offset in bytes of the field `name` of struct type t, in the
 // target layout.
 pub offset_of :: fn(t: type, name: string) -> int

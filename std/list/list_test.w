@@ -7,7 +7,9 @@ test "push, pop, insert, remove" (sys: *System) {
         err := push(&l, i * i)
         assert(err == ok)
     }
+    assert(last(&l) == 99 * 99 && count(&l) == 100)
     top := pop(&l)
+    assert(last(&l) == 98 * 98)
     assert(count(&l) == 99 && get(&l, 9) == 81 && top == 99 * 99)
     err := insert(&l, 0, -1)
     assert(err == ok && get(&l, 0) == -1 && get(&l, 1) == 0)

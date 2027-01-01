@@ -66,6 +66,15 @@ pub pop :: fn(l: *List($T)) -> T
     return l.buf[l.count]
 }
 
+// Returns the last element of l.
+//
+// Pure.
+pub last :: fn(l: *List($T)) -> T
+    requires l.count > 0
+{
+    return l.buf[l.count - 1]
+}
+
 // Returns element i of l.
 //
 // Pure.

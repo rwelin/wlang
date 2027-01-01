@@ -250,7 +250,9 @@ what you need next: for `.integer` the signedness and bits, for
 `.pointer` the target type, and for `.record` the number of fields. So
 `unwrap(type_info(t).record)` is the field count of a struct `t`
 (selecting a variant gives an optional, chapter 4), and traps at
-compile time if `t` is not a struct.
+compile time if `t` is not a struct. `std/meta` names it:
+`meta.field_count(t)`, with `member_count` for enums and
+`variant_count` for unions.
 
 <!-- example: 12-comptime/fields.w -->
 ```w
@@ -268,7 +270,7 @@ Packet :: struct {
 // time, so it may keep types in variables and loop over a type's fields.
 padding :: fn(t: type) -> int {
     used := 0
-    for i in 0..unwrap(type_info(t).record) {
+    for i in 0..meta.field_count(t) {
         used += size_of(field_info(t, i).type)
     }
     return size_of(t) - used
@@ -276,7 +278,7 @@ padding :: fn(t: type) -> int {
 
 largest_field :: fn(t: type) -> string {
     name, size := "", 0
-    for i in 0..unwrap(type_info(t).record) {
+    for i in 0..meta.field_count(t) {
         f := field_info(t, i)
         if size_of(f.type) > size {
             name, size = f.name, size_of(f.type)

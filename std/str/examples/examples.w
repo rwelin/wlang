@@ -48,7 +48,7 @@ test "example: str.parse_float" {
 test "example: str.show" (sys: *System) {
     _, err, d := str.parse_uint("12a", 10)
     if err != ok {
-        e := str.show(sys.stdout, err, d)       // "byte 2: invalid data"
+        e := str.show(sys.stdout, err, d)       // "byte 2: expected a digit or the end"
         assert(e == ok)
     }
 }

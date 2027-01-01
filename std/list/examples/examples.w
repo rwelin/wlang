@@ -11,8 +11,9 @@ test "example: list" (sys: *System) {
     }
     sum := 0
     for x in list.items(&l) { sum += x }
-    last := list.pop(&l)
-    assert(sum == 285 && last == 81 && list.count(&l) == 9)
+    assert(list.last(&l) == 81)      // reads the last element
+    top := list.pop(&l)              // removes it
+    assert(sum == 285 && top == 81 && list.count(&l) == 9)
 }
 
 test "example: list.take" (sys: *System) {

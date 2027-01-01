@@ -8,7 +8,7 @@ parse_time :: fn(s: string) -> (int, Error(str.Detail)) {
     colon := str.find(s, ":") else { return _, NoColon }
     h := str.parse_int(s[..colon], 10) else return    // error and detail unchanged
     m := str.parse_int(s[colon + 1..], 10) else err, d {
-        return _, err, .{ offset = colon + 1 + d.offset }    // an offset in s
+        return _, err, .{ offset = colon + 1 + d.offset, expected = d.expected }    // an offset in s
     }
     return h * 60 + m, ok
 }

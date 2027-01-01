@@ -111,6 +111,7 @@ attributes or code generators:
 ast   :: import "std/ast"
 enums :: import "std/enums"
 fmt   :: import "std/fmt"
+meta  :: import "std/meta"
 
 Suit :: enum { clubs; diamonds; hearts; spades }
 
@@ -126,7 +127,7 @@ Score :: struct {
 // Your own: @printer(T, name) declares a function that prints each field.
 printer :: fn($T: type, name: code) -> code {
     body := ast.list()
-    for i in 0..unwrap(type_info(T).record) {
+    for i in 0..meta.field_count(T) {
         f := field_info(T, i)
         body = ast.concat(body, #quote {
             _ = fmt.print(w, " %=%", $(f.name), v.$(f.name))

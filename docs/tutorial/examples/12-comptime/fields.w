@@ -12,7 +12,7 @@ Packet :: struct {
 // time, so it may keep types in variables and loop over a type's fields.
 padding :: fn(t: type) -> int {
     used := 0
-    for i in 0..unwrap(type_info(t).record) {
+    for i in 0..meta.field_count(t) {
         used += size_of(field_info(t, i).type)
     }
     return size_of(t) - used
@@ -20,7 +20,7 @@ padding :: fn(t: type) -> int {
 
 largest_field :: fn(t: type) -> string {
     name, size := "", 0
-    for i in 0..unwrap(type_info(t).record) {
+    for i in 0..meta.field_count(t) {
         f := field_info(t, i)
         if size_of(f.type) > size {
             name, size = f.name, size_of(f.type)

@@ -31,7 +31,9 @@ p_float :: fn(sys: *System, s: string, lit: f64) {
         _ = fmt.print(sys.stdout, "float %: % same bits %\n", s, v, bitcast(u64, v) == bitcast(u64, lit))
         return
     }
-    _ = fmt.print(sys.stdout, "float %: % %\n", s, err, d.offset)
+    _ = fmt.print(sys.stdout, "float %: % % ", s, err, d.offset)
+    _ = str.show(sys.stdout, err, d)
+    _ = fmt.print(sys.stdout, "\n")
 }
 
 main :: fn(sys: *System) -> int {

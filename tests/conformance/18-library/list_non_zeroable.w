@@ -9,10 +9,11 @@ main :: fn(sys: *System) -> int {
     _ = list.push(&l, S.{ a = sys.alloc, n = 1 })
     _ = list.insert(&l, 0, S.{ a = sys.alloc, n = 2 })
     x := list.get(&l, 1)
+    w := list.last(&l)
     list.set(&l, 0, S.{ a = sys.alloc, n = 3 })
     y := list.remove_at(&l, 0)
     z := list.pop(&l)
-    _ = fmt.print(sys.stdout, "% % % %\n", x.n, y.n, z.n, list.count(&l))
+    _ = fmt.print(sys.stdout, "% % % % %\n", x.n, w.n, y.n, z.n, list.count(&l))
     list.release(&l)
     return 0
 }
