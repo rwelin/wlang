@@ -33,6 +33,7 @@ machine with nothing but a C89 compiler can build W.
 | `docs/ir.md` | the IR and interpreter (informative) |
 | `docs/design.md` | rationale, implementation notes, decision log |
 | `docs/roadmap.md` | the planned milestones and the planning documents (`docs/plans/`) they need |
+| `docs/tech-debt.md` | the one list of tech debt, simplicity findings and minor bugs, with stable ids (`TD-C1` …) that the roadmap's cleanup milestones name |
 | `docs/native-aarch64.md` | the linux-aarch64 target: executable layout, calling convention, frames, runtime |
 | `std/` | the standard library (W sources; [README](std/README.md)) |
 | `docs/std/` | the standard library reference, generated from `std/` |
