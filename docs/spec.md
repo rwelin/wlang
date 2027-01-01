@@ -937,7 +937,27 @@ Discard explicitly with `_` (`_ = io.write_str(w, s)`, `n, _ := f()`).
 
 - [stmt.if.bool] In `if c { … } else if d { … } else { … }`, `c` and `d` must be `bool` (E0503 at the condition).
 - [stmt.if.unwrap] In `if v := e { … } else { … }`, `e` must have type `?T` (E0504 at `e`); if it holds a value, `v: T` (a copy, immutable) is bound in the then-block. It is not visible in `else`.
-- [stmt.if.static] When the condition of an `if` (or of an `else if`) is comptime-known (§13.2), only the branch it selects is part of the program: the other branches are checked like any code, but nothing in them is **reachable** — they are never executed, and what they use does not count as used for `mem.target.native_foreign` and `std.raw.syscall`. This is how code is selected per target (`build_option("target")`, `ct.build.target`): `if build_option("target") == "linux-aarch64" { … } else { … }` checks both versions on every target and builds only one.
+- [stmt.if.static] When the condition of an `if` (or of an `else if`) is comptime-known (§13.2), only the branch it selects is part of the program: the other branches are statically unreachable (`stmt.reach.static`) and are checked as that rule says; nothing in them is **reachable** — they are never executed, and what they use does not count as used for `mem.target.native_foreign` and `std.raw.syscall`. For `if v := e` with a comptime-known `e`, the branch is selected by whether `e` holds a value, and `v` is a constant if `e` depends on a compile-time parameter (`ct.dep.param`). This is how code is selected per target (`build_option("target")`, `ct.build.target`): `if build_option("target") == "linux-aarch64" { … } else { … }` checks both versions on every target and builds only one.
+- [stmt.reach.static] Code is **statically unreachable** if it is one of these:
+  - a branch of an `if` or `if v := e`, or a clause of a `switch`, that a comptime-known condition or operand does not select (`stmt.if.static`, `stmt.switch.static`);
+  - a statement after a selected branch or clause that cannot complete normally (`stmt.term.def`), or that ends in `break` or `continue`;
+  - a statement after a trap statement (`ct.trap.stmt`);
+  - the right operand of `&&`/`||` whose comptime-known left operand decides it (in an instantiation);
+  - the branches, clauses and right operand of a trap statement whose condition or operand is not comptime-known only because of an unfolded dependent fold (`ct.trap.dep`).
+
+  Statically unreachable code is never executed. How it is checked depends on where it is:
+  - **In instantiations** it is not checked (`generic.body.reach`).
+  - **In non-generic bodies** it is checked as any code is, compile-time evaluations included, with one exception: a trapping fold, a trapping evaluation or a violated clause in it is not reported; the affected expression or declaration absorbs without further errors.
+  - **Reads:** a mention of a variable in statically unreachable code of an instantiation, or after a trap statement, counts as a read for `stmt.error.unread_var` (E0502).
+
+  What statically unreachable code uses does not make its function compile-time-only (`ct.only.fn`, `ct.only.body`).
+
+  ```
+  f :: fn($N: int) -> int {
+      if N > 0 { return 100 / N }     // f(0): the branch is statically unreachable
+      return 0
+  }
+  ```
 - [stmt.while.loop] `while c { … }` repeats while `c` is true (`c` is `bool`, E0503). [stmt.while.unwrap] `while v := e { … }` evaluates `e` (type `?T`, E0504) before each iteration and runs the body with `v` bound while it holds a value. An infinite loop is `while true { … }`.
 
 ### 8.5 Labels, `break`, `continue`
@@ -979,6 +999,7 @@ else: stmts
 - [stmt.switch.values] For non-union operands, each case value is a comptime-known (E0486) value assignable to the operand type (E0450) (enum members may be written `.m`). [stmt.switch.dup] Duplicate values are an error (E0515 at the duplicate).
 - [stmt.switch.union] For union operands, each case is `.v` (payloadless or payload ignored), `.v(name)` binding an immutable **copy** of the payload (`_` to ignore), or a list `.a, .b` of variants without bindings (E0519 for any other form, or a binding on a payloadless variant, or a binding in a list). Each variant at most once (E0515).
 - [stmt.switch.any] For `any` operands, each case is `T(name)` or `T`, where `T` is a type expression (written as a call; parenthesize compound types: `case ([]u8)(b):`). The case matches if the dynamic type id is `type_id(T)`; `name` is bound to an immutable **copy** of the referenced value (generation-checked load). A list of types without bindings is allowed (E0520 for other forms). Each type at most once (`int` and `i64` are the same type; E0515).
+- [stmt.switch.static] When a `switch` operand is comptime-known, the clause it selects (the clause with the operand's value or variant, else the `else` clause) is the only one that is part of the program: the others are statically unreachable (`stmt.reach.static`). The clause's binding is a constant if the operand depends on a compile-time parameter (`ct.dep.param`).
 - [stmt.switch.exhaustive] A switch on an enum, union or `bool` must cover every member/variant/value or have an `else` clause; a switch on any other type must have an `else` clause (E0516 at `switch`).
 - [stmt.switch.one_else] At most one `else` clause (E0517 at the second).
 - [stmt.switch.error_operand] If the operand has an error (§0.4), the switch is not an error in itself: it counts as exhaustive (so `stmt.term.def` and E0513 depend only on its clause bodies), and E0514, E0515, E0516 and the checks of case values against the operand type are not reported for it.
@@ -998,7 +1019,7 @@ else: stmts
 
 ### 8.10 Terminating statements and missing returns
 
-- [stmt.term.def] A statement **terminates** if it is: `return`; a call to `panic`; a block (including an `unsafe` block and an `#unchecked` block) whose last non-empty statement terminates; an `if` with an `else` where both branches terminate; a `while true` loop containing no `break` that targets it; a `switch` that is exhaustive (or has `else`) and every clause body terminates.
+- [stmt.term.def] A statement **terminates** if it is: `return`; a call to `panic`; a block (including an `unsafe` block and an `#unchecked` block) whose last non-empty statement terminates; an `if` with an `else` where both branches terminate; a `while true` loop containing no `break` that targets it; a `switch` that is exhaustive (or has `else`) and every clause body terminates; a trap statement (`ct.trap.stmt`).
 - [stmt.term.missing] A function with results whose body does not terminate is an error (E0513 at the closing `}` of the body).
 
 ### 8.11 `unsafe` and `#unchecked` blocks
@@ -1081,7 +1102,7 @@ name :: fn(p1: T1, p2: T2) -> (r1: R1, r2: R2)
 - [fn.contract.audit] `requires audit E` / `ensures audit E` are evaluated only when audits are enabled (§20). Disabled clauses are not evaluated and never assumed.
 - [fn.requires.ct_params] **Compile-time clauses:** a `requires` clause that mentions only `$` parameters and comptime-known values is evaluated at instantiation; a violation is a compile error at the call (E0607 at the first token of the call, §12.4).
 - [fn.requires.ct_audit] `requires audit` clauses are never evaluated at compile time — neither as compile-time clauses (`fn.requires.ct_params`) nor as constant-argument clauses (`fn.requires.const_args`), whether or not audits are enabled; they are only checked at run time when audits are enabled (`fn.contract.audit`).
-- [fn.requires.const_args] **Constant-argument clauses:** at a direct call (not through a function value), a `requires` clause all of whose referenced parameters receive comptime-known arguments is evaluated at compile time; a violation is a compile error at the call site, even if the call is never executed (E0608 at the first token of the call). For this rule `len(xs)` of a variadic parameter receiving a listed (not spread) argument list is comptime-known; the arguments themselves are not. [fn.requires.const_limit] An evaluation exceeding `limit.ct.clause`, or one that traps, leaves the clause to the runtime check (deterministically). This is how `fmt.print` checks its format string (§18.4). [fn.requires.const_calls] The evaluation is compile-time execution (§13): a clause that calls functions (necessarily pure ones, `fn.contract.pure`) is evaluated by executing them, and a violation is E0608 like any other; only `fn.requires.const_limit` leaves a clause to the run-time check.
+- [fn.requires.const_args] **Constant-argument clauses:** at a direct call (not through a function value), a `requires` clause all of whose referenced parameters receive comptime-known arguments is evaluated at compile time; a violation is a compile error at the call site, even if the call is never executed (E0608 at the first token of the call), except that the rule applies only in statically reachable code (`stmt.reach.static`), and a violation in a call that depends on the caller's compile-time parameters is a dependent trap (`ct.trap.dep`). For this rule `len(xs)` of a variadic parameter receiving a listed (not spread) argument list is comptime-known; the arguments themselves are not. [fn.requires.const_limit] An evaluation exceeding `limit.ct.clause`, or one that traps, leaves the clause to the runtime check (deterministically). This is how `fmt.print` checks its format string (§18.4). [fn.requires.const_calls] The evaluation is compile-time execution (§13): a clause that calls functions (necessarily pure ones, `fn.contract.pure`) is evaluated by executing them, and a violation is E0608 like any other; only `fn.requires.const_limit` leaves a clause to the run-time check.
 - [fn.contract.pure] **Purity:** a contract expression (and the condition and message arguments of `assert`/`audit`) is *pure*: it may call only **pure functions** (§9.8; E0602 at the call) and builtins (`panic` excluded, E0604), and may not call through a function value (E0603). (Assignment is a statement, so an expression cannot assign.) Since every capability operation is a call through a function value, contracts can perform neither allocation nor I/O; and since pure functions write only their own locals, a contract cannot change state the program observes.
 - [fn.contract.indirect] Calls through function values check the callee's contracts too.
 - [fn.requires.main] For `main` and test functions (called by the runtime) the `requires` report has no "called from" line (§17.2).
@@ -1239,7 +1260,8 @@ lex :: import "front/lexer"
 - [generic.param.type_plain] A parameter of type `type` need not be a `$` parameter: a non-`$` parameter of a compile-time-only type makes the function compile-time-only (`ct.only.fn`, §13.9) instead of generic.
 - [generic.param.inferred] `x: P` where the type `P` contains `$T` (e.g. `x: $T`, `xs: []$T`, `l: *List($T)`) — `T` is an **inferred** compile-time parameter: it is not passed; it is bound by matching the argument's type against `P`. Each `$T` occurrence in a parameter type declares `T` once; later parameters and the result types refer to it as `T`.
 - [generic.dollar.where] `$` may appear only in a parameter declaration (`$x: T`), inside the type of a parameter of a function literal in expression context, or inside the result type of a generic function (`generic.infer.expected`) (E0801 at the `$`).
-- [generic.arg.comptime] Arguments for `$` parameters must be comptime-known (§13.2) (E0486).
+- [generic.arg.comptime] Arguments for `$` parameters must be comptime-known (§13.2) (E0486), except as in `generic.arg.eval`.
+- [generic.arg.eval] An argument for a `$` parameter that is not comptime-known, but refers to no **run-time local** (a variable, a run-time parameter, a result, or a binding that is not a constant), is evaluated at compile time; it is an evaluated position (`ct.trap.dep`). If its evaluation traps, that is an error (E0486 at the argument, with the trap), unless it is a dependent trap of an instantiation (`ct.trap.dep`).
 - [generic.inst.cache] A function with any `$` parameter is **generic**. Each distinct tuple of compile-time arguments yields one **instantiation**, cached by (function, arguments). Type arguments are compared by identity; value arguments by value (strings by content).
 - [generic.inst.depth] Since every instantiation's body is checked in full, a generic that instantiates itself with ever new compile-time arguments does not terminate; implementations bound the nesting of instantiations (`limit.inst.depth`) and report exceeding it (E0890).
 - [generic.inst.cycle] An instantiation needed while evaluating its own signature is an error (E0812 at the call).
@@ -1288,9 +1310,69 @@ sum :: fn(xs: []$T) -> T
 { … }
 ```
 
-- [generic.req.inst] Such clauses are evaluated once per instantiation, before its body is checked; a violation is a compile error at the call (E0607).
+- [generic.req.inst] Such clauses (the **compile-time clauses**) are evaluated once per instantiation, before its body is checked, and their value is cached. The order is: inference; the compile-time clauses; the result types that are not patterns. An instantiation whose clause is violated, or whose signature evaluation traps, is **invalid**: its body is not checked. A call of it is an error at the call (E0607 for a violated clause, E0901 for a trap), as `ct.trap.fail` says.
 - [generic.body.per_inst] The body of a generic function is checked **per instantiation**, with the `$` names bound to the instantiation's arguments. Errors in the body are reported at their location in the generic's body (with the instantiation chain in human-readable output).
+- [generic.body.reach] In an instantiation, statically unreachable code (`stmt.reach.static`) is not checked.
 - Type predicates: `type_info` and its accessors, `is_zeroable`, `size_of`, `align_of`, `type_name` (§13.7), and functions over them such as `std/meta.is_c_compatible` (§18.4).
+
+### 12.4.1 Dependent traps
+
+A fold, query, evaluation or call that fails only for some compile-time arguments is not an error when the instantiation might not execute it: it becomes a run-time trap there. It is an error only when it must execute, and then it is reported at the call that leads to it.
+
+```
+name0 :: fn($t: type, deep: bool) -> string {
+    if deep { return field_info(t, 0).name }    // name0(int): traps if deep
+    return "?"
+}
+first_name :: fn($t: type) -> string { return field_info(t, 0).name }
+main :: fn(sys: *System) -> int {
+    return len(first_name(int))     // E0444 at field_info, "in main.first_name(i64), called at" here
+}
+```
+
+- [ct.dep.param] An expression of an instantiation's code **depends on** a set of its compile-time parameters:
+  - a compile-time parameter or inferred name depends on itself;
+  - an expression depends on what its operands, its arguments and their types depend on;
+  - a type expression depends on the parameters it names;
+  - a local constant, variable or binding depends on what its declared type and its initialiser or operand depend on.
+
+  A call **depends on the caller's compile-time parameters** if any of its compile-time or constant arguments does.
+- [stmt.eval.own] The **own evaluation** of a statement excludes: nested blocks, branches, `switch` clause bodies, loop bodies, `else`-clause blocks and `defer` bodies; nested function literals and quotes; and the **excluded operands**: the right operand of `&&`/`||`, the message arguments of `assert`, and the detail operand of `return` (`err.detail.eval`). A `for` header, and the first evaluation of a `while` condition, belong to the loop's own evaluation. An excluded operand has its own evaluation.
+- [ct.must.exec] A site in a body **must execute** if it is in the own evaluation of a statement that must execute. A statement must execute unless it is:
+  - in a branch, clause or loop body whose selection or iteration is not comptime-known (every loop body counts as conditional);
+  - in an `else`-clause block, a `defer` body, an `audit` statement, a nested function literal or a quote;
+  - after a statement, in its block or an enclosing one, that terminates (`stmt.term.def`), or that contains `return`, `break`, `continue` or `else return` outside nested literals and quotes.
+
+  A site inside an excluded operand does not must execute. A function's compile-time clauses and signature evaluations must execute at every call.
+- [ct.trap.dep] A **dependent trap** of an instantiation is one of the following, in an expression of its statically reachable code that depends on its compile-time parameters (`ct.dep.param`):
+  - a fold (`ct.known.fold`) or a type-builtin query (§13.7) that traps;
+  - an evaluation in an **evaluated position** that traps. An evaluated position is any compile-time evaluation of `ct.where.positions`, plus the arguments of `generic.arg.eval` and signature evaluations. Only a trap counts: step and heap limits, `#foreign`, materialisation and cycles (E0902–E0907) stay errors everywhere;
+  - a call of a failing instantiation (`ct.trap.fail`), or a call with a violated constant-argument clause (`fn.requires.const_args`).
+
+  A dependent trap is never reported at its own site. It is lowered as follows:
+  - **A fold of a run-time check** (arithmetic, shifts, bounds, conversions, `unwrap`, `cast`) is left unfolded, and traps as a run-time operation with constant operands. An expression containing it is not comptime-known. If a comptime-required position, or static selection (an `if` or `switch` operand, the left operand of `&&`/`||`), would need its value, the statement is a trap statement; for static selection, the branches, clauses and right operand are statically unreachable.
+  - **A call of a doomed instantiation, or a call with a violated constant-argument clause,** is lowered normally: the trap happens in the callee.
+  - **Everything else is a trap statement** (`ct.trap.stmt`): a query, an evaluation in an evaluated position, or a call of an invalid instantiation. The trap statement is the statement whose own evaluation contains it, or the excluded operand that contains it. A macro invocation whose argument traps is a trap statement at the invocation, and nothing is expanded.
+- [ct.trap.fail] An instantiation is **failing** if it is invalid (`generic.req.inst`), or **doomed**: a dependent trap must execute in it (`ct.must.exec`). Doomed is the least fixed point over instantiations, decided after all bodies are checked.
+
+  The rule applies at a **boundary call**: a statically reachable call of a failing instantiation that does not depend on the caller's compile-time parameters, in a non-generic body or an instantiation. At a boundary call:
+  - **In an evaluated position,** the call is evaluated, and the error is what the evaluation reports: E0607 at the call for a violated clause, or E0901. This report stands for the instantiation's: it suppresses its witness report. An evaluation that does not reach the call reports nothing.
+  - **Otherwise, for an invalid instantiation,** the error is E0607 at the first token of the call, once per such call. A trapping signature evaluation gives E0901 at the call.
+  - **Otherwise, for a doomed instantiation,** the error is the **root witness's** error (E0441–E0444, E0607, E0608 or E0901) at the root witness's site, with the chain of calls from the reporting call (`in <instantiation>, called at <location>` lines). It is reported once per root witness, in a report of its own; the reporting call is the first boundary call by (display path, position).
+
+  The **witness** of a doomed instantiation is its must-execute dependent trap chosen in this order: (1) the first, by the order key, that is not a call of a failing instantiation; (2) if there is none, the first call of an instantiation that failed at an earlier step of the fixed point, and the chain continues to that instantiation's witness. The order key is: statement ordinal, then compile-time operands first, then token offset. A violated constant-argument clause is its own witness (E0608 at that call); so is a call of an invalid instantiation (E0607 at that call). The **root witness** is where the chain ends. It is deterministic, but it is not necessarily the trap that would execute first.
+- [ct.trap.stmt] A **trap statement** executes its statement in source order (`expr.order.ltr`, `expr.order.checks`, `stmt.assign.order`) up to the point where the trapping operation would be performed: every operand evaluation, load and implicit check that source order performs before that point, and nothing else. It then traps, with a report fixed at check time (§17.2: `trap.report.query`, `trap.report.clause`, `trap.report.eval`).
+  - For a call of an invalid instantiation, or for a query, that point is the call's entry: the callee and the arguments are evaluated first, in order.
+  - Compile-time operands (type positions, constant initialisers, `#run` operands, the arguments of `generic.arg.eval`, signature evaluations) precede every run-time operand of their statement, or of their excluded operand.
+  - A trap statement terminates (`stmt.term.def`); the statements after it are statically unreachable.
+  - A trapping excluded operand traps in place of its own evaluation, only when it is evaluated, and does not make its statement terminate.
+
+  ```
+  order :: fn($t: type, a: []int, i: int, deep: bool) -> int {
+      if deep { return log("about to read") + a[i] + field_info(t, 0).offset }
+      return 0        // order(int, a, 5, true): prints, then the bounds trap of a[i]
+  }
+  ```
 
 ### 12.5 Runtime polymorphism: capability structs and `any`
 
@@ -1343,7 +1425,7 @@ pub Writer :: struct {
   - an operator, `cast`, `truncate`, `bitcast`, `min`, `max`, `abs`, `unwrap`, `error_name` or `error_message` applied to comptime-known operands;
   - an index `a[i]` of a comptime-known array or string with a comptime-known index, a field selection `a.f` of a comptime-known struct, or an inspection `u.v` of a comptime-known union (`type.union.inspect`);
   - a composite literal or variant constructor all of whose elements are comptime-known.
-- [ct.known.fold] Every comptime-known expression is evaluated at compile time with runtime semantics, wherever it occurs — even in code that is never executed. If its evaluation traps, it is an error located where the runtime trap would be reported (§17.3): E0441 (overflow, division, shift), E0442 (bounds, string boundary), E0443 (cast), E0444 (any other trap, e.g. `unwrap(none)`).
+- [ct.known.fold] Every comptime-known expression is evaluated at compile time with runtime semantics, wherever it occurs — even in code that is never executed. If its evaluation traps, it is an error located where the runtime trap would be reported (§17.3): E0441 (overflow, division, shift), E0442 (bounds, string boundary), E0443 (cast), E0444 (any other trap, e.g. `unwrap(none)`); except in statically unreachable code (`stmt.reach.static`), and for dependent traps (`ct.trap.dep`).
 - [ct.known.not_asserts] `assert`, `audit`, `panic` and contracts other than those of §9.5 are statements or checks, not comptime-known expressions: `assert(false)` and `panic("unreachable")` are valid and trap only when executed.
 
 ### 13.3 Results that cross into the program
@@ -1404,7 +1486,7 @@ pub Writer :: struct {
   (All fields of these types are visible everywhere; they are compile-time-only types, `ct.only.types`, except `IntInfo` and `MemberInfo`. `record` is a struct, `tagged` a union; `bytes_value` is the kind of `bytes`, §5.22, and `code_value` that of `code`, §24.1. `StaticId`, §13.11, is described as a `record`.)
   - [ct.typeinfo.def] `type_info(T) -> TypeInfo` gives the variant for T's kind. For a `distinct` type the result is `.distinct_type(base)`; for `int` and `uint` it is that of `i64` and `u64`. Aggregates are described by counts, and their parts are read with `field_info(T, i) -> FieldInfo` (structs, in declaration order), `member_info(T, i) -> MemberInfo` (enums, in declaration order; `pattern` is the member's value, zero- or sign-extended from the backing type to 64 bits), `variant_info(T, i) -> VariantInfo` (unions, in declaration order; `payload` is `NoDetail` when `has_payload` is false), `param_info(T, i) -> type` and `result_info(T, i) -> type` (function types; for a variadic last parameter `..E`, the slice type `[]E`; the results include a last `Error` result and exclude the detail, which is `FnInfo.detail`, `NoDetail` for a plain `Error` and for functions that are not error functions). Each accessor `requires 0 <= i && i < N` for the corresponding count N, and `requires` the kind it reads: with comptime-known arguments a violation is an error at the call (E0444, `ct.known.fold`), otherwise a trap (`requires`; E0901 when evaluated at compile time).
   - [ct.typeinfo.complete] These builtins need T's definition complete (and its layout, for `size_of`, `align_of`, `is_zeroable` and `field_info`). Needing them during the evaluation on which T's completion depends is an error (E0907, `ct.cycle`; for example `S :: struct { a: [type_info(S).record]int }`).
-  - [ct.typeinfo.known] With comptime-known arguments the builtins are comptime-known (`ct.known.def`); outside compile-time-only functions their arguments must be comptime-known (E0486 at the argument). In compile-time-only functions (§13.9) they also accept arguments that are not comptime-known, such as a `type` parameter that is not a `$` parameter; the result is then computed when the function is evaluated.
+  - [ct.typeinfo.known] With comptime-known arguments the builtins are comptime-known (`ct.known.def`); outside compile-time-only functions their arguments must be comptime-known (E0486 at the argument). In compile-time-only functions (§13.9) they also accept arguments that are not comptime-known, such as a `type` parameter that is not a `$` parameter; the result is then computed when the function is evaluated. A query on a type whose definition or layout is incomplete is not folded in an instantiation: the instantiation is checked again once the types are complete, and an evaluation that needed it meanwhile reports E0907 at its own site.
   - [ct.typeinfo.runtime] Their results are compile-time-only values except for the integers, booleans and strings read from them and `MemberInfo`: `field_info(T, i).name` is a materialisable `string`, `type_info(T).record` an `int`.
 
 ### 13.8 `#insert`
@@ -1746,7 +1828,7 @@ audit(is_sorted(xs))
   ```
 
   - [trap.report.at] `<path>` is the display path (`diag.loc.path`), `<line>:<col>` the trap location (§17.3), `<function>` the display name (§9.9) of the function containing that location (for `requires`, the callee).
-  - [trap.report.condition] The `condition:` line is present exactly for `assert` (including audits), `requires` and `ensures`; the source text is the condition's source from the first byte of its first token to the last byte of its last token, with each line break and the indentation after it replaced by one space. For a condition in spliced code whose first token's position is not direct (`macro.loc.direct`), the text is `ast.format` of the condition (§24.3).
+  - [trap.report.condition] The `condition:` line is present exactly for `assert` (including audits), `requires` and `ensures` (and for `trap.report.eval` when the original trap had one); the source text is the condition's source from the first byte of its first token to the last byte of its last token, with each line break and the indentation after it replaced by one space. For a condition in spliced code whose first token's position is not direct (`macro.loc.direct`), the text is `ast.format` of the condition (§24.3).
   - [trap.report.called_from] The `called from` line is present exactly in the two cases below. It gives the location of the first token of a call expression. It is required on every backend (`opt.inline.reports`), except under `ctarget.std_caller`.
     - For `requires`, unless the function was called by the runtime (`main`, a test): the call in the caller.
     - [trap.report.std_caller] For any other trap whose location (§17.3) is in a function of a `std` module, if a function outside `std` on the call chain of the trap made a call: the innermost such call, the same call site as a leak report's (`test.output.format`). A function outside `std` called by std code (a function value passed to `sort.sort`) is on the chain like any other:
@@ -1759,6 +1841,10 @@ audit(is_sorted(xs))
       A trap located outside `std` has no `called from` line, even when std code called its function.
   - [trap.report.backtrace] An implementation may append a backtrace: a line `  backtrace:` followed by lines that each begin with four spaces. The backtrace is not observable behaviour (§7.12).
   - [trap.report.expansion] For a trap in spliced code (§24.6), an implementation may write, after the lines above and before any backtrace, lines that each begin with `  in the expansion of `, `  written by the quote at ` or `  written at `, saying where the code came from. These lines are not observable behaviour (§7.12).
+- [trap.report.query] A trap statement (`ct.trap.stmt`) whose trap is a failing type-builtin query has kind `requires`: message `precondition failed`, the location of the first token of the builtin call in the containing function, and the condition line with the requirement: `type_info(T).record != none`, `type_info(T).enumeration != none`, `type_info(T).tagged != none` or `type_info(T).function != none` (for `field_info`, `member_info`, `variant_info`, and `param_info`/`result_info`), or `0 <= i && i < N` for an index out of range. There is no `called from` line.
+  - [trap.report.query.computed] A failing query computed when executed (in a compile-time-only function) reports in the same form (E0901 at compile time, with that report).
+- [trap.report.clause] A trap statement whose trap is a call of an instantiation with a violated compile-time clause gives the report of that call's entry: kind `requires`, message `precondition failed`, the location of the first token of the clause, in the callee's display name (e.g. `main.sum(f64)`), the clause's condition line, and `called from` the first token of the call.
+- [trap.report.eval] A trap statement whose trap is a trapping evaluation (a constant, `#run`, type-position, `generic.arg.eval` or signature evaluation) gives the report that its compile-time trap had: the kind and message of the original trap; the location and condition of the innermost compile-time site; the display name of the innermost function; then the compile-time `called from` lines, and a last `called from` the first token of the statement.
 - [trap.ct.error] At compile time, a trap is a compile error (E0901, `ct.trap.error`).
 
 ### 17.3 Trap locations and messages
@@ -1779,6 +1865,8 @@ audit(is_sorted(xs))
 | `bad free` raised by a runtime-provided allocator | the first token of the call through the allocator's `free` function value |
 | `exit code` | the name `main` in its declaration (function `main.main`) |
 | a reduction combination [later] | the `reduce` keyword |
+| a type-builtin query that fails (`trap.report.query`) | the first token of the call |
+| a trap statement (`ct.trap.stmt`) | as `trap.report.query`, `trap.report.clause` and `trap.report.eval` say |
 
 [trap.loc.generated] For constructs of spliced code (§24.4), every location of this table, and the `called from` location, is taken by `macro.loc.rule`.
 

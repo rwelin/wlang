@@ -114,6 +114,13 @@ ir.Module m
   else. Call instructions have a `call` site too (the "called from" line of
   a `requires` report or of a trap located in std, and the allocation
   sites of leak reports).
+- A site may carry two fixed texts in `data`: `notes` (lines written after
+  the location: the expansion lines of spliced code, the `called from`
+  lines of a trap statement) and `name`, a `Span` that overrides the
+  function's display name in the report. `backend.site_text` applies the
+  override for cgen and native; the interpreter's `raise` applies it too,
+  and takes the `called from` caller from the frame only for sites
+  without a format (`has_fmt`): a trap statement's report carries its own.
 
 ## 4. Instructions
 
@@ -372,6 +379,27 @@ conversion).
   requires clauses; `ensures` run in the epilogue (blaming the callee).
   `audit` clauses and statements are lowered only when audits are enabled
   (`lower.init`'s `audits`: default on, off with `--release` or `--audit=off`).
+- **Reachability.** The checker marks statements of instantiations (and of
+  functions nested in them) per instance: a statically unreachable rest of a
+  block (spec `stmt.reach.static`) becomes `unreachable`; a static `if` or
+  `switch` lowers only the selected branch or clause.
+- **Trap statements** (spec `ct.trap.stmt`). A marked statement, or an
+  excluded operand (the right operand of `&&`/`||`, an `assert`'s message
+  arguments, a `return`'s detail operand), is lowered as its source-order
+  prefix up to the trapping node, then the trap:
+
+  ```
+  stmt:   return pair(log(sys) + a[i], field_info(t, 0).offset)
+  ir:     call log; chkbounds i, len; load a[i]      (the prefix)
+          trap [] (site: requires, "precondition failed", the report's
+                   location, condition, name override and notes)
+          unreachable
+  ```
+
+  Left places are lowered with `place()` (their checks deferred, then
+  dropped); `p op= e` loads `p` first; compile-time operands come first.
+  For an unfolded fold, the fold's node itself is lowered (it traps as a
+  run-time operation with constant operands) and the prefix ends there.
 - **Cleanups** at the end of each function: jump threading, `jmp` to a
   bare `ret` becomes `ret`, a block whose only predecessor jumps to it is
   merged, unreachable blocks and NOPs are dropped, blocks are renumbered

@@ -41,7 +41,10 @@ Planning documents and what retires them:
 
 ## In progress
 
-- ctfn M0 (entry 10b) done in its own worktree; ctfn M1 in progress.
+- The compile-time functions redesign (spec §13.9, `check/generic.w`):
+  in its own worktree. M0 (TD-C25) and M1 (static reachability and
+  dependent traps for `$` generics, spec §8 `stmt.reach.static` and
+  §12.4.1) are done; M2a (the definition check, report-only) is next.
 
 ## Next
 
