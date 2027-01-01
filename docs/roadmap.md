@@ -43,11 +43,6 @@ Planning documents and what retires them:
 
 ## Next
 
-5. **CL10: compiler internals** (`docs/tech-debt.md`): TD-C8 (the C
-   runtime shim read from a file), TD-C9 (one intrinsic table), then the
-   items built on it: TD-C2 (compiler-provided generics typed by ordinary
-   inference), TD-C10 (one host hook for lint and code queries), TD-S3
-   (delete `raw.init_header`).
 6. **CL11: std consistency and formatting** (`docs/tech-debt.md` TD-S2,
    TD-S7, TD-S8 (`Fs` stored in `Child`), TD-S9 (the testing fakes'
    naming scheme), TD-S10–TD-S15, TD-S17; first the two bugs TD-S19

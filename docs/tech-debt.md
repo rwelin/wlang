@@ -96,30 +96,6 @@ CL7 and CL10 were in progress when AU4 ran.
 
 ## C: compiler
 
-### TD-C2. Compiler-provided generics typed by ordinary inference
-
-- **Where:** `check/generic.w:380–386` (a special path by module path and
-  name), `check/call.w:330 raw_generic` (50 lines), `check/call.w:390
-  generic_call1` (57 lines).
-- **Problem.** Generics in `std/raw`, `std/ast` and `std/lint.tag` are
-  typed without instantiation. `generic_call1` is a second copy of
-  `call_args` with its own variadic and `$` handling, and `raw_generic`
-  computes result types by name (`load` → `T`, `make_ptr` → `*T`,
-  `make_slice` → `[]T`, `*_tag` → `?Tag`), which the std declarations
-  already state (`std/raw/raw.w:28 load`, `raw.w:48 make_ptr`,
-  `std/ast/ast.w:495 type_tag`).
-- **Fix.** Run ordinary inference (`gen_init`, `infer`, `inst_signature`)
-  and stop: there is no body to check. This needs a `Func` flag
-  "provided by the compiler, do not instantiate the body", which is the
-  field TD-C9 adds. `generic_call1` already ends in `finish_call`
-  (`check/call.w`), with the generic declaration as the callee.
-  `generic_call1` and `raw_generic` go; lowering keeps dispatching by the
-  TD-C9 table.
-- **Size:** M, about −100 lines. **Risk:** low–medium: the instantiation
-  caches must not create functions for these; the std/raw, ast and lint
-  tests cover them. **Status:** scheduled, CL10 (with or right after
-  TD-C9). **Source:** audit 3 C2.
-
 ### TD-C3. Eleven hand-written sorts in the compiler
 
 - **Where:**
