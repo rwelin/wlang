@@ -47,12 +47,6 @@ Planning documents and what retires them:
    [later] tags), TD-L2 (§22 out of the spec; retires the
    `extract-examples` check), TD-L3 (retired identifiers appendix), TD-B4
    (the coverage.sh guard).
-3. **ER2: `else return`** (`docs/plans/errors.md` §7.2; user decisions
-   2027-01-01): `x := f() else return` forwards the error and detail, and
-   `else return .v` wraps the detail in variant `v`; the tutorial (ch. 7 and
-   "Why not exceptions?"), spec §8.12 and §22.12, design.md
-   decision 1 amended; the "log once, where the error is handled"
-   convention in `std/STYLE.md` (§10). Independent of the rest.
 4. **AU4: tech-debt survey** (the fourth audit; read-only; after CL6c, SG
    and ER2). The whole tree against `docs/tech-debt.md`: verify the open
    items, drop those that no longer hold, add new findings, re-rank, and
