@@ -36,8 +36,9 @@ case $CONFIG in
 c-emul) RULES="$ARITH_R|$POSIX_R"; MACROS=$ARITH_M ;;
 c-asan)
     # ASan's own stack bookkeeping warns on the deep C stack the probe
-    # allows (ctarget.stack: C stack exhaustion need not be detected)
-    [ "$TEST" = 17-traps/stack_overflow.w ] && exit 1
+    # allows (ctarget.stack: C stack exhaustion need not be detected);
+    # isolated_deep's first test overflows the stack too
+    case $TEST in 17-traps/stack_overflow.w|19-tests/isolated_deep.w) exit 1 ;; esac
     RULES="$MEM_R|$ARITH_R"; MACROS="$ARITH_M|$MEM_M" ;;
 *) exit 0 ;;
 esac
