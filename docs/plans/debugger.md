@@ -31,7 +31,7 @@ something other than the debugger:
    under the same flag.
 3. **The quote origin of synthetic tokens** (`syn.origin`) and the
    expansion records (`c.exps`, with token ranges and parents), which D0
-   added for diagnostics and `w1 expand` (decision 81). The debugger's
+   added for diagnostics and `w1 expand` (decision 82). The debugger's
    "quote position" and its frames use them.
 4. **The event hook on compile-time evaluation** (`ct.Events`, also from
    D0): begin and end of each run of an evaluation. The debugger's macro and
@@ -150,7 +150,7 @@ mod.NAME`), which is enough.
 
 ### 2.3 Quote origins (`syn`)
 
-Done in D0 (decision 81): `syn.origin(s, file, tok)` gives the token a
+Done in D0 (decision 82): `syn.origin(s, file, tok)` gives the token a
 quote (or program text) wrote a synthetic token from, and `check.exps`
 records each expansion's node and token ranges and its parent. The
 debugger needs nothing more from `syn`.
@@ -585,7 +585,7 @@ are W lines including tests.
 
 **Recommended order:** D1 → D3 → D2 → D4 → D5, then D6/D7/D8 as
 editors and native work demand (D0, macro diagnosis without a debugger, is
-done: decision 81). D0 answered "macros must be easy to
+done: decision 82). D0 answered "macros must be easy to
 diagnose". D1 + D3 together answer "step through compile-time code and
 macro expansion". The REPL comes before DAP: DAP needs the same session
 API plus JSON, and the REPL is what the tests drive. The UI comes last and
