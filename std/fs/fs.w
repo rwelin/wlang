@@ -11,6 +11,7 @@
 core :: import "std/core"
 raw :: import "std/raw"
 str :: import "std/str"
+fmt :: import "std/fmt"
 
 // The file system capability (`core.Fs`).
 pub Fs       :: core.Fs
@@ -245,15 +246,8 @@ pub remove_all :: fn(f: *Fs, a: *Allocator, path: string) -> Error(Detail) {
     names := list_dir(f, a, path) else return
     defer free_list(a, names)
     for name in names {
-        b := str.builder(a)
-        e3 := str.append(&b, path)
-        if e3 == ok { e3 = str.append(&b, "/") }
-        if e3 == ok { e3 = str.append(&b, name) }
-        if e3 != ok {
-            str.builder_release(&b)
-            return e3, Detail.{ op = .remove, path = path }
-        }
-        sub := str.finish(&b)
+        sub, e3 := fmt.sprint(a, "%/%", path, name)
+        if e3 != ok { return e3, Detail.{ op = .remove, path = path } }
         e4, d4 := remove_all(f, a, sub)
         str.free(a, sub)
         if e4 != ok { return e4, Detail.{ op = d4.op, path = path, os = d4.os } }
@@ -272,21 +266,10 @@ pub temp_dir :: fn(f: *Fs, r: *Random, a: *Allocator, parent: string) -> (string
         rb: [8]u8
         e := r.fill(r.data, rb[..])
         if e != ok { return _, e, Detail.{ op = .mkdir, path = parent } }
-        b := str.builder(a)
-        e = str.append(&b, parent)
-        if e == ok && len(parent) > 0 && parent[len(parent) - 1] != '/' { e = str.append(&b, "/") }
-        if e == ok { e = str.append(&b, "w-") }
-        for x in rb {
-            hi := cast(int, x >> 4)
-            lo := cast(int, x & 15)
-            if e == ok { e = str.append(&b, HEX[hi..hi + 1]) }
-            if e == ok { e = str.append(&b, HEX[lo..lo + 1]) }
-        }
-        if e != ok {
-            str.builder_release(&b)
-            return _, e, Detail.{ op = .mkdir, path = parent }
-        }
-        p := str.finish(&b)
+        form := "%/w-%"
+        if len(parent) == 0 || parent[len(parent) - 1] == '/' { form = "%w-%" }
+        p, e2 := fmt.sprint(a, form, parent, fmt.hex_bytes(rb[..]))
+        if e2 != ok { return _, e2, Detail.{ op = .mkdir, path = parent } }
         err, d := mkdir(f, p)
         if err == ok { return p, ok }
         str.free(a, p)
@@ -294,8 +277,6 @@ pub temp_dir :: fn(f: *Fs, r: *Random, a: *Allocator, parent: string) -> (string
     }
     return _, AlreadyExists, Detail.{ op = .mkdir, path = parent }
 }
-
-HEX :: "0123456789abcdef"
 
 // Returns the names of the entries of the directory at path, in a new
 // allocation from a.
@@ -311,14 +292,8 @@ pub list_dir :: fn(f: *Fs, a: *Allocator, path: string) -> ([]string, Error(Deta
 // PATH and its space are left out when d.path is empty. No newline is
 // written, and d.os is not shown, so the text is the same on every backend.
 pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error {
-    e := w.write_str(w.data, op_name(d.op))
-    if e == ok && len(d.path) > 0 {
-        e = w.write_str(w.data, " ")
-        if e == ok { e = w.write_str(w.data, d.path) }
-    }
-    if e == ok { e = w.write_str(w.data, ": ") }
-    if e == ok { e = w.write_str(w.data, error_message(err)) }
-    return e
+    if len(d.path) == 0 { return fmt.print(w, "%: %", op_name(d.op), error_message(err)) }
+    return fmt.print(w, "% %: %", op_name(d.op), d.path, error_message(err))
 }
 
 op_name :: fn(op: Op) -> string {

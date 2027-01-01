@@ -14,6 +14,7 @@
 core :: import "std/core"
 fs :: import "std/fs"
 list :: import "std/list"
+fmt :: import "std/fmt"
 
 // The process capability (`core.Process`).
 pub Process    :: core.Process
@@ -131,14 +132,8 @@ pub run :: fn(p: *Process, a: *Allocator, cmd: Command, limit: int) -> (Output, 
 pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error {
     op := "spawn"
     if d.op == .wait { op = "wait" }
-    e := w.write_str(w.data, op)
-    if e == ok && len(d.path) > 0 {
-        e = w.write_str(w.data, " ")
-        if e == ok { e = w.write_str(w.data, d.path) }
-    }
-    if e == ok { e = w.write_str(w.data, ": ") }
-    if e == ok { e = w.write_str(w.data, error_message(err)) }
-    return e
+    if len(d.path) == 0 { return fmt.print(w, "%: %", op, error_message(err)) }
+    return fmt.print(w, "% %: %", op, d.path, error_message(err))
 }
 
 // Returns a Process with no environment and no child processes: env

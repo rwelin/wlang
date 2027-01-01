@@ -191,6 +191,9 @@ does not depend on `T` moves into non-generic helpers.
 - `core.Reader` and `core.Writer` are the only stream interfaces. Pull
   APIs end cleanly with `End` and report truncation as `UnexpectedEof`.
   Emitters may keep the first error and return it from `finish`/`flush`.
+  Code that writes several pieces to a `Writer` and returns one error
+  writes them through a `fmt.Out` (`fmt.put`, then `fmt.out_error`)
+  rather than chaining `if e == ok { e = … }`.
 - Every limit on untrusted input is an option with a safe default; the
   zero value of an `Options` struct means the defaults.
 

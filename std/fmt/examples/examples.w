@@ -59,3 +59,10 @@ test "example: fmt.custom" (sys: *System) {
     defer str.free(sys.alloc, s)
     assert(s == "p = (1, 2)")
 }
+
+test "example: fmt.out" (sys: *System) {
+    // many lines, one check at the end
+    o := fmt.out(sys.stdout)
+    for i in 0..3 { fmt.put(&o, "line %\n", i) }
+    assert(fmt.out_error(&o) == ok)
+}

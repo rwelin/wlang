@@ -10,6 +10,7 @@
 // `Detail` naming the argument and the flag; `show` prints it.
 core :: import "std/core"
 str :: import "std/str"
+fmt :: import "std/fmt"
 
 // A sink of bytes (`usage`, `show`).
 pub Writer :: core.Writer
@@ -163,29 +164,19 @@ pub int_value :: fn(flags: []Flag, name: string, dflt: i64) -> (i64, Error(Detai
 pub usage :: fn(w: *Writer, flags: []Flag) -> Error {
     width := 0
     for f in flags { width = max(width, names_len(f)) }
+    o := fmt.out(w)
     for f in flags {
-        e := w.write_str(w.data, "  ")
-        if e == ok && f.short != 0 {
-            sb := [2]u8.{ '-', f.short }
-            e = w.write(w.data, sb[..])
-            if e == ok && len(f.name) > 0 { e = w.write_str(w.data, ", ") }
+        fmt.put(&o, "  ")
+        if f.short != 0 {
+            fmt.put(&o, "-%", cast(rune, f.short))
+            if len(f.name) > 0 { fmt.put(&o, ", ") }
         }
-        if e == ok && len(f.name) > 0 {
-            e = w.write_str(w.data, "--")
-            if e == ok { e = w.write_str(w.data, f.name) }
-        }
-        if e == ok && len(f.value) > 0 {
-            e = w.write_str(w.data, " ")
-            if e == ok { e = w.write_str(w.data, f.value) }
-        }
-        for k in names_len(f)..width + 2 {
-            if e == ok { e = w.write_str(w.data, " ") }
-        }
-        if e == ok { e = w.write_str(w.data, f.help) }
-        if e == ok { e = w.write_str(w.data, "\n") }
-        if e != ok { return e }
+        if len(f.name) > 0 { fmt.put(&o, "--%", f.name) }
+        if len(f.value) > 0 { fmt.put(&o, " %", f.value) }
+        fmt.put(&o, "%", fmt.pad(width + 2 - names_len(f), ""))
+        fmt.put(&o, "%\n", f.help)
     }
-    return ok
+    return fmt.out_error(&o)
 }
 
 // The width of `-s, --name VALUE` for f.
@@ -204,19 +195,9 @@ names_len :: fn(f: Flag) -> int {
 //
 // No newline is written. Errors: the writer's.
 pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error {
-    e := ok
-    if len(d.flag) > 0 {
-        e = w.write_str(w.data, "--")
-        if e == ok { e = w.write_str(w.data, d.flag) }
-    } else {
-        e = w.write_str(w.data, d.arg)
-    }
-    if e == ok { e = w.write_str(w.data, ": ") }
-    if e == ok { e = w.write_str(w.data, error_message(err)) }
-    if e == ok && err == InvalidValue && len(d.flag) > 0 {
-        e = w.write_str(w.data, " '")
-        if e == ok { e = w.write_str(w.data, d.arg) }
-        if e == ok { e = w.write_str(w.data, "'") }
-    }
-    return e
+    o := fmt.out(w)
+    if len(d.flag) > 0 { fmt.put(&o, "--%", d.flag) } else { fmt.put(&o, "%", d.arg) }
+    fmt.put(&o, ": %", error_message(err))
+    if err == InvalidValue && len(d.flag) > 0 { fmt.put(&o, " '%'", d.arg) }
+    return fmt.out_error(&o)
 }

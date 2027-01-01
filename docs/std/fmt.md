@@ -10,6 +10,10 @@ wrapped by `hex`, `pad`, `fixed`, `quoted`, `hex_bytes` or `custom` is
 written as the wrapper says, `fmt.print(w, "% %", fmt.pad(6, n),
 fmt.fixed(t, 3))`. `sprint` returns the text as a new string.
 
+An `Out` keeps the first error of its writer, so a program that prints
+many lines checks once: `o := fmt.out(sys.stdout)`, `fmt.put(&o, …)` for
+each, then `fmt.out_error(&o)`.
+
 `print` and `write_any` are the program of conformance test 22-examples/
 run_22_9.w, extended to every integer width, f32 and the wrappers.
 
@@ -18,7 +22,7 @@ err := fmt.print(sys.stdout, "% + % = %, 100%%\n", 1, 2.5, 1 + 2.5)
 assert(err == ok)
 ```
 
-Declarations: [`Writer`](#writer) · [`placeholders`](#placeholders) · [`print`](#print) · [`write_any`](#write_any) · [`append`](#append) · [`write_int`](#write_int) · [`write_uint`](#write_uint) · [`write_float`](#write_float) · [`write_rune`](#write_rune) · [`Wrapped`](#wrapped) · [`hex`](#hex) · [`hex_width`](#hex_width) · [`hex_bytes`](#hex_bytes) · [`pad`](#pad) · [`fixed`](#fixed) · [`quoted`](#quoted) · [`custom`](#custom) · [`sprint`](#sprint)
+Declarations: [`Writer`](#writer) · [`placeholders`](#placeholders) · [`print`](#print) · [`write_any`](#write_any) · [`append`](#append) · [`write_int`](#write_int) · [`write_uint`](#write_uint) · [`write_float`](#write_float) · [`write_rune`](#write_rune) · [`Out`](#out) · [`out`](#out-1) · [`put`](#put) · [`out_error`](#out_error) · [`out_writer`](#out_writer) · [`Wrapped`](#wrapped) · [`hex`](#hex) · [`hex_width`](#hex_width) · [`hex_bytes`](#hex_bytes) · [`pad`](#pad) · [`fixed`](#fixed) · [`quoted`](#quoted) · [`custom`](#custom) · [`sprint`](#sprint)
 
 ## `Writer`
 
@@ -126,6 +130,66 @@ pub write_rune :: fn(w: *Writer, r: rune) -> Error
 Writes the UTF-8 encoding of r to w.
 
 Errors: the writer's.
+
+## `Out`
+
+```w
+pub Out :: struct { … }
+```
+
+An output that keeps the first error of its writer: `put` writes until
+a write fails and does nothing afterwards, and `out_error` returns that
+error, so a program checks it once, where it decides its exit status.
+
+## `out`
+
+```w
+pub out :: fn(w: *Writer) -> Out
+```
+
+Returns an output that writes to w.
+
+w must outlive it.
+
+Example:
+
+```w
+// many lines, one check at the end
+o := fmt.out(sys.stdout)
+for i in 0..3 { fmt.put(&o, "line %\n", i) }
+assert(fmt.out_error(&o) == ok)
+```
+
+## `put`
+
+```w
+pub put :: fn(o: *Out, format: string, args: ..any)
+    requires placeholders(format) == len(args)
+```
+
+Writes format with its placeholders replaced, as `print` writes it, to
+o's writer; nothing if an earlier write of o failed.
+
+## `out_error`
+
+```w
+pub out_error :: fn(o: *Out) -> Error
+```
+
+Returns the first error of o's writer; `ok` if every write succeeded.
+
+Pure.
+
+## `out_writer`
+
+```w
+pub out_writer :: fn(o: *Out) -> Writer
+```
+
+Returns a Writer that writes to o as `put` does: nothing after the
+first error, which it keeps in o and returns from every later call.
+
+o must outlive it.
 
 ## `Wrapped`
 

@@ -177,6 +177,36 @@ $ printf 'one\ntwo\n\nfour\n' | w1 run numbered.w
   So it is enough to check the `flush` at the end; the `_ =` on each
   print is safe, not careless.
 
+Without a buffer, `fmt.Out` gives any writer the same sticky error:
+`fmt.put` writes like `fmt.print` but returns nothing, does nothing
+after the first failed write, and `fmt.out_error` returns that failure
+once, at the end, where the program decides its exit status:
+
+<!-- example: 09-capabilities/out.w -->
+```w
+fmt :: import "std/fmt"
+
+main :: fn(sys: *System) -> int {
+    o := fmt.out(sys.stdout)
+    for i in 1..4 {
+        fmt.put(&o, "line %\n", i)
+    }
+    fmt.out_error(&o) else err {
+        _ = fmt.print(sys.stderr, "out: %\n", error_message(err))
+        return 1
+    }
+    return 0
+}
+```
+
+<!-- output: 09-capabilities/out.out -->
+```console
+$ w1 run out.w
+line 1
+line 2
+line 3
+```
+
 `sys.fs` is the real file system and `sys.clock` the real clock
 (`time.monotonic_ns`, `time.wall_ns`). The environment is reached
 through `sys.process`:

@@ -1,0 +1,4 @@
+a 1 true
+ok: ok
+full: 3 main.DiskFull main.DiskFull true
+writer: ok main.DiskFull main.DiskFull 3 main.DiskFull

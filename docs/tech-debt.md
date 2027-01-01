@@ -31,7 +31,7 @@ history; everything they found that is still open is here).
   - **L**: language, spec and documentation (`docs/`, READMEs).
 
   Give a new item the next number of its area. Highest ids used so far:
-  C24, S20, B8, L18.
+  C24, S21, B8, L18.
 - **Fields.** Each item gives its area (the letter), **where** (locations,
   as of `main` 2027-01-01; compiler paths are relative to
   `compiler/src`; line numbers drift, names do not), the
@@ -77,21 +77,21 @@ CL7 and CL10 were in progress when AU4 ran.
 | 25 | TD-C14 | dead functions | S | none | CL15 |
 | 26 | TD-C19 | runtime-only instantiations found by their first site (latent) | S | low | CL15 |
 | 27 | TD-L8, L12, L13 | decisions and naming (decided 2027-01-01) | — | — | CL17 |
-| 28 | TD-S7 | `fmt.Out` as the one first-error mechanism | S | low | CL11 |
-| 29 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
-| 30 | TD-B8 | test-script plumbing written several times | S | low | CL18 |
-| 31 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 |
-| 32 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
-| 33 | TD-C8 | `cgen/rt.w`: the C shim embedded as strings | S–M | low | CL10 |
-| 34 | TD-C9 | intrinsics recognised by name in five places | S–M | low | CL10 |
-| 35 | TD-S15 | one value-formatting rule (enum names, aggregates) | M | low | approved; after CL10, CL15 |
-| 36 | TD-S17 | traps inside std have no user location | S–M | low | CL11 (approved) |
-| 37 | TD-L6 | the same thing described in several places | M | none | CL12 |
-| 38 | TD-L4 | §18 restates std | M | low | CL13 |
-| 39 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
-| 40 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
-| 41 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
-| 42 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
+| 28 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
+| 29 | TD-B8 | test-script plumbing written several times | S | low | CL18 |
+| 30 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 |
+| 31 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
+| 32 | TD-C8 | `cgen/rt.w`: the C shim embedded as strings | S–M | low | CL10 |
+| 33 | TD-C9 | intrinsics recognised by name in five places | S–M | low | CL10 |
+| 34 | TD-S15 | one value-formatting rule (enum names, aggregates) | M | low | approved; after CL10, CL15 |
+| 35 | TD-S17 | traps inside std have no user location | S–M | low | CL11 (approved) |
+| 36 | TD-L6 | the same thing described in several places | M | none | CL12 |
+| 37 | TD-L4 | §18 restates std | M | low | CL13 |
+| 38 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
+| 39 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
+| 40 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
+| 41 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
+| 42 | TD-S21 | a failed flush of `stdout` at exit is lost | S | low | needs decision |
 
 ## C: compiler
 
@@ -501,16 +501,6 @@ CL7 and CL10 were in progress when AU4 ran.
 - **Size:** S, about −25 lines. **Risk:** low (a spec rule added).
   **Status:** scheduled, CL16. **Source:** audit 3 S6.
 
-### TD-S7. `fmt.Out` as the only "keep the first error" mechanism
-
-- **Where:** `bufio.Output.err` (`std/bufio/bufio.w:176`),
-  `log.Logger.first` (`std/log/log.w:29`), `diag.Collector.err` (TD-S1);
-  56 `if e == ok { e = … }` chains in std outside tests and examples
-  (cli 10, fs 8, log 6, testing 4, path 4, …).
-- **Fix.** When CL11 adds `fmt.Out` (approved), move these onto it.
-- **Size:** S, about −60 lines. **Risk:** low. **Status:** scheduled,
-  CL11. **Source:** audit 3 S7.
-
 ### TD-S15. Two rules for formatting a value
 
 - **Where:** `trap.format.values` (§17, assert and panic messages) formats
@@ -577,6 +567,23 @@ CL7 and CL10 were in progress when AU4 ran.
   with TD-L18.
 - **Size:** S, mechanical, about −10 lines. **Risk:** none. **Status:**
   scheduled, CL15. **Source:** AU4 (ER2).
+
+### TD-S21. A failed flush of `stdout` at exit is not reported
+
+- **Where:** `entry.main.exit_flush` (spec §18.1) says the runtime
+  flushes `stdout` and `stderr` when `main` returns, not what happens
+  when that fails; every backend drops the error and exits with main's
+  status. `w1 run p.w > /dev/full` of a program that prints through
+  `fmt.Out` and checks `fmt.out_error` exits 0: the runtime's writer
+  buffers, so the program's own writes succeed (found in CL11, writing the
+  tutorial's `fmt.Out` example).
+- **Fix (needs decision).** Either the exit flush's failure changes the
+  exit status (e.g. 1 when main returned 0, with a line on stderr), or
+  the runtime's `stdout` writer reports a failed write of its buffer to
+  the next `write` call (so a program sees it only if it writes again),
+  or the spec says the error is lost. Then a test with `/dev/full`.
+- **Size:** S. **Risk:** low (exit statuses). **Status:** needs decision.
+  **Source:** CL11.
 
 ## B: build and tests
 
@@ -889,7 +896,15 @@ Surveys need not re-examine these unless something changes:
 - `std/rt`'s size is justified, with a clear platform layer (`os.w`); no
   split.
 - No overlap worth merging between diag, check, lint and testing beyond
-  TD-S1, nor between fmt/str or io/bufio beyond TD-S7.
+  TD-S1, nor between fmt/str or io/bufio.
+- `fmt.Out` is std's mechanism for "keep the first error" over a
+  `Writer` (cli, fs, log and proc use it or one `fmt.print`). Kept apart:
+  `bufio.Output`'s sticky error, which must survive to `flush` of a
+  buffer that sits below `fmt`; `log.Logger.first`, which keeps the first
+  error of many lines while still trying each line; `diag.Collector.err`
+  (TD-S1 deletes it); the builder chains of `str` and `path` (a
+  `Builder`'s errors, and `str` cannot import `fmt`); and the `show`
+  functions that TD-S4 replaces (CL11).
 - `bin.index` and `str.find` are the same search, but `str` (spec §18)
   imports only §18 modules (`std/STYLE.md` §2), and `bin.index` is generic
   over bytes-like types. `map.STRING` keeps its own FNV-1a, which spec

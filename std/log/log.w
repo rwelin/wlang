@@ -42,18 +42,20 @@ pub write :: fn(lg: *Logger, lv: Level, format: string, args: ..any)
     requires fmt.placeholders(format) == len(args)
 {
     if cast(int, lv) < cast(int, lg.level) { return }
-    e := ok
+    // each line is tried, even after a failed one; the first error is kept
+    o := fmt.out(lg.w)
     if c := lg.clock {
         t := time.from_unix_ns(time.wall_ns(c), 0)
-        if t.date.year >= 0 && t.date.year <= 9999 { e = time.format_rfc3339(lg.w, t) }
-        if e == ok { e = lg.w.write_str(lg.w.data, " ") }
+        if t.date.year >= 0 && t.date.year <= 9999 {
+            ow := fmt.out_writer(&o)
+            _ = time.format_rfc3339(&ow, t)     // kept in o
+        }
+        fmt.put(&o, " ")
     }
-    if e == ok { e = lg.w.write_str(lg.w.data, level_name(lv)) }
-    if e == ok { e = lg.w.write_str(lg.w.data, " ") }
-    if e == ok { e = lg.w.write_str(lg.w.data, lg.prefix) }
-    if e == ok { e = fmt.print(lg.w, format, ..args) }
-    if e == ok { e = lg.w.write_str(lg.w.data, "\n") }
-    if e != ok && lg.first == ok { lg.first = e }
+    fmt.put(&o, "% %", level_name(lv), lg.prefix)
+    fmt.put(&o, format, ..args)
+    fmt.put(&o, "\n")
+    if lg.first == ok { lg.first = fmt.out_error(&o) }
 }
 
 // Writes a line of level debug (`write`).

@@ -8,6 +8,10 @@
 // written as the wrapper says, `fmt.print(w, "% %", fmt.pad(6, n),
 // fmt.fixed(t, 3))`. `sprint` returns the text as a new string.
 //
+// An `Out` keeps the first error of its writer, so a program that prints
+// many lines checks once: `o := fmt.out(sys.stdout)`, `fmt.put(&o, …)` for
+// each, then `fmt.out_error(&o)`.
+//
 // `print` and `write_any` are the program of conformance test 22-examples/
 // run_22_9.w, extended to every integer width, f32 and the wrappers.
 io  :: import "std/io"
