@@ -40,8 +40,7 @@ Planning documents and what retires them:
 
 ## In progress
 
-- **CL6c: a faster check-all, and fewer redundant tests** (item 0 below,
-  started 2027-01-01).
+- Nothing.
 
 ## Next
 
