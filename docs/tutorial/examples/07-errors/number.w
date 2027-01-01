@@ -1,8 +1,8 @@
 fmt :: import "std/fmt"
 
-pub Empty    :: error "empty number"
-pub BadDigit :: error "not a decimal digit"
-pub TooLarge :: error "number too large"
+Empty    :: error "empty number"
+BadDigit :: error "not a decimal digit"
+TooLarge :: error "number too large"
 
 // The value of a decimal number such as "1234".
 parse_uint :: fn(s: string) -> (int, Error) {
@@ -14,7 +14,7 @@ parse_uint :: fn(s: string) -> (int, Error) {
         if c < '0' || c > '9' {
             return _, BadDigit
         }
-        digit := cast(int, cast(u32, c) - '0')
+        digit := cast(int, c) - '0'
         m, fits := mul_checked(n, 10)
         sum, fits2 := add_checked(m, digit)
         if !fits || !fits2 {

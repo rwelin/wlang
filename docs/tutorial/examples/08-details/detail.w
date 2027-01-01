@@ -1,13 +1,13 @@
 fmt :: import "std/fmt"
 io  :: import "std/io"
 
-pub Empty    :: error "empty number"
-pub BadDigit :: error "not a decimal digit"
+Empty    :: error "empty number"
+BadDigit :: error "not a decimal digit"
 
 // How parse_uint failed: where, and what it found there.
-pub Detail :: struct {
-    pub offset: int
-    pub found:  rune
+Detail :: struct {
+    offset: int
+    found:  rune
 }
 
 parse_uint :: fn(s: string) -> (int, Error(Detail)) {
@@ -19,7 +19,7 @@ parse_uint :: fn(s: string) -> (int, Error(Detail)) {
         if c < '0' || c > '9' {
             return _, BadDigit, Detail.{ offset = i, found = c }
         }
-        n = n * 10 + cast(int, cast(u32, c) - '0')
+        n = n * 10 + cast(int, c) - '0'
     }
     return n, ok
 }

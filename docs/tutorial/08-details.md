@@ -1,0 +1,411 @@
+# 8. Error details
+
+An `Error` is only a code. "Not a decimal digit" is a fine thing to
+branch on, but a person reading the message wants to know *where*. This
+chapter shows how a function says more about a failure without making
+success any slower, and how that information travels through the
+layers of a program.
+
+## Saying how it failed
+
+A function can attach a **detail** to its errors: a value of a type you
+choose, declared by writing the last result as `Error(D)`.
+
+An `Error` is only a code. "Not a decimal digit" is a fine thing to
+branch on, but a person reading the message wants to know *where*. A
+function can attach a **detail** to its errors: a value of a type you
+choose, declared by writing the last result as `Error(D)`.
+
+<!-- example: 08-details/detail.w -->
+```w
+fmt :: import "std/fmt"
+io  :: import "std/io"
+
+Empty    :: error "empty number"
+BadDigit :: error "not a decimal digit"
+
+// How parse_uint failed: where, and what it found there.
+Detail :: struct {
+    offset: int
+    found:  rune
+}
+
+parse_uint :: fn(s: string) -> (int, Error(Detail)) {
+    if len(s) == 0 {
+        return _, Empty                        // no detail: it is zero
+    }
+    n := 0
+    for c, i in s {
+        if c < '0' || c > '9' {
+            return _, BadDigit, Detail.{ offset = i, found = c }
+        }
+        n = n * 10 + cast(int, c) - '0'
+    }
+    return n, ok
+}
+
+// Writes a failure of parse_uint as one line, without a newline.
+show :: fn(w: *io.Writer, err: Error, d: Detail) -> Error {
+    if err != BadDigit {
+        return io.write_str(w, error_message(err))
+    }
+    return fmt.print(w, "byte %: % ('%')", d.offset, error_message(err), d.found)
+}
+
+main :: fn(sys: *System) -> int {
+    inputs := [_]string.{ "1234", "", "12x4" }
+    for s in inputs {
+        n, err, d := parse_uint(s)             // three results: the detail too
+        if err != ok {
+            _ = fmt.print(sys.stdout, "\"%\": ", s)
+            _ = show(sys.stdout, err, d)
+            _ = fmt.print(sys.stdout, "\n")
+            continue
+        }
+        _ = fmt.print(sys.stdout, "\"%\" is %\n", s, n)
+    }
+    n, err := parse_uint("77")                 // two results: no detail
+    _ = fmt.print(sys.stdout, "% %\n", n, err)
+    return 0
+}
+```
+
+<!-- output: 08-details/detail.out -->
+```console
+$ w1 run detail.w
+"1234" is 1234
+"": empty number
+"12x4": byte 2: not a decimal digit ('x')
+77 ok
+```
+
+- `return _, BadDigit, Detail.{ … }` returns the error together with its
+  detail. The detail is evaluated only on this error path.
+- The caller chooses whether it wants the detail: `n, err, d :=` binds
+  one more result than the function has, `n, err :=` doesn't. When the
+  caller doesn't ask for it, the detail isn't even stored. The detail is
+  the zero value when the call succeeded, and when the error was
+  returned without one (`return _, Empty`).
+- By convention, a module with a detail type has a `show` function that
+  writes an error with its detail as one line.
+
+So details cost nothing on success, and nothing for callers that
+don't want them. That is why every parser and every file operation in
+the standard library has one: `fs` functions return
+`Error(fs.Detail)`, with the operation and the path, and
+`str.from_bytes` the offset of the first invalid byte.
+
+## Details and the `else` clause
+
+The `else` clause of chapter 7 takes a second name for the detail. Here
+is `parse_time` again, now with a detail: `str.parse_int` reports the
+offset of the problem in a `str.Detail`, and `str.show` prints it.
+
+<!-- example: 08-details/time.w -->
+```w
+fmt :: import "std/fmt"
+str :: import "std/str"
+
+NoColon :: error "expected hours:minutes"
+
+// The minutes since midnight of a time such as "9:30".
+parse_time :: fn(s: string) -> (int, Error(str.Detail)) {
+    colon := str.find(s, ":") else { return _, NoColon }
+    h := str.parse_int(s[..colon], 10) else err, d { return _, err, d }
+    m := str.parse_int(s[colon + 1..], 10) else err, d {
+        return _, err, .{ offset = colon + 1 + d.offset }    // an offset in s
+    }
+    return h * 60 + m, ok
+}
+
+main :: fn(sys: *System) -> int {
+    inputs := [_]string.{ "9:30", "930", "9:3x", "12:05" }
+    for s in inputs {
+        t := parse_time(s) else err, d {
+            _ = fmt.print(sys.stdout, "%: ", s)
+            _ = str.show(sys.stdout, err, d)
+            _ = fmt.print(sys.stdout, "\n")
+            continue
+        }
+        _ = fmt.print(sys.stdout, "% is minute %\n", s, t)
+    }
+    return 0
+}
+```
+
+<!-- output: 08-details/time.out -->
+```console
+$ w1 run time.w
+9:30 is minute 570
+930: byte 0: expected hours:minutes
+9:3x: byte 3: invalid data
+12:05 is minute 725
+```
+
+- `else err, d { … }` binds the detail too; with one name, the detail
+  isn't even received.
+- `return _, err, d` passes both on unchanged. The clause for the
+  minutes changes the detail instead: `str.parse_int` saw only the part
+  after the colon, so its offset is one in that part, and `parse_time`
+  turns it into an offset in `s`.
+- `parse_time`'s own error, `NoColon`, is returned without a detail, so
+  its offset is the zero value: 0.
+
+## Details in the standard library
+
+You rarely parse numbers by hand: `str.parse_int(s, base)` and
+`str.parse_float(s)` do it, and every parser in the standard library
+reports its errors with a `str.Detail` as they do. Here `parse_int` is
+used together with the string iterators of chapter 5, in a parser for
+`name = number` lines:
+
+<!-- example: 08-details/settings.w -->
+```w
+fmt :: import "std/fmt"
+io  :: import "std/io"
+str :: import "std/str"
+
+NoEquals :: error "expected name = value"
+
+// The detail of parse_settings: the line, and for a bad number str's
+// detail, with the offset in the line.
+Detail :: struct {
+    line:   int
+    number: str.Detail
+}
+
+// The sum of the values of lines "name = number".
+parse_settings :: fn(text: string) -> (int, Error(Detail)) {
+    total := 0
+    n := 0
+    lines := str.lines(text)
+    while line := str.lines_next(&lines) {
+        n += 1
+        if str.trim(line) == "" { continue }
+        eq := str.find(line, "=") else { return _, NoEquals, .{ line = n } }
+        value := str.trim(line[eq + 1..])
+        start := eq + 1 + unwrap(str.find(line[eq + 1..], value))   // value's offset in line
+        v := str.parse_int(value, 10) else err, d {
+            // str's detail has the offset in value: make it one in line
+            return _, err, .{ line = n, number = .{ offset = start + d.offset } }
+        }
+        total += v
+    }
+    return total, ok
+}
+
+show :: fn(w: *io.Writer, err: Error, d: Detail) -> Error {
+    e := fmt.print(w, "line %: ", d.line)
+    if e != ok { return e }
+    if err == NoEquals { return io.write_str(w, error_message(err)) }
+    return str.show(w, err, d.number)
+}
+
+main :: fn(sys: *System) -> int {
+    inputs := [_]string.{ "width = 80\nheight = 24\n", "width = 80\n\nheight: 24\n", "width = 8O\n" }
+    for text in inputs {
+        total := parse_settings(text) else err, d {
+            _ = show(sys.stdout, err, d)
+            _ = io.write_str(sys.stdout, "\n")
+            continue
+        }
+        _ = fmt.print(sys.stdout, "total %\n", total)
+    }
+    return 0
+}
+```
+
+<!-- output: 08-details/settings.out -->
+```console
+$ w1 run settings.w
+total 104
+line 3: expected name = value
+line 1: byte 9: invalid data
+```
+
+`parse_settings` adds what it knows to the detail it got from
+`str.parse_int`: the line number, and the position of the value in the
+line, so the offset it reports is one in the line, where a reader will
+look (`8O` starts at byte 8 of `width = 8O`). That is the pattern of
+the next section.
+
+## Layers
+
+A function that calls fallible functions usually passes their errors
+up. The idiom is to pass the **code** up unchanged, so that callers
+higher up can still test for `BadDigit`, and to **wrap** the detail in
+one of your own, which records which step failed:
+
+<!-- example: 08-details/layers.w -->
+```w
+fmt :: import "std/fmt"
+io  :: import "std/io"
+str :: import "std/str"
+
+Empty     :: error "empty number"
+BadDigit  :: error "not a decimal digit"
+NoComma   :: error "expected x,y"
+
+NumberDetail :: struct { offset: int }
+
+parse_uint :: fn(s: string) -> (int, Error(NumberDetail)) {
+    if len(s) == 0 { return _, Empty }
+    n := 0
+    for c, i in s {
+        if c < '0' || c > '9' { return _, BadDigit, .{ offset = i } }
+        n = n * 10 + cast(int, c) - '0'
+    }
+    return n, ok
+}
+
+Point :: struct { x: int; y: int }
+
+// The detail of parse_point: which part failed, with that part's detail.
+PointDetail :: union {
+    no_comma
+    x: NumberDetail
+    y: NumberDetail
+}
+
+parse_point :: fn(s: string) -> (Point, Error(PointDetail)) {
+    comma := str.find(s, ",") else { return _, NoComma, .no_comma }
+    x := parse_uint(s[..comma]) else err, d { return _, err, .x(d) }    // the same code, a wrapped detail
+    y := parse_uint(s[comma + 1..]) else err, d { return _, err, .y(d) }
+    return .{ x = x, y = y }, ok
+}
+
+show :: fn(w: *io.Writer, err: Error, d: PointDetail) -> Error {
+    switch d {
+    case .no_comma: return io.write_str(w, error_message(err))
+    case .x(n): return show_part(w, "x", err, n)
+    case .y(n): return show_part(w, "y", err, n)
+    }
+}
+
+show_part :: fn(w: *io.Writer, part: string, err: Error, d: NumberDetail) -> Error {
+    if err == BadDigit {
+        return fmt.print(w, "%, byte %: %", part, d.offset, error_message(err))
+    }
+    return fmt.print(w, "%: %", part, error_message(err))
+}
+
+main :: fn(sys: *System) -> int {
+    inputs := [_]string.{ "3,4", "34", "3,", "3,4x", "a,4" }
+    for s in inputs {
+        p, err, d := parse_point(s)
+        switch err {
+        case ok:
+            _ = fmt.print(sys.stdout, "%: (%, %)\n", s, p.x, p.y)
+        case BadDigit:                              // callers can still switch on the code
+            _ = fmt.print(sys.stdout, "%: a typo? ", s)
+            _ = show(sys.stdout, err, d)
+            _ = fmt.print(sys.stdout, "\n")
+        else:
+            _ = fmt.print(sys.stdout, "%: ", s)
+            _ = show(sys.stdout, err, d)
+            _ = fmt.print(sys.stdout, "\n")
+        }
+    }
+    return 0
+}
+```
+
+<!-- output: 08-details/layers.out -->
+```console
+$ w1 run layers.w
+3,4: (3, 4)
+34: expected x,y
+3,: y: empty number
+3,4x: a typo? y, byte 1: not a decimal digit
+a,4: a typo? x, byte 0: not a decimal digit
+```
+
+`PointDetail` is a union with one variant per step of `parse_point`, and
+`show` delegates to the inner detail. `main` handles `BadDigit` itself
+and can still print the whole story. The code and the detail travel up
+on two different tracks:
+
+```
+    parse_uint("4x")      returns  BadDigit, NumberDetail{ offset = 1 }
+         |                             |          |
+         |                          the code   the detail, wrapped:
+         v                          unchanged        v
+    parse_point("3,4x")   returns  BadDigit, PointDetail.y(NumberDetail{ offset = 1 })
+         |                             |          |
+         v                             v          v
+    main                  switch err { case BadDigit: … }   show(w, err, d)
+                                                  "y, byte 1: not a decimal digit"
+```
+
+
+When a function's result types are exactly those of the call, it can
+**forward** it: `return f(…)` passes on the results, error and detail
+included. To keep details from being lost by accident, that is only
+allowed when the detail types agree:
+
+<!-- example: 08-details/forward.w -->
+```w
+BadDigit :: error "not a decimal digit"
+Detail   :: struct { offset: int }
+TooShort :: error "too short"
+LengthDetail :: struct { need: int }
+
+check_digits :: fn(s: string) -> Error(Detail) {
+    for c, i in s {
+        if c < '0' || c > '9' { return BadDigit, .{ offset = i } }
+    }
+    return ok
+}
+
+check_length :: fn(s: string, n: int) -> Error(LengthDetail) {
+    if len(s) < n { return TooShort, .{ need = n } }
+    return ok
+}
+
+// Forwarding a call: the detail types are the same, so the detail goes along.
+check_pin :: fn(s: string) -> Error(Detail) {
+    return check_digits(s)
+}
+
+// Here they differ, and forwarding would lose check_length's detail.
+check_code :: fn(s: string) -> Error(Detail) {
+    return check_length(s, 6)
+}
+```
+
+<!-- output: 08-details/forward.out -->
+```console
+$ w1 check --lib forward.w
+forward.w:25:12: error[E0512]: the call's detail type main.LengthDetail differs from the function's detail type main.Detail
+        return check_length(s, 6)
+               ^
+[exit status 1]
+```
+
+(`--lib` checks a file that has no `main`.) Forwarding between a plain
+`Error` and an `Error(D)` is allowed, because there is no detail to lose
+on one side. To drop a detail on purpose, write
+`err := check_length(s, 6)` and `return err`, or
+`check_length(s, 6) else err { return err }`.
+
+## In short
+
+- `Error(D)` adds a detail of type `D` to a function's errors; it
+  costs nothing on success.
+- The caller asks for it with one more name: `n, err, d := f()` or
+  `else err, d`.
+- Pass the code up unchanged and wrap the detail in one of your own,
+  often a union with a variant per step.
+- `return f()` forwards results only when the detail types agree.
+
+## Exercises
+
+1. Write `parse_small(s: string, max: int)` that fails with
+   `BadDigit` (detail: the offset) or `TooLarge` (detail: `max`), and a
+   `show` for both.
+2. In `layers.w`, what would a caller lose if `parse_point` returned a
+   plain `Error`?
+
+Solutions: [chapter 8](solutions.md#chapter-8).
+
+Next: [9. Capabilities](09-capabilities.md).

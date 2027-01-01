@@ -2,18 +2,18 @@ fmt :: import "std/fmt"
 io  :: import "std/io"
 str :: import "std/str"
 
-pub Empty     :: error "empty number"
-pub BadDigit  :: error "not a decimal digit"
-pub NoComma   :: error "expected x,y"
+Empty     :: error "empty number"
+BadDigit  :: error "not a decimal digit"
+NoComma   :: error "expected x,y"
 
-pub NumberDetail :: struct { pub offset: int }
+NumberDetail :: struct { offset: int }
 
 parse_uint :: fn(s: string) -> (int, Error(NumberDetail)) {
     if len(s) == 0 { return _, Empty }
     n := 0
     for c, i in s {
         if c < '0' || c > '9' { return _, BadDigit, .{ offset = i } }
-        n = n * 10 + cast(int, cast(u32, c) - '0')
+        n = n * 10 + cast(int, c) - '0'
     }
     return n, ok
 }
@@ -21,7 +21,7 @@ parse_uint :: fn(s: string) -> (int, Error(NumberDetail)) {
 Point :: struct { x: int; y: int }
 
 // The detail of parse_point: which part failed, with that part's detail.
-pub PointDetail :: union {
+PointDetail :: union {
     no_comma
     x: NumberDetail
     y: NumberDetail

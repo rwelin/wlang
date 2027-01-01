@@ -1,0 +1,5 @@
+$ w1 run unread.w
+unread.w:4:8: error[E0502]: the Error variable 'err' is never read
+        n, err := str.parse_int("42", 10)
+           ^
+[exit status 1]

@@ -1,0 +1,5 @@
+$ w1 run time.w
+9:30 is minute 570
+930: byte 0: expected hours:minutes
+9:3x: byte 3: invalid data
+12:05 is minute 725

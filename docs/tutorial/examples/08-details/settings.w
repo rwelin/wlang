@@ -2,12 +2,13 @@ fmt :: import "std/fmt"
 io  :: import "std/io"
 str :: import "std/str"
 
-pub NoEquals :: error "expected name = value"
+NoEquals :: error "expected name = value"
 
-// The detail of parse_settings: the line, and str's detail for a bad number.
-pub Detail :: struct {
-    pub line:   int
-    pub number: str.Detail
+// The detail of parse_settings: the line, and for a bad number str's
+// detail, with the offset in the line.
+Detail :: struct {
+    line:   int
+    number: str.Detail
 }
 
 // The sum of the values of lines "name = number".
@@ -18,12 +19,12 @@ parse_settings :: fn(text: string) -> (int, Error(Detail)) {
     while line := str.lines_next(&lines) {
         n += 1
         if str.trim(line) == "" { continue }
-        _, value, found := str.cut(line, "=")
-        if !found {
-            return _, NoEquals, .{ line = n }
-        }
-        v := str.parse_int(str.trim(value), 10) else err, d {
-            return _, err, .{ line = n, number = d }
+        eq := str.find(line, "=") else { return _, NoEquals, .{ line = n } }
+        value := str.trim(line[eq + 1..])
+        start := eq + 1 + unwrap(str.find(line[eq + 1..], value))   // value's offset in line
+        v := str.parse_int(value, 10) else err, d {
+            // str's detail has the offset in value: make it one in line
+            return _, err, .{ line = n, number = .{ offset = start + d.offset } }
         }
         total += v
     }

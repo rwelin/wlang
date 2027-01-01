@@ -1,5 +1,6 @@
 $ w1 run guard.w
 9:30 is minute 570
-930: byte 0: expected hours:minutes
-9:3x: byte 3: invalid data
+930: expected hours:minutes
+9:3x: invalid data
+25:00: no such time of day
 12:05 is minute 725

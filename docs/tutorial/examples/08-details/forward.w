@@ -1,7 +1,7 @@
-pub BadDigit :: error "not a decimal digit"
-pub Detail   :: struct { pub offset: int }
-pub TooShort :: error "too short"
-pub LengthDetail :: struct { pub need: int }
+BadDigit :: error "not a decimal digit"
+Detail   :: struct { offset: int }
+TooShort :: error "too short"
+LengthDetail :: struct { need: int }
 
 check_digits :: fn(s: string) -> Error(Detail) {
     for c, i in s {
