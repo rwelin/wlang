@@ -228,7 +228,10 @@ is counted as an expected failure; a listed test that passes is an error
 test, the rules listed in `untestable.txt` (rules that cannot be checked
 black-box, each with a reason), and the uncovered rules; and which
 Appendix C codes some `compile-error` test expects. It fails if a test
-names a rule identifier that the spec does not define.
+names a rule identifier that the spec does not define (retired
+identifiers, spec Appendix E, included), and if a test that passes on w1
+(is not in `compiler/known-failures.txt` for `interp` or `*`) names a
+[later] rule or expects a [later] code: the tag is then stale.
 
 `untestable.txt` has one entry per line, `ID REASON`; `#` starts a comment
 line. An entry whose first word is a diagnostic code (`E0290`) marks a

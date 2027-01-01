@@ -43,10 +43,6 @@ Planning documents and what retires them:
 
 ## Next
 
-2. **CL7: spec hygiene** (`docs/tech-debt.md`): TD-L1 (the last stale
-   [later] tags), TD-L2 (§22 out of the spec; retires the
-   `extract-examples` check), TD-L3 (retired identifiers appendix), TD-B4
-   (the coverage.sh guard).
 4. **AU4: tech-debt survey** (the fourth audit; read-only; after CL6c, SG
    and ER2). The whole tree against `docs/tech-debt.md`: verify the open
    items, drop those that no longer hold, add new findings, re-rank, and

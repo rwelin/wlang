@@ -11,6 +11,7 @@ obs.unobservable       states what is not observable (timing, addresses, instrum
 opt.byref.hidden       an optimisation permission; programs cannot distinguish whether it is used
 opt.result.location    an optimisation permission; programs cannot distinguish whether it is used
 opt.inline.allowed     an optimisation permission; programs cannot distinguish whether it is used
+opt.inline.reports     whether a call is inlined is not observable; the trap tests check the reports that an inlined call must preserve
 opt.trap.motion        an optimisation permission; the report and the effects before it are tested by the trap tests
 opt.assert.facts       an optimisation permission; programs cannot distinguish whether it is used
 opt.check.dominated    an optimisation permission; programs cannot distinguish whether it is used
@@ -54,22 +55,6 @@ E0903 limit.ct.heap: compile-time code cannot allocate heap memory
 mem.target.native_foreign  a permission for one target, which an implementation need not provide; w1's native tests check its message (compiler/tests/backend_tests.sh)
 core.fs.executable     no capability can read file permissions; the native-target runners (tests/conformance/run.sh, compiler/tests/backend_tests.sh) execute the files w build writes without chmod
 core.stream.error      a statement about the shape of the core stream types (already given by their signatures)
-v0.parse.full          retired (now conf.parse.full)
-v0.later.report        retired (now conf.later.report)
-v0.later.syntactic     retired (replaced by conf.later.report)
-v0.later.checked       retired (part of conf.later.report)
-v0.later.order         retired (part of conf.later.report)
-type.opt.type          retired (?type is a compile-time-only type, ct.only.opt)
-type.fn.no_type_result retired (type results make a function compile-time-only, ct.only.fn)
-ct.typekind.def        retired (replaced by type_info, ct.typeinfo.def)
-ct.typeinfo.offset     retired (offset_of is std/meta.offset_of, std.meta.api)
-instr.zone.name        retired (#zone was removed; the name rules are instr.prof.zone)
-instr.count.name       retired (#count was removed; the name rules are instr.prof.count)
 ct.only.lowered        how compile-time-only functions are compiled is not observable: they are never executed at run time
 std.src.internal       a permission: an implementation may replace internal declarations; the pub behaviour they serve has its own tests
 std.src.runtime        a permission: the reference compiler's runtime modules are not the library; their outputs have their own tests (§17, §19, §23)
-E0404 type.opt.type: retired with §13.9
-E0530 instr.zone.name: retired with #zone (M7)
-E0531 instr.zone.name: retired with #zone (M7)
-E0423 type.fn.no_type_result: retired with §13.9
-E0424 generic.param.type_needs_dollar: retired with §13.9

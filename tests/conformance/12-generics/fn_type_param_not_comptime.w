@@ -1,4 +1,4 @@
-// rules: generic.param.type_needs_dollar ct.only.fn
+// rules: generic.param.type_plain ct.only.fn
 // kind: run
 // A parameter of type `type` need not be a $ parameter: it makes the
 // function compile-time-only (§13.9).

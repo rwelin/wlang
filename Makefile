@@ -218,7 +218,7 @@ $(OK)/rule-ids: Makefile $(SPEC) tools/rule_ids.sh | $(OK)
 	sh tools/rule_ids.sh > /dev/null
 	@echo "rule-ids: ok"
 	$(END)
-$(OK)/coverage: Makefile $(SPEC) $(TOOL_DEPS) $(CONF_DEPS) | $(OK)
+$(OK)/coverage: Makefile $(SPEC) $(TOOL_DEPS) $(CONF_DEPS) compiler/known-failures.txt | $(OK)
 	$(BEGIN)
 	sh tools/coverage.sh
 	$(END)

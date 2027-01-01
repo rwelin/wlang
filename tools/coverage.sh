@@ -15,8 +15,11 @@
 # -v also lists uncovered [later] rules.
 #
 # Exit status 1 if a test names an identifier the specification does not
-# have, if untestable.txt lists an unknown identifier, or if a .diag file
-# holds a code Appendix C does not define; otherwise 0 (coverage itself is
+# have, if untestable.txt lists an unknown identifier, if a .diag file
+# holds a code Appendix C does not define, or if a test that passes on w1
+# names a [later] rule or expects a [later] code (the tag is then stale; a
+# test passes unless XFAIL, default compiler/known-failures.txt, lists it
+# for the configuration interp or *); otherwise 0 (coverage itself is
 # informational).
 set -eu
 verbose=0
@@ -30,8 +33,10 @@ trap 'rm -rf "$tmp"' EXIT
 sh "$root/tools/rule_ids.sh" "$spec" > "$tmp/ids"
 
 # status of every identifier: a rule is [later] if its section heading (or
-# an enclosing one) is tagged [later], or if its own text starts with
-# [later]; otherwise it is required ("req").
+# an enclosing one) is tagged [later], if its own text starts with
+# [later], or if it is the first rule of a line that is tagged [later]
+# before it ("**Exported functions [later].** [ffi.export.decl] ...");
+# otherwise it is required ("req").
 awk '
 /^```/ { code = !code; next }
 code { next }
@@ -44,13 +49,13 @@ code { next }
     next
 }
 {
-    line = $0
+    line = $0; first = 1
     while (match(line, /\[[a-z][a-z0-9_]*(\.[a-z0-9_]+)+\]/)) {
         id = substr(line, RSTART + 1, RLENGTH - 2)
         rest = substr(line, RSTART + RLENGTH)
         s = st
-        pre = substr(line, 1, RSTART - 1)
-        if (rest ~ /^ *\[later\]/ || pre ~ /\[later\]/) s = "later"
+        if (rest ~ /^ *\[later\]/ || (first && substr(line, 1, RSTART - 1) ~ /\[later\]/)) s = "later"
+        first = 0
         print id "\t" s
         line = rest
     }
@@ -128,7 +133,7 @@ fi
 # diagnostic codes: Appendix C rows "| E0123 | condition |...", [later] if
 # the condition says so
 awk '/^## Appendix C/ { on = 1; next } /^## Appendix D/ { on = 0 } on && /^\| E[0-9][0-9][0-9][0-9] \|/ {
-    split($0, c, "|"); code = c[2]; gsub(/ /, "", code); print code "\t" ((c[3] ~ /\[later\]/) ? "later" : "req") }' "$spec" | sort > "$tmp/codes"
+    split($0, c, "|"); code = c[2]; gsub(/ /, "", code); print code "\t" ((c[3] ~ /^ *\[later\]/) ? "later" : "req") }' "$spec" | sort > "$tmp/codes"
 # (a lint diagnostic has a lint name, a qualified name, instead of a code:
 # diag.lint.format)
 cat "$suite"/*/*.diag 2>/dev/null | awk '$NF !~ /[.]/ { print $NF }' | sort -u > "$tmp/usedcodes"
@@ -143,6 +148,28 @@ if [ -n "$badu" ]; then
     echo "error: untestable.txt lists codes that Appendix C does not define:"; echo "$badu" | sed 's/^/  /'
     status=1
 fi
+
+# [later] rules and codes checked by tests that pass on w1
+xfail=${XFAIL-$root/compiler/known-failures.txt}
+: > "$tmp/xfail"
+[ -f "$xfail" ] && awk '$1 == "*" || $1 == "interp" { print $2 }' "$xfail" > "$tmp/xfail"
+for d in "$suite"/*/*.diag; do
+    [ -f "$d" ] && awk -v f="${d#$suite/}" '$NF !~ /[.]/ { print $NF "\t" f }' "$d"
+done > "$tmp/diagcodes"
+awk -F'\t' 'FILENAME != ARGV[3] { if ($2 == "later") l[$1] = 1; next } l[$1] { print $2 "\t" $1 }' \
+    "$tmp/status" "$tmp/codes" "$tmp/declared" > "$tmp/latertests"
+awk -F'\t' 'FILENAME == ARGV[1] { if ($2 == "later") l[$1] = 1; next } l[$1] { print $2 "\t" $1 }' \
+    "$tmp/codes" "$tmp/diagcodes" >> "$tmp/latertests"
+stale=$(sort -u "$tmp/latertests" | while IFS='	' read -r f id; do
+    t=${f%.*}; if [ -f "$suite/$t.w" ]; then t=$t.w; else t=$t/; fi
+    grep -qxF "$t" "$tmp/xfail" || echo "  $t  $id"
+done)
+if [ -n "$stale" ]; then
+    echo "error: tests that pass on w1 check [later] rules or codes (remove the tag, or list the test in ${xfail#$root/}):"
+    echo "$stale"
+    status=1
+fi
+
 awk -F'\t' 'FILENAME == ARGV[1] { u[$1] = 1; next } FILENAME == ARGV[2] { x[$1] = 1; next }
     { if ($2 == "later") { L++; if (u[$1]) LC++; next } V++
       if (u[$1]) C++; else if (x[$1]) { X++; xl = xl " " $1 } else miss = miss " " $1 }

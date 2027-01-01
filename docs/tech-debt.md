@@ -71,9 +71,6 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 | TD-L8, L12, L13, S8, S9 | decisions and naming (decided 2027-01-01) | — | — | CL17, CL11 | 22 |
 | TD-S7 | `fmt.Out` as the one first-error mechanism | S | low | CL11 | 22 |
 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 | — |
-| TD-B4 | coverage.sh fails when a [later] rule has tests | S | none | CL7 | — |
-| TD-L1 | last stale [later] tags | S | none | CL7 | — |
-| TD-L3 | retired identifiers in an appendix | S | none | CL7 | — |
 | TD-C8 | `cgen/rt.w`: the C shim embedded as strings | S–M | low | CL10 | — |
 | TD-C9 | intrinsics recognised by name in five places | S–M | low | CL10 | — |
 | TD-S11 | stale std docs (std/README, STYLE tiers) | S | none | CL11 | — |
@@ -662,16 +659,6 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 - **Size:** S. **Risk:** none. **Status:** scheduled, CL18. **Source:**
   audit 3 B3.
 
-### TD-B4. coverage.sh does not fail when a [later] rule has tests
-
-- **Where:** `tools/coverage.sh` counts "[later] rules covered" (0 of 48
-  today) and "[later] codes tested" (1 of 12), but never fails on them.
-- **Fix.** Fail when a test that passes on w1 declares a [later] rule in
-  its `rules:` (or expects a [later] code). It needs no new data, and it
-  keeps the tags honest (TD-L1).
-- **Size:** S, about +10 lines. **Risk:** none. **Status:** scheduled,
-  CL7. **Source:** audit 2 L1a.
-
 ### TD-B5. w1 has no IR-dump tests
 
 - **Where:** `ir/dump.w` (with `dump_ins`, 202 lines) is untested; no
@@ -694,34 +681,6 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   CL6c). **Source:** audit 2 B6.
 
 ## L: language, spec and documentation
-
-### TD-L1. The last stale [later] tags
-
-- **Where:** CL9 fixed most of audit 2's list (§0.4, §2.6, §3, §21,
-  `bytes`, build options, Appendix B). Left: the §13.8 heading
-  "`#insert` [later]" (`docs/spec.md:1393`) over a retired rule that is
-  itself tagged [later] (`ct.insert.splice`, line 1395).
-- **Fix.** Fix these; leave §13.10, §13.11 and §23 as M7 left them;
-  re-check the list with `tools/coverage.sh -v` and TD-B4's guard.
-- **Size:** S. **Risk:** none. **Status:** scheduled, CL7. **Source:**
-  audit 2 L1a.
-
-### TD-L3. Retired identifiers inline
-
-- **Where:** *Retired* rules in normative text: `type.opt.type`,
-  `type.fn.no_type_result`, `ct.typekind.def`, `ct.typeinfo.offset`,
-  `ct.insert.splice`, `instr.zone.name`, `instr.count.name`, and
-  `v0.parse.full` and `v0.later.*` in §21; retired codes E0404, E0423,
-  E0424 (and E0530, E0531) in Appendix C.
-  `generic.param.type_needs_dollar` (`docs/spec.md:1220`) now says the
-  opposite of its name.
-- **Fix.** An appendix "Retired identifiers": id or code → what replaced
-  it. Ids stay reserved (`tools/rule_ids.sh` checks uniqueness across
-  both). Rename `type_needs_dollar` (for example
-  `generic.param.type_plain`) and retire the old id.
-- **Size:** S, about −5 lines net. **Risk:** none. **Status:** scheduled,
-  CL7 (verify with `rule_ids.sh` and `coverage.sh`). **Source:** audit 2
-  L5.
 
 ### TD-L4. §18 restates std
 

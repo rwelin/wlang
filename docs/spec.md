@@ -14,7 +14,7 @@ Version 0.2 (draft). This document is **normative**: it states what every confor
 - All sizes are in bytes. All targets are 64-bit little-endian (§14.11).
 - Text marked *Note:* is informative; everything else is normative.
 
-Contents: 0 Conventions and conformance · 1 Overview · 2 Lexical structure · 3 Grammar · 4 Operators · 5 Types · 6 Declarations and scope · 7 Expressions · 8 Statements · 9 Functions and contracts · 10 Errors · 11 Modules · 12 Generics · 13 Compile-time execution · 14 Memory and safety · 15 Concurrency · 16 Asserts · 17 Traps · 18 Program entry and core library · 19 Tests · 20 Build modes and the driver · 21 [later] features · 22 Examples · 23 Instrumentation and profiling · 24 Code as data · Appendix A: builtins · Appendix B: LL(1) notes · Appendix C: diagnostic codes · Appendix D: rule-ID areas
+Contents: 0 Conventions and conformance · 1 Overview · 2 Lexical structure · 3 Grammar · 4 Operators · 5 Types · 6 Declarations and scope · 7 Expressions · 8 Statements · 9 Functions and contracts · 10 Errors · 11 Modules · 12 Generics · 13 Compile-time execution · 14 Memory and safety · 15 Concurrency · 16 Asserts · 17 Traps · 18 Program entry and core library · 19 Tests · 20 Build modes and the driver · 21 [later] features · 22 Examples · 23 Instrumentation and profiling · 24 Code as data · Appendix A: builtins · Appendix B: LL(1) notes · Appendix C: diagnostic codes · Appendix D: rule-ID areas · Appendix E: retired identifiers
 
 ### 0.2 Conformance
 
@@ -34,7 +34,7 @@ Contents: 0 Conventions and conformance · 1 Overview · 2 Lexical structure · 
 
 ### 0.3 Rule identifiers
 
-- [conf.ids.form] Every normative rule carries a stable identifier, written in square brackets at the start of the sentence, bullet or table row that states it (the rule for automatic semicolons, for example, is tagged with `lex.semi.insert` in brackets). An identifier has at least two dot-separated components: an area (Appendix D), usually a topic, and a rule name, each of lower-case letters, digits and `_`. Identifiers are never renumbered or reused; a rule that is removed keeps its identifier retired.
+- [conf.ids.form] Every normative rule carries a stable identifier, written in square brackets at the start of the sentence, bullet or table row that states it (the rule for automatic semicolons, for example, is tagged with `lex.semi.insert` in brackets). An identifier has at least two dot-separated components: an area (Appendix D), usually a topic, and a rule name, each of lower-case letters, digits and `_`. Identifiers are never renumbered or reused; a rule that is removed keeps its identifier retired (Appendix E).
 - [conf.ids.pattern] Every identifier in this document matches the regular expression `\[[a-z][a-z0-9_]*(\.[a-z0-9_]+)+\]`, and nothing else in this document outside fenced code blocks matches it. Each identifier appears in brackets exactly once, at its rule; elsewhere a rule is referred to by its identifier in backticks without brackets (`lex.semi.insert`) or by section number. `tools/rule_ids.sh` extracts the list (section, identifier, first sentence).
 - [conf.ids.scope] A rule applies to the whole sentence or bullet it starts, including sub-bullets and tables that directly follow it, until the next identifier.
 - A conformance test names the identifiers it covers (the convention is defined by the conformance suite).
@@ -553,7 +553,7 @@ Variant     = Name [ ":" TypeExpr ] | Unquote .
 
 ### 5.10 Optionals `?T`
 
-- [type.opt.form] `?T` holds either a `T` or nothing (`none`). [type.opt.nested] `??T` is an error (E0403). [type.opt.type] *Retired* (`?type` is a compile-time-only type, `ct.only.opt`; E0404 is no longer reported).
+- [type.opt.form] `?T` holds either a `T` or nothing (`none`). [type.opt.nested] `??T` is an error (E0403).
 - [type.opt.niche] **Niche layout:** if `T` is `*U`, `any`, a function type, `[]U` or `string` (or a `distinct` of one), `?T` has the same size and layout as `T`, and `none` is represented by the niche value in the table in §5.1 (address 0 for pointers and functions; `len = 0xFFFF_FFFF_FFFF_FFFF` for slices and strings, with the other fields zero).
 - [type.opt.flag] **Flag layout:** otherwise `?T` is the payload at offset 0 followed by a `bool` *present* flag at offset `size(T)`, total size rounded up to `align(T)`. `none` has the flag 0 and the payload bytes zero.
 - [type.opt.zero] `?T` is always zeroable; its zero value is `none`.
@@ -592,7 +592,6 @@ Variant     = Name [ ":" TypeExpr ] | Unquote .
 - [type.fn.identity] `fn(a: A, b: B) -> (R1, R2)`, optionally `unsafe fn(…)`. Parameter names are required but are not part of the type. Two function types are identical iff their parameter types (including variadic-ness, §9.7), result types (including the detail type of an error function, `err.detail.identity`) and `unsafe`-ness are identical.
 - [type.fn.value] A function value is a code address. Function values are not zeroable (no null functions); use `?fn(…)`. `==` compares addresses.
 - [type.fn.no_dollar] Function types may not contain `$` parameters (E0422).
-- [type.fn.no_type_result] *Retired* (a function with a `type` result is a type function, §12.3, or a compile-time-only function, §13.9; E0423 is no longer reported).
 - [type.fn.generic_value] Generic functions are not values (E0807).
 - [type.fn.no_closures] There are no closures: a function literal may not refer to the runtime locals or parameters of an enclosing function (§9.6).
 
@@ -1235,7 +1234,7 @@ lex :: import "front/lexer"
 
 - [generic.param.explicit] `$T: type` is an explicit compile-time parameter, passed positionally like any argument: `list.List(int)`. `$N: int` (any permitted type) is an explicit compile-time value parameter.
 - [generic.param.ct_type] The type of a `$` value parameter must be `type` or a type whose values can be materialised (§13.3) (E0813 at the type).
-- [generic.param.type_needs_dollar] A parameter of type `type` need not be a `$` parameter: a non-`$` parameter of a compile-time-only type makes the function compile-time-only (`ct.only.fn`, §13.9) instead of generic. (E0424 is retired.)
+- [generic.param.type_plain] A parameter of type `type` need not be a `$` parameter: a non-`$` parameter of a compile-time-only type makes the function compile-time-only (`ct.only.fn`, §13.9) instead of generic.
 - [generic.param.inferred] `x: P` where the type `P` contains `$T` (e.g. `x: $T`, `xs: []$T`, `l: *List($T)`) — `T` is an **inferred** compile-time parameter: it is not passed; it is bound by matching the argument's type against `P`. Each `$T` occurrence in a parameter type declares `T` once; later parameters and the result types refer to it as `T`.
 - [generic.dollar.where] `$` may appear only in a parameter declaration (`$x: T`), inside the type of a parameter of a function literal in expression context, or inside the result type of a generic function (`generic.infer.expected`) (E0801 at the `$`).
 - [generic.arg.comptime] Arguments for `$` parameters must be comptime-known (§13.2) (E0486).
@@ -1374,7 +1373,6 @@ pub Writer :: struct {
 ### 13.7 Type introspection
 
 - [ct.introspect.v0] `size_of(T)`, `align_of(T)`, `type_name(T) -> string` (the canonical name), `type_id(T) -> u32`, `is_zeroable(T) -> bool`, `type_of(e) -> type` (`e` is checked but not evaluated), and `type_info(T)` with its accessors (below).
-- [ct.typekind.def] *Retired* (`TypeKind` and `type_kind` are replaced by `type_info`: `type_info(T).integer != none` tests for an integer type, a `switch` on `type_info(T)` dispatches on the kind).
 - [ct.typeinfo] **Type information.** `type_info(T)` describes the type `T` in full, with these universe types:
 
   ```
@@ -1403,14 +1401,13 @@ pub Writer :: struct {
 
   (All fields of these types are visible everywhere; they are compile-time-only types, `ct.only.types`, except `IntInfo` and `MemberInfo`. `record` is a struct, `tagged` a union; `bytes_value` is the kind of `bytes`, §5.22, and `code_value` that of `code`, §24.1. `StaticId`, §13.11, is described as a `record`.)
   - [ct.typeinfo.def] `type_info(T) -> TypeInfo` gives the variant for T's kind. For a `distinct` type the result is `.distinct_type(base)`; for `int` and `uint` it is that of `i64` and `u64`. Aggregates are described by counts, and their parts are read with `field_info(T, i) -> FieldInfo` (structs, in declaration order), `member_info(T, i) -> MemberInfo` (enums, in declaration order; `pattern` is the member's value, zero- or sign-extended from the backing type to 64 bits), `variant_info(T, i) -> VariantInfo` (unions, in declaration order; `payload` is `NoDetail` when `has_payload` is false), `param_info(T, i) -> type` and `result_info(T, i) -> type` (function types; for a variadic last parameter `..E`, the slice type `[]E`; the results include a last `Error` result and exclude the detail, which is `FnInfo.detail`, `NoDetail` for a plain `Error` and for functions that are not error functions). Each accessor `requires 0 <= i && i < N` for the corresponding count N, and `requires` the kind it reads: with comptime-known arguments a violation is an error at the call (E0444, `ct.known.fold`), otherwise a trap (`requires`; E0901 when evaluated at compile time).
-  - [ct.typeinfo.offset] *Retired* (`offset_of` is the library function `std/meta.offset_of`, §18.4).
   - [ct.typeinfo.complete] These builtins need T's definition complete (and its layout, for `size_of`, `align_of`, `is_zeroable` and `field_info`). Needing them during the evaluation on which T's completion depends is an error (E0907, `ct.cycle`; for example `S :: struct { a: [type_info(S).record]int }`).
   - [ct.typeinfo.known] With comptime-known arguments the builtins are comptime-known (`ct.known.def`); outside compile-time-only functions their arguments must be comptime-known (E0486 at the argument). In compile-time-only functions (§13.9) they also accept arguments that are not comptime-known, such as a `type` parameter that is not a `$` parameter; the result is then computed when the function is evaluated.
   - [ct.typeinfo.runtime] Their results are compile-time-only values except for the integers, booleans and strings read from them and `MemberInfo`: `field_info(T, i).name` is a materialisable `string`, `type_info(T).record` an `int`.
 
-### 13.8 `#insert` [later]
+### 13.8 `#insert`
 
-- [ct.insert.splice] [later] *Retired* (replaced by §24.4, `macro.insert.operand`). `#insert` no longer takes a string; `ast.parse_expr` and `ast.parse_list` (§24.3) turn a string into code where that is really wanted.
+*Note:* `#insert e` splices a `code` value (§24.4, `macro.insert.operand`). It takes no string; `ast.parse_expr` and `ast.parse_list` (§24.3) turn a string into code where that is really wanted.
 
 ### 13.9 Compile-time-only functions
 
@@ -2824,13 +2821,7 @@ test "divmod" {
 
 ## 21. [later] features
 
-The features tagged [later] are specified but not yet implemented by the reference compiler; an implementation may leave them out (`conf.impl.later`). Earlier drafts defined here a "v0 subset", what the first (C89 prototype) compiler implemented; its rules are retired:
-
-- [v0.parse.full] *Retired* (now `conf.parse.full`).
-- [v0.later.report] *Retired* (now `conf.later.report`).
-- [v0.later.syntactic] *Retired* (part of `conf.later.report`, which reports only the first construct of each file).
-- [v0.later.checked] *Retired* (part of `conf.later.report`).
-- [v0.later.order] *Retired* (part of `conf.later.report`).
+The features tagged [later] are specified but not yet implemented by the reference compiler; an implementation may leave them out (`conf.impl.later`).
 
 ## 22. Examples
 
@@ -2851,7 +2842,6 @@ Zones and counters are library macros of `std/prof` (`@prof.zone`, `@prof.count`
 
 ### 23.2 Zones
 
-- [instr.zone.name] *Retired* (the name rules of `@prof.zone` are `instr.prof.zone`; E0530 and E0531 are no longer reported).
 - [instr.zone.scope] When enabled, executing `@prof.zone(N) { B }` records a **zone** named `N` on the current thread: it begins when control enters `B` and ends when control leaves `B` by any path — falling off the end, `break`, `continue` or `return` — after the defers of `B` have run (the zone ends on every exit path, as if by a `defer` registered first in `B`).
 - [instr.zone.tree] Zones on one thread nest: a zone begun while another is open (in the same function or in a callee) is its child. Zones with the same name are aggregated by name in the summary.
 - [instr.zone.block] `B` is an ordinary block for scoping, `defer`, `break`/`continue` and terminating-statement analysis (`stmt.term.def`).
@@ -2859,7 +2849,6 @@ Zones and counters are library macros of `std/prof` (`@prof.zone`, `@prof.count`
 
 ### 23.3 Counters
 
-- [instr.count.name] *Retired* (the name rules of `@prof.count` are `instr.prof.count`).
 - [instr.count.value] The amount of `@prof.count(N, v)` (default 1) has expected type `int` (E0450). It must be pure (`fn.contract.pure`; E0602–E0604). It is evaluated only when instrumentation is enabled; a trap during its evaluation is an ordinary trap.
 - [instr.count.record] When enabled, executing `@prof.count(N, v)` adds `v` to the counter `N` of the current thread and records an event with the current time and the counter's new value.
 
@@ -3119,7 +3108,7 @@ FIRST sets of the `Unary` alternatives are disjoint: PrefixOp `{- ! ~ &}`, TypeO
 
 ## Appendix C. Diagnostic codes
 
-The code and primary location are normative (§0.4); the condition column summarises the rule, which is authoritative. "first token of X" is abbreviated "X". Codes are never reused; gaps are reserved.
+The code and primary location are normative (§0.4); the condition column summarises the rule, which is authoritative. "first token of X" is abbreviated "X". Codes are never reused; gaps are reserved, and retired codes are listed in Appendix E.
 
 ### E00xx — program, entry point, tests, unsupported features
 
@@ -3214,7 +3203,6 @@ The code and primary location are normative (§0.4); the condition column summar
 |---|---|---|---|
 | E0401 | type position holds a value that is not a type | the expression | `type.expr.position` |
 | E0403 | `??T` | the outer `?` | `type.opt.nested` |
-| E0404 | `?type` (retired with §13.9) | the `?` | `type.opt.type` |
 | E0405 | `[_]` outside a composite literal's type | the `[` | `type.array.infer_len` |
 | E0406 | array length not of an integer type | the length expression | `type.array.len` |
 | E0408 | negative array length | the length expression | `type.array.len` |
@@ -3230,8 +3218,6 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0420 | type size 2⁶² bytes or more | the type expression | `type.size.max` |
 | E0421 | `distinct type` | `distinct` | `type.distinct.not_type` |
 | E0422 | `$` parameter in a function type | the `$` | `type.fn.no_dollar` |
-| E0423 | function type with a `type` result (retired with §13.9) | the result type | `type.fn.no_type_result` |
-| E0424 | parameter of type `type` that is not `$` (retired with §13.9) | the parameter name | `generic.param.type_needs_dollar` |
 | E0425 | `Error(…)` other than as the last result of a function type or literal, or with other than one argument | `Error` | `err.detail.where` |
 | E0426 | detail type not zeroable | the detail type expression | `err.detail.type` |
 | E0440 | literal value does not fit its type | the literal expression | `expr.untyped.int`, `expr.untyped.char`, `expr.untyped.fit`, `expr.untyped.float_value` |
@@ -3301,8 +3287,6 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0526 | number of left elements and values differ | the first left expression (a call statement with an `else` clause: the call) | `stmt.define.multi`, `stmt.assign.count`, `err.detail.bind`, `stmt.else.error`, `stmt.else.optional` |
 | E0527 | the block of an `else` clause can complete normally | `else` | `stmt.else.leaves` |
 | E0528 | a name after the `else` of an optional | the first name | `stmt.else.optional` |
-| E0530 | *retired* (`#zone`/`#count` name not comptime-known; now E0486, `instr.prof.zone`) | — | — |
-| E0531 | *retired* (`#zone`/`#count` name empty; now E0921, `instr.prof.zone`) | — | — |
 | E0532 | `else return .v`: the function's detail type is not a union with a variant `v` | `v` | `stmt.else.return_variant` |
 | E0533 | `else return .v`: the payload of `v` is not the call's detail type (nor absent for a `NoDetail` call) | `v` | `stmt.else.return_variant` |
 | E0550 | [later] `break`/`return` leaves a parallel loop body | the keyword | `par.loop.exits`, `stmt.break.parallel` |
@@ -3411,9 +3395,33 @@ The first component of a rule identifier names its area. `tools/rule_ids.sh` lis
 | `stmt` | §8 statements | `trap` | §17 traps |
 | `entry` | §18.1 entry point | `core` | §18.2–18.3 `std/core` |
 | `std` | §18.4–18.13 library | `test` | §19 tests |
-| `build` | §20 build modes and driver | `v0` | §21 the retired rules of the v0 subset |
+| `build` | §20 build modes and driver | `lint` | §24.8 lints |
 | `instr` | §23 instrumentation (`instr.prof`, `instr.prim`: §23.9) | `builtin` | Appendix A |
 | `code` | §24.1–24.3 code values, quotes, `std/ast` | `macro` | §24.4–24.7 invocations, splicing, hygiene, phasing, locations |
-| `lint` | §24.8 lints | | |
 
 Topics within areas: `decl.tag` (§6.6 tags), `ct.typeinfo` (§13.7), `ct.only` (§13.9 compile-time-only functions), `ct.build` (§13.10 build options), `ct.registry` (§13.11 static registries), `std.ast`, `std.lint`, `std.macro` (§18.10–18.13), `diag.lint` (§0.4 lint diagnostics).
+
+## Appendix E. Retired identifiers
+
+Rule identifiers (§0.3) and diagnostic codes (Appendix C) that were removed, with what replaced them. They stay reserved: no rule or code reuses them (`tools/rule_ids.sh` checks this).
+
+| Retired | Replaced by |
+|---|---|
+| `type.opt.type` | `?type` is a compile-time-only type (`ct.only.opt`) |
+| E0404 | as `type.opt.type`; no longer reported |
+| `type.fn.no_type_result` | a function with a `type` result is a type function (§12.3) or a compile-time-only function (`ct.only.fn`) |
+| E0423 | as `type.fn.no_type_result`; no longer reported |
+| `generic.param.type_needs_dollar` | `generic.param.type_plain` (the same rule, renamed: a non-`$` `type` parameter makes the function compile-time-only) |
+| E0424 | a non-`$` parameter of type `type` is no longer an error (`generic.param.type_plain`) |
+| `ct.typekind.def` | `type_info` (`ct.typeinfo.def`): `type_info(T).integer != none` tests for an integer type, a `switch` on `type_info(T)` dispatches on the kind |
+| `ct.typeinfo.offset` | the library function `std/meta.offset_of` (`std.meta.api`) |
+| `ct.insert.splice` | `#insert` of a `code` value (`macro.insert.operand`); `ast.parse_expr` and `ast.parse_list` (§24.3) turn a string into code |
+| `instr.zone.name` | the name rules of `@prof.zone` (`instr.prof.zone`) |
+| E0530 | a `@prof.zone` or `@prof.count` name that is not comptime-known: E0486 (`instr.prof.zone`) |
+| E0531 | an empty `@prof.zone` or `@prof.count` name: E0921 (`instr.prof.zone`) |
+| `instr.count.name` | the name rules of `@prof.count` (`instr.prof.count`) |
+| `v0.parse.full` | `conf.parse.full` |
+| `v0.later.report` | `conf.later.report` |
+| `v0.later.syntactic` | `conf.later.report`, which reports only the first [later] construct of each file |
+| `v0.later.checked` | `conf.later.report` |
+| `v0.later.order` | `conf.later.report` |

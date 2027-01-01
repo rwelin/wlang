@@ -1,4 +1,4 @@
-// rules: ct.only.fn ct.only.body generic.param.type_needs_dollar
+// rules: ct.only.fn ct.only.body generic.param.type_plain
 // kind: run
 // A non-$ type parameter makes the function compile-time-only (it is not
 // generic); its calls are evaluated at compile time.
