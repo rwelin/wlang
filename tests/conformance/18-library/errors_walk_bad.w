@@ -3,7 +3,7 @@
 // flags: --lib
 // A detail type with two causes in one level (also through an array of
 // two), or a cause in a field that is not pub, cannot be walked: E0921
-// at the #insert of the walking function in std/errors, in each
+// at the macro invocation of the walking function in std/errors, in each
 // instantiation (one diagnostic per location).
 errors :: import "std/errors"
 Two    :: struct { pub a: errors.Cause(int); pub b: ?errors.Cause(int) }

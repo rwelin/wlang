@@ -89,7 +89,7 @@ BadDetail :: error "the detail type cannot be walked"
 pub show :: fn(w: *Writer, err: Error, d: $D) -> Error {
     e := show_one(w, err, d)
     if err == ok { return e }
-    #insert walk_code(.show, D, D)
+    @walk_code(.show, D, D)
     return e
 }
 
@@ -101,7 +101,7 @@ pub show_one :: fn(w: *Writer, err: Error, d: $D) -> Error {
     if err == ok { return w.write_str(w.data, "no error") }
     S :: ast.type_tag(D, ShownBy(D))
     if s := S { return s.f(w, err, d) }
-    #insert fallback(D)
+    @fallback(D)
 }
 
 // Reports whether err is target, or a cause in d has the error target.
@@ -111,7 +111,7 @@ pub is :: fn(err: Error, d: $D, target: Error) -> bool
     requires target != ok
 {
     if err == target { return true }
-    #insert walk_code(.has, D, D)
+    @walk_code(.has, D, D)
     return false
 }
 
@@ -121,7 +121,7 @@ pub is :: fn(err: Error, d: $D, target: Error) -> bool
 //
 // Pure.
 pub find :: fn(d: $D, $T: type) -> ?T {
-    #insert walk_code(.find, D, T)
+    @walk_code(.find, D, T)
     return none
 }
 
@@ -131,7 +131,7 @@ pub find :: fn(d: $D, $T: type) -> ?T {
 // Pure.
 pub depth :: fn(d: $D) -> int {
     n := 1
-    #insert walk_code(.count, D, D)
+    @walk_code(.count, D, D)
     return n
 }
 
@@ -145,7 +145,7 @@ pub show_level :: fn(w: *Writer, err: Error, d: $D, i: int) -> (level: Error, wr
 {
     if i == 0 { return err, show_one(w, err, d) }
     n := 0
-    #insert walk_code(.level, D, D)
+    @walk_code(.level, D, D)
     return ok, ok
 }
 
@@ -208,7 +208,7 @@ pub show_list :: fn(w: *Writer, l: *List($D)) -> Error {
 // ---- the walk, generated per detail type ----------------------------------------------
 
 // The names the generated code uses: the parameters and locals of the
-// function it is inserted into.
+// function whose body invokes the generator.
 Names :: struct {
     d:      code    // the detail parameter
     w:      code    // the writer

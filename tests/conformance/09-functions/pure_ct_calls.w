@@ -1,7 +1,7 @@
 // rules: fn.pure.transitive
 // kind: run
 // Calls in compile-time evaluations inside a body (a local constant, a
-// #run operand, an #insert operand) are not calls of the function: an
+// #run operand, a macro invocation) are not calls of the function: an
 // impure compile-time helper leaves it pure, usable in an assert.
 ast :: import "std/ast"
 twice :: fn(f: fn(x: int) -> int, x: int) -> int { return f(f(x)) }     // calls a function value: impure
@@ -14,7 +14,7 @@ add_one :: fn(name: string) -> code {
 k :: fn() -> int {
     N :: twice(inc, 1)
     r := N + #run twice(inc, 2)
-    #insert add_one("r")
+    @add_one("r")
     return r
 }
 main :: fn(sys: *System) -> int {
