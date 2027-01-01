@@ -605,10 +605,6 @@ emit :: fn(l: *Lowerer, x: Ins) {
     }
 }
 
-// Is the current block still empty (just started after a terminator or a
-// label)?
-block_empty :: fn(l: *Lowerer) -> bool { return l.bins.items[cast(int, l.cur)].n == 0 }
-
 emit_in :: fn(l: *Lowerer, k: u32, x: Ins) { vec.push(&l.bins.items[cast(int, k)], l.a, x) }
 
 // dst = op a, b (type t of the operands; result type rt).
@@ -705,8 +701,6 @@ kfunc :: fn(l: *Lowerer, t: u32, f: u32) -> u32 { return cached(l, K_FUNC, t, ca
 
 // A reference (of pointer type t) to the boxes at offset off.
 kframe :: fn(l: *Lowerer, t: u32, off: i64) -> u32 { return cached(l, K_FRAME, t, cast(u64, off), 0) }
-
-kblob :: fn(l: *Lowerer, t: u32, b: u32) -> u32 { return cached(l, K_BLOB, t, cast(u64, b), 0) }
 
 // Box space for a memory local or a call-site temporary.
 alloc_box :: fn(l: *Lowerer, size: i64, al: i64) -> i64 {

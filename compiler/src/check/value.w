@@ -224,9 +224,3 @@ pub float_cmp :: fn(op: lex.Tok, x: f64, y: f64) -> bool {
     else: return false
     }
 }
-
-// Is the f64 x exactly representable as a value of float kind k?
-float_exact :: fn(k: types.Kind, x: f64) -> bool {
-    if k == .f64 { return true }
-    return cast(f64, cast(f32, x)) == x
-}

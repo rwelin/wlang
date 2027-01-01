@@ -378,25 +378,6 @@ release :: fn(g: *Gen) {
     vec.free(&g.path, a)
 }
 
-// A C string literal of s (ASCII printable bytes; others as octal escapes).
-c_string :: fn(g: *Gen, t: string) {
-    ch(g, '"')
-    for c in ir.sbytes(t) {
-        if c == '"' || c == '\\' || c == '?' {
-            ch(g, '\\')
-            ch(g, c)
-        } else if c >= 32 && c < 127 {
-            ch(g, c)
-        } else {
-            ch(g, '\\')
-            ch(g, '0' + (c >> 6))
-            ch(g, '0' + ((c >> 3) & 7))
-            ch(g, '0' + (c & 7))
-        }
-    }
-    ch(g, '"')
-}
-
 byte_list :: fn(g: *Gen, b: []u8) {
     for i in 0..len(b) {
         if i > 0 { ch(g, ',') }

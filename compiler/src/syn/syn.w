@@ -226,8 +226,6 @@ stok :: fn(s: *Store, t: lex.Token, info: TokInfo) -> u32 {
     return lex.add_token(&s.lx, s.a, t)
 }
 
-pub tok_info :: fn(s: *Store, t: u32) -> TokInfo { return s.tinfo.items[t] }
-
 // Where token t of file f was written: for a synthetic token its recorded
 // origin (file1 0 if none: made by ast.make, ast.ident, a parse or an
 // unquote of a value), otherwise t itself (program text).

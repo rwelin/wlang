@@ -26,12 +26,6 @@ pub dump :: fn(t: *Ast, lx: *lex.Lexed, names: *intern.Interner, b: *str.Builder
     }
 }
 
-// Dumps a single node into b (for tests).
-pub dump_node :: fn(t: *Ast, lx: *lex.Lexed, names: *intern.Interner, b: *str.Builder, n: u32) {
-    d := Dumper.{ t = t, lx = lx, names = names, b = b }
-    dnode(&d, n)
-}
-
 w :: fn(d: *Dumper, s: string) {
     if str.append(d.b, s) != ok { panic("out of memory") }
 }

@@ -973,9 +973,6 @@ ins :: fn(g: *Gen, x: ir.Ins, k: int, j: int) {
     }
 }
 
-// The int register r (as an i64: sign- or zero-extended) into machine register p.
-int_to :: fn(g: *Gen, r: u32, p: u32) { gload(g, r, p) }
-
 op_const :: fn(g: *Gen, x: ir.Ins) {
     d := x.dst
     t := rtype(g, d)

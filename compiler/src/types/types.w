@@ -451,7 +451,6 @@ pub is_float :: fn(t: *Table, id: u32) -> bool {
     k := kind(t, base(t, id))
     return k == .f32 || k == .f64
 }
-pub is_numeric :: fn(t: *Table, id: u32) -> bool { return is_integer(t, id) || is_float(t, id) }
 
 // Bit width of an integer, float or rune kind.
 pub bits :: fn(k: Kind) -> int {

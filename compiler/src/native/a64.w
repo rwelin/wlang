@@ -65,8 +65,6 @@ pub subsr :: fn(sf: u32, rd: u32, rn: u32, rm: u32, sh: u32, amt: u32) -> u32 { 
 // add/sub (extended register, UXTX = LSL): the forms that accept SP as rn
 // (and rd for add/sub).
 pub addx :: fn(rd: u32, rn: u32, rm: u32) -> u32 { return 0x8B206000 | rm << 16 | rn << 5 | rd }
-pub subx :: fn(rd: u32, rn: u32, rm: u32) -> u32 { return 0xCB206000 | rm << 16 | rn << 5 | rd }
-pub subsx :: fn(rd: u32, rn: u32, rm: u32) -> u32 { return 0xEB206000 | rm << 16 | rn << 5 | rd }
 
 // cmp rn, rm / cmp rn, #imm / cmn rn, #imm
 pub cmp :: fn(sf: u32, rn: u32, rm: u32) -> u32 { return subsr(sf, XZR, rn, rm, 0, 0) }
@@ -75,7 +73,6 @@ pub cmni :: fn(sf: u32, rn: u32, imm: u32) -> u32 { return addsi(sf, XZR, rn, im
 
 // Logical (shifted register).
 pub andr :: fn(sf: u32, rd: u32, rn: u32, rm: u32) -> u32 { return 0x0A000000 | sf << 31 | rm << 16 | rn << 5 | rd }
-pub bicr :: fn(sf: u32, rd: u32, rn: u32, rm: u32) -> u32 { return 0x0A200000 | sf << 31 | rm << 16 | rn << 5 | rd }
 pub orrr :: fn(sf: u32, rd: u32, rn: u32, rm: u32, sh: u32, amt: u32) -> u32 { return 0x2A000000 | sf << 31 | sh << 22 | rm << 16 | amt << 10 | rn << 5 | rd }
 pub ornr :: fn(sf: u32, rd: u32, rn: u32, rm: u32) -> u32 { return 0x2A200000 | sf << 31 | rm << 16 | rn << 5 | rd }
 pub eorr :: fn(sf: u32, rd: u32, rn: u32, rm: u32) -> u32 { return 0x4A000000 | sf << 31 | rm << 16 | rn << 5 | rd }
@@ -92,13 +89,7 @@ pub sxtw :: fn(rd: u32, rn: u32) -> u32 { return sbfm(1, rd, rn, 0, 31) }
 pub uxtb :: fn(rd: u32, rn: u32) -> u32 { return ubfm(0, rd, rn, 0, 7) }
 pub uxth :: fn(rd: u32, rn: u32) -> u32 { return ubfm(0, rd, rn, 0, 15) }
 pub uxtw :: fn(rd: u32, rn: u32) -> u32 { return mov(0, rd, rn) }
-pub lsli :: fn(sf: u32, rd: u32, rn: u32, n: u32) -> u32 {
-    w: u32 = 32
-    if sf == 1 { w = 64 }
-    return ubfm(sf, rd, rn, (w - n) % w, w - 1 - n)
-}
 pub lsri :: fn(sf: u32, rd: u32, rn: u32, n: u32) -> u32 { return ubfm(sf, rd, rn, n, 31 + 32 * sf) }
-pub asri :: fn(sf: u32, rd: u32, rn: u32, n: u32) -> u32 { return sbfm(sf, rd, rn, n, 31 + 32 * sf) }
 
 // Data processing (2 and 3 sources).
 pub udiv :: fn(sf: u32, rd: u32, rn: u32, rm: u32) -> u32 { return 0x1AC00800 | sf << 31 | rm << 16 | rn << 5 | rd }
@@ -115,7 +106,6 @@ pub umulh :: fn(rd: u32, rn: u32, rm: u32) -> u32 { return 0x9BC07C00 | rm << 16
 // Conditional select.
 pub csel :: fn(sf: u32, rd: u32, rn: u32, rm: u32, cond: u32) -> u32 { return 0x1A800000 | sf << 31 | rm << 16 | cond << 12 | rn << 5 | rd }
 pub csinc :: fn(sf: u32, rd: u32, rn: u32, rm: u32, cond: u32) -> u32 { return 0x1A800400 | sf << 31 | rm << 16 | cond << 12 | rn << 5 | rd }
-pub csinv :: fn(sf: u32, rd: u32, rn: u32, rm: u32, cond: u32) -> u32 { return 0x5A800000 | sf << 31 | rm << 16 | cond << 12 | rn << 5 | rd }
 pub csneg :: fn(sf: u32, rd: u32, rn: u32, rm: u32, cond: u32) -> u32 { return 0x5A800400 | sf << 31 | rm << 16 | cond << 12 | rn << 5 | rd }
 pub cset :: fn(rd: u32, cond: u32) -> u32 { return csinc(0, rd, XZR, XZR, invert(cond)) }
 
@@ -236,7 +226,6 @@ pub fmax :: fn(ty: u32, rd: u32, rn: u32, rm: u32) -> u32 { return 0x1E204800 | 
 pub fmin :: fn(ty: u32, rd: u32, rn: u32, rm: u32) -> u32 { return 0x1E205800 | ty << 22 | rm << 16 | rn << 5 | rd }
 pub fneg :: fn(ty: u32, rd: u32, rn: u32) -> u32 { return 0x1E214000 | ty << 22 | rn << 5 | rd }
 pub fabs :: fn(ty: u32, rd: u32, rn: u32) -> u32 { return 0x1E20C000 | ty << 22 | rn << 5 | rd }
-pub fsqrt :: fn(ty: u32, rd: u32, rn: u32) -> u32 { return 0x1E21C000 | ty << 22 | rn << 5 | rd }
 pub fmovr :: fn(ty: u32, rd: u32, rn: u32) -> u32 { return 0x1E204000 | ty << 22 | rn << 5 | rd }
 pub fcmp :: fn(ty: u32, rn: u32, rm: u32) -> u32 { return 0x1E202000 | ty << 22 | rm << 16 | rn << 5 }
 pub fcvt_ds :: fn(rd: u32, rn: u32) -> u32 { return 0x1E624000 | rn << 5 | rd }    // double -> single
@@ -257,8 +246,3 @@ pub fmov_to_gp :: fn(ty: u32, rd: u32, rn: u32) -> u32 {
 }
 
 // ---- immediates --------------------------------------------------------------------------
-
-// Can x be an add/sub immediate (12 bits, optionally shifted by 12)?
-pub arith_imm :: fn(x: u64) -> bool {
-    return x < 4096 || x & 0xFFF == 0 && x < 0x100_0000
-}
