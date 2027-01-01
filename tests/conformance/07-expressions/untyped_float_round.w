@@ -15,6 +15,6 @@ main :: fn(sys: *System) -> int {
     f := 1e-400
     g := 4.9406564584124654e-324
     _ = fmt.print(sys.stdout, "% % % %\n", a > 1.0, b == 1.0, c == 0.3, c)
-    _ = fmt.print(sys.stdout, "% % % %\n", d, e, f, g)
+    _ = fmt.print(sys.stdout, "% % % %\n", cast(f64, d), e, f, g)   // d exactly
     return 0
 }

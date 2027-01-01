@@ -8,7 +8,7 @@ main :: fn(sys: *System) -> int {
     d : f32 = 0.1                 // rounded to nearest f32
     e := 1e+2
     f := 0.1                      // rounded to nearest f64
-    _ = fmt.print(sys.stdout, "% % % % % %\n", a, b, c, d, e, f)
+    _ = fmt.print(sys.stdout, "% % % % % %\n", a, b, c, cast(f64, d), e, f)   // d exactly
     g : f64 = 9007199254740993.0  // halfway: rounds to even
     _ = fmt.print(sys.stdout, "%\n", g)
     return 0
