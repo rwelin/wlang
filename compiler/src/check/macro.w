@@ -644,14 +644,14 @@ splice :: fn(c: *Checker, n: u32, pos: int) -> (syn.Spliced, Exp, bool) {
     nd := node(c, n)
     at := nd.tok
     if depth_of(c, n) + 1 > MAX_DEPTH {
-        err(c, 990, at, "the macro expansions are nested too deeply (limit.macro.depth)")
+        err(c, 990, at, "the macro expansions are nested too deeply")   // limit.macro.depth
         return syn.Spliced.{}, Exp.{}, false
     }
     h, ok_ := evaluate(c, n, nd, pos == P_STMT)
     if !ok_ { return syn.Spliced.{}, Exp.{}, false }
     s := store(c)
     if syn.size(s, h, MAX_NODES) > MAX_NODES {
-        err(c, 991, at, "the expansion's result is too large (limit.macro.nodes)")
+        err(c, 991, at, "the expansion's result is too large")   // limit.macro.nodes
         return syn.Spliced.{}, Exp.{}, false
     }
     if !suits(c, h, pos) {

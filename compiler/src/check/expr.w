@@ -1032,7 +1032,7 @@ binary :: fn(c: *Checker, n: u32, nd: ast.Node, expected: u32) -> Opnd {
     if !arith_defined(c, op, t) {
         if k == .rawptr && c.fc.unsafe_lvl == 0 { return rawptr_err(c, first_tok(c, n)) }
         hint := ""
-        if k == .rune { hint = "; runes are not numbers (type.rune.ops): write cast(int, c) - '0'" }
+        if k == .rune { hint = "; runes are not numbers: write cast(int, c) - '0'" }   // type.rune.ops
         err_at(c, 446, n, msg_type(c, "the operator is not defined on", t, hint))
         return err_opnd()
     }

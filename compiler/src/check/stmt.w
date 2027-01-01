@@ -623,7 +623,7 @@ op_assign :: fn(c: *Checker, s: u32, nd: ast.Node) {
             return
         }
         hint := ""
-        if bkind(c, o.ty) == .rune { hint = "; runes are not numbers (type.rune.ops): cast to an integer type first" }
+        if bkind(c, o.ty) == .rune { hint = "; runes are not numbers: cast to an integer type first" }   // type.rune.ops
         err(c, 446, first_tok(c, s), msg_type(c, "the operator is not defined on", o.ty, hint))
     }
 }

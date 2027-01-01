@@ -272,7 +272,8 @@ grow_funcs :: fn(g: *Gen) {
     while g.fentry.n < g.m.funcs.n { vec.push(&g.fentry, g.a, -1) }
 }
 
-FOREIGN_MSG :: "#foreign functions are not supported on the linux-aarch64 target (mem.target.native_foreign)"
+// mem.target.native_foreign
+FOREIGN_MSG :: "#foreign functions are not supported on the linux-aarch64 target"
 
 // ---- stubs written in machine code -----------------------------------------------------------
 

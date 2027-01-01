@@ -122,7 +122,7 @@ W
     rm -f "$WORK/foreign/f"
     if (cd "$WORK/foreign" && "$W1" build --target=linux-aarch64 -o f f.w) > "$WORK/foreign/out" 2>&1; then
         echo "FAIL #foreign: the build succeeded"; status=1
-    elif ! grep -q 'mem.target.native_foreign' "$WORK/foreign/out" || [ -e "$WORK/foreign/f" ]; then
+    elif ! grep -q '#foreign functions are not supported' "$WORK/foreign/out" || [ -e "$WORK/foreign/f" ]; then
         echo "FAIL #foreign: wrong message or output written"; cat "$WORK/foreign/out"; status=1
     else
         echo "native #foreign rejection: ok"

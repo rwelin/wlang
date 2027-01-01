@@ -57,36 +57,35 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 | 3 | TD-L7 | remove `#insert` | S–M | low | CL17 |
 | 4 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 |
 | 5 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
-| 6 | TD-C35 | rule ids in compiler messages | S | none | CL23 |
-| 7 | TD-S23 | small std fixes (a false "Pure.", a dead check, a copy of `str.compare`) | S | none | CL23 |
-| 8 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | S–M | low–med | CL18 |
-| 9 | TD-S4 | six `Detail {offset}` types, five copies of `show` | S | low | CL16 |
-| 10 | TD-B7 | three duplicate compile-error tests | S | none | CL18 |
-| 11 | TD-B1 | two transcript runners | S | none | CL18 |
-| 12 | TD-B2 | `tests/std`: a fourth test kind with its own runner | S | low | CL18 |
-| 13 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 |
-| 14 | TD-C11, C31, C32 | enum/name tables; `ok`'s four special cases; two back-end setups and info tables | M | low | CL19 (constants, C31, C32), M6 (names) |
-| 15 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 (overlaps the compile-time functions redesign) |
-| 16 | TD-L11 | one materialisability rule; the E05xx heading | S | low | CL17 (codes stay) |
-| 17 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 |
-| 18 | TD-S5, S6 | std written as if it could not import | S | low | CL16 |
-| 19 | TD-L8, L12, L13 | decisions and naming (decided 2027-01-01) | — | — | CL17 |
-| 20 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
-| 21 | TD-B8, B9, B10 | test-script plumbing; `22-examples` names; `make self` | S | low | CL18 |
-| 22 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
-| 23 | TD-C33 | the compiler re-implements std helpers (FNV-1a four times, …) | S | low | CL24 |
-| 24 | TD-S24, S25 | `testing.mem_files` paths; pub functions without users | S | low | CL24 |
-| 25 | TD-L20, L21 | stale std-plan rows; the closed `compiler/SPEC-GAPS.md` | S | none | CL12 |
-| 26 | TD-S17 | traps inside std have no user location | S–M | low | approved; CL22; C cost decided (line only in C test builds) |
-| 27 | TD-L6 | the same thing described in several places | M | none | CL12 |
-| 28 | TD-L4 | §18 restates std | M | low | CL13 |
-| 29 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
-| 30 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
-| 31 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
-| 32 | TD-S26 | the macro modules' error declarations | S | low | CL24 (approved) |
-| 33 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
-| 34 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
-| 35 | TD-C37 | a compile-time evaluation in a generic's signature is stale in later instantiations (bug) | S–M | medium | with the compile-time functions milestone |
+| 6 | TD-S23 | small std fixes (a false "Pure.", a dead check, a copy of `str.compare`) | S | none | CL23 |
+| 7 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | S–M | low–med | CL18 |
+| 8 | TD-S4 | six `Detail {offset}` types, five copies of `show` | S | low | CL16 |
+| 9 | TD-B7 | three duplicate compile-error tests | S | none | CL18 |
+| 10 | TD-B1 | two transcript runners | S | none | CL18 |
+| 11 | TD-B2 | `tests/std`: a fourth test kind with its own runner | S | low | CL18 |
+| 12 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 |
+| 13 | TD-C11, C31, C32 | enum/name tables; `ok`'s four special cases; two back-end setups and info tables | M | low | CL19 (constants, C31, C32), M6 (names) |
+| 14 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 (overlaps the compile-time functions redesign) |
+| 15 | TD-L11 | one materialisability rule; the E05xx heading | S | low | CL17 (codes stay) |
+| 16 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 |
+| 17 | TD-S5, S6 | std written as if it could not import | S | low | CL16 |
+| 18 | TD-L8, L12, L13 | decisions and naming (decided 2027-01-01) | — | — | CL17 |
+| 19 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
+| 20 | TD-B8, B9, B10 | test-script plumbing; `22-examples` names; `make self` | S | low | CL18 |
+| 21 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
+| 22 | TD-C33 | the compiler re-implements std helpers (FNV-1a four times, …) | S | low | CL24 |
+| 23 | TD-S24, S25 | `testing.mem_files` paths; pub functions without users | S | low | CL24 |
+| 24 | TD-L20, L21 | stale std-plan rows; the closed `compiler/SPEC-GAPS.md` | S | none | CL12 |
+| 25 | TD-S17 | traps inside std have no user location | S–M | low | approved; CL22; C cost decided (line only in C test builds) |
+| 26 | TD-L6 | the same thing described in several places | M | none | CL12 |
+| 27 | TD-L4 | §18 restates std | M | low | CL13 |
+| 28 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
+| 29 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
+| 30 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
+| 31 | TD-S26 | the macro modules' error declarations | S | low | CL24 (approved) |
+| 32 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
+| 33 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
+| 34 | TD-C37 | a compile-time evaluation in a generic's signature is stale in later instantiations (bug) | S–M | medium | with the compile-time functions milestone |
 
 ## C: compiler
 
@@ -322,21 +321,6 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   the goldens.
 - **Size:** S, about −40 lines. **Risk:** low (medium for the path
   helpers). **Status:** CL24. **Source:** AU5.
-
-### TD-C35. Spec rule ids in the compiler's messages
-
-- **Where:** `native/native.w:275 FOREIGN_MSG` (`mem.target.native_foreign`),
-  `check/stmt.w:626` and `check/expr.w:1035` (`type.rune.ops`),
-  `check/macro.w:647` (`limit.macro.depth`) and `654`
-  (`limit.macro.nodes`), `check/generic.w:684` (`limit.inst.depth`).
-- **Problem.** User-facing text describes directly; rule ids belong in
-  comments, tests and docs (user decision). `compiler/tests/backend_tests.sh:125`
-  greps the output for `mem.target.native_foreign`. Conformance tests use
-  `--diag-format=codes`, so no `.diag` file changes.
-- **Fix.** Drop the parenthesised ids (keep them in a comment); update
-  `backend_tests.sh`. The `generic.w` message may move with the
-  compile-time functions redesign: change only its text.
-- **Size:** S. **Risk:** low. **Status:** CL23. **Source:** AU5.
 
 ### TD-C36. A tag query in run-time code crashes the lowerer
 

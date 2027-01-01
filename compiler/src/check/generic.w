@@ -681,7 +681,7 @@ instantiate :: fn(c: *Checker, fi: int, g: *GenCtx, n: u32) -> u32 {
     depth := 1
     if c.cur_inst > 0 { depth = c.insts.items[c.cur_inst].depth + 1 }
     if depth > MAX_INST_DEPTH {
-        err(c, 890, first_tok(c, n), "too deeply nested generic instantiations (limit.inst.depth)")
+        err(c, 890, first_tok(c, n), "too deeply nested generic instantiations")   // limit.inst.depth
         return 0
     }
     // a new instantiation
