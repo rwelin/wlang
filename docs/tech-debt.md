@@ -84,6 +84,7 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 | 30 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
 | 31 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
 | 32 | TD-C37 | a compile-time evaluation in a generic's signature is stale in later instantiations (bug) | S–M | medium | with the compile-time functions milestone |
+| 33 | TD-S27 | C target: a failed flush of an unclosed `Fs` file at exit is lost | S | low | unscheduled |
 
 ## C: compiler
 
@@ -497,6 +498,23 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 - **Size:** S, about −5 lines and one spec rule. **Risk:** low; goldens
   with those messages change. **Status:** approved 2027-01-01
   (user: as recommended), CL24. **Source:** AU5.
+
+### TD-S27. C target: a failed flush of an unclosed `Fs` file at exit is lost
+
+- **Where:** `std/rt/c/body.c` (`w_os_open`, `w_files`): on the C target
+  an `Fs` file is a stdio `FILE`, buffered by the C library, and
+  `w_os_write` flushes only the standard streams. A file the program
+  never closes is flushed by `exit()`, and a failure there (a full disk)
+  is silent. Natively, file writes are system calls, so nothing is lost.
+- **Problem.** `entry.main.exit_flush` (TD-S21, CL23) reports a failed
+  write of `stdout` only, by user decision (2027-01-01: stdout only, the
+  runtime's one buffered stream); a C build can still lose file output
+  without a trace, unlike the native build.
+- **Fix.** Either flush each open `w_files` entry at exit and report a
+  failure like stdout's (`PROGRAM: write error: REASON`, status 1 for 0),
+  or make `w_os_open` unbuffered (`setvbuf(f, 0, _IONBF, 0)`), as the
+  native runtime is, so every write's error reaches the program.
+- **Size:** S. **Risk:** low. **Status:** unscheduled. **Source:** CL23.
 
 ## B: build and tests
 
