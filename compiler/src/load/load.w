@@ -85,6 +85,8 @@ pub Program :: struct {
     pub files:    vec.Vec(File)
     pub imports:  vec.Vec(Import)
     pub core:     int               // the std/core module (-1 if missing)
+    pub rt_first: int               // modules[rt_first ..] are loaded only for the runtime (std/rt),
+                                    // not part of the program (generic.any.ids); -1: none
     pub bytes:    int               // total source bytes
     pub t_lex:    i64               // nanoseconds spent lexing and parsing
     pub t_parse:  i64
@@ -199,7 +201,7 @@ Loader :: struct {
 // imports, and std/core (with follow; otherwise the root module only).  Read errors are returned (fatal for the driver).
 pub load :: fn(r: *Root, std_root: string, follow: bool, f: *fs.Fs, names: *intern.Interner, clock: *core.Clock,
                a: *Allocator, ma: *Allocator) -> (Program, Error(Detail)) {
-    p := Program.{ project = r.project, std_root = std_root, single = r.single, core = -1 }
+    p := Program.{ project = r.project, std_root = std_root, single = r.single, core = -1, rt_first = -1 }
     ld := Loader.{ p = &p, fs = f, a = a, ma = ma, names = names, clock = clock }
     vec.push(&p.modules, a, Module.{ path = "main", dir = r.project, first = 0, count = r.files.n })
     for i in 0..r.files.n {
@@ -207,28 +209,36 @@ pub load :: fn(r: *Root, std_root: string, follow: bool, f: *fs.Fs, names: *inte
         if err != ok { return p, err, d }
     }
     if !follow { return p, ok }
-    // the root module first, then the imported modules breadth-first; the
-    // file list grows as modules are added
+    // the root module first, then the imported modules breadth-first, then
+    // std/core and its imports, then (compiled targets) the runtime std/rt
+    // and the modules only it imports; the file list grows as modules are
+    // added
     fi := 0
-    core_done := false
+    stage := 0
     while true {
         while fi < p.files.n {
             err, d := scan_imports(&ld, fi)
             if err != ok { return p, err, d }
             fi += 1
         }
-        if core_done { break }
-        core_done = true
-        m, err, d := find_module(&ld, "std/core")
-        if err != ok { return p, err, d }
-        p.core = m
-        if r.runtime {
+        stage += 1
+        if stage == 1 {
+            m, err, d := find_module(&ld, "std/core")
+            if err != ok { return p, err, d }
+            p.core = m
+        } else if stage == 2 && r.runtime {
+            p.rt_first = p.modules.n
             _, rerr, rd := find_module(&ld, "std/rt")
             if rerr != ok { return p, rerr, rd }
+        } else {
+            break
         }
     }
     return p, ok
 }
+
+// Is module m loaded only for the runtime (Program.rt_first)?
+pub in_runtime :: fn(p: *Program, m: int) -> bool { return p.rt_first >= 0 && m >= p.rt_first }
 
 pub release :: fn(p: *Program, a: *Allocator) {
     for i in 0..p.files.n {

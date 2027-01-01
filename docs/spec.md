@@ -1126,7 +1126,7 @@ pub NotFound :: error "file not found"
 - [err.decl.where] `error STRING` is permitted only as the entire initialiser of a module-scope constant declaration without a type annotation (E0325 at `error`). Each such declaration defines one distinct error. Its value is a nonzero id.
 - [err.decl.message] The message must not be empty (E0326 at the STRING).
 - [err.decl.alias] An alias `pub NotFound :: core.NotFound` is the same error (same id).
-- [err.id.order] **Id assignment:** error declarations of the whole program are sorted by canonical name (`modulepath.Name`, byte-wise) and numbered from 1. Ids are therefore deterministic for a given program but not stable across programs. Compile-time code sees the same ids.
+- [err.id.order] **Id assignment:** the error declarations of the program's modules (`mod.program`) are sorted by canonical name (`modulepath.Name`, byte-wise) and numbered from 1. Ids are therefore deterministic for a given program but not stable across programs. Compile-time code sees the same ids.
 - [err.name.builtin] `error_name(e) -> string` returns the canonical name (`"std/core.NotFound"`; `"ok"` for `ok`). `error_message(e) -> string` returns the declared message (`"no error"` for `ok`).
 
 ### 10.3 Using errors
@@ -1182,6 +1182,7 @@ return _, NotFound, Detail.{ op = .open, path = path, os = 2 }
 - [mod.root.dir] The **root module** is the project directory itself.
 - [mod.root.file] If the compiler is given a single `.w` file instead of a directory, the root module consists of that file alone and the project directory is the directory containing it (other `.w` files there are not part of the root module, but subdirectories are importable modules as usual).
 - [mod.root.main] The root module must declare `main` (§18.1) unless the command does not need an entry point (`w test`, `w check --lib`, §20.2) (E0002, E0003).
+- [mod.program] The **program's modules** are the root module, the modules reachable from it through imports whose paths resolve (§11.2), and `std/core` with the modules reachable from it (`std/core` is always part of the program, `core.system.def`). Code that an implementation adds to run programs — its runtime, such as w1's `std/rt` on the compiled targets (§18.0) — is not part of the program even where it is written in W: it adds no errors to the numbering of `err.id.order` and no types to that of `generic.any.ids`, so the ids of a program are the same on every backend.
 
 ### 11.2 Imports
 
@@ -1287,7 +1288,7 @@ pub Writer :: struct {
 
 - [generic.any.to] `to_any(p: *T) -> any` stores the checked reference and `type_id(T)`.
 - [generic.any.from] `from_any(T, a)` returns the reference as `*T` if `a`'s type id is `type_id(T)`, and traps (`any type`) otherwise. `any_is(a, T) -> bool` tests without trapping; `any_id(a) -> u32` and `any_type_name(a) -> string` expose the dynamic type (its canonical name, `type.name.canonical`).
-- [generic.any.ids] Type ids are `u32`, nonzero, assigned after checking by sorting all types that reach `type_id`/`to_any`/`..any`/type switches/`from_any`/`any_is` by canonical name (byte-wise) and numbering from 1; deterministic for a given program. (A type named only in `from_any(T, a)` or `any_is(a, T)` still gets an id, so such a use can shift the ids of other types.)
+- [generic.any.ids] Type ids are `u32`, nonzero, assigned after checking by sorting all types that reach `type_id`/`to_any`/`..any`/type switches/`from_any`/`any_is` in the code of the program's modules (`mod.program`; including the instantiations of generics that code uses) by canonical name (byte-wise) and numbering from 1; deterministic for a given program. (A type named only in `from_any(T, a)` or `any_is(a, T)` still gets an id, so such a use can shift the ids of other types.)
 - [generic.any.host] The `data` of capabilities constructed by the runtime (the `System` given to `main` and to tests) has an implementation-defined dynamic type; its `any_id` and `any_type_name` are implementation-defined and not observable behaviour.
 - Capability values contain pointers, so they cannot be compile-time values (§6.2). Code that must be specialised can be written generic over the concrete implementation type (`b: *$B`) and call that implementation's functions directly.
 

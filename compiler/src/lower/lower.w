@@ -24,6 +24,7 @@ lex    :: import "lex"
 intern :: import "intern"
 types  :: import "types"
 check  :: import "check"
+load   :: import "load"
 ir     :: import "ir"
 source :: import "source"
 syn    :: import "syn"
@@ -204,10 +205,26 @@ err_canonical :: fn(l: *Lowerer, s: u32) -> string {
     return str.finish(&b)
 }
 
-// Error ids: all error declarations sorted by canonical name, from 1.
-// Error declarations are syntactic (a module-scope `X :: error "…"`), so
-// the compile-time module numbers them while checking, with the same ids
-// as the program (ir.md §8).
+// Is file fi in a module loaded only for the runtime (load.in_runtime)?
+// The runtime is not part of the program: its errors and types are
+// numbered after the program's, so the program's ids are the same on
+// every backend (err.id.order, generic.any.ids).
+file_in_runtime :: fn(l: *Lowerer, fi: int) -> bool {
+    return load.in_runtime(l.c.prog, l.c.prog.files.items[fi].module)
+}
+
+// Is instantiation ii needed only by the runtime's code: was the outermost
+// instantiation of its chain first needed in a file of the runtime?
+inst_in_runtime :: fn(l: *Lowerer, ii: int) -> bool {
+    i := ii
+    while l.c.insts.items[i].parent >= 0 { i = l.c.insts.items[i].parent }
+    return file_in_runtime(l, l.c.insts.items[i].site_file)
+}
+
+// Error ids: the program's error declarations sorted by canonical name,
+// from 1, then the runtime's the same way. Error declarations are
+// syntactic (a module-scope `X :: error "…"`), so the compile-time module
+// numbers them while checking, with the same ids as the program (ir.md §8).
 number_errors :: fn(l: *Lowerer) {
     c := l.c
     for i in 0..c.syms.n { vec.push(&l.err_id, l.a, 0) }
@@ -218,9 +235,11 @@ number_errors :: fn(l: *Lowerer) {
         for i in 0..names.n { str.free(l.a, names.items[i]) }
         vec.free(&names, l.a)
     }
+    lo := 0     // ids[lo..] are sorted as the file's (the runtime's files come last)
     for fi in 0..c.prog.files.n {
         fl := &c.prog.files.items[fi]
         t := &fl.parsed.tree
+        if lo == 0 && file_in_runtime(l, fi) { lo = ids.n }
         for d in ast.list_items(t, t.nodes.items[t.root].a) {
             dn := t.nodes.items[d]
             if dn.kind != .const_decl || dn.a != 0 || t.nodes.items[dn.b].kind != .error_expr { continue }
@@ -231,7 +250,7 @@ number_errors :: fn(l: *Lowerer) {
             vec.push(&ids, l.a, s)
             vec.push(&names, l.a, nm)
             j := ids.n - 1
-            while j > 0 && str.compare(names.items[j - 1], names.items[j]) > 0 {
+            while j > lo && str.compare(names.items[j - 1], names.items[j]) > 0 {
                 tt := ids.items[j]
                 ids.items[j] = ids.items[j - 1]
                 ids.items[j - 1] = tt
@@ -262,23 +281,33 @@ err_of :: fn(l: *Lowerer, bits: u64) -> u64 {
 }
 
 // Type ids: the types reaching type_id, to_any, ..any arguments, type
-// switches, from_any and any_is (SPEC-GAPS G26), sorted by canonical name,
-// numbered from 1.
+// switches, from_any and any_is (SPEC-GAPS G26) in the program, sorted by
+// canonical name, numbered from 1; then those that only the runtime's code
+// reaches (file_in_runtime), the same way.
 number_types :: fn(l: *Lowerer) {
     c := l.c
     found: vec.Vec(u32)
     defer vec.free(&found, l.a)
     // every file (the nodes of generics hold no annotations after
-    // checking), then every instantiation's own annotation set
-    for fi in 0..c.prog.files.n { scan_nodes(l, fi, 1, cast(u32, c.prog.files.items[fi].parsed.tree.nodes.n - 1), &found) }
-    for ii in 1..c.insts.n {
-        inn := c.insts.items[ii]
-        if inn.fn_ < 0 || c.fns.items[inn.fn_].flags & check.F_DONE == 0 { continue }
-        did := check.inst_enter(c, cast(u32, ii))
-        scan_nodes(l, inn.file, inn.lo, inn.hi, &found)
-        if did { check.inst_leave(c, cast(u32, ii)) }
+    // checking), then every instantiation's own annotation set: first the
+    // program's, then the runtime's
+    nprog := 0
+    for pass in 0..2 {
+        for fi in 0..c.prog.files.n {
+            if file_in_runtime(l, fi) != (pass == 1) { continue }
+            scan_nodes(l, fi, 1, cast(u32, c.prog.files.items[fi].parsed.tree.nodes.n - 1), &found)
+        }
+        for ii in 1..c.insts.n {
+            inn := c.insts.items[ii]
+            if inn.fn_ < 0 || c.fns.items[inn.fn_].flags & check.F_DONE == 0 { continue }
+            if inst_in_runtime(l, ii) != (pass == 1) { continue }
+            did := check.inst_enter(c, cast(u32, ii))
+            scan_nodes(l, inn.file, inn.lo, inn.hi, &found)
+            if did { check.inst_leave(c, cast(u32, ii)) }
+        }
+        if pass == 0 { nprog = found.n }
     }
-    // sort by canonical name
+    // sort by canonical name, found[..nprog] and found[nprog..] apart
     names: vec.Vec(string)
     defer {
         for i in 0..names.n { str.free(l.a, names.items[i]) }
@@ -286,8 +315,10 @@ number_types :: fn(l: *Lowerer) {
     }
     for i in 0..found.n {
         vec.push(&names, l.a, types.name(l.tt, found.items[i], l.a))
+        lo := 0
+        if i >= nprog { lo = nprog }
         j := i
-        while j > 0 && str.compare(names.items[j - 1], names.items[j]) > 0 {
+        while j > lo && str.compare(names.items[j - 1], names.items[j]) > 0 {
             t := found.items[j]
             found.items[j] = found.items[j - 1]
             found.items[j - 1] = t

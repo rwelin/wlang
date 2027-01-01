@@ -1,0 +1,2 @@
+rules: generic.any.ids err.id.order mod.program
+kind: run
