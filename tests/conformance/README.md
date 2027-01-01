@@ -116,7 +116,20 @@ command with arguments (it is split at spaces): this repository's
 Makefiles pass `sh tools/cc_cached.sh gcc`, which reuses the executable of
 an identical earlier compilation (`tools/cc_cached.sh`).
 `W_BACKEND=native` does the same through the native target (`w build
---target=linux-aarch64`).
+--target=linux-aarch64`). `W_JOB` is a command prefix for each of those
+parallel builds (this repository's `tools/slot.sh`, which waits for one of
+make's job slots).
+
+An implementation may run a C configuration on part of the suite:
+`W_CSELECT=CMD` runs `CMD FILE.c TEST RULE...` after `w build`, with the
+generated C, the test's path and its rule ids; a nonzero status leaves the
+test out, or with `W_CSYNTAX=1` compiles its C with `-fsyntax-only` only
+(a compile error fails the test). The summary line counts both. w1's
+configurations with emulated 64-bit integers and with sanitizers run this
+way, on the programs whose rule ids or generated C show what the
+configuration checks (compiler/tests/c_select.sh has the rule); every
+program still runs on the interpreter, the native target and the plain C
+configuration.
 
 With `W_BACKEND` set, the runner runs only the tests that run a program:
 the kinds `run`, `trap`, `test`, `instr` and `c-run`. The other kinds,
@@ -190,9 +203,11 @@ XFAIL=FILE [W_CONFIG=NAME]                   the implementation's known failures
 VERBOSE=1                                    list every test
 W_CPU_LIMIT=SECS                             CPU time per process (default 120; see Time limits)
 W_TIMEOUT=SECS                               wall clock per command (default 1200; needs timeout(1))
-W_BACKEND=c|native [W_CC=cc] [W_CFLAGS=...] [JOBS=4]
+W_BACKEND=c|native [W_CC=cc] [W_CFLAGS=...] [JOBS=4] [W_JOB=CMD]
                                              run programs through a target, and only the
                                              tests that run one (see Backends)
+W_CSELECT=CMD [W_CSYNTAX=1]                  W_BACKEND=c: only the programs CMD selects
+                                             (see Backends)
 ```
 
 The runner needs only a POSIX shell and standard tools (`awk`, `sed`,

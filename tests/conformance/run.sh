@@ -35,6 +35,13 @@
 #                   the executable.
 #   JOBS=N          W_BACKEND=c/native: build N programs in parallel
 #                   (default 4; needs xargs -P, else serial)
+#   W_JOB=CMD       W_BACKEND=c/native: a command prefix for each of those
+#                   builds (e.g. one that waits for a job slot)
+#   W_CSELECT=CMD   W_BACKEND=c: which programs to compile and run: after
+#                   `w build`, `CMD FILE.c TEST RULE...`; a nonzero status
+#                   leaves the test out (counted as not selected), or with
+#                   W_CSYNTAX=1 only compiles its C with -fsyntax-only
+#                   (counted as compiled only; a compile error fails it)
 #
 # Exit status 0 iff no test failed (expected failures listed in XFAIL that
 # still fail do not count; an XFAIL test that passes does).
@@ -146,11 +153,20 @@ cbuild() {
         fi
         return
     fi
-    if (limit; cd "$d/work" && $TO "$W" build --target=c -o "$d/prog.c" $bflags $flags "$prog" \
-            < /dev/null > "$d/out" 2> "$d/err" &&
-        $TO ${W_CC:-cc} -std=c89 -pedantic-errors ${W_CFLAGS:-} -o "$d/bin/$prog" "$d/prog.c" -lm \
+    if ! (limit; cd "$d/work" && $TO "$W" build --target=c -o "$d/prog.c" $bflags $flags "$prog" \
+            < /dev/null > "$d/out" 2> "$d/err"); then
+        echo $? > "$d/status"
+        return
+    fi
+    # (not selected: S compiled only, N left out)
+    cout="-o $d/bin/$prog"; ok=0
+    if [ -n "${W_CSELECT:-}" ] && ! $W_CSELECT "$d/prog.c" "$1" $rules; then
+        [ "${W_CSYNTAX:-}" = 1 ] || { echo N > "$d/status"; return; }
+        cout=-fsyntax-only; ok=S
+    fi
+    if (limit; $TO ${W_CC:-cc} -std=c89 -pedantic-errors ${W_CFLAGS:-} $cout "$d/prog.c" -lm \
             > "$d/out" 2> "$d/err"); then
-        echo 0 > "$d/status"
+        echo $ok > "$d/status"
     else
         echo $? > "$d/status"
     fi
@@ -191,14 +207,14 @@ if { [ "$BACKEND" = c ] || [ "$BACKEND" = native ]; } && [ "${UPDATE:-}" != 1 ];
     mkdir -p "$TMP/c"
     if [ -s "$TMP/cbuild.list" ]; then
         if xargs -P 1 -n 1 true < /dev/null > /dev/null 2>&1; then
-            xargs -P "${JOBS:-4}" -n 1 sh "$SUITE/run.sh" --cbuild "$W" "$TMP" < "$TMP/cbuild.list"
+            xargs -P "${JOBS:-4}" -n 1 ${W_JOB:-} sh "$SUITE/run.sh" --cbuild "$W" "$TMP" < "$TMP/cbuild.list"
         else
             while read -r T; do cbuild "$T"; done < "$TMP/cbuild.list"
         fi
     fi
 fi
 
-pass=0; fail=0; xfail=0; xpass=0; skipped=0
+pass=0; fail=0; xfail=0; xpass=0; skipped=0; unselected=0; syntax=0
 failed_list=
 for T in $tests; do
     selected || continue
@@ -240,6 +256,10 @@ for T in $tests; do
             set -- build --target=c $flags "$prog"
         fi
         st=$(cat "$d/status")
+        case $st in
+        N) unselected=$((unselected + 1)); continue ;;
+        S) syntax=$((syntax + 1)); continue ;;
+        esac
         if [ "$st" = 0 ]; then
             # (the outer subshell reports a death by SIGABRT, to /dev/null)
             ( (limit; cd "$TMP/work" && PATH="$d/bin:$PATH" exec $TO "$prog" $args) < "$stdin" > "$TMP/out.raw" \
@@ -317,5 +337,5 @@ for T in $tests; do
     fi
 done
 [ "${UPDATE:-}" = 1 ] && exit 0
-echo "conformance${W_BACKEND:+ ($BACKEND backend)}: $pass passed, $fail failed, $xfail expected failures, $xpass unexpected passes${W_BACKEND:+; $skipped backend-independent tests not run (they run in the interpreter configuration)}"
+echo "conformance${W_BACKEND:+ ($BACKEND backend)}: $pass passed, $fail failed, $xfail expected failures, $xpass unexpected passes${W_BACKEND:+; $skipped backend-independent tests not run (they run in the interpreter configuration)}${W_CSELECT:+; not selected by W_CSELECT: $unselected left out, $syntax compiled only}"
 [ $fail = 0 ] && [ $xpass = 0 ]
