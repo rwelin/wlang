@@ -12,8 +12,8 @@
 //
 // ```
 //   ConfigDetail { path = "app.ini", cause = Cause { err = NotFound, d = fs.Detail { … } } }
-//   level 0: cannot read the configuration .{path = app.ini}    (no formatter: message, fields)
-//   level 1:   caused by: open app.ini: not found               (fs.Detail's formatter)
+//   level 0: cannot read the configuration .{path = "app.ini"}    (no formatter: message, fields)
+//   level 1:   caused by: open app.ini: not found                 (fs.Detail's formatter)
 // ```
 //
 // The walk through a detail is generated per detail type, at compile
@@ -25,9 +25,10 @@
 // `Cause` (several errors belong in a `List`), and only in `pub` fields;
 // a detail type that breaks either rule is rejected when `is`, `find`,
 // `depth`, `show_level` or `show` is instantiated for it.
-core :: import "std/core"
-fmt  :: import "std/fmt"
-ast  :: import "std/ast"
+core  :: import "std/core"
+fmt   :: import "std/fmt"
+value :: import "std/rt/value"
+ast   :: import "std/ast"
 
 // A sink of bytes (`core.Writer`).
 pub Writer :: core.Writer
@@ -82,7 +83,9 @@ BadDetail :: error "the detail type cannot be walked"
 // space and the detail's `pub` fields as `.{name = value, …}` (a union as
 // `.variant` or `.variant(payload)`, an optional as `none` or its
 // payload, an array as `[a, b]`), without its causes, the other values as
-// `fmt.write_any` writes them. For `ok` it writes `no error`.
+// `fmt.write_any` writes them (inside these, strings and runes quoted and
+// enums as `.name`, as in `fmt`'s aggregates). For `ok` it writes
+// `no error`.
 // No newline is written after the last line.
 //
 // Errors: the writer's.
@@ -354,7 +357,7 @@ fallback :: fn(t: type) -> code {
     out := #quote { $(e) := $(w).write_str($(w).data, error_message($(ast.ident("err")))) }
     if shows_fields(t) {
         out = ast.concat(out, put(e, w, " "))
-        out = ast.concat(out, fields(t, ast.ident("d"), e, w))
+        out = ast.concat(out, fields(t, ast.ident("d"), e, w, false))
     }
     return ast.concat(out, #quote { return $(e) })
 }
@@ -388,8 +391,10 @@ only_cause :: fn(t: type) -> bool {
 // The statements that write x of type t in the fallback form: a struct as
 // `.{name = value, …}`, a union as `.variant` or `.variant(payload)`, an
 // optional as `none` or its payload, an array as `[a, b]`, causes left
-// out, the other values as `fmt.write_any` writes them.
-fields :: fn(t: type, x: code, e: code, w: code) -> code {
+// out, the other values as `fmt.write_any` writes them; nested, a part of
+// an aggregate, writes a string or rune quoted and an enum as `.name`, as
+// `fmt.write_any` writes the parts of its aggregates.
+fields :: fn(t: type, x: code, e: code, w: code, nested: bool) -> code {
     switch type_info(t) {
     case .record(n):
         out := put(e, w, ".{")
@@ -398,7 +403,7 @@ fields :: fn(t: type, x: code, e: code, w: code) -> code {
             f := field_info(t, i)
             if !f.is_pub || only_cause(f.type) { continue }
             out = ast.concat(out, put(e, w, ast.join(sep, f.name, " = ")))
-            out = ast.concat(out, fields(f.type, #quote($(x).$(f.name)), e, w))
+            out = ast.concat(out, fields(f.type, #quote($(x).$(f.name)), e, w, true))
             sep = ", "
         }
         return ast.concat(out, put(e, w, "}"))
@@ -413,7 +418,7 @@ fields :: fn(t: type, x: code, e: code, w: code) -> code {
             } else {
                 p := ast.fresh("p")
                 body := put(e, w, ast.join(".", v.name, "("))
-                body = ast.concat(body, fields(v.payload, p, e, w))
+                body = ast.concat(body, fields(v.payload, p, e, w, true))
                 body = ast.concat(body, put(e, w, ")"))
                 cases = ast.concat(cases, #quote { case .$(v.name)($(p)): $(..body) })
             }
@@ -421,18 +426,41 @@ fields :: fn(t: type, x: code, e: code, w: code) -> code {
         return #quote { switch $(x) { $(..cases) } }
     case .optional(o):
         p := ast.fresh("p")
-        return #quote { if $(p) := $(x) { $(..fields(o, p, e, w)) } else { $(..put(e, w, "none")) } }
+        return #quote { if $(p) := $(x) { $(..fields(o, p, e, w, nested)) } else { $(..put(e, w, "none")) } }
     case .array(ai):
         i := ast.fresh("i")
         out := ast.concat(put(e, w, "["), #quote {
             for $(i) in 0..$(ast.int_lit(cast(u64, ai.len))) {
                 if $(i) > 0 { $(..put(e, w, ", ")) }
-                $(..fields(ai.elem, #quote($(x)[$(i)]), e, w))
+                $(..fields(ai.elem, #quote($(x)[$(i)]), e, w, true))
             }
         })
         return ast.concat(out, put(e, w, "]"))
+    case .string:
+        if nested { return #quote { if $(e) == ok { $(e) = value.write_quoted($(w), $(x), '"') } } }
+    case .rune:
+        if nested { return #quote { if $(e) == ok { $(e) = value.write_rune_quoted($(w), $(x)) } } }
+    case .enumeration:
+        if nested { return ast.concat(put(e, w, "."), any_of(x, e, w)) }
+    case .distinct_type(b):
+        if nested && quoted_kind(b) { return fields(b, #quote(cast($(b), $(x))), e, w, true) }
     else:
-        return #quote { if $(e) == ok { $(e) = fmt.print($(w), "%", $(x)) } }
+    }
+    return any_of(x, e, w)
+}
+
+// The statement that writes x as `fmt.write_any` writes it.
+any_of :: fn(x: code, e: code, w: code) -> code {
+    return #quote { if $(e) == ok { $(e) = fmt.print($(w), "%", $(x)) } }
+}
+
+// Whether a part of type t is written differently inside an aggregate: a
+// string, rune or enum, or a distinct type of one.
+quoted_kind :: fn(t: type) -> bool {
+    switch type_info(t) {
+    case .string, .rune, .enumeration: return true
+    case .distinct_type(b): return quoted_kind(b)
+    else: return false
     }
 }
 

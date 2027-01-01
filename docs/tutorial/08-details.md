@@ -495,7 +495,7 @@ main :: fn(sys: *System) -> int {
 ```console
 $ w1 run causes.w
 line 2: no port setting
-cannot read the configuration .{path = missing.ini}
+cannot read the configuration .{path = "missing.ini"}
   caused by: open missing.ini: not found
 no file: using the defaults
 the path that failed: missing.ini

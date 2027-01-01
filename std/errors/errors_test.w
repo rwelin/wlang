@@ -38,6 +38,17 @@ Opt :: struct { pub opt: ?Cause(LineDetail) }
 
 Pair :: struct { pub a: int; pub cause: Cause(LineDetail); pub b: bool }
 
+Color :: enum { red; green }
+Name :: distinct string
+Parts :: struct {
+    pub s: string
+    pub r: rune
+    pub c: Color
+    pub n: Name
+    pub o: ?string
+    pub a: [2]Color
+}
+
 // The text that f writes.
 text :: fn(a: *Allocator, f: fn(w: *Writer) -> Error) -> string {
     b := str.builder(a)
@@ -67,24 +78,39 @@ test "show: a tagged formatter, the fallback, NoDetail, ok" (sys: *System) {
     expect(sys.alloc, fn(w: *Writer) -> Error { return show(w, Failed, Step.none_) }, "the step failed .none_")
 }
 
+parts :: fn() -> Parts {
+    return .{ s = "a \"b\"", r = 'x', c = .green, n = cast(Name, "n"), o = "o", a = .{ .red, .green } }
+}
+
+test "show: the fallback writes parts as fmt writes them" (sys: *System) {
+    want := "the step failed .{s = \"a \\\"b\\\"\", r = 'x', c = .green, n = \"n\", o = \"o\", a = [.red, .green]}"
+    expect(sys.alloc, fn(w: *Writer) -> Error { return show(w, Failed, parts()) }, want)
+    f := text(sys.alloc, fn(w: *Writer) -> Error { return fmt.print(w, "% %", error_message(Failed), parts()) })
+    defer str.free(sys.alloc, f)
+    assert(f == want, "fmt wrote %", f)
+    // at the top, as fmt writes an argument: verbatim, bare
+    expect(sys.alloc, fn(w: *Writer) -> Error { return show(w, Failed, "as is") }, "the step failed as is")
+    expect(sys.alloc, fn(w: *Writer) -> Error { return show(w, Failed, Color.red) }, "the step failed red")
+}
+
 test "show: causes, one line each" (sys: *System) {
     expect(sys.alloc, fn(w: *Writer) -> Error { return show(w, NoConfig, config()) },
-        "cannot read the configuration .{path = app.ini}\n  caused by: open app.ini: not found")
+        "cannot read the configuration .{path = \"app.ini\"}\n  caused by: open app.ini: not found")
     expect(sys.alloc, fn(w: *Writer) -> Error {
         return show(w, Failed, Outer.{ step = .wrapped(config()) })
-    }, "the step failed .{step = .wrapped(.{path = app.ini}), maybe = none}\n  caused by: open app.ini: not found")
+    }, "the step failed .{step = .wrapped(.{path = \"app.ini\"}), maybe = none}\n  caused by: open app.ini: not found")
     expect(sys.alloc, fn(w: *Writer) -> Error {
         return show(w, Failed, Step.parse(.{ err = BadLine, d = .{ line = 9 } }))
     }, "the step failed .parse\n  caused by: line 9: malformed line")
     expect(sys.alloc, fn(w: *Writer) -> Error {
         return show(w, Failed, Deep.{ at = .{ .{ err = NoConfig, d = config() } } })
-    }, "the step failed\n  caused by: cannot read the configuration .{path = app.ini}\n  caused by: open app.ini: not found")
+    }, "the step failed\n  caused by: cannot read the configuration .{path = \"app.ini\"}\n  caused by: open app.ini: not found")
     // a cause whose error is ok is no cause
     expect(sys.alloc, fn(w: *Writer) -> Error { return show(w, Failed, Pair.{ a = 1 }) }, "the step failed .{a = 1, b = false}")
 }
 
 test "show_one, depth and show_level" (sys: *System) {
-    expect(sys.alloc, fn(w: *Writer) -> Error { return show_one(w, NoConfig, config()) }, "cannot read the configuration .{path = app.ini}")
+    expect(sys.alloc, fn(w: *Writer) -> Error { return show_one(w, NoConfig, config()) }, "cannot read the configuration .{path = \"app.ini\"}")
     d := Deep.{ at = .{ .{ err = NoConfig, d = config() } } }
     assert(depth(d) == 3 && depth(Opt.{ opt = .{ err = BadLine } }) == 2 && depth(Opt.{}) == 1 && depth(config()) == 2 && depth(7) == 1 && depth(Pair.{}) == 1)
     b := str.builder(sys.alloc)
@@ -100,7 +126,7 @@ test "show_one, depth and show_level" (sys: *System) {
     assert(codes[0] == Failed && codes[1] == NoConfig && codes[2] == fs.NotFound)
     out := str.finish(&b)
     defer str.free(sys.alloc, out)
-    assert(out == "the step failed|cannot read the configuration .{path = app.ini}|open app.ini: not found|", "%", out)
+    assert(out == "the step failed|cannot read the configuration .{path = \"app.ini\"}|open app.ini: not found|", "%", out)
 }
 
 test "is and find" (sys: *System) {

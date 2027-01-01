@@ -51,7 +51,7 @@ test "example: errors.Cause" (sys: *System) {
     assert(e == ok)
     out := str.finish(&b)
     defer str.free(sys.alloc, out)
-    assert(out == "cannot read the configuration .{path = app.ini}\n  caused by: open app.ini: not found")
+    assert(out == "cannot read the configuration .{path = \"app.ini\"}\n  caused by: open app.ini: not found")
 }
 
 test "example: errors.List" (sys: *System) {

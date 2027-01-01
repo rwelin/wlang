@@ -51,5 +51,5 @@ test "example: log.failed" (sys: *System) {
     log.failed(&lg, .err, Unreadable, d, "loading %", d.path)
     out := str.finish(&b)
     defer str.free(sys.alloc, out)
-    assert(out == "error loading app.ini: cannot read the configuration .{path = app.ini}\n  caused by: open app.ini: not found\n")
+    assert(out == "error loading app.ini: cannot read the configuration .{path = \"app.ini\"}\n  caused by: open app.ini: not found\n")
 }

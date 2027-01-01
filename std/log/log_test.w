@@ -35,7 +35,7 @@ test "failed: the message, the error and its causes" (sys: *System) {
     failed(&lg, .warn, core.NotFound, NoDetail.{}, "plain")
     out := str.finish(&b)
     defer str.free(sys.alloc, out)
-    assert(out == "error cfg: loading app.ini: cannot read the configuration .{path = app.ini}\n  caused by: open app.ini: not found\nwarn cfg: plain: not found\n", "%", out)
+    assert(out == "error cfg: loading app.ini: cannot read the configuration .{path = \"app.ini\"}\n  caused by: open app.ini: not found\nwarn cfg: plain: not found\n", "%", out)
     n := 0
     u := io.unsupported_writer(to_any(&n))
     bad := logger(&u, .info)

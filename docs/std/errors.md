@@ -14,8 +14,8 @@ detail is a value, and its causes are nested inside it.
 
 ```
   ConfigDetail { path = "app.ini", cause = Cause { err = NotFound, d = fs.Detail { … } } }
-  level 0: cannot read the configuration .{path = app.ini}    (no formatter: message, fields)
-  level 1:   caused by: open app.ini: not found               (fs.Detail's formatter)
+  level 0: cannot read the configuration .{path = "app.ini"}    (no formatter: message, fields)
+  level 1:   caused by: open app.ini: not found                 (fs.Detail's formatter)
 ```
 
 The walk through a detail is generated per detail type, at compile
@@ -125,7 +125,7 @@ e := errors.show(&w, err, d)
 assert(e == ok)
 out := str.finish(&b)
 defer str.free(sys.alloc, out)
-assert(out == "cannot read the configuration .{path = app.ini}\n  caused by: open app.ini: not found")
+assert(out == "cannot read the configuration .{path = \"app.ini\"}\n  caused by: open app.ini: not found")
 ```
 
 ## `show`
@@ -143,7 +143,9 @@ than causes, as `error_message(err)`; otherwise as `error_message(err)`, a
 space and the detail's `pub` fields as `.{name = value, …}` (a union as
 `.variant` or `.variant(payload)`, an optional as `none` or its
 payload, an array as `[a, b]`), without its causes, the other values as
-`fmt.write_any` writes them. For `ok` it writes `no error`.
+`fmt.write_any` writes them (inside these, strings and runes quoted and
+enums as `.name`, as in `fmt`'s aggregates). For `ok` it writes
+`no error`.
 No newline is written after the last line.
 
 Errors: the writer's.
