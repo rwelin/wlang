@@ -45,25 +45,6 @@ Planning documents and what retires them:
 
 ## Next
 
-0. **CL6c: a faster check-all, and fewer redundant tests** (user request
-   2027-01-01; CL9 already removed stage0's suite and build). Today
-   every C program the tests build carries the whole C runtime (about
-   10 500 lines even for an empty `main`: 1.9 s of gcc at `-O2`, 5.9 s with
-   sanitizers), three C configurations build every test, and the cache key
-   is the whole C file, so it misses after nearly every commit. In order:
-   - time each check (a duration next to each stamp in `build/ok`) and
-     measure check-all before and after;
-   - compile the runtime once per flag set and link it with each test
-     program, or emit only the runtime a program uses (whichever is
-     simpler; the second also shrinks users' C output);
-   - one pool of jobs shared by the test suites, longest first, so the
-     sanitizer suite does not run alone at the end;
-   - remove tests that add no coverage: duplicates, tests whose rule is
-     covered by another, backend tests that only repeat an interpreter
-     test in one more configuration (for example, the emulated-i64 and
-     sanitizer runs could keep only the programs that exercise what they
-     check). No rule id loses its last test (the `rule-ids` and
-     `coverage` checks); the suite must stay sufficient for a rewrite.
 1. **SG: spec gaps for a rewrite** (`docs/plans/spec-gaps.md`): type ids and
    `std/rt` on compiled targets (`compiler/src/load/load.w`), a §18.0 on
    which std code is normative and which functions the compiler provides,
