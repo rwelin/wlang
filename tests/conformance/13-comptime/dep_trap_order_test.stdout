@@ -1,0 +1,51 @@
+test "not reached" ... ok
+test "else if" ... FAIL
+trap: requires: precondition failed
+  at dep_trap_order_test.w:16:16 in main.term_branch(i64)
+  condition: type_info(T).record != none
+test "defer" ... FAIL
+trap: requires: precondition failed
+  at dep_trap_order_test.w:24:31 in main.term_defer(i64)
+  condition: type_info(T).record != none
+test "else block" ... FAIL
+trap: requires: precondition failed
+  at dep_trap_order_test.w:31:26 in main.else_clause(i64)
+  condition: type_info(T).record != none
+test "assert message" ... FAIL
+trap: requires: precondition failed
+  at dep_trap_order_test.w:36:33 in main.assert_msg(i64)
+  condition: type_info(T).record != none
+test "right operand" ... FAIL
+trap: requires: precondition failed
+  at dep_trap_order_test.w:41:20 in main.and_right(i64)
+  condition: type_info(T).record != none
+test "detail operand" ... FAIL
+trap: requires: precondition failed
+  at dep_trap_order_test.w:47:24 in main.detail(i64)
+  condition: type_info(T).record != none
+test "after return" ... FAIL
+trap: requires: precondition failed
+  at dep_trap_order_test.w:52:12 in main.after_return(i64)
+  condition: type_info(T).record != none
+test "source order" ... FAIL
+trap: bounds: index 5 out of range for length 2
+  at dep_trap_order_test.w:61:55 in main.order(i64)
+--- output
+about to read
+---
+test "arguments first" ... FAIL
+trap: requires: precondition failed
+  at std/bin/bin.w:29:14 in std/bin.equal(i64, i64)
+  condition: is_bytes(A) && is_bytes(B)
+  called from dep_trap_order_test.w:66:22
+--- output
+comparing
+---
+test "assignment" ... FAIL
+trap: requires: precondition failed
+  at dep_trap_order_test.w:71:22 in main.assign(i64)
+  condition: type_info(T).record != none
+test "compound assignment" ... FAIL
+trap: bounds: index 5 out of range for length 2
+  at dep_trap_order_test.w:74:15 in main.op_assign(i64)
+1 passed, 11 failed

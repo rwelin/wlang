@@ -1,0 +1,47 @@
+test "all shallow" ... ok
+test "query" ... FAIL
+trap: requires: precondition failed
+  at dep_trap_guard_test.w:13:22 in main.name0(i64)
+  condition: type_info(T).record != none
+test "inferred clause" ... FAIL
+trap: requires: precondition failed
+  at std/bin/bin.w:29:14 in std/bin.equal(i64, i64)
+  condition: is_bytes(A) && is_bytes(B)
+  called from dep_trap_guard_test.w:23:22
+test "helper" ... FAIL
+trap: requires: precondition failed
+  at dep_trap_guard_test.w:32:47 in main.first_name(i64)
+  condition: type_info(T).record != none
+test "type position" ... FAIL
+trap: requires: precondition failed
+  at dep_trap_guard_test.w:49:14 in main.Grid(0)
+  condition: W > 0
+  called from dep_trap_guard_test.w:55:12
+test "local constant" ... FAIL
+trap: requires: precondition failed
+  at dep_trap_guard_test.w:63:14 in main.first_len(i64)
+  condition: type_info(T).record != none
+test "result type" ... FAIL
+trap: requires: precondition failed
+  at dep_trap_guard_test.w:71:14 in main.names(i64)
+  condition: type_info(t).record != none
+  called from dep_trap_guard_test.w:78:14
+test "local function" ... FAIL
+trap: requires: precondition failed
+  at dep_trap_guard_test.w:85:41 in main.outer(i64).inner
+  condition: type_info(T).record != none
+test "macro argument" ... FAIL
+trap: requires: precondition failed
+  at dep_trap_guard_test.w:32:47 in main.first_name(i64)
+  condition: type_info(T).record != none
+  called from dep_trap_guard_test.w:92:29
+  called from dep_trap_guard_test.w:92:15
+test "fold" ... FAIL
+trap: shift: shift count 70 is out of range for i64
+  at dep_trap_guard_test.w:109:22 in main.shift(70)
+test "evaluation" ... FAIL
+trap: panic: wider than 8: 100% of a word
+  at dep_trap_guard_test.w:97:16 in main.too_wide
+  called from dep_trap_guard_test.w:102:13
+  called from dep_trap_guard_test.w:102:9
+1 passed, 10 failed

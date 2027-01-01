@@ -46,3 +46,5 @@ A-builtins/minmax_float.w
 std/rt/flt
 std/str
 std/unicode
+13-comptime/dep_trap_guard_test.w
+13-comptime/dep_trap_order_test.w
