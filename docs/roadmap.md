@@ -81,31 +81,46 @@ Planning documents and what retires them:
      `list.last`, `meta.field_count`/`member_count`/`variant_count`, an
      `expected` field in `str.Detail`;
    - document that `defer str.builder_release(&b)` is safe after `finish`.
-6. **Debugger D1, then D3, then D2** (`docs/plans/debugger.md`): the
+6. **LX: a lint for `else` in enum and union switches** (user request
+   2027-01-01). An `else` turns off `stmt.switch.exhaustive`: a member
+   added later silently goes to it. Two uses, both from the command line
+   without editing sources:
+   - a survey, `lint.switch_else`: every switch on an enum or union with an
+     `else`, in the program's own modules (not std), each report naming the
+     members the `else` covers;
+   - one type, `lint.switch_else_of(T)`: the same for switches on `T`,
+     after changing `T`.
+
+   A new flag `--lint-add=EXPR` (`check`, `build`, `run`, `test`) enables a
+   lint for every module of the program for one run; `EXPR` is a W
+   expression evaluated at compile time in the root module (the machinery
+   DX also needs). `#lint` and `lint.deny` work as today; a tag on an
+   intended `else` exempts it from both lints.
+7. **Debugger D1, then D3, then D2** (`docs/plans/debugger.md`): the
    debugger core and command line on the interpreter; compile-time and
    macro stepping (`break @m`, `#run`, step into macro bodies); values,
    path expressions, conditional breakpoints and watches.
-7. **DX: full expressions in watches and conditions**, in every mode (user
+8. **DX: full expressions in watches and conditions**, in every mode (user
    decision 2026-12-31): checked in an isolated checker context, evaluated
    by the IR interpreter over a MemView (for `wdb`, the debugged process's
    memory; calls to program functions are interpreted from their IR).
-8. **Debugger D4–D8**: traps, contracts and memory; C `-g`; DAP; native
+9. **Debugger D4–D8**: traps, contracts and memory; C `-g`; DAP; native
     debug info; `wdb` for native programs (needs a `Tracee` capability).
-9. **CL12: documentation consolidation; CL13: §18 signatures to std; CL14:
+10. **CL12: documentation consolidation; CL13: §18 signatures to std; CL14:
     `std/rt` in the interpreter spike** (`docs/simplicity-audit-2.md` §11).
-10. **M5: macro tooling; M6: w1's own sources use macros** (scope in
+11. **M5: macro tooling; M6: w1's own sources use macros** (scope in
     design.md §16.1; `docs/macros-decision.md`).
-11. **T1: tasks in the runtime** (`docs/plans/concurrency.md` §12.3 steps
+12. **T1: tasks in the runtime** (`docs/plans/concurrency.md` §12.3 steps
     1–3; design.md decision 81): stacks and frame regions per task, the
     switch on native, the interpreter's call stack per task, the C shim's
     switch; per-task limits with their own spec minimums.
-12. **T2: `std/task`** (step 4): executor and event loop, timers, groups,
+13. **T2: `std/task`** (step 4): executor and event loop, timers, groups,
     `core.Canceled`, deadlines, `Chan`, the suspending `Net` and `Clock`,
     `@task.atomic`, the unjoined-group lint; spec §15 "Tasks".
-13. **S3 and later std milestones** (`docs/std-plan.md` §4). S7's HTTP
+14. **S3 and later std milestones** (`docs/std-plan.md` §4). S7's HTTP
     server is built on tasks from the start (user decision 2026-12-31,
     replacing std-plan Q4's poll-loop first step).
-14. **T3: shared-nothing threads** (step 6): `std/thread` start/wait, a
+15. **T3: shared-nothing threads** (step 6): `std/thread` start/wait, a
     `System` per thread, `sendable`, `thread.Chan`, buffer handoff; spec §15
     "Threads". Then `Versioned`/`Locked` and io_uring (step 7) when needed.
 
