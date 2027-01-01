@@ -13,8 +13,10 @@ allocator and a `diag.Sink`. Each report is a warning (an error with
 The view's queries answer for code of program text: the module's items,
 their expansions, checked types, names, callees, tags, doc comments
 (`ast.doc`) and purity. Every function is pure and compile-time-only
-(spec ct.only.fn); the functions whose body only returns a placeholder
-are implemented by the compiler.
+(spec ct.only.fn). The compiler implements the functions listed in spec
+std.src.supplied and the internal hooks below (their bodies here are
+placeholders); the internal part of the module is the compiler's (spec
+std.src.internal).
 
 Standard lints: `discarded_errors` and `documented`.
 

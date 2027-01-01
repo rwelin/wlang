@@ -41,12 +41,14 @@ Tier 1 (the reference is the generated one):
 | `cli` | POSIX-style command-line flags and a usage text |
 | `log` | levelled log lines to a `Writer`, with an optional clock |
 
-Internal modules, not part of the API: `rt` is the runtime of the native
-target, compiled with every native program; `rt/flt` (exact float
-formatting and parsing) and `rt/report` (the text of trap reports, test
-results, leak reports and the instrumentation outputs) are shared by the
-compiler's interpreter, `rt` and, for `flt`, `fmt.write_float` and the
-compiler itself.
+Internal modules, not part of the API: `rt` is w1's runtime of the
+compiled targets (C and native), compiled with every compiled program;
+`rt/report` (the text of trap reports, test results, leak reports and the
+instrumentation outputs) is shared by w1's interpreter and `rt`. Both are
+w1's own, not the library (spec §18.0, `std.src.runtime`). `rt/flt` (exact
+float formatting and parsing), used by `fmt`, `str`, `rt/report` and the
+compiler itself, is an internal library module: every implementation
+compiles it as shipped (`std.src.kept`).
 
 ## How it runs
 

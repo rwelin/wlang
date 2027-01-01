@@ -42,7 +42,8 @@ instr.buffer.runtime   the buffer is unreachable by construction; there is nothi
 instr.ordering         timestamps and the attribution of work near zone boundaries are not observable
 instr.flag.build       states what the executable does not contain; not observable behaviour
 instr.threads          threads are [later]
-instr.out.trace        the trace contains timestamps; the suite compares only the deterministic summary (23-instrumentation)
+instr.out.trace        the trace's times, event order, white space and extra fields are free, so comparing it needs a JSON parser the POSIX-sh runner lacks; its deterministic content is the summary's (instr.out.summary, 23-instrumentation)
+mem.box.retire         retiring a frame header takes 2^32 - 1 invocations at one depth, too slow for a test
 limit.ct.heap_what     compile-time code has no allocator from the compiler (the compile-time System is [later]), so nothing is counted
 trap.kinds.only        a prohibition; every trap test checks the kind it expects
 build.driver.run_foreign  which #foreign functions an interpreter supports is implementation-defined

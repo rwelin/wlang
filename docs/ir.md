@@ -399,7 +399,7 @@ readable forever (I1, I4), so a stale reference into freed memory always
 finds a header whose generation differs. The frame region follows the
 recommended layout of `design.md` §3.3 (`slot[depth]` → header; a retired header
 is replaced from the pool; `design.md` §3.3). The pool size is
-implementation-defined: spec `limit.rt.frames` requires only that 65 536
+implementation-defined: spec `limit.rt.frames` requires only that 10 000
 nested invocations with boxed locals (and 64 MiB of boxes) fit, so a
 recursion of boxed frames deeper than the pool may trap `frame region`
 before the call limit traps `stack overflow` (both resource traps are

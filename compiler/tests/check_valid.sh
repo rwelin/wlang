@@ -34,10 +34,22 @@ for T in $({ for f in */*.w; do [ -f "$f" ] && echo "$f"; done
     instr) [ "$cmd" = test ] && lib=--lib ;;
     *) continue ;;
     esac
+    # the test's flags, as w1 check takes them (spec build.driver.flag_command,
+    # build.driver.flag_once): without the flags of other commands, and
+    # --test (w build) also needs no main
+    cflags=
+    for f in $flags; do
+        case $f in
+        --diag-format=*|--all) ;;
+        --test) lib=--lib ;;
+        --lib) [ -z "$lib" ] && cflags="$cflags $f" ;;
+        *) cflags="$cflags $f" ;;
+        esac
+    done
     rm -rf "$TMP/work"; mkdir "$TMP/work"
     cp -R "${T%/}" "$TMP/work/"
     [ -d "$name.files" ] && cp -R "$name.files/." "$TMP/work/"
-    (cd "$TMP/work" && "$W1" check --diag-format=codes $lib $flags "$(basename "${T%/}")" > /dev/null 2> "$TMP/err")
+    (cd "$TMP/work" && "$W1" check --diag-format=codes $lib $cflags "$(basename "${T%/}")" > /dev/null 2> "$TMP/err")
     if [ -s "$TMP/err" ]; then
         fail=$((fail + 1))
         echo "FAIL $T"

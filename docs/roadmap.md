@@ -31,7 +31,6 @@ Planning documents and what retires them:
 | Document | Retired by |
 |---|---|
 | `docs/plans/debugger.md` | sections as D1–D8 land; the file after D8 |
-| `docs/plans/spec-gaps.md` | SG |
 | `docs/plans/concurrency.md` | sections as T1–T3 land; the file after T3 |
 | `docs/plans/errors.md` | sections as ER1–ER3 land; the file after ER3 |
 | `docs/tech-debt.md` | never: the living list (each CL milestone deletes its items) |
@@ -44,12 +43,6 @@ Planning documents and what retires them:
 
 ## Next
 
-1. **SG: spec gaps for a rewrite** (`docs/plans/spec-gaps.md`): type ids and
-   `std/rt` on compiled targets (`compiler/src/load/load.w`), a §18.0 on
-   which std code is normative and which functions the compiler provides,
-   driver behaviour, test-runner and leak details, tested resource-limit
-   minimums, a paragraph on the bootstrap. Requirement (user): the spec and
-   the conformance suite must be enough to rewrite the compiler.
 2. **CL7: spec hygiene** (`docs/tech-debt.md`): TD-L1 (the last stale
    [later] tags), TD-L2 (§22 out of the spec; retires the
    `extract-examples` check), TD-L3 (retired identifiers appendix), TD-B4

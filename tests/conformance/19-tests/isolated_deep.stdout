@@ -1,0 +1,9 @@
+test "overflows the stack" ... FAIL
+trap: stack overflow: ...
+  at isolated_deep.w:8:12 in main.down
+test "deep after the overflow" ... ok
+test "exhausts the frame region" ... FAIL
+trap: frame region: ...
+  at isolated_deep.w:21:12 in main.region
+test "deep after the region" ... ok
+2 passed, 2 failed

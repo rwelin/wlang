@@ -677,9 +677,8 @@ name_str :: fn(c: *Checker, id: u32) -> string { return intern.name(c.names, id)
 // unit already has one (diag.report.per_unit).
 err :: fn(c: *Checker, code: int, t: u32, msg: string) {
     u := &c.units.items[c.unit]
-    // after errors that cannot cascade, the unit's later errors are
-    // reported too (diag.report.per_unit asks for the first only), up to
-    // MAX_UNIT_ERRORS
+    // after errors that cannot cascade (soft_code), the unit's later errors
+    // are reported too, up to MAX_UNIT_ERRORS (diag.report.soft)
     if u.err && (!u.soft || u.nerr >= MAX_UNIT_ERRORS) { return }
     u.soft = (!u.err || u.soft) && soft_code(code)
     u.err = true
@@ -693,7 +692,8 @@ err :: fn(c: *Checker, code: int, t: u32, msg: string) {
 MAX_UNIT_ERRORS :: 10
 
 // Is an error with this code one after which the unit's checking is
-// unaffected: every name declared and every type known?
+// unaffected: every name declared and every type known? (The list is
+// spec diag.report.soft.)
 soft_code :: fn(code: int) -> bool {
     switch code {
     case 501, 502, 516, 527, 608, 612: return true

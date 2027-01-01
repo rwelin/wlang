@@ -1,0 +1,8 @@
+test "traps after allocating" ... FAIL
+trap: assert: assertion failed
+  at trap_and_leak.w:8:5 in test "traps after allocating"
+  condition: err != ok
+test "leaks" ... FAIL
+leak: 1 allocation was not freed
+  8 bytes allocated at trap_and_leak.w:11:12 in test "leaks"
+0 passed, 2 failed

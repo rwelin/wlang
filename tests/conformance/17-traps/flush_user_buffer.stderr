@@ -1,0 +1,2 @@
+trap: division: division by zero
+  at flush_user_buffer.w:13:12 in main.main
