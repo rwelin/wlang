@@ -293,8 +293,9 @@ the first), and the module doc starts `std/<m>: `.
 ## 13. Tiers
 
 Tier 0 is the modules of spec §18: `core mem str io fs fmt time proc diag
-errors raw c pool list map bits math thread meta`. Their APIs are normative in
-spec §18; the reference of the other modules (Tier 1) is the generated
+errors raw c pool list map bits math thread meta`, `ast lint prof`
+(§18.10–18.12) and the macro modules `check derive enums flags soa`
+(§18.13). Their APIs are normative in spec §18; the reference of the other modules (Tier 1) is the generated
 one (`docs/std`). Every module may use every feature w1 implements
 (`bytes`, macros, tags), and every module's tests run on every target.
 

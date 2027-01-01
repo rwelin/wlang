@@ -24,7 +24,13 @@ Tier 0, the modules of spec §18 (normative there):
 | `raw`, `c` | compiler intrinsics below the safe language, C interop helpers |
 | `thread` | a stub: only the `Pool` type (spec §15 is [later]) |
 
-`meta` (functions over `type_info`) is in spec §18 too.
+`meta` (functions over `type_info`) is in spec §18 too, and so are:
+
+| module | |
+|---|---|
+| `ast`, `lint` | code as data for macros (syntax trees, quoting, failures); lints over the checked program (spec §18.10, §18.11) |
+| `prof` | instrumentation zones and counters as library macros (spec §18.12) |
+| `check`, `derive`, `enums`, `flags`, `soa` | the standard macros: test assertions that show their operands, derived equality and hashing, enum names, bit sets over an enum, struct-of-arrays types (spec §18.13) |
 
 Tier 1 (the reference is the generated one):
 

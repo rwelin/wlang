@@ -558,7 +558,7 @@ Things to try with `wf` (no solutions: these are yours):
   input in small pieces and can fail at a chosen offset: the counts
   must not change, and an error must come out as an error;
 - add a `-json` option that writes the result as a JSON array with
-  `fmt` (`fmt.quote` quotes a string);
+  `fmt` (`fmt.quoted` quotes a string);
 - parse the arguments with `std/cli` instead of by hand;
 - build it with `w1 build --target=linux-aarch64` or `--target=c` and
   run it on a large file.

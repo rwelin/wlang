@@ -608,7 +608,7 @@ programs that need POSIX on `c-emul`.
   conformance suite.
 - **Unit tests**: `test` blocks in the modules (`lex/tests.w`,
   `parse/tests.w`, and tests in `vec`, `intern`, `source`, `diag`, `load`,
-  `check`), run on w1's interpreter (`make unit`: `cd src && w1 test
+  `types`), run on w1's interpreter (`make unit`: `cd src && w1 test
   --all .`) and as C and native programs built by w1 (`make test-c*`,
   `test-native`).
 - **std tests**: the std modules with test blocks

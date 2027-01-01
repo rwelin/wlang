@@ -2124,7 +2124,7 @@ pub unsupported_writer :: fn(data: any) -> Writer
 pub read_full :: fn(r: *Reader, buf: []u8) -> Error            // std.io.read_full
 pub read_all  :: fn(r: *Reader, a: *Allocator, limit: int) -> ([]u8, Error)  requires limit >= 0   // std.io.read_all
 pub copy      :: fn(dst: *Writer, src: *Reader, buf: []u8) -> (n: int, err: Error)  requires len(buf) > 0
-pub discard   :: fn(count: *int) -> Writer                     // keeps nothing; adds the bytes written to count.*
+pub count_writer :: fn(count: *int) -> Writer                  // keeps nothing; adds the bytes written to count.*
 pub BytesReader  :: struct { pub b: []u8; pub pos: int }       // reads b from pos on
 pub bytes_reader :: fn(br: *BytesReader) -> Reader
 pub list_writer  :: fn(l: *list.List(u8)) -> Writer            // appends to l
@@ -2477,7 +2477,7 @@ pub STRING :: KeyOps(string).{ hash = hash_string, eq = … }
 
 [std.thread.pool] The thread-pool capability is one type: `core.ThreadPool` (the type of `System.threads`, §18.2), re-exported as `thread.Pool :: core.ThreadPool`; §15 writes `*thread.Pool`.
 
-`std/thread` (`Pool`, `Scratch`), `std/atomic` (§15.6), `std/math`, `std/json`, `std/net`, `std/http`, `std/png`, `std/deflate`, `std/font`, `std/ui` (`ui.begin(sys.ui, alloc)` … widgets … `ui.end()`, per-frame arena). See `design.md` §10 and §14.
+`std/thread` (`Pool`, `Scratch`), `std/atomic` (§15.6), `std/json`, `std/net`, `std/http`, `std/png`, `std/deflate`, `std/font`, `std/ui` (`ui.begin(sys.ui, alloc)` … widgets … `ui.end()`, per-frame arena). See `design.md` §10 and §14.
 
 ### 18.10 `std/ast`
 
