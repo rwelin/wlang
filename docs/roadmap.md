@@ -43,11 +43,6 @@ Planning documents and what retires them:
 
 ## Next
 
-4. **AU4: tech-debt survey** (the fourth audit; read-only; after CL6c, SG
-   and ER2). The whole tree against `docs/tech-debt.md`: verify the open
-   items, drop those that no longer hold, add new findings, re-rank, and
-   schedule the next CL groups here. It writes no report of its own. Each survey
-   places the next one three milestones later (AU5, …).
 5. **CL10: compiler internals** (`docs/tech-debt.md`): TD-C8 (the C
    runtime shim read from a file), TD-C9 (one intrinsic table), then the
    items built on it: TD-C2 (compiler-provided generics typed by ordinary
@@ -55,8 +50,10 @@ Planning documents and what retires them:
    (delete `raw.init_header`).
 6. **CL11: std consistency and formatting** (`docs/tech-debt.md` TD-S2,
    TD-S7, TD-S8 (`Fs` stored in `Child`), TD-S9 (the testing fakes'
-   naming scheme), TD-S10–TD-S15, TD-S17), plus the approved std ergonomics (user
-   decisions 2026-12-31):
+   naming scheme), TD-S10–TD-S15, TD-S17; first the two bugs TD-S19
+   (`fs.remove_all` follows symbolic links) and TD-S18 (leaks on failure
+   paths); TD-S20's std and tutorial sites (`else return`)), plus the
+   approved std ergonomics (user decisions 2026-12-31):
    - one value-formatting rule (enum member names, `f32` at its own
      precision), extended to the contents of optionals, arrays, structs and
      unions (TD-S15);
@@ -69,27 +66,36 @@ Planning documents and what retires them:
      `list.last`, `meta.field_count`/`member_count`/`variant_count`, an
      `expected` field in `str.Detail`;
    - document that `defer str.builder_release(&b)` is safe after `finish`.
-7. **ER1: `std/errors`** (`docs/plans/errors.md` §4–§6, §10; after CL11,
+7. **AU5: tech-debt survey** (the fifth; read-only; after CL7, CL10 and
+   CL11). The whole tree against `docs/tech-debt.md`: verify the open
+   items, drop those that no longer hold, add new findings, re-rank, and
+   schedule the next CL groups here. It writes no report of its own. Each
+   survey places the next one three milestones later (AU6, …).
+8. **ER1: `std/errors`** (`docs/plans/errors.md` §4–§6, §10; after CL11,
    whose aggregate formatting `errors.show` falls back to): `errors.show`
    found through `#tag errors.shown_by(f)` (with the spec change that a
    type's tags may mention the type), `errors.Cause(D)` replacing the
    `inner: Error` convention, `errors.is`, `errors.find`, `errors.levels`,
    `errors.List(D)`; `log.failed`; std's detail types tagged.
-8. **CL15: compiler duplicates and dead code** (`docs/tech-debt.md`):
-   TD-C3 (the compiler's seven sorts → `std/sort`), TD-C4 (MX's duplicated
-   printers), TD-C5 (site texts once; the stride comments), TD-C14 (dead
-   functions).
-9. **ER3: the error trace** (`docs/plans/errors.md` §3.1, §10): a ring of
-   the last 32 error returns per task (per thread until T1), dropped when
-   their error is handled (§3.1a),
-   with origin markers, in every build (`--error-trace=off`); `errors.trace`
-   and its printing; test reports, `log.failed` and `task.wait` carry it;
-   contents normative and tested (spec §10.4 rewritten). Before D4, which
-   adds `break error`.
-10. **CL16: std written as if it could not import** (`docs/tech-debt.md`):
+9. **CL15: compiler duplicates, dead code and stale docs**
+   (`docs/tech-debt.md`): TD-C3 (the compiler's eleven sorts →
+   `std/sort`), TD-C4 and TD-C24 (duplicated printers and byte appends),
+   TD-C5 (site texts once; the stride comments), TD-C22 (`else_return`'s
+   checks shared with `return`), TD-C14 (dead functions), TD-C20 (delete the
+   unreachable `build --lib` mode; approved 2027-01-01), TD-C19
+   (runtime-only instantiations), TD-S20's compiler sites, TD-L18 (stale
+   statements in the docs).
+10. **ER3: the error trace** (`docs/plans/errors.md` §3.1, §10): a ring of
+    the last 32 error returns per task (per thread until T1), dropped when
+    their error is handled (§3.1a),
+    with origin markers, in every build (`--error-trace=off`); `errors.trace`
+    and its printing; test reports, `log.failed` and `task.wait` carry it;
+    contents normative and tested (spec §10.4 rewritten). Before D4, which
+    adds `break error`.
+11. **CL16: std written as if it could not import** (`docs/tech-debt.md`):
     TD-S1 (`std/diag`'s `Collector`), TD-S4 (one detail shape and its
     `show`), TD-S5 (`std/fs`), TD-S6 (directory listings sorted once).
-11. **LX: a lint for `else` in enum and union switches** (user request
+12. **LX: a lint for `else` in enum and union switches** (user request
     2027-01-01). An `else` turns off `stmt.switch.exhaustive`: a member
     added later silently goes to it. Two uses, both from the command line
     without editing sources:
@@ -104,55 +110,57 @@ Planning documents and what retires them:
     expression evaluated at compile time in the root module (the machinery
     DX also needs). `#lint` and `lint.deny` work as today; a tag on an
     intended `else` exempts it from both lints.
-12. **CL17: spec simplifications** (`docs/tech-debt.md`; user decisions
+13. **CL17: spec simplifications** (`docs/tech-debt.md`; user decisions
     2027-01-01): TD-L7 (remove `#insert`; `ast.VERSION` 4 → 5), TD-L8 (`assert`/`audit` as builtins), TD-L9 (drop
     `static_count`/`static_at`), TD-L10 (`#run e` as an unnamed constant),
     TD-L11's rule part (one materialisability rule, the E05xx heading;
     the codes stay), TD-L12 (§15.4 renamed "parallel blocks", still
     [later]), TD-L13 (delete `#unchecked`; state the `#`/`@` rule), TD-L14
     (one E0001 path, after L12 and L13).
-13. **Debugger D1, then D3, then D2** (`docs/plans/debugger.md`): the
+14. **Debugger D1, then D3, then D2** (`docs/plans/debugger.md`): the
     debugger core and command line on the interpreter; compile-time and
     macro stepping (`break @m`, `#run`, step into macro bodies); values,
     path expressions, conditional breakpoints and watches.
-14. **CL18: build and tests after CL6c** (`docs/tech-debt.md`): TD-C12
+15. **CL18: build and tests after CL6c** (`docs/tech-debt.md`): TD-C12
     (the generated C's system headers and `HEADER_FUNCS`), TD-B2
     (`tests/std` into the conformance suite and std tests), TD-B1 (one
-    transcript runner), TD-B3 (the stale-`w1` guard).
-15. **DX: full expressions in watches and conditions**, in every mode (user
+    transcript runner), TD-B3 (the stale-`w1` guard), TD-B7 (three
+    duplicate tests), TD-B8 (the test scripts' repeated plumbing), TD-C21
+    (the generated C without GNU C).
+16. **DX: full expressions in watches and conditions**, in every mode (user
     decision 2026-12-31): checked in an isolated checker context, evaluated
     by the IR interpreter over a MemView (for `wdb`, the debugged process's
     memory; calls to program functions are interpreted from their IR).
-16. **CL19: enums for the compiler's numbered constants**
+17. **CL19: enums for the compiler's numbered constants**
     (`docs/tech-debt.md` TD-C11, its first part): `RT_*`, `OP_*`, `L_*`
     and `INFO_*` become enums; the name arrays wait for M6.
-17. **Debugger D4–D8**: traps, contracts and memory; C `-g`; DAP; native
+18. **Debugger D4–D8**: traps, contracts and memory; C `-g`; DAP; native
     debug info; `wdb` for native programs (needs a `Tracee` capability).
-18. **CL12: documentation consolidation; CL13: §18 signatures to std; CL14:
+19. **CL12: documentation consolidation; CL13: §18 signatures to std; CL14:
     `std/rt` in the interpreter spike** (`docs/tech-debt.md` TD-L6, TD-L4,
     TD-C17).
-19. **M5: macro tooling; M6: w1's own sources use macros** (scope in
+20. **M5: macro tooling; M6: w1's own sources use macros** (scope in
     design.md §16.1; `docs/macros-decision.md`). M6 also generates the
     compiler's name tables (TD-C11, its second part).
-20. **CL20: tree mappings** (`docs/tech-debt.md`): TD-C13 (`syn.decode`
-    and `make` driven by per-kind rows), TD-C16 (the driver's command
-    enum).
-21. **T1: tasks in the runtime** (`docs/plans/concurrency.md` §12.3 steps
+21. **CL20: tree mappings** (`docs/tech-debt.md`): TD-C13 (`syn.decode`
+    and `make` driven by per-kind rows), TD-C16 and TD-C23 (the driver's
+    command enum; one flag table in `main.w`).
+22. **T1: tasks in the runtime** (`docs/plans/concurrency.md` §12.3 steps
     1–3; design.md decision 81): stacks and frame regions per task, the
     switch on native, the interpreter's call stack per task, the C shim's
     switch; per-task limits with their own spec minimums. TD-L12 (§15.4
     renamed "parallel blocks") lands in CL17, before T2 specifies tasks.
-22. **CL21: small leftovers** (`docs/tech-debt.md`): TD-C18 (the
-    interpreter's `#foreign` table), TD-B5 (IR goldens), TD-B6 (the check
-    lists, if CL6c left them), TD-S16 (`str.Builder` on `list.List(u8)`).
-23. **T2: `std/task`** (step 4): executor and event loop, timers, groups,
+23. **CL21: small leftovers** (`docs/tech-debt.md`): TD-C18 (the
+    interpreter's `#foreign` table), TD-B5 (IR goldens), TD-S16
+    (`str.Builder` on `list.List(u8)`).
+24. **T2: `std/task`** (step 4): executor and event loop, timers, groups,
     `core.Canceled`, deadlines, `Chan`, the suspending `Net` and `Clock`,
     `@task.atomic`, the unjoined-group lint; spec §15 "Tasks".
-24. **S3 and later std milestones** (`docs/std-plan.md` §4). S7's HTTP
+25. **S3 and later std milestones** (`docs/std-plan.md` §4). S7's HTTP
     server is built on tasks from the start (user decision 2026-12-31,
     replacing std-plan Q4's poll-loop first step). TD-L16 (the future of
     `bytes`) is decided after S4.
-25. **T3: shared-nothing threads** (step 6): `std/thread` start/wait, a
+26. **T3: shared-nothing threads** (step 6): `std/thread` start/wait, a
     `System` per thread, `sendable`, `thread.Chan`, buffer handoff; spec §15
     "Threads". Then `Versioned`/`Locked` and io_uring (step 7) when needed.
 
@@ -161,9 +169,9 @@ milestone from `docs/tech-debt.md` (TD-C15, the `Checker` side channels,
 stays opportunistic).
 
 **Tech debt waiting for a user decision** (`docs/tech-debt.md`, status
-"needs decision"): TD-L16 (the future of `bytes`, after S4) and TD-L17
-(one ordering principle, when the next ordering gap appears). The user
-decided the others on 2027-01-01. Once decided, an item joins a CL group.
+"needs decision"): TD-L16 (the future of `bytes`, after
+S4) and TD-L17 (one ordering principle, when the next ordering gap
+appears). The user decided the others on 2027-01-01. Once decided, an item joins a CL group.
 
 ## Later goals (not yet planned in detail)
 

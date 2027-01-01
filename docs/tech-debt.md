@@ -31,7 +31,7 @@ history; everything they found that is still open is here).
   - **L**: language, spec and documentation (`docs/`, READMEs).
 
   Give a new item the next number of its area. Highest ids used so far:
-  C19, S17, B6, L17.
+  C24, S20, B8, L18.
 - **Fields.** Each item gives its area (the letter), **where** (locations,
   as of `main` 2027-01-01; compiler paths are relative to
   `compiler/src`; line numbers drift, names do not), the
@@ -43,49 +43,61 @@ history; everything they found that is still open is here).
 
 ## Ranking
 
-Value over cost and risk. The rows with a number in the last column keep
-audit 3's ranking; the rest (from audit 2 and the first audit, and audit
-3's unranked B3) follow in milestone order. A survey re-ranks.
+Value over cost and risk, as ranked by AU4 (2027-01-01); the next survey
+re-ranks. Bugs first, then the cheap removals and the duplicates with the
+most lines behind them. The last rows are the large or optional items.
+CL7 and CL10 were in progress when AU4 ran.
 
-| id | item | size | risk | status | a3 # |
+| # | id | item | size | risk | status |
 |---|---|---|---|---|---|
-| TD-C2 | compiler-provided generics typed by ordinary inference | M | low–med | CL10 | 2 |
-| TD-C3 | seven hand-written sorts in the compiler → `std/sort` | S | low | CL15 | 3 |
-| TD-L7 | remove `#insert` | S–M | low | CL17 | 4 |
-| TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 | 5 |
-| TD-L9 | drop `static_count`/`static_at` | S | none | CL17 | 6 |
-| TD-C4 | duplicated printers from MX | S | none | CL15 | 7 |
-| TD-C5 | site texts twice; site-table stride in three places | S | low | CL15 | 8 |
-| TD-S3 | `raw.init_header`: an intrinsic with no caller | S | none | CL10 | 9 |
-| TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | S | low | CL18 | 10 |
-| TD-S4 | six `Detail {offset}` types, five copies of `show` | S | low | CL16 | 11 |
-| TD-C10 | `ValueHook`/`LintQ`: a 4-layer RPC for 14 lint queries | M | low–med | CL10 | 12 |
-| TD-B1 | two transcript runners | S | none | CL18 | 13 |
-| TD-B2 | `tests/std`: a fourth test kind with its own runner | S | low | CL18 | 14 |
-| TD-C11 | parallel enum/name tables, hand-numbered constants | M | low | CL19 (constants), M6 (names) | 15 |
-| TD-L10 | `#run e` as an unnamed constant | S | none | CL17 | 16 |
-| TD-L11 | one materialisability rule; duplicate codes | S | low | CL17 (rules); codes need decision | 17 |
-| TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 | 18 |
-| TD-S2, S5, S6, S10 | std written as if it could not import | S | low | CL11 (S2, S10), CL16 (S5, S6) | 19 |
-| TD-C14 | dead functions | S | none | CL15 | 20 |
-| TD-L8, L12, L13, S8, S9 | decisions and naming (decided 2027-01-01) | — | — | CL17, CL11 | 22 |
-| TD-S7 | `fmt.Out` as the one first-error mechanism | S | low | CL11 | 22 |
-| TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 | — |
-| TD-C8 | `cgen/rt.w`: the C shim embedded as strings | S–M | low | CL10 | — |
-| TD-C9 | intrinsics recognised by name in five places | S–M | low | CL10 | — |
-| TD-S11 | stale std docs (std/README, STYLE tiers) | S | none | CL11 | — |
-| TD-S12 | overlapping search and hash helpers | S | low | CL11 | — |
-| TD-S13 | 21 parameters named `bytes` shadow the universe type | S | none | CL11 | — |
-| TD-S14 | fmt wrappers as function values | S–M | low | CL11 (approved) | — |
-| TD-S15 | one value-formatting rule | S–M | low | CL11 (approved) | — |
-| TD-S17 | traps inside std have no user location | S–M | low | CL11 (approved) | — |
-| TD-L6 | the same thing described in several places | M | none | CL12 | — |
-| TD-L4 | §18 restates std | M | low | CL13 | — |
-| TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 | — |
-| TD-C18, S16, B5, B6 | small leftovers | S | low | CL21 | — |
-| TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled | — |
-| TD-C19 | runtime-only instantiations found by their first site | S | low | unscheduled | — |
-| TD-L14, L15, L16, L17 | optional language changes | S–M | medium | L14 CL17; L15 declined; L16, L17 later | — |
+| 1 | TD-S19 | `fs.remove_all` follows symbolic links (data loss) | S | low | CL11 |
+| 2 | TD-S18 | leaks and a dropped error on std's failure paths | S | none | CL11 |
+| 3 | TD-C2 | compiler-provided generics typed by ordinary inference | M | low–med | CL10 |
+| 4 | TD-C20 | the unreachable `build --lib` C library mode | S | none | CL15 (approved) |
+| 5 | TD-C3 | eleven hand-written sorts in the compiler → `std/sort` | S | low | CL15 |
+| 6 | TD-L7 | remove `#insert` | S–M | low | CL17 |
+| 7 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 |
+| 8 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
+| 9 | TD-C4 | duplicated printers from MX | S | none | CL15 |
+| 10 | TD-C5 | site texts twice; site-table stride in three places | S | low | CL15 |
+| 11 | TD-S3 | `raw.init_header`: an intrinsic with no caller | S | none | CL10 |
+| 12 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | S–M | low–med | CL18 |
+| 13 | TD-S20 | forwarding sites that can use `else return` | S | none | CL11 (std, tutorial), CL15 (compiler) |
+| 14 | TD-S4 | six `Detail {offset}` types, five copies of `show` | S | low | CL16 |
+| 15 | TD-C10 | `ValueHook`/`LintQ`: a 4-layer RPC for 14 lint queries | M | low–med | CL10 |
+| 16 | TD-B7 | three duplicate compile-error tests | S | none | CL18 |
+| 17 | TD-C24 | small copies in the compiler (byte appends, union tag type) | S | none | CL15 |
+| 18 | TD-C22 | `else_return` repeats three checks of `return` | S | none | CL15 |
+| 19 | TD-B1 | two transcript runners | S | none | CL18 |
+| 20 | TD-B2 | `tests/std`: a fourth test kind with its own runner | S | low | CL18 |
+| 21 | TD-C11 | parallel enum/name tables, hand-numbered constants | M | low | CL19 (constants), M6 (names) |
+| 22 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 |
+| 23 | TD-L11 | one materialisability rule; the E05xx heading | S | low | CL17 (codes stay) |
+| 24 | TD-L18 | stale statements in the docs | S | none | CL15 |
+| 25 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 |
+| 26 | TD-S2, S5, S6, S10 | std written as if it could not import | S | low | CL11 (S2, S10), CL16 (S5, S6) |
+| 27 | TD-C14 | dead functions | S | none | CL15 |
+| 28 | TD-C19 | runtime-only instantiations found by their first site (latent) | S | low | CL15 |
+| 29 | TD-L8, L12, L13, S8, S9 | decisions and naming (decided 2027-01-01) | — | — | CL17, CL11 |
+| 30 | TD-S7 | `fmt.Out` as the one first-error mechanism | S | low | CL11 |
+| 31 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
+| 32 | TD-B8 | test-script plumbing written several times | S | low | CL18 |
+| 33 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 |
+| 34 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
+| 35 | TD-C8 | `cgen/rt.w`: the C shim embedded as strings | S–M | low | CL10 |
+| 36 | TD-C9 | intrinsics recognised by name in five places | S–M | low | CL10 |
+| 37 | TD-S11 | stale std docs (std/README, STYLE tiers) | S | none | CL11 |
+| 38 | TD-S12 | overlapping search, hash and write helpers | S | low | CL11 |
+| 39 | TD-S13 | 21 parameters named `bytes` shadow the universe type | S | none | CL11 |
+| 40 | TD-S14 | fmt wrappers as function values | S–M | low | CL11 (approved) |
+| 41 | TD-S15 | one value-formatting rule | S–M | low | CL11 (approved) |
+| 42 | TD-S17 | traps inside std have no user location | S–M | low | CL11 (approved) |
+| 43 | TD-L6 | the same thing described in several places | M | none | CL12 |
+| 44 | TD-L4 | §18 restates std | M | low | CL13 |
+| 45 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
+| 46 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
+| 47 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
+| 48 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
 
 ## C: compiler
 
@@ -113,7 +125,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   tests cover them. **Status:** scheduled, CL10 (with or right after
   TD-C9). **Source:** audit 3 C2.
 
-### TD-C3. Seven hand-written sorts in the compiler
+### TD-C3. Eleven hand-written sorts in the compiler
 
 - **Where:**
 
@@ -122,21 +134,27 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   | `diag/diag.w:106 sort_lines` | 40-line merge sort of `Line` | none: `Line` holds its whole key |
   | `native/ra.w:364 sort_by_start` | 32-line merge sort by `r.start[v]` | the key is outside the element |
   | `cgen/cfunc.w:1620` + `greater` at 1674 | insertion sort of i64, signed or unsigned | — |
-  | `lower/lower.w:281` | insertion sort of (type, name) pairs in two vectors | key outside |
-  | `syn/copy.w:429` | insertion sort of (node, pos) pairs by token | key outside |
-  | `load/load.w:134` | insertion sort of file names | none |
+  | `native/func.w:1668 enum_check` + its own `greater` (1718) | a verbatim copy of the cgen one | — |
+  | `lower/lower.w:287 number_types` (loop 316) | insertion sort of (type, name) pairs in two vectors | key outside |
+  | `lower/lower.w:228 number_errors` (loop 249) | insertion sort of (id, name) pairs | key outside |
+  | `syn/copy.w:425 unquotes` (loop 433) | insertion sort of (node, pos) pairs by token | key outside |
+  | `load/load.w:128 list_w_files` (136) | insertion sort of file names | none |
   | `check/check.w:1116 assign_static_ids` + `static_less` (1132) | insertion sort of indices | key needs `c` |
+  | `interp/host.w:648 sort_leaks` | insertion sort of `Leak` by `.seq` | none |
+  | `check/check.w:999–1011` | tests inserted in order, shifting 4 parallel vectors | key outside |
+
+  (`lower/lower.w:374 add_type` also de-duplicates by a linear search.)
 
 - **Problem.** `std/sort` has `sort` (introsort) and `sort_stable` (in
   place, no allocation) with `$less: fn(a: T, b: T) -> bool`. The `$less`
-  has no context, which explains the last five rows, but each can sort a
+  has no context, which explains the rows marked "key outside", but each can sort a
   small struct that holds its key (`{start: u32, v: u32}`, `{reg, key:
-  string, i}`). Two of the insertion sorts are quadratic on inputs that
-  can be large: registry keys and the names in `lower`. std has the same
+  string, i}`). Several insertion sorts are quadratic on inputs that can
+  be large: registry keys, the names in `lower`, the tests. std has the same
   pattern (TD-S6).
 - **Fix.** Every row calls `sort.sort` or `sort.sort_stable` over a key
   struct (w1 already imports `std/str` and `std/mem`).
-- **Size:** S, about −150 lines. **Risk:** low: output order is pinned by
+- **Size:** S, about −200 lines. **Risk:** low: output order is pinned by
   goldens and `diag.format.order`. In `ra.w` keep ties stable
   (`sort_stable`) so register allocation, and so `bootstrap/w1.c`, does
   not change for that reason. **Status:** scheduled, CL15. **Source:**
@@ -145,16 +163,21 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 ### TD-C4. MX duplicated its printers
 
 - **Where and problem.**
-  - `write_quoted_byte` exists twice, verbatim: `check/generic.w:1084`
-    and `syn/text.w:569`. The string loop of `write_ct_val`
-    (`check/generic.w:960`, the `.str_` case) re-implements
-    `syn.write_quoted` (`syn/text.w:550`); check already imports syn. The
-    u64-above-i64 decimal loop in `write_ct_val` is a third local digit
-    writer; `backend.put_dec` (`backend/backend.w:584`) is another.
-  - "PATH:LINE:COL" is written by hand in 8 places: `check/macro.w:896
-    write_pos`, `backend/backend.w:556–564`, `interp/trap.w:109`,
-    `check/generic.w:1106 inst_chain`, `check/texpr.w:271` and `304`,
-    `check/lint.w:327`, `diag.w` and `ir/dump.w`.
+  - `write_quoted_byte` exists twice, verbatim: `check/generic.w:1071`
+    and `syn/text.w:577`. The string loop of `write_ct_val`
+    (`check/generic.w:947`, the `.str_` case) re-implements
+    `syn.write_quoted` (`syn/text.w:558`); check already imports syn. The
+    u64 decimal loop in `write_ct_val` (984) copies `syn.write_u64`
+    (`syn/text.w:540`); `backend.put_dec` (`backend/backend.w:584`) is a
+    third.
+  - "PATH:LINE:COL" is written by hand in about 10 places, and
+    "LINE:COL" in 3 more: `check/macro.w:896 write_pos`,
+    `backend/backend.w:557 site_text`, `interp/trap.w:101 site_text`,
+    `check/generic.w:1093 inst_chain`, `check/texpr.w:246 fn_display`
+    and `285 nominal_name`, `lower/lower.w:482 write_display` (a copy of
+    texpr's `.fn@LINE:COL`), `check/lint.w:397 write_code`,
+    `diag/diag.w:202 write_one`, `ct/ct.w:380` and `390` (`L_POSITION`,
+    `L_EMIT`) and `ir/dump.w:313`.
   - The code of an expansion is printed twice (items per line,
     `(nothing)` for an empty one): `driver/expand.w:95 write_one` and
     `check/macro.w:831 explain`/`852 explain_item`. Only the caret line
@@ -162,25 +185,27 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 - **Fix.** Call `syn.write_quoted`/`write_quoted_byte`; one
   `source.write_pos(b, src, off)`; one `check.write_exp_code(c, e,
   indent, mark, b)`.
-- **Size:** S, about −90 lines. **Risk:** none: goldens pin the text.
-  **Status:** scheduled, CL15. **Source:** audit 3 C4.
+- **Size:** S, about −100 lines. **Risk:** none: goldens pin the text.
+  **Status:** scheduled, CL15. **Source:** audit 3 C4; AU4 (the extra
+  sites).
 
 ### TD-C5. Site texts computed twice; check messages and the site-table stride spelled out in several places
 
 - **Where and problem.**
   - `backend/backend.w:546 site_text` builds kind, location, function,
     condition and notes for the C and native tables;
-    `interp/trap.w:137 raise` recomputes the same from `ir.Site`.
+    `interp/trap.w:129 raise` recomputes the same from `ir.Site`.
   - "Which kinds have a condition" (`assert_ || audit_ || requires_ ||
     ensures_`) is written twice: `backend/backend.w:568`,
-    `interp/trap.w:145`. `kind = "assert"` for audits three times:
-    `backend/backend.w:551`, `interp/trap.w:270` and `377`.
+    `interp/trap.w:137`. `kind = "assert"` for audits three times:
+    `backend/backend.w:551`, `interp/trap.w:262` and `369`.
   - "assertion failed"/"audit failed" are spelled out at
-    `cgen/cfunc.w:2057` and `native/func.w:1927`, next to
-    `ir.check_message` (`ir/dump.w:14`), which says the same.
-  - The stride: `backend.SITE_FIELDS :: 10` (`backend/backend.w`);
-    `native/native.w:553` uses it; `std/rt/trap.w site_field` hard-codes
-    40 bytes (the comments of both now name the other).
+    `cgen/cfunc.w:2062 trap_op` and `native/func.w:1927`, next to
+    `ir.check_message` (`ir/dump.w:12`; the interpreter already uses it), which says the same.
+  - The stride: `backend.SITE_FIELDS :: 10` (`backend/backend.w:533`);
+    `native/native.w:545` uses it; `std/rt/trap.w:20 site_field`
+    hard-codes 40 bytes (the comments of both now name the other). The
+    comment at `native/native.w:498` still says "8 u32 per site".
 - **Fix.** `ir.site_parts(m, prog, k) -> (kind, loc, func, cond, notes)`
   as the one source, used by `backend.site_text` and the interpreter; the
   backends call `ir.check_message`. One stride constant that `std/rt`
@@ -271,9 +296,10 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   | `ir/ir.w:43 OP_NAMES` [68] | `enum Op` (`switch_`, `cast_` need a name tag) | same + tag |
   | `ir/ir.w:194 INTRIN_NAMES` [42], `raw_intrin`/`rt_intrin` loops by index range | `enum Intrin` | same, + `from_string` |
   | `backend/backend.w:177 RT_NAMES` [36] + the `RT_*` int constants | nothing (ints) | make it an enum first |
-  | `syn/syn.w:1406 OPS` [23] + 22 `OP_*`, `LINT_OPS` [15] + 14 `L_*` | nothing | enum, or TD-C10 |
+  | `syn/syn.w:1422 OPS` [23] + 22 `OP_*`, `LINT_OPS` (1456) [15] + 14 `L_*` | nothing | enum, or TD-C10 |
   | `backend/backend.w:187` `INFO_*` (28 ints, one "unused" hole) | `std/rt` reads the same offsets | an enum shared by both |
   | `syn.V` + `ROLES` [71] (`syn/syn.w:568`) | std/ast `Node`'s variant order | TD-C13 |
+  | `ast/dump.w:91 FLAG_NAMES` [16], `167 LABELS` [78] (CL8, ER2) | flag bits; `ast.Kind` | same; for now a check `len(LABELS) == len(ast.SHAPES)` |
 
 - **Fix.** Now, without macros: turn the hand-numbered int families
   (`RT_*`, `OP_*`, `L_*`, `INFO_*`) into enums, which removes about 100
@@ -288,34 +314,40 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 - **Where:** `compiler/rt/head.h:17–34` includes stddef, stdio, stdlib,
   string, limits, float, math, setjmp, time, errno, sys/types, sys/stat,
   dirent, sys/resource, sys/wait, fcntl and unistd into every program;
-  `cgen/cgen.w:778 HEADER_FUNCS` (228 names) and `header_declared`
-  (`cgen.w:771`) exist only so that a `#foreign` declaration does not
+  `cgen/cgen.w:771 HEADER_FUNCS` (228 names) and `header_declared`
+  (`cgen.w:764`) exist only so that a `#foreign` declaration does not
   conflict with those headers.
 - **Problem.** Since S2 only the OS shim (`body.c`, the `w_os_*`
   functions) needs the POSIX headers.
-- **Fix.** If CL6c compiles the runtime as its own translation unit, the
-  program's unit needs only `stddef`/`limits`/`float` (plus what the
-  prelude macros use); every `#foreign` gets its own prototype and
-  `HEADER_FUNCS` goes. Without a separate unit, moving the POSIX includes
-  to the body still shrinks the list to the C89 headers.
-- **Size:** S once CL6c has landed, about −250 lines, and faster gcc per
-  test program. **Risk:** low: the `#foreign` tests exist. Confidence
-  medium: it depends on which CL6c option lands. **Status:** scheduled,
-  CL18. **Source:** audit 3 C6.
+- **Fix.** In one translation unit a `#foreign` conflicts with any
+  header that unit includes, wherever the include is, so the list shrinks
+  only with the includes. CL6c kept the W half of the runtime in the
+  program's unit (see "Considered and kept"), but the C shim (`body.c`,
+  about 1.1 k fixed lines) can be its own unit, compiled once per flag
+  set (cached like CL6c's compiles) and linked with each program. Then
+  the program's unit needs only `stddef`/`limits`/`float` (plus what the
+  prelude macros use), every `#foreign` gets its own prototype, and
+  `HEADER_FUNCS` goes. `w build --target=c` would then write two files
+  (or one program file plus the installed shim).
+- **Size:** S–M, about −250 lines, and faster gcc per test program.
+  **Risk:** low–medium: `--target=c`'s one-file output is visible
+  (`ctarget.*`); the `#foreign` tests exist. Confidence medium: decide
+  the output shape first. **Status:** scheduled, CL18 (after CL10's
+  TD-C8 moves the shim). **Source:** audit 3 C6; AU4 (after CL6c).
 
 ### TD-C13. `syn.decode` and `syn.make`: hand mappings between two tree shapes; large functions
 
 - **Where:** the internal `ast.Kind` (78 kinds) + `ast.SHAPES`
-  (`ast/ast.w:134`); std/ast's `Node` mirrored as `syn.V` (71) + `ROLES`
-  (`syn/syn.w:568`). `syn/syn.w:624 decode` (244 lines) and `syn/syn.w:1086
-  make` (172 lines).
+  (`ast/ast.w:136`); std/ast's `Node` mirrored as `syn.V` (71) + `ROLES`
+  (`syn/syn.w:568`). `syn/syn.w:624 decode` (253 lines) and `syn/syn.w:1095
+  make` (188 lines).
 - **Problem.** About two thirds of their cases are mechanical (`n` becomes
   `hnode`, `l` becomes `hlist`, `i` becomes `hname`, in field order);
   `one()` already covers 1-field cases. Other large functions, to split
-  when touched rather than scheduled: `lex/lex.w lex` (325 lines),
-  `syn/text.w node` (313), `cgen/cfunc.w ins` (306), `check/call.w:746
-  builtin_call` (287), `interp/prep.w prep_ins` (271), `cgen/cfunc.w
-  intrinsic` (239).
+  when touched rather than scheduled: `lex/lex.w lex` (326 lines),
+  `syn/text.w node_text` (320), `check/call.w:755 builtin_call` (290),
+  `cgen/cfunc.w ins` (287), `interp/prep.w prep_ins` (268),
+  `cgen/cfunc.w intrinsic` (255).
 - **Fix.** A per-kind mapping row, (V, the field order of a/b/c/tok),
   drives a generic decode and make; hand code stays only for the
   irregular kinds (`if`/`while` with `cond_bind`, `for_head`, `fn_expr`
@@ -332,8 +364,8 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
     `lsli`, `subsx`, `subx`;
   - `ast/dump.w:30 dump_node`; `check/value.w:229 float_exact`;
     `interp/interp.w:310 get_u64`; `native/func.w:977 int_to`;
-    `types/types.w:454 is_numeric`; `lower/lower.w:579 block_empty`,
-    `lower/lower.w:678 kblob`; `cgen/cgen.w:391 c_string`;
+    `types/types.w:454 is_numeric`; `lower/lower.w:610 block_empty`,
+    `lower/lower.w:709 kblob`; `cgen/cgen.w:384 c_string`;
     `syn/syn.w:229 tok_info`.
 - **Fix.** Delete them. The a64 encoders may be kept as a complete
   encoder set; say so in a comment if they are.
@@ -355,8 +387,9 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 
 ### TD-C16. `driver` dispatches on `o.cmd` strings
 
-- **Where:** `driver/driver.w`: 10 comparisons `o.cmd == "build"`,
-  `"check"`, `"expand"`, ….
+- **Where:** `driver/driver.w`: 14 comparisons `o.cmd == "build"`,
+  `"check"`, `"expand"`, … (12 `==`, 2 `!=`); `main.w` has 11 more
+  (`cmd ==`/`!=`, lines 69–72 and 200–209).
 - **Fix.** An enum `Cmd`, parsed once in `main.w`.
 - **Size:** S. **Risk:** none. **Status:** scheduled, CL20. **Source:**
   audit 3 C12.
@@ -366,7 +399,8 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 - **Where:** `interp/host.w`, `interp/trap.w`, `interp/instr.w` and the
   heap and frame parts of `interp/interp.w` implement a heap with
   headers, a frame region, trap glue, the test runner and `System`. They
-  mirror `std/rt/heap.w`, `frame.w`, `trap.w`, `test.w` and `sys.w`. The
+  mirror `std/rt/heap.w`, `frame.w`, `trap.w`, `test.w`, `sys.w` and
+  `instr.w`. The
   report text is shared (CL4); this is the behaviour around it.
   `build_option("target")` already has the value `"interp"`.
 - **Fix.** A spike on a branch: run `std/rt`'s portable part in the
@@ -380,8 +414,8 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 
 ### TD-C18. The interpreter's fixed `#foreign` table
 
-- **Where:** `interp/intrin.w:180` (`strlen`, `memcpy`, `memset`, `puts`,
-  `putchar`, `abs`; `docs/ir.md:466`).
+- **Where:** `interp/intrin.w:182 FOREIGN_NAMES` (`strlen`, `memcpy`,
+  `memset`, `puts`, `putchar`, `abs`; `docs/ir.md:469`).
 - **Problem.** It exists only so that a few tests run under `w run`.
 - **Fix.** Make `w run` of a `#foreign` program build through the C target
   when a C compiler is available, and drop the table; or keep it and
@@ -392,17 +426,117 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 
 ### TD-C19. Runtime-only instantiations are recognised by their first site
 
-- **Where:** `lower/lower.w` `inst_in_runtime` (used by `number_types`).
+- **Where:** `lower/lower.w:218 inst_in_runtime` (used by
+  `number_types`, 287); `site_file`, set once when an instantiation is
+  created (`check/generic.w:694`) and not updated on a cache hit
+  (653–676).
 - **Problem.** Type ids number the program's types before the runtime's
   (spec `mod.program`, SG). An instantiation counts as the runtime's when
-  the outermost instantiation of its chain was first needed in a file of
-  `std/rt`. One that the runtime needs first and the program needs later
-  would be counted as the runtime's, and a type only its body passes to
-  `to_any` would get a different id on the compiled targets. The runtime's
-  files are checked after the program's, so no case is known.
-- **Fix.** Record, per instantiation, whether any program site needs it
-  (or number the types reached from the program's call graph).
-- **Size:** S. **Risk:** low. **Status:** unscheduled. **Source:** SG.
+  the root of its chain was first needed in a file of `std/rt`. Files are
+  loaded and resolved program first (`load/load.w:213–235`), but
+  instantiation bodies go to the end of the job queue
+  (`generic.w:727`) and program test bodies are checked after the first
+  `run_jobs` (`check/check.w:552`), both after every runtime body. So if
+  `std/rt` calls a generic `g(X)` that the program reaches only through
+  another generic or from a test, `g(X)` is counted as the runtime's, and
+  a type only its body passes to `to_any`/`type_id` gets a runtime-range
+  id on the compiled targets and a program-range id under `w run` (which
+  loads no runtime). Latent: today `std/rt` calls only std/raw's stub
+  generics and its own runtime-only modules' (verified AU4).
+- **Fix.** Record, per instantiation, whether any program-rooted site
+  needs it (set on a cache hit too), or number the types reached from the
+  program's call graph. Add a test when `std/rt` first calls a shared
+  generic.
+- **Size:** S. **Risk:** low. **Status:** scheduled, CL15 (latent; any
+  milestone that makes `std/rt` call a shared generic must fix it
+  first). **Source:** SG; AU4 (the queue order).
+
+### TD-C20. The `build --lib` C library interface is unreachable
+
+- **Where:** `main.w flag_for` allows `--lib` only for `check` (since SG,
+  `build.driver.flag_command`); `driver/driver.w:70` sets `o.lib` for
+  `build` only together with `test_build`, so `lib = o.lib &&
+  !o.test_build` (`driver/build.w:20`) is always false. Behind it:
+  `cgen/cgen.w:42 Options.lib` and the `#define W_LIB` (272),
+  `cgen/cfunc.w:22` (`static` unless lib), the `lib` branches of
+  `backend.roots` (`backend/backend.w:117–123`) and `backend.runtime`
+  (245–247), `RT_LIB_INIT`/`RT_LIB_SYSTEM`/`RT_LIB_FLUSH` (172–174) and
+  their `RT_NAMES` entries, which force `std/rt/rt.w:259–270`
+  (`lib_init`, `lib_system`, `lib_flush`) to exist; `compiler/rt/body.c:790
+  #if W_LIB` and `head.h:6`. Docs: compiler/README lines 54, 113 and 408
+  (`build … | --lib`, `W_LIB`), design.md §13 ("`static` unless `--lib`").
+- **Problem.** A whole C-host mode, kept alive by three runtime functions
+  that no program can reach; `w check --lib` (no `main` required) is the
+  only `--lib` left.
+- **Fix.** Delete it (`N_RT` becomes 33). If a C-host library mode is
+  wanted later, it comes back with a spec rule and tests.
+- **Size:** S, about −60 lines of W and C plus docs. **Risk:** none
+  (unreachable). **Status:** approved 2027-01-01 (user: delete it), CL15. **Source:** AU4.
+
+### TD-C21. The generated C without GNU C is not warning-clean
+
+- **Where:** `compiler/rt/head.h:37–60`: without `__GNUC__`/`__clang__`,
+  `W_RT` (the `unused` attribute on runtime entry points,
+  `cgen/cfunc.w:25`), `W_NORET` and the `#pragma GCC diagnostic` lines
+  are empty.
+- **Problem.** Verified on a trivial program with the GNU branch forced
+  off: 8 `-Wunused-function` (the `wr_mb_*` runtime functions it does not
+  use), 19 `-Wunused-variable` (the pragma hid them) and 1 `-Wreturn-type`
+  (`wf_std_raw_syscall`, a stub after a noreturn call) under `-Wall
+  -Wextra -Werror`. compiler/README "The C target" claims warning-free
+  output only for gcc, and a non-GNU compiler does not take these flags,
+  so no check fails; but the fallback path is untested for warnings
+  (error-design cost review r5 N5).
+- **Fix.** Emit only the runtime functions the program reaches (as for
+  W functions), or reference the rest; end stub bodies with a return the
+  compiler can see; and state in compiler/README (and
+  `mem.target.c_requirements` if it says more) that the warning-clean
+  guarantee is for GNU C and clang. Not worth more: the wlang toolchain
+  is what matters (user, 2027-01-01).
+- **Size:** S. **Risk:** none. **Status:** scheduled, CL18 (with TD-C12,
+  which changes the same prelude). **Source:** error-design cost review
+  r5 N5; verified AU4.
+
+### TD-C22. `else_return` repeats three checks of `return`
+
+- **Where:** `check/stmt.w:549–566 else_return` against `return_stmt`
+  and `forward_detail` (`stmt.w:875–882`, `969–978`): the E0512 detail
+  test and message, the E0510 `defer` test and the "in a test body" test
+  (`c.fc.fn_ < 0 && c.fc.ty == 0`).
+- **Fix.** One `detail_forward_ok(c, theirs, v) -> bool` over a detail
+  type (not an `Opnd`) and one `return_ok(c, tok)`, used by both.
+- **Size:** S, about −12 lines. **Risk:** none (the `08-statements`
+  tests). **Status:** scheduled, CL15. **Source:** AU4 (ER2).
+
+### TD-C23. The command line: flag facts in three lists, two name splitters
+
+- **Where:** `main.w`: what a flag is lives in `takes_value` (38),
+  `flag_for` (68) and the `if name == …` chain (118–190); `flag_name`
+  (46–51) repeats the `=` split at 88–96. Two small bugs there:
+  `--depth` is parsed without an overflow guard (182–183; `--ct-steps`,
+  159–168, has one), so a long digit string traps w1; and
+  `driver/driver.w:102–106` exits with 2 (usage) for every
+  `load.find_root` error, also for I/O errors such as permission denied.
+- **Fix.** One table of rows `{name, takes_value, commands}` driving all
+  three, one `split_flag`, one saturating `parse_count` for both numeric
+  flags; exit 2 only for `NoFiles`, `NotFound` and `NotDirectory` (the set
+  `load.find_module` tests). With TD-C16 (the `Cmd` enum).
+- **Size:** S, about −45 lines. **Risk:** low (the `20-driver` tests).
+  **Status:** scheduled, CL20. **Source:** AU4.
+
+### TD-C24. Small copies in the compiler
+
+- **Where and fix.**
+  - Byte-buffer appends four times: `cgen/cgen.w:96 bput`/`bs`,
+    `interp/trap.w:7 apb`/`ap`/`apu` (`apu` is another decimal writer,
+    next to TD-C4's), and 10 hand loops `for ch in ir.sbytes(s) {
+    vec.push(…) }` (`native/func.w` ×8, `native/elf.w:93`, `107`). One
+    `push_str`/`push_dec` in `vec` (or next to `ir.sbytes`).
+  - The union tag type (`T_U8`, or `T_U16` when `ir.union_tag_size` is 2)
+    worked out three times: `lower/lexpr.w:666`, `763` (`union_value`,
+    ER2), `lower/lstmt.w:682`. One `ir.union_tag_type`.
+- **Size:** S, about −35 lines. **Risk:** none. **Status:** scheduled,
+  CL15 (with TD-C4). **Source:** AU4.
 
 ## S: runtime and std
 
@@ -410,7 +544,8 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 
 - **Where:** `std/diag/diag.w:29–56`; users `std/diag/examples` and
   `tests/conformance/18-library/builder_arena.w:21–27`; spec §18.4's
-  `std/diag` block (`docs/spec.md:2194`) and `std.diag.writer_sink`.
+  `std/diag` block (`docs/spec.md:2238`) and `std.diag.writer_sink`
+  (2314).
 - **Problem.** `text`, `count` and `err` are private and nothing reads
   them. `std/lint` needs only `Loc`, `Sink` and `report`.
 - **Fix.** Cut diag to those three, or fold it into lint; update the spec
@@ -421,8 +556,9 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 
 ### TD-S2. `testing` copies `io`
 
-- **Where:** `std/testing/testing.w:585–602` (`discard_writer`,
-  `list_write`, `list_write_str`, `sbytes`).
+- **Where:** `std/testing/testing.w:585–607` (`discard_writer`,
+  `list_write`, `list_write_str`, `sbytes`; CL8's "one sbytes" merged
+  only the compiler's copies).
 - **Problem.** The cause is STYLE §2's "std has no import cycles"
   (`std/STYLE.md:54`; `io_test.w` imports testing), which the language
   does not require.
@@ -444,14 +580,15 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 ### TD-S4. One detail shape, many copies
 
 - **Where:** `Detail :: struct { offset: int }` in `std/bin/bin.w:155`,
-  `std/path/path.w:170`, `std/encoding/base64/base64.w:42`,
+  `std/path/path.w:169`, `std/encoding/base64/base64.w:42`,
   `std/encoding/hex/hex.w:22` and `std/str/str.w:23`, and in
   `std/encoding/utf16/utf16.w:18` as `index`. Five `show`s repeat a
-  9-line decimal loop (`bin.w:163`, `path.w:178`, `hex.w:30`,
+  9-line decimal loop (`bin.w:163`, `path.w:177`, `hex.w:30`,
   `base64.w:50`, `utf16.w:26`).
 - **Problem.** Their prefixes are inconsistent ("byte N", "hex: byte N",
   "varint at N", …; STYLE §5). `fs.op_name` and `proc.show` hand-write
-  `@enums.to_string`.
+  `@enums.to_string` (`fs.w:321`, `proc.w:129`). (`cli.Detail`,
+  `std/cli/cli.w:36`, has another shape and stays.)
 - **Fix.** One `str.show_at(w, err, what, n)`; generate the op names.
 - **Size:** S, about −60 lines. **Risk:** low (visible message text; the
   goldens change). **Status:** scheduled, CL16. **Source:** audit 3 S4.
@@ -459,14 +596,15 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 ### TD-S5. `std/fs` is written as if it could not import
 
 - **Where:** `std/fs/fs.w`: `read_all` does raw
-  `alloc`/`make_slice`/`free` where `mem.make` would do (around lines
-  124–137, 172, 341); hand-written path joins (around 245–253, 273–287);
-  hand-formatted hex (`HEX`, 296); `r.fill(r.data, …)` called directly
-  (271), against STYLE §4, as are `w.write_str(w.data, …)` in `std/log`,
-  `cli`, `time` and `proc` (22 calls).
+  `alloc`/`make_slice`/`free` where `mem.make` would do (lines
+  127–137, 171, 340); hand-written path joins (245–247, 273–281);
+  hand-formatted hex (`HEX`, 295); `r.fill(r.data, …)` called directly
+  (270), against STYLE §4, as are the `w.write_str(w.data, …)`-style
+  calls in `std/log`, `cli`, `time` and `proc` (29 calls; 78 in all of
+  std outside tests, most of the rest in the `show` functions of TD-S4).
 - **Fix.** `mem.make`; `str.join` (not `path.join`, which cleans);
   `fmt`/`hex` for hex; the wrapper functions for readers and writers.
-- **Size:** S, about −30 lines and 4 `unsafe` blocks fewer. **Risk:** low.
+- **Size:** S, about −30 lines and 6 `unsafe` blocks fewer. **Risk:** low.
   **Status:** scheduled, CL16. **Source:** audit 3 S5.
 
 ### TD-S6. Directory listings are sorted twice, both in quadratic time
@@ -480,8 +618,9 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 ### TD-S7. `fmt.Out` as the only "keep the first error" mechanism
 
 - **Where:** `bufio.Output.err` (`std/bufio/bufio.w:176`),
-  `log.Logger.first`, `diag.Collector.err` (TD-S1); 46 `if e == ok { e =
-  … }` chains in std (cli 10, fs 8, log 6, …).
+  `log.Logger.first` (`std/log/log.w:29`), `diag.Collector.err` (TD-S1);
+  56 `if e == ok { e = … }` chains in std outside tests and examples
+  (cli 10, fs 8, log 6, testing 4, path 4, …).
 - **Fix.** When CL11 adds `fmt.Out` (approved), move these onto it.
 - **Size:** S, about −60 lines. **Risk:** low. **Status:** scheduled,
   CL11. **Source:** audit 3 S7.
@@ -512,22 +651,25 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 ### TD-S10. Small copies in std
 
 - **Where and fix.**
-  - `rotl` three times: `std/hash/hash.w:101`, `std/random/random.w:76`,
+  - `rotl` three times: `std/hash/hash.w:101`, `std/random/random.w:75`,
     and `bits.rotl` (`std/bits/bits.w:39`); use `bits.rotl`.
   - `random.bits64` decodes little-endian by hand; use `bin.le_u64`.
   - The `fs.Random` re-export (`std/fs/fs.w:30`) exists only for
     `temp_dir`.
-- **Size:** S, about −15 lines. **Risk:** none. **Status:** scheduled,
+  - `splitmix` three times: `std/random/random.w:67`, `std/rt/sys.w:411`
+    and `compiler/src/interp/host.w:371`; one copy where both std/rt and
+    random can import it (`std/bits`), or comments naming the twins.
+- **Size:** S, about −20 lines. **Risk:** none. **Status:** scheduled,
   CL11. **Source:** audit 3 S10; audit 2 I5 (`hash.rotl`).
 
 ### TD-S11. Stale std documentation
 
-- **Where:** `std/README.md` "How it runs" (line 55) still names
+- **Where:** `std/README.md` "How it runs" (lines 53–58) still names
   `compiler/rt/body.c` "the w1 C runtime" and `std/rt` "the native
   runtime" (wrong since CL5: `std/rt` is the runtime of both compiled
-  targets). The tier wording in `std/STYLE.md` at lines 53, 250 and 274
+  targets). The tier wording in `std/STYLE.md` at lines 53, 267 and 291
   ("Tier 0 never imports Tier 1+", "Tests of Tier 0 modules", "Tier 0
-  records no instrumentation zones"), and §13 "Tiers", which TD-L4 also
+  records no instrumentation zones"), and §13 "Tiers" (272), which TD-L4 also
   changes.
 - **Fix.** Rewrite them (CL9 already rewrote the rule that every module
   may use every feature).
@@ -537,7 +679,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 ### TD-S12. Overlapping helpers
 
 - **Where and fix.**
-  - `str.find` and `str.count` (`std/str/str.w:182`, `std/str/text.w:40`)
+  - `str.find` and `str.count` (`std/str/str.w:181`, `std/str/text.w:40`)
     and `bin.index` (`std/bin/bin.w:42`, generic over `[]u8 | string |
     bytes`) are the same search: make one call the other.
   - `bin.equal(x, y)` (`bin.w:27`) on two strings is `==`; its doc should
@@ -545,6 +687,8 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   - `map.hash_*` (`std/map/map.w:74`) is a separate mixer because Tier 0
     `map` could not import `hash`. Decide whether `map.STRING` uses
     `hash.xxh64` or keeps its own.
+  - `bufio.write` and `write_str` (`std/bufio/bufio.w:203–235`) are the
+    same 12 lines for `[]u8` and `string` (optional: measure the C size).
 - **Size:** S, about −40 lines. **Risk:** low. **Status:** scheduled,
   CL11. **Source:** audit 2 T2.
 
@@ -598,7 +742,8 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 
 ### TD-S16. `str.Builder`'s growth code duplicates `list.List(u8)`
 
-- **Where:** `std/str/str.w:249–270` (8 `unsafe` blocks).
+- **Where:** `std/str/str.w:247–268` (`reserve`, `append_raw`; the
+  `Builder` code has 8 `unsafe` blocks).
 - **Fix.** Build `Builder` on `list.List(u8)`. Measure hello world's C
   size before and after.
 - **Size:** S. **Risk:** low. **Status:** scheduled, CL21 (optional:
@@ -615,14 +760,73 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 - **Size:** S–M, about +60 lines. **Risk:** low. **Status:** approved;
   scheduled, CL11. **Source:** audit 2 L9.
 
+### TD-S18. Leaks and a dropped error on std's failure paths
+
+- **Where and fix.**
+  - `std/testing/testing.w:372–375` (`mf_list_dir`): inside `if err !=
+    ok`, the `if err == ok { str.free(a, s) }` can never run, so `s`
+    leaks when `list.push` fails. Free `s` when the clone succeeded and
+    the push failed (test `err` of the push separately).
+  - `std/rt/sys.w:316–317` (`rt_list`): when a name's allocation fails,
+    `arr`'s block (309) and the names already copied leak. Free
+    `arr[..i]` and the block before returning.
+  - `std/testing/testing.w:181` (`mem_files_add`): `_ = f.close(…)`, the
+    only std helper that drops a close error (harmless today: `mf_close`
+    cannot fail). Keep the first error, as `fs.write_all` does.
+- **Size:** S, about +10 lines; a `testing.failing` test for the first
+  two. **Risk:** none. **Status:** scheduled, CL11. **Source:** AU4 (the
+  first one found during ER2).
+
+### TD-S19. `fs.remove_all` follows symbolic links
+
+- **Where:** `std/fs/fs.w:235–258`. It calls `stat`, which follows links
+  (spec `core.fs.*`, `std/rt/os.w:307` `NEWFSTATAT` with flags 0,
+  `compiler/rt/body.c:482` `stat()`), and recurses when the kind is
+  `.dir`.
+- **Problem.** A symbolic link to a directory inside the tree makes
+  `remove_all` empty the directory it points to, outside the tree, before
+  unlinking the link. A data-loss bug in a function whose purpose is
+  deletion.
+- **Fix.** Try `remove(f, path)` first; list and recurse only if that
+  fails and `stat` says directory (`remove` unlinks a link without
+  touching its target), or give `Fs` a stat that does not follow links.
+  State the rule in `std.fs.helpers` and add an `18-library` test with a
+  link.
+- **Size:** S, about 10 lines and a test. **Risk:** low. **Status:**
+  scheduled, CL11 (first). **Source:** AU4.
+
+### TD-S20. Forwarding sites that can use `else return`
+
+- **Where:** ER2 converted a representative set. Left, as plain one-line
+  forwards (`x, err := f()` then `if err != ok { return _, err[, d] }`):
+  28 in std (`fmt/fmt.w` 4, `pool/pool.w` 4, `fmt/wrap.w` 3,
+  `bufio/bufio.w` 3, `str/str.w` 3, `mem/mem.w` 2, one each in ast, bin,
+  c, hex, fs, io, map, `str/text.w`); about 5 in the compiler
+  (`load/load.w` 161, 299, 343, `driver/build.w:95`, `diag/diag.w:196`);
+  two tutorial examples after chapter 7 teaches the form
+  (`docs/tutorial/09-capabilities.md:44` and `374`, with
+  `examples/09-capabilities/wc.w` and `fakefs.w`). The compiler mostly
+  panics on allocation failure, so it gains little; `docs/plans/errors.md`
+  counted 94 one-line forwards before E1, 21 are left.
+- **Not these:** sites that return their own detail (6 in
+  `std/testing`), wrap it (`load.w:260`, `335`), return a partial result
+  that callers read (`load.w:209–232`) or are part of an `if e == ok`
+  chain (TD-S7).
+- **Fix.** Convert them; stale counts in `docs/plans/errors.md:90` go
+  with TD-L18.
+- **Size:** S, mechanical, about −35 lines. **Risk:** none (detail types
+  are identical or `NoDetail` at every site). **Status:** scheduled: std
+  and the tutorial in CL11 (which touches the same files), the compiler
+  sites in CL15. **Source:** AU4 (ER2).
+
 ## B: build and tests
 
 ### TD-B1. Two transcript runners
 
-- **Where:** `compiler/tests/golden.sh` (its runner, lines 37–62) is a
-  copy of `docs/tutorial/check.sh:61 run_transcript`; both say "as in
-  docs/tutorial" and both copy the "every program is named by a
-  transcript" loop.
+- **Where:** `compiler/tests/golden.sh` (its runner, lines 41–67) is a
+  copy of `docs/tutorial/check.sh:60 run_transcript` (it says "as in
+  docs/tutorial", line 10), and both have the "every program is named by
+  a transcript" loop (`golden.sh:70`, `check.sh:97`).
 - **Fix.** `tools/transcripts.sh DIR [--update]` holds the runner and the
   "every example is named" check; the tutorial adds its Markdown-block
   check on top; golden becomes a one-line call.
@@ -633,7 +837,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 
 - **Where:** `tests/std/os/{clock,fs,proc,random}.w` and
   `tests/std/time/dates.w` with `.stdout` files; `tools/std_os_test.sh`;
-  the `std-os-{interp,c,native}` stamps in `Makefile` (line 225).
+  the `std-os-{interp,c,native}` stamps in `Makefile` (lines 246–248).
 - **Problem.** `std_os_test.sh` re-implements the interp/c/native
   build-and-run of `run.sh` and `std_test.sh`. The conformance "run" kind
   is exactly "program + expected stdout", and `18-library` already holds
@@ -644,7 +848,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 - **Size:** S, about −50 lines and −3 checks. **Risk:** low: the programs
   assume `/bin/sh` and `/bin/cat`; keep them where the emulated-C
   configuration's known-failures already handle that. Confidence medium:
-  CL6c's shared job pool may already absorb this runner; check first.
+  CL6c only put the three stamps in its job pool; the runner stays.
   **Status:** scheduled, CL18. **Source:** audit 3 B2.
 
 ### TD-B3. A stale `build/bin/w1` gives false errors
@@ -661,37 +865,62 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 
 ### TD-B5. w1 has no IR-dump tests
 
-- **Where:** `ir/dump.w` (with `dump_ins`, 202 lines) is untested; no
-  golden uses `dump-ir`.
+- **Where:** `ir/dump.w` (351 lines, `dump_ins` about 196) is untested;
+  no golden or test uses `dump-ir`.
 - **Fix.** Add a few IR goldens to `compiler/tests/golden`, or call
   `dump-ir` a debugging aid in compiler/README.
 - **Size:** S. **Risk:** none. **Status:** scheduled, CL21. **Source:**
   first audit (A7).
 
-### TD-B6. Hand-written check lists (remainder)
+### TD-B7. Three duplicate compile-error tests
 
-- **Where:** `CHECK_ALL_OK` in `Makefile` restates the `CHECK_OK` entries
-  in a "longest first" order; `compiler/Makefile`'s `test:` is a third,
-  serial, unstamped copy of the w1 list.
-- **Fix.** `$(CHECK_ALL_ONLY) $(CHECK_OK)` with only the extras ordered;
-  `test:` runs the top-level stamps or says in its header that it is the
-  unstamped form. CL6c's job pool may subsume both; delete this item if
-  it does.
-- **Size:** S. **Risk:** none. **Status:** scheduled, CL21 (check after
-  CL6c). **Source:** audit 2 B6.
+- **Where:** `tests/conformance/08-statements`: `stmt_for_ref_string`
+  (identical to `for_ref_string`, E0522), `stmt_error_ignored_multi`
+  (`error_ignored_call` with a block body, E0501), `stmt_missing_return`
+  (`term_missing`, which also declares `stmt.term.def`, E0513). They
+  differ only in whitespace, the kind CL6c removed twelve of.
+- **Fix.** Delete the three with their `.diag` files.
+- **Size:** S, −6 files. **Risk:** none (`coverage.sh` still counts each
+  rule). **Status:** scheduled, CL18. **Source:** AU4.
+
+### TD-B8. Test-script plumbing written several times
+
+- **Where and fix.**
+  - `compiler/tests/check_valid.sh:14 header()` is a copy of
+    `tests/conformance/run.sh:96`, and it repeats run.sh's test listing
+    and work-directory setup: one sourced `tests/conformance/lib.sh` (or
+    `run.sh --list`).
+  - `run.sh:271–277` compiles `c-run` tests a second way, reached only
+    with `UPDATE=1`: use `cbuild` (135) there too.
+  - "aarch64 Linux host, else skip" in four scripts
+    (`tools/std_test.sh:53`, `tools/std_os_test.sh:15`,
+    `compiler/tests/backend_tests.sh:54`, `compiler/tests/self_native.sh:13`)
+    and the `$CC -std=c89 -pedantic-errors …` line six times: one helper.
+  - `CC ?= gcc` (`compiler/Makefile:71`) and `CC ?= cc` (`Makefile:281`)
+    never take effect (make defines `CC`), so compiler/Makefile's header
+    "CC (default gcc)" is wrong; the scripts default to `gcc`, `run.sh` to
+    `cc`. One default, stated once.
+  - `compiler/Makefile:159 bootstrap-fresh` duplicates the top level's
+    stamp, and `Makefile:334 bootstrap-check-%` is undocumented: delete
+    or document them.
+  - `docs/tutorial/check.sh:101`, "every example is run", matches a
+    substring (`sum.w` would count as run by `checksum.w`): `grep -qwF`.
+- **Size:** S, about −50 lines. **Risk:** low. **Status:** scheduled,
+  CL18 (with TD-B1 and TD-B2). **Source:** AU4.
 
 ## L: language, spec and documentation
 
 ### TD-L4. §18 restates std
 
-- **Where:** `docs/spec.md` §18.4–18.8 (from line 1980): mostly code
+- **Where:** `docs/spec.md` §18.4–18.8 (lines 2024–2434): mostly code
   blocks of `pub` signatures with contracts (`std.core.api`: "provide at
   least these declarations"), which are also in `std/*/*.w` with doc
   comments and generated again into `docs/std`. `conf.impl.std` already
   makes the shipped std sources part of conformance. S0 and S1 each
   needed "spec §18 amendments" to keep the copies in step.
-- **Fix.** Keep §18.1–18.3 (entry, `System`, capability types), §18.5
-  `std/raw`, §18.10–18.11 (`ast`, `lint`), and the semantic rules
+- **Fix.** Keep §18.0 (library sources, SG), §18.1–18.3 (entry,
+  `System`, capability types), §18.5 `std/raw`, §18.10–18.13 (`ast`,
+  `lint`, `prof`, the standard macros), and the semantic rules
   (`std.str.detail`, `core.fs.errors`, `std.map.order`,
   `std.fmt.write_any`, …). Replace the signature blocks with one rule: the
   API of a std module is its `pub` declarations and their contracts, with
@@ -705,10 +934,10 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 ### TD-L6. The same thing described in several places
 
 - **Where and fix.**
-  - The checks are described in four places: the top `Makefile` header,
-    README "Testing", compiler/README "Testing" and the
-    `compiler/Makefile` header. Make the Makefile headers the one list;
-    the READMEs get a paragraph and a link. About −100 lines.
+  - The checks: the top `Makefile` header is now the one list and README
+    "Testing" points to it; left are compiler/README "Testing"
+    (lines 527–604 of per-check detail) and the `compiler/Makefile`
+    header (1–66). About −80 lines.
   - The bootstrap is described in design.md §13, decision 60,
     compiler/README "The bootstrap", README "Building" and the Makefile
     header. Keep compiler/README's section and link to it. About −30
@@ -716,7 +945,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   - design.md §16.1 (`docs/design.md:512`): M0–M4 (and M7) are done but
     keep full "Scope/Tests" lists, which duplicate decisions 73–77 and the
     tests. One line per finished milestone with its decision number.
-  - The decision log: decisions 62–63 and 73–80 (`docs/design.md:620–638`)
+  - The decision log: decisions 62–63 and 73–84 (`docs/design.md:620–642`)
     are 2–3 KB paragraphs, mostly of choices made while implementing. Keep the
     decision in one or two sentences; move the implementation notes to
     compiler/README.
@@ -729,7 +958,8 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 
 - **Where:** spec §24.4 (`macro.insert.operand`), §13.8, E0911,
   `macro.hyg.hidden`'s numbering, `lex.directive.known`; std/ast's
-  `Node.insert` (`std/ast/ast.w:71`); in the compiler `InsertDecl`, the
+  `Node.insert` (`std/ast/ast.w:72`) and its cases in `std/lint/lint.w`
+  (57, 64, 202, 223); in the compiler `InsertDecl`, the
   `#insert` operand, `check/macro.w write_inv_name` and `simple_call`,
   `unparen`/`expansion` in lowering. Used only by its own tests (11 files
   in `tests/conformance`); no use in std or the tutorial.
@@ -783,7 +1013,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
     E0601 and E0609; misplaced `import`/`error` is E0316, E0317, E0321 vs
     E0325; the first audit's D6 also listed E0441–E0444, E0602–E0604,
     E0508/E0510 and E0474/E0475.
-  - The E05xx heading (`docs/spec.md:3857`) still says
+  - The E05xx heading (`docs/spec.md:3909`) still says
     "instrumentation".
 - **Fix.** One materialisability rule with a where-table (codes kept);
   fix the E05xx heading. Merging codes is a normative change with test
@@ -793,9 +1023,13 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 
 ### TD-L12. §15 "task blocks" clash with decision 81's tasks
 
-- **Where:** spec §15.1–15.4 (`docs/spec.md:1587`): `parallel`, `reduce`
+- **Where:** spec §15.1–15.4 (`docs/spec.md:1605`): `parallel`, `reduce`
   and `worker` reserve 3 keywords and 10 codes (E0550–E0559) for a
-  surface no milestone schedules.
+  surface no milestone schedules. "Task block" also appears at spec
+  27, 332 and 3746, and design.md 10, 341, 351, 440, 508, 589.
+  `[par.longlived]` (spec 1607) still says long-lived concurrency "is to
+  be decided as a language question", against decision 81 (design.md
+  §15, "DECIDED 2026-12-31"): point it to decision 81.
 - **Fix.** At least rename them "parallel blocks"; decide whether
   §15.1–15.4 move to a plans document. Do it before T2 adds spec §15
   "Tasks".
@@ -818,7 +1052,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 - **Where:** `conf.later.report`: syntactic constructs (`parallel`,
   `#unchecked`, `#system`, `#export`) are reported before checking, first
   per file; checker-found ones are unit errors. The parser's `later()`
-  calls: `parse/parse.w:674` and `946`, `parse/expr.w:294` and `304`;
+  calls: `parse/parse.w:674` and `958`, `parse/expr.w:294` and `304`;
   the file's first one is recorded at `parse/parse.w:123`.
 - **Fix.** Every E0001 an ordinary error of its unit: the parser produces
   nodes that the checker rejects. This removes a reporting phase from the
@@ -830,21 +1064,11 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   relabelled. **Status:** approved 2027-01-01 (user), CL17, after TD-L12 and TD-L13. **Source:**
   audit 2 L8.
 
-### TD-L15. `*_checked` to `std/math`
-
-- **Fix.** `add_checked`, `sub_checked`, `mul_checked` become `std/math`
-  generics; `min`, `max`, `abs` stay builtins
-  (`builtin.minmax.expected`). `any_is(a, T)` could become a `std/meta`
-  function (low value). Decision 65 did not adopt this (the first audit's
-  D4: they take the expected type and fold at compile time); audit 2
-  raised it again.
-- **Size:** S–M, about −60 checker and lowering lines. **Risk:** medium
-  (the trap location moves to a `requires`). **Status:** declined 2027-01-01 (user): they stay builtins; remove this item at the next survey. **Source:** audit 2 L6; first audit D4.
-
 ### TD-L16. The future of `bytes`
 
-- **Problem.** `bytes` is cheap in the compiler and std uses it in two
-  places (`bin_test.w`, `hex_test.w`). Its API effect is the
+- **Problem.** `bytes` is cheap in the compiler and std uses it in five
+  places, all tests and examples (`cast(bytes, …)` in `bin_test.w`,
+  `hex_test.w`, `hash_test.w` and the bin and hash examples). Its API effect is the
   `bin.is_bytes` constraint: every reading function in `bin` and `hash`
   is generic over `[]u8 | string | bytes` and instantiates per argument
   type; because `[]u8 → bytes` is unsafe-only (E0702), a `bytes`
@@ -866,6 +1090,31 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   these exceptions").
 - **Size:** M, with test relabelling. **Risk:** medium; visible: the
   reported error in some multi-error units. **Status:** needs decision, when the next ordering gap appears (user, 2027-01-01). **Source:** first audit D7.
+
+### TD-L18. Stale statements in the docs
+
+- **Where and fix.**
+  - `docs/std-plan.md:14`: "Status: design proposal, nothing
+    implemented", inputs include `docs/tour/content.py` (the Tour is
+    gone) and probes in a `try/` directory that does not exist. Say that
+    S0–S2 landed and drop the two references.
+  - `docs/plans/errors.md:90–93`: the site counts of before E1 (233
+    `if err != ok {`, 94 one-line forwards, 25 `else` clauses); today about
+    183, 21 and 91. Drop the numbers or date them.
+  - `docs/native-aarch64.md:19–33`: the file table has no row for
+    `std/rt/os.w`, and says `std/rt/rt.w` holds the system calls, which
+    are in `os.w`.
+  - compiler/README "The C target" (about line 417) names only gcc as
+    warning-free; since CL6c clang `-Wall -Wextra -Werror` is too.
+  - `Makefile:65`: "check-all: everything check does, and …", but
+    `CHECK_ALL_OK` leaves out `w1-test-c-smoke`.
+  - README "Layout" omits `tests/std`, `docs/plans/`, `docs/std-plan.md`
+    and `docs/macros-decision.md`; its `tools/` row says "spec-example
+    checks", which CL7 removes.
+  - design.md decision 66 and `README.md:34`/`roadmap.md:21` name the
+    Tour and the deleted id TD-C1 as examples: harmless, change when near.
+- **Size:** S. **Risk:** none. **Status:** scheduled, CL15. **Source:**
+  AU4.
 
 ## Considered and kept
 
