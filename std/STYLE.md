@@ -288,6 +288,9 @@ reference page.
   `std/core`: it is not part of `System`.
 - `std/raw` and `std/meta` are compiler-facing: `raw` is intrinsics,
   `meta` is compile-time-only, and neither follows §3's allocation rules.
+- A function whose body the compiler supplies (in `raw`, `ast`, `lint`,
+  `prof`, `rt`) carries `#tag raw.supplied` and a placeholder body (spec
+  `std.src.supplied`), and is listed in `compiler/src/check/supplied.w`.
 - Tier 0 records no instrumentation zones (it has no operation large
   enough to need one).
 - Allocators have no `unsupported`: an allocator that always fails is

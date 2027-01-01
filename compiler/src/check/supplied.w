@@ -10,19 +10,19 @@
 // fields (lower/lexpr.w call_m, lower.w the body hook), and ct answers the
 // code operations that need the checker (ct.host_op).
 //
-//     std/raw.offset  ──┐              ┌─ Func.intrin = .offset ──> lower: an intrin instruction
-//     std/ast.node    ──┼── SUPPLIED ──┤
-//     std/lint.callee ──┘  (new_func)  └─ Func.code = .callee ──> lower: the body is Intrin.code
-//                                                                 interp ──> ct.host_op
+//     std/raw.offset  ─┐              ┌─ Func.intrin = .offset ─> lower: an intrin instruction at the call
+//     std/ast.node    ─┼─ SUPPLIED ───┤
+//     std/lint.callee ─┘  (new_func)  └─ Func.code = .node, .callee ─> lower: the body is one Intrin.code;
+//                                        interp: .node on the code store, .callee ─> Host.op (ct.host_op)
 
-pub Supplied :: struct {
-    pub module: string
-    pub name:   string
-    pub intrin: ir.Intrin       // none_: an operation on code values
-    pub code:   syn.Op
+Supplied :: struct {
+    module: string
+    name:   string
+    intrin: ir.Intrin       // none_: an operation on code values
+    code:   syn.Op
 }
 
-pub SUPPLIED :: [66]Supplied.{
+SUPPLIED :: [66]Supplied.{
     // std/raw (spec §18.5): intrinsics
     .{ module = "std/raw", name = "offset", intrin = .offset },
     .{ module = "std/raw", name = "diff", intrin = .diff },
@@ -113,10 +113,10 @@ supply :: fn(c: *Checker, f: *Func) {
 }
 
 // Is f's body supplied by the compiler?
-pub is_supplied :: fn(f: Func) -> bool { return f.intrin != .none_ || f.code != .none_ }
+is_supplied :: fn(f: Func) -> bool { return f.intrin != .none_ || f.code != .none_ }
 
 // The name of code operation op (for --lint-trace).
-pub code_name :: fn(op: syn.Op) -> string {
+code_name :: fn(op: syn.Op) -> string {
     for e in SUPPLIED {
         if e.code == op { return e.name }
     }
