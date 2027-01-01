@@ -88,6 +88,7 @@ main :: fn(sys: *System) -> int {
         return 0
     }
     o := Options.{ cmd = args[1] }
+    later := ""     // a [later] flag this driver leaves out
     i := 2
     while i < len(args) && starts_with(args[i], "-") {
         a := args[i]
@@ -154,6 +155,8 @@ main :: fn(sys: *System) -> int {
         } else if name == "--audit" {
             o.audit_mode = 2
             if value == "on" { o.audit_mode = 1 }
+        } else if name == "--instrument" && value == "functions" || name == "--profile" || name == "--profile-compiler" {
+            later = a
         } else if name == "--instrument" {
             o.instrument = value
         } else if name == "--lint" {
@@ -195,8 +198,6 @@ main :: fn(sys: *System) -> int {
             for ch in value { o.depth = o.depth * 10 + cast(int, ch) - 48 }
         } else if name == "--lint-trace" {
             o.lint_trace = value
-        } else if takes_value(name) {
-            // accepted and ignored (--profile, --profile-compiler)
         } else {
             _ = fmt.print(sys.stderr, "w1: unknown flag %\n", a)
             return 2
@@ -225,6 +226,16 @@ main :: fn(sys: *System) -> int {
     if !known_command(o.cmd) {
         _ = fmt.print(sys.stderr, "w1: unknown command '%'\n%", o.cmd, USAGE)
         return 2
+    }
+    if later != "" {
+        // conf.later.report: E0001 before the program is read, at no
+        // location (diag.format.codes: the code alone)
+        if o.format == .codes {
+            _ = io.write_str(sys.stderr, "E0001\n")
+        } else {
+            _ = fmt.print(sys.stderr, "w1: error[E0001]: % is not supported yet (a [later] feature)\n", later)
+        }
+        return 1
     }
     return driver.command(sys, &o)
 }

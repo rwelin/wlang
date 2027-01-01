@@ -53,45 +53,44 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 | # | id | item | size | risk | status |
 |---|---|---|---|---|---|
 | 1 | TD-S22 | `mem.Tracking`'s byte count drifts after `finish`/`take` (bug) | S | low | CL23 |
-| 2 | TD-C27 | unsupported driver flags accepted silently (bug) | S | low | CL23 |
-| 3 | TD-S21 | a failed flush of `stdout` at exit is lost | S | low | approved; CL23 |
-| 4 | TD-L19 | stale std names in the spec, tutorial, STYLE and READMEs | S | none | CL23 |
-| 5 | TD-C28 | dead fields, flags and functions in the compiler | S | none | CL23 |
-| 6 | TD-C25 | a local constant holding a `type` crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
-| 7 | TD-L7 | remove `#insert` | S–M | low | CL17 |
-| 8 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 |
-| 9 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
-| 10 | TD-C29, C30 | three core-type lookups; the interpreter's copies of ir's zero helpers | S | low | CL23 |
-| 11 | TD-C34, C35 | stale compiler comments; rule ids in compiler messages | S | none | CL23 |
-| 12 | TD-S23 | small std fixes (a false "Pure.", a dead check, a copy of `str.compare`) | S | none | CL23 |
-| 13 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | S–M | low–med | CL18 |
-| 14 | TD-S4 | six `Detail {offset}` types, five copies of `show` | S | low | CL16 |
-| 15 | TD-B7 | three duplicate compile-error tests | S | none | CL18 |
-| 16 | TD-B1 | two transcript runners | S | none | CL18 |
-| 17 | TD-B2 | `tests/std`: a fourth test kind with its own runner | S | low | CL18 |
-| 18 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 |
-| 19 | TD-C11, C31, C32 | enum/name tables; `ok`'s four special cases; two back-end setups and info tables | M | low | CL19 (constants, C31, C32), M6 (names) |
-| 20 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 (overlaps the compile-time functions redesign) |
-| 21 | TD-L11 | one materialisability rule; the E05xx heading | S | low | CL17 (codes stay) |
-| 22 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 |
-| 23 | TD-S5, S6 | std written as if it could not import | S | low | CL16 |
-| 24 | TD-L8, L12, L13 | decisions and naming (decided 2027-01-01) | — | — | CL17 |
-| 25 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
-| 26 | TD-B8, B9, B10 | test-script plumbing; `22-examples` names; `make self` | S | low | CL18 |
-| 27 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
-| 28 | TD-C33 | the compiler re-implements std helpers (FNV-1a four times, …) | S | low | CL24 |
-| 29 | TD-S24, S25 | `testing.mem_files` paths; pub functions without users | S | low | CL24 |
-| 30 | TD-L20, L21 | stale std-plan rows; the closed `compiler/SPEC-GAPS.md` | S | none | CL12 |
-| 31 | TD-S17 | traps inside std have no user location | S–M | low | approved; CL22; C cost decided (line only in C test builds) |
-| 32 | TD-L6 | the same thing described in several places | M | none | CL12 |
-| 33 | TD-L4 | §18 restates std | M | low | CL13 |
-| 34 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
-| 35 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
-| 36 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
-| 37 | TD-S26 | the macro modules' error declarations | S | low | CL24 (approved) |
-| 38 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
-| 39 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
-| 40 | TD-C37 | a compile-time evaluation in a generic's signature is stale in later instantiations (bug) | S–M | medium | with the compile-time functions milestone |
+| 2 | TD-S21 | a failed flush of `stdout` at exit is lost | S | low | approved; CL23 |
+| 3 | TD-L19 | stale std names in the spec, tutorial, STYLE and READMEs | S | none | CL23 |
+| 4 | TD-C28 | dead fields, flags and functions in the compiler | S | none | CL23 |
+| 5 | TD-C25 | a local constant holding a `type` crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
+| 6 | TD-L7 | remove `#insert` | S–M | low | CL17 |
+| 7 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 |
+| 8 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
+| 9 | TD-C29, C30 | three core-type lookups; the interpreter's copies of ir's zero helpers | S | low | CL23 |
+| 10 | TD-C34, C35 | stale compiler comments; rule ids in compiler messages | S | none | CL23 |
+| 11 | TD-S23 | small std fixes (a false "Pure.", a dead check, a copy of `str.compare`) | S | none | CL23 |
+| 12 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | S–M | low–med | CL18 |
+| 13 | TD-S4 | six `Detail {offset}` types, five copies of `show` | S | low | CL16 |
+| 14 | TD-B7 | three duplicate compile-error tests | S | none | CL18 |
+| 15 | TD-B1 | two transcript runners | S | none | CL18 |
+| 16 | TD-B2 | `tests/std`: a fourth test kind with its own runner | S | low | CL18 |
+| 17 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 |
+| 18 | TD-C11, C31, C32 | enum/name tables; `ok`'s four special cases; two back-end setups and info tables | M | low | CL19 (constants, C31, C32), M6 (names) |
+| 19 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 (overlaps the compile-time functions redesign) |
+| 20 | TD-L11 | one materialisability rule; the E05xx heading | S | low | CL17 (codes stay) |
+| 21 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 |
+| 22 | TD-S5, S6 | std written as if it could not import | S | low | CL16 |
+| 23 | TD-L8, L12, L13 | decisions and naming (decided 2027-01-01) | — | — | CL17 |
+| 24 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
+| 25 | TD-B8, B9, B10 | test-script plumbing; `22-examples` names; `make self` | S | low | CL18 |
+| 26 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
+| 27 | TD-C33 | the compiler re-implements std helpers (FNV-1a four times, …) | S | low | CL24 |
+| 28 | TD-S24, S25 | `testing.mem_files` paths; pub functions without users | S | low | CL24 |
+| 29 | TD-L20, L21 | stale std-plan rows; the closed `compiler/SPEC-GAPS.md` | S | none | CL12 |
+| 30 | TD-S17 | traps inside std have no user location | S–M | low | approved; CL22; C cost decided (line only in C test builds) |
+| 31 | TD-L6 | the same thing described in several places | M | none | CL12 |
+| 32 | TD-L4 | §18 restates std | M | low | CL13 |
+| 33 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
+| 34 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
+| 35 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
+| 36 | TD-S26 | the macro modules' error declarations | S | low | CL24 (approved) |
+| 37 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
+| 38 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
+| 39 | TD-C37 | a compile-time evaluation in a generic's signature is stale in later instantiations (bug) | S–M | medium | with the compile-time functions milestone |
 
 ## C: compiler
 
@@ -283,18 +282,6 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   ```
 - **Fix:** check a block-scope constant's initialiser for compile-time-only calls like a module-scope one (E0485), so it never reaches lowering; add the program as a conformance test. It may be subsumed by the compile-time functions redesign (`t: type` parameters), so fix it there or first, whichever lands sooner.
 - **Size:** S. **Risk:** low. **Status:** bug; unscheduled (with the compile-time functions milestone; still reproduces at AU5). **Source:** review of the compile-time functions design, round 2 (2027-01-01).
-
-### TD-C27. Unsupported driver flags are accepted silently (bug)
-
-- **Where:** `main.w:148` accepts `--instrument=functions`; `main.w` about
-  203 ("accepted and ignored") takes `--profile=…` and
-  `--profile-compiler=…`.
-- **Problem.** `conf.later.report` says these are E0001 before the
-  program is read; `w1 check --instrument=functions x.w` and `w1 check
-  --profile=x x.w` exit 0 (verified AU5).
-- **Fix.** Report E0001 for them, with `20-driver` tests. (TD-C23's flag
-  table will carry this later; the fix does not wait for it.)
-- **Size:** S. **Risk:** low. **Status:** bug; CL23. **Source:** AU5.
 
 ### TD-C28. Dead fields, flags and functions
 
