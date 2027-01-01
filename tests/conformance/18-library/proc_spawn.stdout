@@ -9,5 +9,5 @@ wait /bin/echo: limit exceeded (true)
 spawn /no/such/program: not found (false)
 spawn /bin/echo: not found (false)
 empty: std/core.InvalidArgument true
-cat: ok 3 ok 0 std/core.InvalidArgument true true
+cat: ok 3 ok 0 std/core.InvalidArgument true true true
 last

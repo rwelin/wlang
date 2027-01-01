@@ -98,6 +98,7 @@ make_system :: fn(st: *State, testing: bool) -> *System {
     f.mkdir = rt_mkdir
     f.rename = rt_rename
     s.fs = f
+    st.fs = f
     c := host_new(st, core.Clock)
     c.data = host_obj(st, HOST_CLOCK, 0)
     c.monotonic = rt_mono
@@ -187,9 +188,9 @@ out :: fn(data: any, p: uint, n: int) -> Error {
     return ok
 }
 
-rt_write :: fn(data: any, bytes: []u8) -> Error {
-    if len(bytes) > 0 { _ = bytes[0] }
-    return out(data, slice_addr(bytes), len(bytes))
+rt_write :: fn(data: any, b: []u8) -> Error {
+    if len(b) > 0 { _ = b[0] }
+    return out(data, slice_addr(b), len(b))
 }
 
 rt_write_str :: fn(data: any, s: string) -> Error { return out(data, str_addr(s), len(s)) }
@@ -249,13 +250,13 @@ rt_fread :: fn(data: any, f: core.File, buf: []u8) -> (n: int, err: Error(core.F
     return got, ok
 }
 
-rt_fwrite :: fn(data: any, f: core.File, bytes: []u8) -> Error(core.FsDetail) {
+rt_fwrite :: fn(data: any, f: core.File, b: []u8) -> Error(core.FsDetail) {
     st := state()
     fd := file_fd(st, f)
     if fd < 0 { return core.InvalidArgument, fsd(.write, "", 0) }
-    if len(bytes) == 0 { return ok }
-    _ = bytes[0]
-    if !write_fd(fd, slice_addr(bytes), len(bytes)) { return core.IoFailure, fsd(.write, "", 0) }
+    if len(b) == 0 { return ok }
+    _ = b[0]
+    if !write_fd(fd, slice_addr(b), len(b)) { return core.IoFailure, fsd(.write, "", 0) }
     return ok
 }
 
@@ -411,7 +412,8 @@ rt_random :: fn(data: any, buf: []u8) -> Error {
     return ok
 }
 
-// The next number of splitmix64 with state x.
+// The next number of splitmix64 with state x (twins: std/random's, and
+// compiler/src/interp/host.w's).
 splitmix :: fn(x: *u64) -> u64 {
     x.* +%= 0x9E37_79B9_7F4A_7C15
     z := x.*
@@ -536,7 +538,7 @@ rt_spawn :: fn(data: any, cmd: core.Command) -> (core.Child, Error(core.ProcDeta
         }
         return _, errno_err(-pid), psd(.spawn, cmd.path, -pid)
     }
-    c := core.Child.{ pid = pid }
+    c := core.Child.{ pid = pid, fs = st.fs }
     hs := [3]core.File.{}
     for i in 0..3 {
         if mine[i] >= 0 {

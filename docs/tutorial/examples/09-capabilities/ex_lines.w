@@ -4,14 +4,14 @@ io  :: import "std/io"
 // The state of a writer that only counts the lines written to it.
 Lines :: struct { count: int }
 
-count_bytes :: fn(l: *Lines, bytes: []u8) {
-    for b in bytes {
+count_bytes :: fn(l: *Lines, data: []u8) {
+    for b in data {
         if b == '\n' { l.count += 1 }
     }
 }
 
-lines_write :: fn(data: any, bytes: []u8) -> Error {
-    count_bytes(from_any(Lines, data), bytes)
+lines_write :: fn(data: any, b: []u8) -> Error {
+    count_bytes(from_any(Lines, data), b)
     return ok
 }
 

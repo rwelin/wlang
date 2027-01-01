@@ -76,7 +76,7 @@ test "a struct key, a seed, iteration, get_ptr, reserve and clear" (sys: *System
 test "put leaves the map unchanged when it runs out of memory" (sys: *System) {
     for fail in 0..3 {
         f := testing.failing(sys.alloc, 3 + fail)
-        a := testing.failing_allocator(&f)
+        a := testing.allocator(&f)
         m: Map(int, int, INT) = init(&a)
         err := ok
         i := 0

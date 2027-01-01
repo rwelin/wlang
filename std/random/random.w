@@ -8,6 +8,8 @@
 // Errors: the `Random`'s (`IoFailure` from the system's source,
 // `Unsupported` from `unsupported`).
 core :: import "std/core"
+bin  :: import "std/bin"
+bits :: import "std/bits"
 
 // The random-bytes capability (`core.Random`).
 pub Random :: core.Random
@@ -24,11 +26,8 @@ pub fill :: fn(r: *Random, buf: []u8) -> Error { return r.fill(r.data, buf) }
 // Errors: r's.
 pub bits64 :: fn(r: *Random) -> (u64, Error) {
     b: [8]u8
-    err := r.fill(r.data, b[..])
-    if err != ok { return 0, err }
-    x: u64 = 0
-    for i in 0..8 { x |= cast(u64, b[i]) << cast(u64, 8 * i) }
-    return x, ok
+    r.fill(r.data, b[..]) else return
+    return bin.le_u64(b[..], 0), ok
 }
 
 // Returns a Random whose fill fails with `Unsupported`. data is its
@@ -64,6 +63,9 @@ pub gen_from :: fn(r: *Random) -> (Gen, Error) {
     return gen(seed), ok
 }
 
+// The next number of splitmix64 with state x. Twins: std/rt/sys.w and
+// compiler/src/interp/host.w (the test System's random), which cannot
+// import this module.
 splitmix :: fn(x: *u64) -> u64 {
     x.* +%= 0x9E37_79B9_7F4A_7C15
     z := x.*
@@ -72,20 +74,18 @@ splitmix :: fn(x: *u64) -> u64 {
     return z ^ (z >> 31)
 }
 
-rotl :: fn(x: u64, k: u64) -> u64 { return x << k | x >> (64 - k) }
-
 // Returns the next 64 bits of g.
 pub next :: fn(g: *Gen) -> u64 {
     if !g.seeded { g.* = gen(0) }
     s := &g.s
-    r := rotl(s[1] *% 5, 7) *% 9
+    r := bits.rotl(s[1] *% 5, 7) *% 9
     t := s[1] << 17
     s[2] ^= s[0]
     s[3] ^= s[1]
     s[1] ^= s[2]
     s[0] ^= s[3]
     s[2] ^= t
-    s[3] = rotl(s[3], 45)
+    s[3] = bits.rotl(s[3], 45)
     return r
 }
 

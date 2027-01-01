@@ -59,7 +59,7 @@ test "push_slice leaves the list unchanged when it runs out of memory" (sys: *Sy
     n := 0
     while true {
         f := testing.failing(sys.alloc, n)
-        a := testing.failing_allocator(&f)
+        a := testing.allocator(&f)
         l: List(int) = init(&a)
         err := push(&l, 0)
         if err == ok { err = push_slice(&l, xs[..]) }

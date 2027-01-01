@@ -130,7 +130,7 @@ Reads up to len(buf) bytes of file into buf and returns their count;
 ## `write`
 
 ```w
-pub write :: fn(f: *Fs, file: File, bytes: []u8) -> Error(Detail)
+pub write :: fn(f: *Fs, file: File, data: []u8) -> Error(Detail)
 ```
 
 Writes all of bytes to file, or fails.
@@ -205,7 +205,7 @@ failed allocation and a file that ends early report `.read`.
 ## `write_all`
 
 ```w
-pub write_all :: fn(f: *Fs, path: string, bytes: []u8) -> Error(Detail)
+pub write_all :: fn(f: *Fs, path: string, data: []u8) -> Error(Detail)
 ```
 
 Creates or truncates the file at path and writes bytes to it.

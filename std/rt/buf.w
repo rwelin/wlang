@@ -88,8 +88,8 @@ buf_writer :: fn(b: *Buf) -> core.Writer {
     return core.Writer.{ data = to_any(b), write = buf_write, write_str = buf_write_str }
 }
 
-buf_write :: fn(data: any, bytes: []u8) -> Error {
-    buf_bytes(from_any(Buf, data), bytes)
+buf_write :: fn(data: any, b: []u8) -> Error {
+    buf_bytes(from_any(Buf, data), b)
     return ok
 }
 

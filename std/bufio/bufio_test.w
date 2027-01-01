@@ -22,7 +22,7 @@ test "lines in reads of every size" {
     data := text(&storage)
     for chunk in 1..len(data) + 1 {
         f := testing.Faulty.{ b = data, chunk = chunk }
-        r := testing.faulty_reader(&f)
+        r := testing.reader(&f)
         buf: [16]u8
         inp := input(&r, buf[..])
         l, err := read_line(&inp)
@@ -49,7 +49,7 @@ test "read_byte, peek and read" {
     storage: [64]u8
     data := text(&storage)
     f := testing.Faulty.{ b = data, chunk = 3 }
-    r := testing.faulty_reader(&f)
+    r := testing.reader(&f)
     buf: [16]u8
     inp := input(&r, buf[..])
     c, err := read_byte(&inp)
@@ -76,7 +76,7 @@ test "read_byte, peek and read" {
 test "peek near the end" {
     data := [3]u8.{ 1, 2, 3 }
     f := testing.Faulty.{ b = data[..], chunk = 1 }
-    r := testing.faulty_reader(&f)
+    r := testing.reader(&f)
     buf: [16]u8
     inp := input(&r, buf[..])
     v, err := peek(&inp, 5)
@@ -87,7 +87,7 @@ test "a failing source" {
     storage: [64]u8
     data := text(&storage)
     f := testing.Faulty.{ b = data, chunk = 5, fail_at = 15 }
-    r := testing.faulty_reader(&f)
+    r := testing.reader(&f)
     buf: [16]u8
     inp := input(&r, buf[..])
     l, err := read_line(&inp)
@@ -106,10 +106,10 @@ test "a failing source" {
 // A Writer that keeps what is written in a fixed buffer, and fails once
 // it holds `fail` bytes or more.
 Sink :: struct { b: [256]u8; n: int; writes: int; fail: int }
-sink_write :: fn(data: any, bytes: []u8) -> Error {
+sink_write :: fn(data: any, b: []u8) -> Error {
     s := from_any(Sink, data)
-    if s.n + len(bytes) > s.fail { return testing.IoFailure }
-    for c in bytes {
+    if s.n + len(b) > s.fail { return testing.IoFailure }
+    for c in b {
         s.b[s.n] = c
         s.n += 1
     }

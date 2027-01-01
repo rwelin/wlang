@@ -6,7 +6,7 @@ str  :: import "std/str"
 main :: fn(sys: *System) -> int {
     args := [1]string.{ "-s" }
     cmd := proc.Command.{ path = "uname", args = args[..] }
-    out, err, d := proc.run(sys.process, sys.fs, sys.alloc, cmd, 4096)
+    out, err, d := proc.run(sys.process, sys.alloc, cmd, 4096)
     if err != ok {
         _ = proc.show(sys.stderr, err, d)
         return 1

@@ -65,7 +65,7 @@ test "roman survives running out of memory" (sys: *System) {
     n := 0
     while true {
         f := testing.failing(sys.alloc, n)    // n allocations succeed, then they fail
-        a := testing.failing_allocator(&f)
+        a := testing.allocator(&f)
         s, err := roman(&a, 3888)             // MMMDCCCLXXXVIII: the longest numeral
         if err == ok {
             @check.eq(len(s), 15)
@@ -223,8 +223,8 @@ and the leak checker checks that the failed call freed what it had
 allocated. Like the arena of chapter 6, the failing allocator is a
 state, `f`, and an `Allocator` made from it, `a`.
 
-`testing.faulty_reader` hands out its data in small pieces and can fail
-at a chosen offset, which tests every consumer of a stream against
+A `testing.Faulty` reader (`r := testing.reader(&f)`) hands out its data
+in small pieces and can fail at a chosen offset, which tests every consumer of a stream against
 short reads and I/O errors. Chapter 15 has a larger out-of-memory
 sweep.
 

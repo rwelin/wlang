@@ -325,7 +325,7 @@ test "add survives running out of memory" (sys: *System) {
     n := 0
     while true {
         f := testing.failing(sys.alloc, n)
-        a := testing.failing_allocator(&f)
+        a := testing.allocator(&f)
         c := counter(&a)
         err := add_text(&c, "one two one")
         if err == ok {
@@ -357,8 +357,8 @@ ones fail with `OutOfMemory`. The test runs `add_text` with n = 0, 1,
 is still consistent; the leak checker, underneath, checks that each
 failed attempt freed what it allocated. Error paths are the code that
 runs least often, and this is how to run every one of them. (`std/testing`
-also has `faulty_reader`, a reader that delivers its data in small
-pieces and can fail at a chosen offset.)
+also has a `Faulty` reader, `testing.reader(&f)`, that delivers its
+data in small pieces and can fail at a chosen offset.)
 
 ## The command
 
@@ -554,7 +554,7 @@ Things to try with `wf` (no solutions: these are yours):
   counter;
 - write your own sort instead of `sort.sort`, and keep `top`'s
   postcondition: it will tell you if you get it wrong;
-- test `count_stream` with `testing.faulty_reader`, which delivers the
+- test `count_stream` with a `testing.Faulty` reader, which delivers the
   input in small pieces and can fail at a chosen offset: the counts
   must not change, and an error must come out as an error;
 - add a `-json` option that writes the result as a JSON array with

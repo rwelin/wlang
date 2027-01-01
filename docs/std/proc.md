@@ -4,7 +4,8 @@ The process (spec §18.4), through the `Process` capability
 (`sys.process`): its environment, and child processes. `spawn` starts a
 program described by a `Command` (plain data), `wait` waits for it to
 end, and `run` does both and collects what it writes to its standard
-output. A child's pipes are files of the runtime's `Fs` (`sys.fs`).
+output. A child's pipes are files of its `Child.fs`, the `Fs` of the
+`Process` (for `sys.process`, `sys.fs`).
 `spawn` and `wait` are optional members: their wrappers fail with
 `Unsupported` when a `Process` has none.
 
@@ -137,8 +138,8 @@ Example:
 c, err := proc.spawn(sys.process, proc.Command.{ path = "/bin/cat", stdin = .pipe, stdout = .null })
 if err != ok { return }
 msg := [3]u8.{ 'h', 'i', '\n' }
-_ = fs.write(sys.fs, c.stdin, msg[..])
-_ = fs.close(sys.fs, c.stdin)
+_ = fs.write(c.fs, c.stdin, msg[..])
+_ = fs.close(c.fs, c.stdin)
 st, err2 := proc.wait(sys.process, c)
 assert(err2 == ok && st.code == 0 && st.signal == 0)
 ```
@@ -178,14 +179,14 @@ What `run` collects: how the child ended and its standard output.
 ## `run`
 
 ```w
-pub run :: fn(p: *Process, f: *fs.Fs, a: *Allocator, cmd: Command, limit: int) -> (Output, Error(Detail))
+pub run :: fn(p: *Process, a: *Allocator, cmd: Command, limit: int) -> (Output, Error(Detail))
     requires limit >= 0
     requires cmd.stdin != .pipe
 ```
 
 Runs the program cmd describes to its end and returns its exit status
 and everything it wrote to its standard output, in a new allocation
-from a; f is the `Fs` its pipe belongs to (the runtime's).
+from a.
 
 cmd.stdout is replaced by a pipe; the other streams are as cmd says.
 Free the output with `mem.free_slice`. Errors: those of `spawn` and
@@ -198,7 +199,7 @@ Example:
 
 ```w
 args := [1]string.{ "hello" }
-out, err, d := proc.run(sys.process, sys.fs, sys.alloc, proc.Command.{ path = "echo", args = args[..] }, 1 << 20)
+out, err, d := proc.run(sys.process, sys.alloc, proc.Command.{ path = "echo", args = args[..] }, 1 << 20)
 if err != ok {
     _ = proc.show(sys.stderr, err, d)       // e.g. "spawn echo: not found"
     return

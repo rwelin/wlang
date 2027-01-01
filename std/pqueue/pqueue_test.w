@@ -28,7 +28,7 @@ test "values come out in order" (sys: *System) {
 
 test "push leaves the queue unchanged when it runs out of memory" (sys: *System) {
     f := testing.failing(sys.alloc, 1)
-    a := testing.failing_allocator(&f)
+    a := testing.allocator(&f)
     q: Queue(int, less_int) = init(&a)
     for i in 0..4 {
         err := push(&q, 10 - i)

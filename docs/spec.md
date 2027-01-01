@@ -1297,7 +1297,7 @@ Runtime polymorphism uses plain structs of function values plus a type-erased da
 ```
 pub Writer :: struct {
     pub data:      any
-    pub write:     fn(data: any, bytes: []u8) -> Error
+    pub write:     fn(data: any, b: []u8) -> Error
     pub write_str: fn(data: any, s: string) -> Error
 }
 ```
@@ -1880,7 +1880,7 @@ pub Reader :: struct {
 pub Writer :: struct {
     pub data:      any
     // Writes all bytes or fails.
-    pub write:     fn(data: any, bytes: []u8) -> Error
+    pub write:     fn(data: any, b: []u8) -> Error
     pub write_str: fn(data: any, s: string) -> Error
 }
 
@@ -1910,7 +1910,7 @@ pub Fs :: struct {
     pub open:     fn(data: any, path: string, mode: OpenMode) -> (File, Error(FsDetail))
     pub close:    fn(data: any, f: File) -> Error(FsDetail)
     pub read:     fn(data: any, f: File, buf: []u8) -> (n: int, err: Error(FsDetail))
-    pub write:    fn(data: any, f: File, bytes: []u8) -> Error(FsDetail)
+    pub write:    fn(data: any, f: File, b: []u8) -> Error(FsDetail)
     pub size:     fn(data: any, f: File) -> (n: int, err: Error(FsDetail))
     pub remove:   fn(data: any, path: string) -> Error(FsDetail)
     pub list_dir: fn(data: any, a: *Allocator, path: string) -> ([]string, Error(FsDetail))
@@ -1936,7 +1936,7 @@ pub Command :: struct {
     pub stdout: Stdio
     pub stderr: Stdio
 }
-pub Child      :: struct { pub pid: int; pub stdin: File; pub stdout: File; pub stderr: File }
+pub Child      :: struct { pub pid: int; pub fs: *Fs; pub stdin: File; pub stdout: File; pub stderr: File }
 pub ExitStatus :: struct { pub code: int; pub signal: int }
 pub ProcOp     :: enum { spawn; wait }
 pub ProcDetail :: struct {
@@ -2004,7 +2004,7 @@ pub Closed            :: error "closed"
   The mapping is the same in every implementation and backend (on POSIX systems: `ENOENT` → `NotFound`, `ENOTDIR` → `NotDirectory`, `EISDIR` → `IsDirectory`, `EACCES` and `EPERM` → `PermissionDenied`, `ENOMEM` → `OutOfMemory`, `EINVAL` → `InvalidArgument`, `EEXIST` → `AlreadyExists`, `ENOSYS` → `Unsupported`, anything else → `IoFailure`). `remove` removes a file or an empty directory. `stat` reports what the path names, following symbolic links; `mkdir` creates a directory whose parent exists; `rename` renames `from` to `to`, replacing a file at `to`. The `Process` members fail by the same table (`core.proc.spawn`).
 - [core.clock.sleep] The runtime's `sleep(data, ns)` returns after at least `ns` nanoseconds of the monotonic clock (for `ns > 0`; at once otherwise); it first flushes the runtime's `stdout` buffer.
 - [core.random.fill] The runtime's `Random.fill` fills all of `buf` with bytes from the system's entropy source (on Linux `getrandom`; elsewhere e.g. `/dev/urandom`), or fails with `IoFailure`.
-- [core.proc.spawn] The runtime's `spawn(data, cmd)` starts the program `cmd.path` — when the path contains no `/`, the first directory of the parent's `PATH` (default `/usr/local/bin:/bin:/usr/bin`; an empty entry is `.`) that holds an executable of that name — with the arguments `cmd.path` followed by `cmd.args`, the environment `cmd.env` (the parent's when `none`), in the directory `cmd.dir` (the parent's when `""`). Each standard stream is the parent's (`.inherit`), the null device (`.null`), or a pipe (`.pipe`) whose other end is a new file of the runtime's `Fs` in the `Child` (`stdin` to write, `stdout`/`stderr` to read; handle 0 for the other streams). The runtime flushes its `stdout` buffer first, and no other file of the parent is inherited. Errors: an empty path or a NUL byte in a string is `InvalidArgument`; a program that does not exist (or no directory of `PATH` holds it) and a `cmd.dir` that does not exist are `NotFound`; the rest as `core.fs.errors` says (`PermissionDenied` for a file that may not be executed; `Unsupported` on a system without processes). On an error no process remains and no file was created.
+- [core.proc.spawn] The runtime's `spawn(data, cmd)` starts the program `cmd.path` — when the path contains no `/`, the first directory of the parent's `PATH` (default `/usr/local/bin:/bin:/usr/bin`; an empty entry is `.`) that holds an executable of that name — with the arguments `cmd.path` followed by `cmd.args`, the environment `cmd.env` (the parent's when `none`), in the directory `cmd.dir` (the parent's when `""`). Each standard stream is the parent's (`.inherit`), the null device (`.null`), or a pipe (`.pipe`) whose other end is a new file of the runtime's `Fs` in the `Child` (`stdin` to write, `stdout`/`stderr` to read; handle 0 for the other streams). The `Child`'s `fs` is the runtime's `Fs` (the `fs` of the `System`), so its pipes are read, written and closed through `c.fs`. The runtime flushes its `stdout` buffer first, and no other file of the parent is inherited. Errors: an empty path or a NUL byte in a string is `InvalidArgument`; a program that does not exist (or no directory of `PATH` holds it) and a `cmd.dir` that does not exist are `NotFound`; the rest as `core.fs.errors` says (`PermissionDenied` for a file that may not be executed; `Unsupported` on a system without processes). On an error no process remains and no file was created.
 - [core.proc.wait] The runtime's `wait(data, c)` waits for the child `c` to end and returns its `ExitStatus`: `code` the exit status (0…255) and `signal` 0 if it exited, `code` −1 and `signal` the signal number if a signal ended it. Waiting for a pid that is not a child that has not been waited for is `InvalidArgument`.
 - [core.proc.detail] When a `Process` member fails, its detail has `op` set to the member, `path` to `cmd.path` for `spawn` (`""` for `wait`), and an implementation-defined `os` (as `core.fs.detail`).
 - [core.alloc.runtime] The runtime's `alloc` honours the allocator contract (§14.8) and traps `bad free` (`mem.free.checks`) on double, interior, static and frame frees and on blocks it did not allocate.
@@ -2103,7 +2103,7 @@ pub End :: core.End
 pub UnexpectedEof :: core.UnexpectedEof
 pub LimitExceeded :: core.LimitExceeded
 pub read      :: fn(r: *Reader, buf: []u8) -> (n: int, err: Error)
-pub write     :: fn(w: *Writer, bytes: []u8) -> Error
+pub write     :: fn(w: *Writer, data: []u8) -> Error
 pub write_str :: fn(w: *Writer, s: string) -> Error
 pub unsupported_reader :: fn(data: any) -> Reader             // std.cap.unsupported
 pub unsupported_writer :: fn(data: any) -> Writer
@@ -2131,11 +2131,11 @@ pub Op     :: core.FsOp
 pub open      :: fn(f: *Fs, path: string, mode: OpenMode) -> (File, Error(Detail))
 pub close     :: fn(f: *Fs, file: File) -> Error(Detail)
 pub read      :: fn(f: *Fs, file: File, buf: []u8) -> (n: int, err: Error(Detail))
-pub write     :: fn(f: *Fs, file: File, bytes: []u8) -> Error(Detail)
+pub write     :: fn(f: *Fs, file: File, data: []u8) -> Error(Detail)
 pub size      :: fn(f: *Fs, file: File) -> (n: int, err: Error(Detail))
 pub remove    :: fn(f: *Fs, path: string) -> Error(Detail)
 pub read_all  :: fn(f: *Fs, a: *Allocator, path: string) -> ([]u8, Error(Detail))
-pub write_all :: fn(f: *Fs, path: string, bytes: []u8) -> Error(Detail)
+pub write_all :: fn(f: *Fs, path: string, data: []u8) -> Error(Detail)
 pub list_dir  :: fn(f: *Fs, a: *Allocator, path: string) -> ([]string, Error(Detail))
 pub free_list :: fn(a: *Allocator, names: []string)
 pub show      :: fn(w: *Writer, err: Error, d: Detail) -> Error         // "OP PATH: MSG"
@@ -2218,7 +2218,7 @@ pub spawn   :: fn(p: *Process, cmd: Command) -> (Child, Error(Detail))      // U
 pub wait    :: fn(p: *Process, c: Child) -> (ExitStatus, Error(Detail))
 pub success :: fn(st: ExitStatus) -> bool                                   // st.code == 0
 pub Output  :: struct { pub status: ExitStatus; pub stdout: []u8 }
-pub run     :: fn(p: *Process, f: *fs.Fs, a: *Allocator, cmd: Command, limit: int) -> (Output, Error(Detail))
+pub run     :: fn(p: *Process, a: *Allocator, cmd: Command, limit: int) -> (Output, Error(Detail))
                    requires limit >= 0 && cmd.stdin != .pipe                // std.proc.run
 pub show    :: fn(w: *Writer, err: Error, d: Detail) -> Error              // "OP PATH: MSG"
 pub unsupported :: fn(data: any) -> Process
@@ -2292,7 +2292,7 @@ pub is_c_compatible :: fn(t: type) -> bool                 // ffi.ctype.def
 - [std.fs.remove_all] `fs.remove_all` removes a file, a symbolic link or a directory with everything in it, and succeeds when `path` does not exist. It calls `remove(path)` first and succeeds when that succeeds or fails with `NotFound`; it lists `path`, removes each entry the same way and then calls `remove(path)` again only when the first `remove` failed with an error other than `PermissionDenied` and `stat(path)` reports a directory. So a symbolic link is removed, never followed (the operating system's `remove` unlinks a link, while its `stat` follows it); otherwise the first `remove`'s error is the result.
 - [std.time.civil] Civil time is the proleptic Gregorian calendar with year 0 (1 BC) and negative years, days of 86 400 seconds (no leap seconds). `days_of(d)` is the number of days from 1970-01-01 to `d` and `date_of` its inverse; `weekday` follows from 1970-01-01 being a Thursday. `from_unix(sec, nsec, offset)` is the civil time, at `offset` minutes east of UTC, of the instant `sec` seconds and `nsec` nanoseconds after 1970-01-01T00:00:00Z, and `to_unix(t)` the seconds of the instant `t` denotes (`t.nanosecond` aside); `from_unix_ns` and `to_unix_ns` do the same with one count of nanoseconds (rounding toward −∞).
 - [std.time.rfc3339] `format_rfc3339(w, t)` writes `YYYY-MM-DDTHH:MM:SS`, then if `t.nanosecond != 0` a `.` and its nine digits without trailing zeros, then `Z` for offset 0 or the sign and `HH:MM` of the offset. `parse_rfc3339(s)` accepts exactly that form with any number (at least one) of fraction digits (digits after the ninth are ignored), `t` for `T` and `z` for `Z`, and `±HH:MM` offsets with HH ≤ 23 and MM ≤ 59; month, day, hour, minute and second must be valid (no leap second). Otherwise it fails with `InvalidData` and `offset` the index of the first byte that does not fit the form (`len(s)` if `s` ends early), or for a field out of range the index of the field (5 month, 8 day, 11 hour, 14 minute, 17 second; the offset's hours or minutes).
-- [std.proc.run] `proc.run(p, f, a, cmd, limit)` spawns `cmd` with `stdout` replaced by a pipe, reads the pipe until its end, closes it, waits, and returns the status and the bytes read (in a new allocation from `a`). If the output exceeds `limit` bytes it stops reading, closes the pipe, waits, and returns `LimitExceeded`; a failed read or allocation is returned likewise; these errors have op `.wait` and `cmd.path`. On every error nothing it allocated remains allocated.
+- [std.proc.run] `proc.run(p, a, cmd, limit)` spawns `cmd` with `stdout` replaced by a pipe, reads the pipe (through the `Child`'s `fs`) until its end, closes it, waits, and returns the status and the bytes read (in a new allocation from `a`). If the output exceeds `limit` bytes it stops reading, closes the pipe, waits, and returns `LimitExceeded`; a failed read or allocation is returned likewise; these errors have op `.wait` and `cmd.path`. On every error nothing it allocated remains allocated.
 - [std.proc.show] `proc.show(w, err, d)` writes `OP PATH: MSG` like `fs.show` (`spawn` or `wait`; PATH and its space are left out when empty).
 - [std.str.utf8_detail] When `str.from_bytes` or `str.view_bytes` fails with `InvalidUtf8`, the detail's `offset` is the byte offset in `b` of the first byte of the first sequence that is not well-formed UTF-8.
 - [std.str.detail] `str.Detail` is the detail of every `std/str` error except `OutOfMemory`; `show(w, err, d)` writes `byte OFFSET: MSG` to `w`, where OFFSET is `d.offset` in decimal and MSG is `error_message(err)`, writes no newline, and returns the writer's error.

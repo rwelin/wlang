@@ -28,7 +28,7 @@ test "pair survives running out of memory" (sys: *System) {
     n := 0
     while true {
         f := testing.failing(sys.alloc, n)
-        a := testing.failing_allocator(&f)
+        a := testing.allocator(&f)
         xs, ys, err := pair(&a, 3)
         if err == ok {
             @check.eq(xs[2] + ys[2], 3)

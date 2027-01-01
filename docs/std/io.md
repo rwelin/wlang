@@ -14,7 +14,7 @@ err := io.write_str(sys.stdout, "hello\n")
 assert(err == ok)
 ```
 
-Declarations: [`Reader`](#reader) · [`Writer`](#writer) · [`Unsupported`](#unsupported) · [`End`](#end) · [`UnexpectedEof`](#unexpectedeof) · [`LimitExceeded`](#limitexceeded) · [`read`](#read) · [`write`](#write) · [`write_str`](#write_str) · [`unsupported_reader`](#unsupported_reader) · [`unsupported_writer`](#unsupported_writer) · [`read_full`](#read_full) · [`read_all`](#read_all) · [`copy`](#copy) · [`discard`](#discard) · [`BytesReader`](#bytesreader) · [`bytes_reader`](#bytes_reader) · [`list_writer`](#list_writer)
+Declarations: [`Reader`](#reader) · [`Writer`](#writer) · [`Unsupported`](#unsupported) · [`End`](#end) · [`UnexpectedEof`](#unexpectedeof) · [`LimitExceeded`](#limitexceeded) · [`read`](#read) · [`write`](#write) · [`write_str`](#write_str) · [`unsupported_reader`](#unsupported_reader) · [`unsupported_writer`](#unsupported_writer) · [`read_full`](#read_full) · [`read_all`](#read_all) · [`copy`](#copy) · [`count_writer`](#count_writer) · [`BytesReader`](#bytesreader) · [`bytes_reader`](#bytes_reader) · [`list_writer`](#list_writer)
 
 ## `Reader`
 
@@ -76,7 +76,7 @@ Reads up to len(buf) bytes into buf and returns their count, which is
 ## `write`
 
 ```w
-pub write :: fn(w: *Writer, bytes: []u8) -> Error
+pub write :: fn(w: *Writer, data: []u8) -> Error
 ```
 
 Writes all of bytes to w, or fails.
@@ -122,8 +122,8 @@ w := io.unsupported_writer(to_any(&n))
 w.write_str = count_str
 err := io.write_str(&w, "four")
 assert(err == ok && n == 4)
-bytes := [2]u8.{ 1, 2 }
-err = io.write(&w, bytes[..])
+bs := [2]u8.{ 1, 2 }
+err = io.write(&w, bs[..])
 assert(err == io.Unsupported)
 ```
 
@@ -174,10 +174,10 @@ bytes copied.
 
 Errors: the streams' errors; the count is then what was written.
 
-## `discard`
+## `count_writer`
 
 ```w
-pub discard :: fn(count: *int) -> Writer
+pub count_writer :: fn(count: *int) -> Writer
 ```
 
 Returns a Writer that keeps nothing and adds the number of bytes
@@ -189,7 +189,7 @@ Example:
 
 ```w
 n := 0
-w := io.discard(&n)
+w := io.count_writer(&n)
 err := io.write_str(&w, "twelve bytes")
 assert(err == ok && n == 12)
 ```

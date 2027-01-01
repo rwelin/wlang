@@ -201,7 +201,7 @@ one (the bytes are then lost).
 ## `write`
 
 ```w
-pub write :: fn(b: *Output, bytes: []u8) -> Error
+pub write :: fn(b: *Output, data: []u8) -> Error
 ```
 
 Writes bytes to b.

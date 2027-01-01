@@ -166,9 +166,9 @@ test "parse_float errors" {
 
 // A Writer that keeps what is written to it in a fixed buffer.
 Buf :: struct { b: [64]u8; n: int }
-buf_write :: fn(data: any, bytes: []u8) -> Error {
+buf_write :: fn(data: any, b: []u8) -> Error {
     w := from_any(Buf, data)
-    for c in bytes {
+    for c in b {
         w.b[w.n] = c
         w.n += 1
     }

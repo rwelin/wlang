@@ -3,7 +3,7 @@
 test "mem_files: the errors of core.fs.errors" (sys: *System) {
     m := mem_files(sys.alloc)
     defer mem_files_release(&m)
-    f := mem_files_fs(&m)
+    f := fs(&m)
     e0 := mem_files_add(&m, "file", "abc")
     e1 := mf_mkdir(f.data, "dir")
     assert(e0 == ok && e1 == ok)
@@ -24,7 +24,7 @@ test "mem_files: the errors of core.fs.errors" (sys: *System) {
 test "mem_files: files, appending, listing" (sys: *System) {
     m := mem_files(sys.alloc)
     defer mem_files_release(&m)
-    f := mem_files_fs(&m)
+    f := fs(&m)
     m.now = 77
     e0 := mf_mkdir(f.data, "d")
     e1 := mem_files_add(&m, "d/b", "12")
@@ -59,7 +59,7 @@ test "mem_files: files, appending, listing" (sys: *System) {
 test "mem_files: list_dir frees what it made when an allocation fails" (sys: *System) {
     m := mem_files(sys.alloc)
     defer mem_files_release(&m)
-    f := mem_files_fs(&m)
+    f := fs(&m)
     e0 := mf_mkdir(f.data, "d")
     e1 := mem_files_add(&m, "d/a", "")
     e2 := mem_files_add(&m, "d/b", "")
@@ -68,7 +68,7 @@ test "mem_files: list_dir frees what it made when an allocation fails" (sys: *Sy
     // an OOM sweep: each failure leaks nothing (the test's allocator checks)
     for n in 0..20 {
         fl := failing(sys.alloc, n)
-        fa := failing_allocator(&fl)
+        fa := allocator(&fl)
         names, err := f.list_dir(f.data, &fa, "d")
         if err != ok {
             assert(err == core.OutOfMemory)
@@ -88,7 +88,7 @@ list_free :: fn(a: *Allocator, names: []string) {
 test "mem_files: rename moves a directory's entries" (sys: *System) {
     m := mem_files(sys.alloc)
     defer mem_files_release(&m)
-    f := mem_files_fs(&m)
+    f := fs(&m)
     _ = mf_mkdir(f.data, "x")
     _ = mem_files_add(&m, "x/f", "1")
     _ = mem_files_add(&m, "g", "2")
@@ -108,7 +108,7 @@ test "mem_files: rename moves a directory's entries" (sys: *System) {
 
 test "fake_clock" {
     fc := FakeClock.{ mono = 10, wall = 20 }
-    c := fake_clock(&fc)
+    c := clock(&fc)
     a := c.monotonic(c.data)
     b := c.wall(c.data)
     if s := c.sleep { s(c.data, 5) }

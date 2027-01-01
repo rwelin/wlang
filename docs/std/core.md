@@ -99,7 +99,7 @@ A source of bytes.
 pub Writer :: struct {
     pub data:      any
     // Writes all of bytes, or fails.
-    pub write:     fn(data: any, bytes: []u8) -> Error
+    pub write:     fn(data: any, b: []u8) -> Error
     // Writes all of s, or fails (core.writer.str).
     pub write_str: fn(data: any, s: string) -> Error
 }
@@ -172,7 +172,7 @@ pub Fs :: struct {
     pub open:     fn(data: any, path: string, mode: OpenMode) -> (File, Error(FsDetail))
     pub close:    fn(data: any, f: File) -> Error(FsDetail)
     pub read:     fn(data: any, f: File, buf: []u8) -> (n: int, err: Error(FsDetail))
-    pub write:    fn(data: any, f: File, bytes: []u8) -> Error(FsDetail)
+    pub write:    fn(data: any, f: File, b: []u8) -> Error(FsDetail)
     pub size:     fn(data: any, f: File) -> (n: int, err: Error(FsDetail))
     pub remove:   fn(data: any, path: string) -> Error(FsDetail)
     pub list_dir: fn(data: any, a: *Allocator, path: string) -> ([]string, Error(FsDetail))
@@ -234,14 +234,16 @@ A program to run (`Process.spawn`): plain data.
 ```w
 pub Child :: struct {
     pub pid:    int
+    pub fs:     *Fs         // the Fs of its pipes (spec core.proc.spawn)
     pub stdin:  File        // write to it; close it to end the child's input
     pub stdout: File        // read from it
     pub stderr: File
 }
 ```
 
-A running child process (`Process.spawn`). Its pipes are files of the
-runtime's `Fs`; a stream that is not `.pipe` has handle 0.
+A running child process (`Process.spawn`). Its pipes are files of fs,
+the `Fs` of the `Process` that spawned it; a stream that is not `.pipe`
+has handle 0.
 
 ## `ExitStatus`
 

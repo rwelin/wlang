@@ -31,8 +31,8 @@ pub read :: fn(r: *Reader, buf: []u8) -> (n: int, err: Error) {
 }
 
 // Writes all of bytes to w, or fails.
-pub write :: fn(w: *Writer, bytes: []u8) -> Error {
-    return w.write(w.data, bytes)
+pub write :: fn(w: *Writer, data: []u8) -> Error {
+    return w.write(w.data, data)
 }
 
 // Writes all of s to w, or fails.
@@ -53,7 +53,7 @@ pub unsupported_writer :: fn(data: any) -> Writer {
 }
 
 no_read :: fn(data: any, buf: []u8) -> (n: int, err: Error) { return 0, Unsupported }
-no_write :: fn(data: any, bytes: []u8) -> Error { return Unsupported }
+no_write :: fn(data: any, b: []u8) -> Error { return Unsupported }
 no_write_str :: fn(data: any, s: string) -> Error { return Unsupported }
 
 // Reads exactly len(buf) bytes into buf.
@@ -134,16 +134,16 @@ pub copy :: fn(dst: *Writer, src: *Reader, buf: []u8) -> (n: int, err: Error)
 // written to it to count.*.
 //
 // count must outlive the Writer.
-pub discard :: fn(count: *int) -> Writer {
-    return Writer.{ data = to_any(count), write = discard_write, write_str = discard_write_str }
+pub count_writer :: fn(count: *int) -> Writer {
+    return Writer.{ data = to_any(count), write = count_write, write_str = count_write_str }
 }
 
-discard_write :: fn(data: any, bytes: []u8) -> Error {
-    from_any(int, data).* += len(bytes)
+count_write :: fn(data: any, b: []u8) -> Error {
+    from_any(int, data).* += len(b)
     return ok
 }
 
-discard_write_str :: fn(data: any, s: string) -> Error {
+count_write_str :: fn(data: any, s: string) -> Error {
     from_any(int, data).* += len(s)
     return ok
 }
@@ -177,8 +177,8 @@ pub list_writer :: fn(l: *list.List(u8)) -> Writer {
     return Writer.{ data = to_any(l), write = list_write, write_str = list_write_str }
 }
 
-list_write :: fn(data: any, bytes: []u8) -> Error {
-    return list.push_slice(from_any(list.List(u8), data), bytes)
+list_write :: fn(data: any, b: []u8) -> Error {
+    return list.push_slice(from_any(list.List(u8), data), b)
 }
 
 list_write_str :: fn(data: any, s: string) -> Error {

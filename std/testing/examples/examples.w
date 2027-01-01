@@ -8,7 +8,7 @@ test "example: testing.failing" (sys: *System) {
     n := 0
     while true {
         f := testing.failing(sys.alloc, n)
-        a := testing.failing_allocator(&f)
+        a := testing.allocator(&f)
         l: list.List(int) = list.init(&a)
         err := ok
         for i in 0..20 {
@@ -22,10 +22,10 @@ test "example: testing.failing" (sys: *System) {
     assert(n == 4)      // 4, 8, 16 and 32 elements
 }
 
-test "example: testing.faulty_reader" {
+test "example: testing.reader" {
     data := [5]u8.{ 1, 2, 3, 4, 5 }
     f := testing.Faulty.{ b = data[..], chunk = 2, fail_at = 3 }
-    r := testing.faulty_reader(&f)
+    r := testing.reader(&f)
     buf: [8]u8
     n, err := io.read(&r, buf[..])
     assert(n == 2 && err == ok)

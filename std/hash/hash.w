@@ -8,6 +8,7 @@
 // Not for security: none of these resists a deliberate attacker, except
 // that SipHash with a secret key makes hash flooding impractical.
 bin :: import "std/bin"
+bits :: import "std/bits"
 
 // Returns the 64-bit FNV-1a hash of b.
 //
@@ -98,9 +99,7 @@ P3 : u64 : 0x1656_67B1_9E37_79F9
 P4 : u64 : 0x85EB_CA77_C2B2_AE63
 P5 : u64 : 0x27D4_EB2F_1656_67C5
 
-rotl :: fn(x: u64, r: int) -> u64 { return x << r | x >> (64 - r) }
-
-xround :: fn(acc: u64, x: u64) -> u64 { return rotl(acc +% x *% P2, 31) *% P1 }
+xround :: fn(acc: u64, x: u64) -> u64 { return bits.rotl(acc +% x *% P2, 31) *% P1 }
 
 xmerge :: fn(acc: u64, v: u64) -> u64 { return (acc ^ xround(0, v)) *% P1 +% P4 }
 
@@ -124,22 +123,22 @@ pub xxh64 :: fn(b: $B, seed: u64) -> u64  requires bin.is_bytes(B) {
             v4 = xround(v4, bin.le_u64(b, i + 24))
             i += 32
         }
-        h = rotl(v1, 1) +% rotl(v2, 7) +% rotl(v3, 12) +% rotl(v4, 18)
+        h = bits.rotl(v1, 1) +% bits.rotl(v2, 7) +% bits.rotl(v3, 12) +% bits.rotl(v4, 18)
         h = xmerge(xmerge(xmerge(xmerge(h, v1), v2), v3), v4)
     } else {
         h = seed +% P5
     }
     h +%= cast(u64, n)
     while i + 8 <= n {
-        h = rotl(h ^ xround(0, bin.le_u64(b, i)), 27) *% P1 +% P4
+        h = bits.rotl(h ^ xround(0, bin.le_u64(b, i)), 27) *% P1 +% P4
         i += 8
     }
     if i + 4 <= n {
-        h = rotl(h ^ cast(u64, bin.le_u32(b, i)) *% P1, 23) *% P2 +% P3
+        h = bits.rotl(h ^ cast(u64, bin.le_u32(b, i)) *% P1, 23) *% P2 +% P3
         i += 4
     }
     while i < n {
-        h = rotl(h ^ cast(u64, b[i]) *% P5, 11) *% P1
+        h = bits.rotl(h ^ cast(u64, b[i]) *% P5, 11) *% P1
         i += 1
     }
     h ^= h >> 33
@@ -155,15 +154,15 @@ Sip :: struct { v0: u64; v1: u64; v2: u64; v3: u64 }
 sip_round :: fn(x: Sip) -> Sip {
     s := x
     s.v0 +%= s.v1
-    s.v1 = rotl(s.v1, 13) ^ s.v0
-    s.v0 = rotl(s.v0, 32)
+    s.v1 = bits.rotl(s.v1, 13) ^ s.v0
+    s.v0 = bits.rotl(s.v0, 32)
     s.v2 +%= s.v3
-    s.v3 = rotl(s.v3, 16) ^ s.v2
+    s.v3 = bits.rotl(s.v3, 16) ^ s.v2
     s.v0 +%= s.v3
-    s.v3 = rotl(s.v3, 21) ^ s.v0
+    s.v3 = bits.rotl(s.v3, 21) ^ s.v0
     s.v2 +%= s.v1
-    s.v1 = rotl(s.v1, 17) ^ s.v2
-    s.v2 = rotl(s.v2, 32)
+    s.v1 = bits.rotl(s.v1, 17) ^ s.v2
+    s.v2 = bits.rotl(s.v2, 32)
     return s
 }
 

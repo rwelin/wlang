@@ -11,7 +11,7 @@ data :: fn(b: *[64]u8) -> []u8 {
 test "read_full" {
     storage: [64]u8
     f := testing.Faulty.{ b = data(&storage), chunk = 3 }
-    r := testing.faulty_reader(&f)
+    r := testing.reader(&f)
     buf: [10]u8
     err := read_full(&r, buf[..])
     assert(err == ok && buf[9] == '9')
@@ -34,9 +34,9 @@ test "read_all in short reads, with a limit and failing allocations" (sys: *Syst
         n := 0
         while true {
             fa := testing.failing(sys.alloc, n)
-            a := testing.failing_allocator(&fa)
+            a := testing.allocator(&fa)
             f := testing.Faulty.{ b = data(&storage), chunk = 1 }
-            r := testing.faulty_reader(&f)
+            r := testing.reader(&f)
             b, err := read_all(&r, &a, limit)
             if err == ok {
                 assert(len(b) == 36 && b[35] == 'z')
@@ -49,7 +49,7 @@ test "read_all in short reads, with a limit and failing allocations" (sys: *Syst
         assert(n == 1)
     }
     f := testing.Faulty.{ b = data(&storage), chunk = 7 }
-    r := testing.faulty_reader(&f)
+    r := testing.reader(&f)
     _, err := read_all(&r, sys.alloc, 35)
     assert(err == LimitExceeded)
     f = testing.Faulty.{ b = data(&storage), fail_at = 20 }
@@ -60,12 +60,12 @@ test "read_all in short reads, with a limit and failing allocations" (sys: *Syst
     assert(err2 == ok && len(e) == 0)
 }
 
-test "copy, discard, bytes_reader and list_writer" (sys: *System) {
+test "copy, count_writer, bytes_reader and list_writer" (sys: *System) {
     storage: [64]u8
     br := BytesReader.{ b = data(&storage) }
     r := bytes_reader(&br)
     count := 0
-    w := discard(&count)
+    w := count_writer(&count)
     buf: [5]u8
     n, err := copy(&w, &r, buf[..])
     assert(err == ok && n == 36 && count == 36 && br.pos == 36)

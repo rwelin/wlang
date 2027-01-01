@@ -423,9 +423,9 @@ join_write_str :: fn(data: any, s: string) -> Error {
     return ok
 }
 
-join_write :: fn(data: any, bytes: []u8) -> Error {
+join_write :: fn(data: any, b: []u8) -> Error {
     s := ""
-    unsafe { s = str.view_bytes(bytes) else return }
+    unsafe { s = str.view_bytes(b) else return }
     return join_write_str(data, s)
 }
 

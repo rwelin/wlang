@@ -94,9 +94,9 @@ Fixed :: struct {
     n: int
 }
 
-fixed_write :: fn(data: any, bytes: []u8) -> Error {
+fixed_write :: fn(data: any, b: []u8) -> Error {
     f := from_any(Fixed, data)
-    for c in bytes {
+    for c in b {
         f.b[f.n] = c
         f.n += 1
     }

@@ -21,8 +21,8 @@ test "example: io.unsupported_writer" {
     w.write_str = count_str
     err := io.write_str(&w, "four")
     assert(err == ok && n == 4)
-    bytes := [2]u8.{ 1, 2 }
-    err = io.write(&w, bytes[..])
+    bs := [2]u8.{ 1, 2 }
+    err = io.write(&w, bs[..])
     assert(err == io.Unsupported)
 }
 
@@ -43,9 +43,9 @@ test "example: io.list_writer" (sys: *System) {
     assert(err == ok && list.count(&l) == 3)
 }
 
-test "example: io.discard" {
+test "example: io.count_writer" {
     n := 0
-    w := io.discard(&n)
+    w := io.count_writer(&n)
     err := io.write_str(&w, "twelve bytes")
     assert(err == ok && n == 12)
 }

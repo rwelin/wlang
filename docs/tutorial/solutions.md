@@ -639,14 +639,14 @@ io  :: import "std/io"
 // The state of a writer that only counts the lines written to it.
 Lines :: struct { count: int }
 
-count_bytes :: fn(l: *Lines, bytes: []u8) {
-    for b in bytes {
+count_bytes :: fn(l: *Lines, data: []u8) {
+    for b in data {
         if b == '\n' { l.count += 1 }
     }
 }
 
-lines_write :: fn(data: any, bytes: []u8) -> Error {
-    count_bytes(from_any(Lines, data), bytes)
+lines_write :: fn(data: any, b: []u8) -> Error {
+    count_bytes(from_any(Lines, data), b)
     return ok
 }
 
@@ -842,7 +842,7 @@ test "pair survives running out of memory" (sys: *System) {
     n := 0
     while true {
         f := testing.failing(sys.alloc, n)
-        a := testing.failing_allocator(&f)
+        a := testing.allocator(&f)
         xs, ys, err := pair(&a, 3)
         if err == ok {
             @check.eq(xs[2] + ys[2], 3)
@@ -884,9 +884,9 @@ sum :: fn(xs: []$T) -> T
 }
 
 main :: fn(sys: *System) -> int {
-    bytes := [_]u8.{ 1, 2, 3 }
+    bs := [_]u8.{ 1, 2, 3 }
     floats := [_]f64.{ 0.5, 0.25 }
-    _ = fmt.print(sys.stdout, "% %\n", sum(bytes[..]), sum(floats[..]))
+    _ = fmt.print(sys.stdout, "% %\n", sum(bs[..]), sum(floats[..]))
     return 0
 }
 ```

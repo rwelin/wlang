@@ -11,7 +11,7 @@ test "example: proc.env" (sys: *System) {
 
 test "example: proc.run" (sys: *System) {
     args := [1]string.{ "hello" }
-    out, err, d := proc.run(sys.process, sys.fs, sys.alloc, proc.Command.{ path = "echo", args = args[..] }, 1 << 20)
+    out, err, d := proc.run(sys.process, sys.alloc, proc.Command.{ path = "echo", args = args[..] }, 1 << 20)
     if err != ok {
         _ = proc.show(sys.stderr, err, d)       // e.g. "spawn echo: not found"
         return
@@ -25,8 +25,8 @@ test "example: proc.spawn" (sys: *System) {
     c, err := proc.spawn(sys.process, proc.Command.{ path = "/bin/cat", stdin = .pipe, stdout = .null })
     if err != ok { return }
     msg := [3]u8.{ 'h', 'i', '\n' }
-    _ = fs.write(sys.fs, c.stdin, msg[..])
-    _ = fs.close(sys.fs, c.stdin)
+    _ = fs.write(c.fs, c.stdin, msg[..])
+    _ = fs.close(c.fs, c.stdin)
     st, err2 := proc.wait(sys.process, c)
     assert(err2 == ok && st.code == 0 && st.signal == 0)
 }

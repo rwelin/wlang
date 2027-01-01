@@ -137,6 +137,7 @@ State :: struct {
     in_test:   bool
     ctx:       [24]u64  // linux: the runner's context (ctx_save)
     tsys:      *System  // c: the System of the tests (os.w run_test)
+    fs:        *core.Fs // the Fs of make_system, which rt_spawn puts in a Child
     tout:      Buf
     capt:      Buf
     tseq0:     u64

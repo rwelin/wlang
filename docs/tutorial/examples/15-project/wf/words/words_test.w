@@ -46,7 +46,7 @@ test "add survives running out of memory" (sys: *System) {
     n := 0
     while true {
         f := testing.failing(sys.alloc, n)
-        a := testing.failing_allocator(&f)
+        a := testing.allocator(&f)
         c := counter(&a)
         err := add_text(&c, "one two one")
         if err == ok {

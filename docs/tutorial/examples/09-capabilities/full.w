@@ -23,8 +23,8 @@ take :: fn(f: *Full, n: int) -> Error {
     return ok
 }
 
-full_write :: fn(data: any, bytes: []u8) -> Error {
-    return take(from_any(Full, data), len(bytes))
+full_write :: fn(data: any, b: []u8) -> Error {
+    return take(from_any(Full, data), len(b))
 }
 
 full_write_str :: fn(data: any, s: string) -> Error {

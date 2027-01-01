@@ -10,8 +10,8 @@ sum :: fn(xs: []$T) -> T
 }
 
 main :: fn(sys: *System) -> int {
-    bytes := [_]u8.{ 1, 2, 3 }
+    bs := [_]u8.{ 1, 2, 3 }
     floats := [_]f64.{ 0.5, 0.25 }
-    _ = fmt.print(sys.stdout, "% %\n", sum(bytes[..]), sum(floats[..]))
+    _ = fmt.print(sys.stdout, "% %\n", sum(bs[..]), sum(floats[..]))
     return 0
 }

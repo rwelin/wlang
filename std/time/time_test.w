@@ -90,7 +90,7 @@ test "rfc 3339 errors" {
 
 test "sleep with a fake clock and without one" {
     fc := testing.FakeClock.{ mono = 5 }
-    c := testing.fake_clock(&fc)
+    c := testing.clock(&fc)
     e1 := sleep(&c, 3 * S)
     t := since(&c, 5)
     assert(e1 == ok && t == 3 * S && fc.slept == 3 * S)

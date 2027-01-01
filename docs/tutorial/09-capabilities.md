@@ -224,7 +224,7 @@ str  :: import "std/str"
 main :: fn(sys: *System) -> int {
     args := [1]string.{ "-s" }
     cmd := proc.Command.{ path = "uname", args = args[..] }
-    out, err, d := proc.run(sys.process, sys.fs, sys.alloc, cmd, 4096)
+    out, err, d := proc.run(sys.process, sys.alloc, cmd, 4096)
     if err != ok {
         _ = proc.show(sys.stderr, err, d)
         return 1
@@ -257,7 +257,7 @@ values. This is `io.Writer`, from `std/core`:
 ```w
 Writer :: struct {
     data:      any
-    write:     fn(data: any, bytes: []u8) -> Error
+    write:     fn(data: any, b: []u8) -> Error
     write_str: fn(data: any, s: string) -> Error
 }
 ```
@@ -309,8 +309,8 @@ take :: fn(f: *Full, n: int) -> Error {
     return ok
 }
 
-full_write :: fn(data: any, bytes: []u8) -> Error {
-    return take(from_any(Full, data), len(bytes))
+full_write :: fn(data: any, b: []u8) -> Error {
+    return take(from_any(Full, data), len(b))
 }
 
 full_write_str :: fn(data: any, s: string) -> Error {
@@ -454,7 +454,8 @@ test "a missing file is NotFound, with the path" ... ok
 The same works for every capability. A function that takes a
 `*time.Clock` can be tested with a clock that returns whatever time the
 test wants, and `std/testing` has ready-made fakes: an in-memory file
-system (`testing.mem_files`), a clock and a process.
+system (`testing.mem_files` and its `testing.fs`), a clock
+(`testing.clock`) and a process (`testing.process`).
 
 Compare that with a language where any function may open a file or read
 the clock. There, the only way to know what a function touches is to

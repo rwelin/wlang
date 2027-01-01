@@ -21,7 +21,7 @@ test "example: log" (sys: *System) {
 test "example: log.Logger" (sys: *System) {
     // with a clock, each line starts with the time
     fc := testing.FakeClock.{ wall = 1_700_000_000_000_000_000 }
-    c := testing.fake_clock(&fc)
+    c := testing.clock(&fc)
     b := str.builder(sys.alloc)
     defer str.builder_release(&b)
     w := str.builder_writer(&b)

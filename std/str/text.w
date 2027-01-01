@@ -42,13 +42,9 @@ pub count :: fn(s: string, sub: string) -> int
 {
     n := 0
     i := 0
-    while i + len(sub) <= len(s) {
-        if at(s, i, sub) {
-            n += 1
-            i += len(sub)
-        } else {
-            i += 1
-        }
+    while k := find(s[i..], sub) {     // i: 0 or the end of a match, a code point boundary
+        n += 1
+        i += k + len(sub)
     }
     return n
 }

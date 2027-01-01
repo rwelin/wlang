@@ -54,7 +54,7 @@ test "roman survives running out of memory" (sys: *System) {
     n := 0
     while true {
         f := testing.failing(sys.alloc, n)    // n allocations succeed, then they fail
-        a := testing.failing_allocator(&f)
+        a := testing.allocator(&f)
         s, err := roman(&a, 3888)             // MMMDCCCLXXXVIII: the longest numeral
         if err == ok {
             @check.eq(len(s), 15)

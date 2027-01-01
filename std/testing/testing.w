@@ -1,18 +1,23 @@
-// std/testing: fakes for tests. `failing` is an allocator that fails from
-// its n-th allocation on, for sweeps over every allocation an operation
-// makes; `faulty_reader` reads a slice in short pieces and can fail at an
-// offset, for every consumer of a stream. The capability fakes:
-// `mem_files_fs` is a file system in memory, `fake_clock` a clock that
-// moves only when told to (or when something sleeps), `fake_process` a
-// process whose child programs are W functions writing their output into
-// a `MemFiles`. A deterministic `Random` is `random.gen_random`.
+// std/testing: fakes for tests. Each fake is a state, made by the
+// function named for its type (`failing` makes a `Failing`, `mem_files` a
+// `MemFiles`, `fake_process` a `FakeProcess`; `Faulty` and `FakeClock`
+// are plain data, made by a literal), and an adapter named for the
+// capability it gives (`allocator`, `reader`, `fs`, `clock`, `process`).
+// `failing` is an allocator that fails from its n-th allocation on, for
+// sweeps over every allocation an operation makes; a `Faulty` reader reads
+// a slice in short pieces and can fail at an offset, for every consumer of
+// a stream; `MemFiles` is a file system in memory, `FakeClock` a clock
+// that moves only when told to (or when something sleeps), `FakeProcess`
+// a process whose child programs are W functions writing their output
+// into a `MemFiles`. A deterministic `Random` is `random.gen_random`.
 //
-// Errors: `OutOfMemory` from `failing`; `IoFailure` from `faulty_reader`;
-// the `Fs` errors of spec core.fs.errors from `mem_files_fs`.
+// Errors: `OutOfMemory` from `allocator`; `IoFailure` from `reader`;
+// the `Fs` errors of spec core.fs.errors from `fs`.
 core :: import "std/core"
 raw  :: import "std/raw"
 list :: import "std/list"
 str  :: import "std/str"
+io   :: import "std/io"
 
 // The error of a failing allocator.
 pub OutOfMemory :: core.OutOfMemory
@@ -59,7 +64,7 @@ pub failing :: fn(parent: *Allocator, n: int) -> Failing
 // Returns the allocator of f.
 //
 // f must outlive it. It has no `resize`, so every growth allocates.
-pub failing_allocator :: fn(f: *Failing) -> Allocator {
+pub allocator :: fn(f: *Failing) -> Allocator {
     return Allocator.{ data = to_any(f), alloc = failing_alloc, free = failing_free }
 }
 
@@ -81,7 +86,7 @@ failing_free :: unsafe fn(data: any, block: raw.Block) {
     f.parent.free(f.parent.data, block)
 }
 
-// The state of a reader over a slice that misbehaves (`faulty_reader`):
+// The state of a reader over a slice that misbehaves (`reader`):
 // plain data, so a literal makes one.
 pub Faulty :: struct {
     pub b:       []u8   // the bytes to read (a view)
@@ -95,7 +100,7 @@ pub Faulty :: struct {
 // would otherwise return a byte or the end).
 //
 // f must outlive the Reader.
-pub faulty_reader :: fn(f: *Faulty) -> Reader {
+pub reader :: fn(f: *Faulty) -> Reader {
     return Reader.{ data = to_any(f), read = faulty_read }
 }
 
@@ -163,7 +168,7 @@ pub mem_files_release :: fn(m: *MemFiles) {
 // (a directory that is not empty cannot be removed: `IoFailure`).
 //
 // m must outlive it. Its details have `os` 0.
-pub mem_files_fs :: fn(m: *MemFiles) -> Fs {
+pub fs :: fn(m: *MemFiles) -> Fs {
     return Fs.{ data = to_any(m), open = mf_open, close = mf_close, read = mf_read, write = mf_write,
         size = mf_size, remove = mf_remove, list_dir = mf_list_dir, stat = mf_stat, mkdir = mf_mkdir,
         rename = mf_rename }
@@ -174,17 +179,19 @@ pub mem_files_fs :: fn(m: *MemFiles) -> Fs {
 //
 // Errors: as `Fs.open` with `.write_create`, and `OutOfMemory`.
 pub mem_files_add :: fn(m: *MemFiles, path: string, contents: string) -> Error {
-    f := mem_files_fs(m)
+    f := fs(m)
     file, err := f.open(f.data, path, .write_create)
     if err != ok { return err }
-    err = f.write(f.data, file, sbytes(contents))
+    h := list.get(&m.handles, cast(int, file.handle) - 1)
+    w := io.list_writer(&list.items(&m.entries)[h.entry - 1].data)
+    err = io.write_str(&w, contents)
     cerr := f.close(f.data, file)
     if err != ok { return err }
     return cerr
 }
 
 // The index of the live entry path; -1 if none (and for a path with a
-// NUL: the hidden pipes of fake_process have one).
+// NUL: the hidden pipes of a FakeProcess have one).
 mf_find :: fn(m: *MemFiles, path: string) -> int {
     for i in 0..len(path) {
         if path[i] == 0 { return -1 }
@@ -294,16 +301,16 @@ mf_read :: fn(data: any, f: File, buf: []u8) -> (n: int, err: Error(FsDetail)) {
     return 0, core.InvalidArgument, FsDetail.{ op = .read }
 }
 
-mf_write :: fn(data: any, f: File, bytes: []u8) -> Error(FsDetail) {
+mf_write :: fn(data: any, f: File, b: []u8) -> Error(FsDetail) {
     m := from_any(MemFiles, data)
     if h := mf_handle(m, f) {
         e := &list.items(&m.entries)[h.entry - 1]
         if len(e.path) == 0 || !h.write { return core.IoFailure, FsDetail.{ op = .write } }
         if h.append { h.pos = list.count(&e.data) }
-        for i in 0..len(bytes) {
+        for i in 0..len(b) {
             if h.pos < list.count(&e.data) {
-                list.set(&e.data, h.pos, bytes[i])
-            } else if list.push(&e.data, bytes[i]) != ok {
+                list.set(&e.data, h.pos, b[i])
+            } else if list.push(&e.data, b[i]) != ok {
                 return core.OutOfMemory, FsDetail.{ op = .write }
             }
             h.pos += 1
@@ -458,7 +465,7 @@ mf_rename :: fn(data: any, from: string, to: string) -> Error(FsDetail) {
 
 // ---- a clock that moves when told -------------------------------------------------------------
 
-// The state of a fake clock (`fake_clock`): plain data, so a literal makes
+// The state of a fake clock (`clock`): plain data, so a literal makes
 // one, and a test sets or advances the times directly.
 pub FakeClock :: struct {
     pub mono: i64       // what monotonic returns
@@ -470,7 +477,7 @@ pub FakeClock :: struct {
 // time asked for (and adds it to c.slept) instead of waiting.
 //
 // c must outlive it.
-pub fake_clock :: fn(c: *FakeClock) -> Clock {
+pub clock :: fn(c: *FakeClock) -> Clock {
     return Clock.{ data = to_any(c), monotonic = fc_mono, wall = fc_wall, sleep = fc_sleep }
 }
 
@@ -485,18 +492,19 @@ fc_sleep :: fn(data: any, ns: i64) {
 
 // ---- a process whose children are functions --------------------------------------------------
 
-// A child program of `fake_process`: it may write its standard output to
+// A child program of a `FakeProcess`: it may write its standard output to
 // out, and returns its exit status.
 pub FakeProgram :: fn(ctx: any, cmd: Command, out: *Writer) -> int
 
-// The state of a fake process (`fake_process`): its environment and the
+// The state of a fake process (`process`): its environment and the
 // function that plays every child program.
 pub FakeProcess :: struct {
-    pub files:   *MemFiles      // where the children's pipes are: use mem_files_fs(files) to read them
+    pub files:   *MemFiles      // where the children's pipes are: use `fs(files)` to read them
     pub env:     []string       // the environment, NAME=VALUE entries
     pub ctx:     any            // passed to program
     pub program: FakeProgram
     pub spawned: int            // the number of children spawned
+    fs:          Fs             // fs(files), the Fs of the children's pipes
     codes:       list.List(int) // per child (pid - 1): its status; -1 once waited for
 }
 
@@ -504,8 +512,9 @@ pub FakeProcess :: struct {
 // whose children are calls of program, with their pipes in files.
 //
 // Release it with `fake_process_release`.
-pub fake_process_state :: fn(files: *MemFiles, env: []string, ctx: any, program: FakeProgram) -> FakeProcess {
-    return FakeProcess.{ files = files, env = env, ctx = ctx, program = program, codes = list.init(files.a) }
+pub fake_process :: fn(files: *MemFiles, env: []string, ctx: any, program: FakeProgram) -> FakeProcess {
+    return FakeProcess.{ files = files, env = env, ctx = ctx, program = program, codes = list.init(files.a),
+        fs = fs(files) }
 }
 
 // Frees what p allocated.
@@ -518,7 +527,7 @@ pub fake_process_release :: fn(p: *FakeProcess) { list.release(&p.codes) }
 // wait returns the program's status.
 //
 // p must outlive it.
-pub fake_process :: fn(p: *FakeProcess) -> Process {
+pub process :: fn(p: *FakeProcess) -> Process {
     return Process.{ data = to_any(p), env = fp_env, spawn = fp_spawn, wait = fp_wait }
 }
 
@@ -545,7 +554,7 @@ fp_pipe :: fn(p: *FakeProcess, write: bool) -> (File, Error) {
 fp_spawn :: fn(data: any, cmd: Command) -> (Child, Error(ProcDetail)) {
     p := from_any(FakeProcess, data)
     d := ProcDetail.{ op = .spawn, path = cmd.path }
-    c := Child.{ pid = list.count(&p.codes) + 1 }
+    c := Child.{ pid = list.count(&p.codes) + 1, fs = &p.fs }
     if cmd.stdout == .pipe {
         f, err := fp_pipe(p, false)
         if err != ok { return _, err, d }
@@ -563,11 +572,10 @@ fp_spawn :: fn(data: any, cmd: Command) -> (Child, Error(ProcDetail)) {
     }
     // (after the pipes: the writer points into the entries)
     count := 0
-    out := discard_writer(&count)
+    out := io.count_writer(&count)
     if cmd.stdout == .pipe {
         h := list.get(&p.files.handles, cast(int, c.stdout.handle) - 1)
-        out = Writer.{ data = to_any(&list.items(&p.files.entries)[h.entry - 1].data), write = list_write,
-            write_str = list_write_str }
+        out = io.list_writer(&list.items(&p.files.entries)[h.entry - 1].data)
     }
     code := p.program(p.ctx, cmd, &out)
     if list.push(&p.codes, code) != ok { return _, core.OutOfMemory, d }
@@ -583,28 +591,4 @@ fp_wait :: fn(data: any, c: Child) -> (ExitStatus, Error(ProcDetail)) {
     code := list.get(&p.codes, c.pid - 1)
     list.set(&p.codes, c.pid - 1, -1)
     return ExitStatus.{ code = code }, ok
-}
-
-discard_writer :: fn(count: *int) -> Writer {
-    return Writer.{ data = to_any(count), write = discard_write, write_str = discard_write_str }
-}
-discard_write :: fn(data: any, b: []u8) -> Error {
-    from_any(int, data).* += len(b)
-    return ok
-}
-discard_write_str :: fn(data: any, s: string) -> Error {
-    from_any(int, data).* += len(s)
-    return ok
-}
-list_write :: fn(data: any, b: []u8) -> Error { return list.push_slice(from_any(list.List(u8), data), b) }
-list_write_str :: fn(data: any, s: string) -> Error {
-    return list.push_slice(from_any(list.List(u8), data), sbytes(s))
-}
-
-// A read-only view of the bytes of s (the callers do not write to it).
-sbytes :: fn(s: string) -> []u8 {
-    r := []u8.{}
-    if len(s) == 0 { return r }
-    unsafe { r = raw.make_slice(u8, raw.string_block(s), len(s)) }
-    return r
 }

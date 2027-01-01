@@ -177,14 +177,8 @@ pub compare :: fn(x: string, y: string) -> int {
 //
 // Cost: O(len(s) * len(sub)). Pure.
 pub find :: fn(s: string, sub: string) -> ?int {
-    i := 0
-    while i + len(sub) <= len(s) {
-        j := 0
-        while j < len(sub) && s[i + j] == sub[j] {
-            j += 1
-        }
-        if j == len(sub) { return i }
-        i += 1
+    for i in 0..len(s) - len(sub) + 1 {
+        if at(s, i, sub) { return i }
     }
     return none
 }
@@ -367,12 +361,12 @@ pub builder_writer :: fn(b: *Builder) -> Writer {
     return Writer.{ data = to_any(b), write = builder_write, write_str = builder_write_str }
 }
 
-builder_write :: fn(data: any, bytes: []u8) -> Error {
-    if !valid_utf8(bytes) { return InvalidUtf8 }
-    if len(bytes) == 0 { return ok }
+builder_write :: fn(data: any, b: []u8) -> Error {
+    if !valid_utf8(b) { return InvalidUtf8 }
+    if len(b) == 0 { return ok }
     src := raw.Block.{}
-    unsafe { src = raw.slice_block(bytes) }
-    return append_raw(from_any(Builder, data), src.addr, len(bytes))
+    unsafe { src = raw.slice_block(b) }
+    return append_raw(from_any(Builder, data), src.addr, len(b))
 }
 
 builder_write_str :: fn(data: any, s: string) -> Error {

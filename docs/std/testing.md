@@ -1,18 +1,22 @@
 # std/testing
 
-Fakes for tests. `failing` is an allocator that fails from
-its n-th allocation on, for sweeps over every allocation an operation
-makes; `faulty_reader` reads a slice in short pieces and can fail at an
-offset, for every consumer of a stream. The capability fakes:
-`mem_files_fs` is a file system in memory, `fake_clock` a clock that
-moves only when told to (or when something sleeps), `fake_process` a
-process whose child programs are W functions writing their output into
-a `MemFiles`. A deterministic `Random` is `random.gen_random`.
+Fakes for tests. Each fake is a state, made by the
+function named for its type (`failing` makes a `Failing`, `mem_files` a
+`MemFiles`, `fake_process` a `FakeProcess`; `Faulty` and `FakeClock`
+are plain data, made by a literal), and an adapter named for the
+capability it gives (`allocator`, `reader`, `fs`, `clock`, `process`).
+`failing` is an allocator that fails from its n-th allocation on, for
+sweeps over every allocation an operation makes; a `Faulty` reader reads
+a slice in short pieces and can fail at an offset, for every consumer of
+a stream; `MemFiles` is a file system in memory, `FakeClock` a clock
+that moves only when told to (or when something sleeps), `FakeProcess`
+a process whose child programs are W functions writing their output
+into a `MemFiles`. A deterministic `Random` is `random.gen_random`.
 
-Errors: `OutOfMemory` from `failing`; `IoFailure` from `faulty_reader`;
-the `Fs` errors of spec core.fs.errors from `mem_files_fs`.
+Errors: `OutOfMemory` from `allocator`; `IoFailure` from `reader`;
+the `Fs` errors of spec core.fs.errors from `fs`.
 
-Declarations: [`OutOfMemory`](#outofmemory) · [`IoFailure`](#iofailure) · [`Reader`](#reader) · [`Writer`](#writer) · [`Fs`](#fs-clock-process) · [`Clock`](#fs-clock-process) · [`Process`](#fs-clock-process) · [`File`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`OpenMode`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`FsDetail`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`FileInfo`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`Command`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`Child`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`ExitStatus`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`ProcDetail`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`Failing`](#failing) · [`failing`](#failing-1) · [`failing_allocator`](#failing_allocator) · [`attempts`](#attempts) · [`Faulty`](#faulty) · [`faulty_reader`](#faulty_reader) · [`MemFiles`](#memfiles) · [`mem_files`](#mem_files) · [`mem_files_release`](#mem_files_release) · [`mem_files_fs`](#mem_files_fs) · [`mem_files_add`](#mem_files_add) · [`FakeClock`](#fakeclock) · [`fake_clock`](#fake_clock) · [`FakeProgram`](#fakeprogram) · [`FakeProcess`](#fakeprocess) · [`fake_process_state`](#fake_process_state) · [`fake_process_release`](#fake_process_release) · [`fake_process`](#fake_process)
+Declarations: [`OutOfMemory`](#outofmemory) · [`IoFailure`](#iofailure) · [`Reader`](#reader) · [`Writer`](#writer) · [`Fs`](#fs-clock-process) · [`Clock`](#fs-clock-process) · [`Process`](#fs-clock-process) · [`File`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`OpenMode`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`FsDetail`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`FileInfo`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`Command`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`Child`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`ExitStatus`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`ProcDetail`](#file-openmode-fsdetail-fileinfo-command-child-exitstatus-procdetail) · [`Failing`](#failing) · [`failing`](#failing-1) · [`allocator`](#allocator) · [`attempts`](#attempts) · [`Faulty`](#faulty) · [`reader`](#reader-1) · [`MemFiles`](#memfiles) · [`mem_files`](#mem_files) · [`mem_files_release`](#mem_files_release) · [`fs`](#fs) · [`mem_files_add`](#mem_files_add) · [`FakeClock`](#fakeclock) · [`clock`](#clock) · [`FakeProgram`](#fakeprogram) · [`FakeProcess`](#fakeprocess) · [`fake_process`](#fake_process) · [`fake_process_release`](#fake_process_release) · [`process`](#process)
 
 ## `OutOfMemory`
 
@@ -101,7 +105,7 @@ Example:
 n := 0
 while true {
     f := testing.failing(sys.alloc, n)
-    a := testing.failing_allocator(&f)
+    a := testing.allocator(&f)
     l: list.List(int) = list.init(&a)
     err := ok
     for i in 0..20 {
@@ -115,10 +119,10 @@ while true {
 assert(n == 4)      // 4, 8, 16 and 32 elements
 ```
 
-## `failing_allocator`
+## `allocator`
 
 ```w
-pub failing_allocator :: fn(f: *Failing) -> Allocator
+pub allocator :: fn(f: *Failing) -> Allocator
 ```
 
 Returns the allocator of f.
@@ -146,13 +150,13 @@ pub Faulty :: struct {
 }
 ```
 
-The state of a reader over a slice that misbehaves (`faulty_reader`):
+The state of a reader over a slice that misbehaves (`reader`):
 plain data, so a literal makes one.
 
-## `faulty_reader`
+## `reader`
 
 ```w
-pub faulty_reader :: fn(f: *Faulty) -> Reader
+pub reader :: fn(f: *Faulty) -> Reader
 ```
 
 Returns a Reader that reads f.b from f.pos on, at most f.chunk bytes per
@@ -166,7 +170,7 @@ Example:
 ```w
 data := [5]u8.{ 1, 2, 3, 4, 5 }
 f := testing.Faulty.{ b = data[..], chunk = 2, fail_at = 3 }
-r := testing.faulty_reader(&f)
+r := testing.reader(&f)
 buf: [8]u8
 n, err := io.read(&r, buf[..])
 assert(n == 2 && err == ok)
@@ -209,10 +213,10 @@ pub mem_files_release :: fn(m: *MemFiles)
 
 Frees everything m allocated; m is then empty.
 
-## `mem_files_fs`
+## `fs`
 
 ```w
-pub mem_files_fs :: fn(m: *MemFiles) -> Fs
+pub fs :: fn(m: *MemFiles) -> Fs
 ```
 
 Returns the Fs of m: every member, failing as spec core.fs.errors says
@@ -241,13 +245,13 @@ pub FakeClock :: struct {
 }
 ```
 
-The state of a fake clock (`fake_clock`): plain data, so a literal makes
+The state of a fake clock (`clock`): plain data, so a literal makes
 one, and a test sets or advances the times directly.
 
-## `fake_clock`
+## `clock`
 
 ```w
-pub fake_clock :: fn(c: *FakeClock) -> Clock
+pub clock :: fn(c: *FakeClock) -> Clock
 ```
 
 Returns a Clock that reads c's times; its sleep advances both by the
@@ -261,14 +265,14 @@ c must outlive it.
 pub FakeProgram :: fn(ctx: any, cmd: Command, out: *Writer) -> int
 ```
 
-A child program of `fake_process`: it may write its standard output to
+A child program of a `FakeProcess`: it may write its standard output to
 out, and returns its exit status.
 
 ## `FakeProcess`
 
 ```w
 pub FakeProcess :: struct {
-    pub files:   *MemFiles      // where the children's pipes are: use mem_files_fs(files) to read them
+    pub files:   *MemFiles      // where the children's pipes are: use `fs(files)` to read them
     pub env:     []string       // the environment, NAME=VALUE entries
     pub ctx:     any            // passed to program
     pub program: FakeProgram
@@ -277,13 +281,13 @@ pub FakeProcess :: struct {
 }
 ```
 
-The state of a fake process (`fake_process`): its environment and the
+The state of a fake process (`process`): its environment and the
 function that plays every child program.
 
-## `fake_process_state`
+## `fake_process`
 
 ```w
-pub fake_process_state :: fn(files: *MemFiles, env: []string, ctx: any, program: FakeProgram) -> FakeProcess
+pub fake_process :: fn(files: *MemFiles, env: []string, ctx: any, program: FakeProgram) -> FakeProcess
 ```
 
 Returns the state of a fake process with environment env (a view)
@@ -299,10 +303,10 @@ pub fake_process_release :: fn(p: *FakeProcess)
 
 Frees what p allocated.
 
-## `fake_process`
+## `process`
 
 ```w
-pub fake_process :: fn(p: *FakeProcess) -> Process
+pub process :: fn(p: *FakeProcess) -> Process
 ```
 
 Returns the Process of p. Its spawn runs p.program at once, with the

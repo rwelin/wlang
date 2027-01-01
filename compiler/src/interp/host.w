@@ -48,6 +48,7 @@ pub HostState :: struct {
     capture:  vec.Vec(u8)   // captured test output
     rnd:      u64           // the test System's random: splitmix64 state, 0 at each test
     rnd_word: u64
+    fs:       u64           // the program's Fs capability (make_system), put in a Child
 }
 
 host_release :: fn(it: *Interp) { vec.free(&it.host.capture, it.a) }
@@ -100,7 +101,8 @@ make_system :: fn(it: *Interp, args: []string, testing: bool) -> u64 {
     host_ref(it, s + 56, cap(it, 40, out, wfns[..]))
     host_ref(it, s + 72, cap(it, 40, host_obj(it, O_STDOUT, o2), wfns[..]))
     ffns := [10]u32.{ H_OPEN, H_CLOSE, H_FREAD, H_FWRITE, H_FSIZE, H_REMOVE, H_LIST, H_STAT, H_MKDIR, H_RENAME }
-    host_ref(it, s + 88, cap(it, 104, host_obj(it, O_FS, 0), ffns[..]))
+    it.host.fs = cap(it, 104, host_obj(it, O_FS, 0), ffns[..])
+    host_ref(it, s + 88, it.host.fs)
     cfns := [3]u32.{ H_MONO, H_WALL, H_SLEEP }
     host_ref(it, s + 104, cap(it, 48, host_obj(it, O_CLOCK, 0), cfns[..]))
     pfns := [3]u32.{ H_ENV, H_SPAWN, H_WAIT }
@@ -349,7 +351,7 @@ host_call0 :: unsafe fn(it: *Interp, k: u32, x: XIns, fp: rawptr) -> bool {
         return host_spawn(it, x, fp)
     case H_WAIT:
         q := at(fp, arg(it, x, 1))
-        c := core.Child.{ pid = bitcast(i64, raw.load(u64, q)) }
+        c := core.Child.{ pid = bitcast(i64, raw.load(u64, q)), fs = it.sys.fs }
         d := at(fp, dst(it, x, 0))
         raw.fill(d, 0, 16)
         err: Error = core.Unsupported
@@ -366,7 +368,8 @@ host_call0 :: unsafe fn(it: *Interp, k: u32, x: XIns, fp: rawptr) -> bool {
     return true
 }
 
-// The next number of splitmix64 with state x (as std/rt's test System).
+// The next number of splitmix64 with state x (as std/rt's test System;
+// twins: std/rt/sys.w and std/random).
 splitmix :: fn(x: *u64) -> u64 {
     x.* +%= 0x9E37_79B9_7F4A_7C15
     z := x.*
@@ -378,11 +381,12 @@ splitmix :: fn(x: *u64) -> u64 {
 // process.spawn(data, cmd): the Command (std/core layout: path @0, args
 // @24, env @48 (?[]string, none: length all ones), dir @72, stdin @96,
 // stdout @100, stderr @104) read as compiler-side views; the Child's pipes
-// are files of the compiler's Fs, which the program's Fs forwards to.
+// are files of the compiler's Fs, which the program's Fs forwards to (its
+// layout: pid @0, fs @8, stdin @24, stdout @32, stderr @40).
 host_spawn :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
     q := at(fp, arg(it, x, 1))
     d := at(fp, dst(it, x, 0))
-    raw.fill(d, 0, 32)
+    raw.fill(d, 0, 48)
     cmd := core.Command.{}
     pb, ok := slice_bytes(it, q, x.e)
     if !ok { return false }
@@ -405,12 +409,15 @@ host_spawn :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
     cmd.stderr = cast(core.Stdio, truncate(u8, raw.load(u32, raw.offset(q, 104))))
     err: Error = core.Unsupported
     if f := it.sys.process.spawn {
-        c := core.Child.{}
-        c, err = f(it.sys.process.data, cmd)
+        c, e := f(it.sys.process.data, cmd)
+        err = e
         raw.store(d, c.pid)
-        raw.store(raw.offset(d, 8), c.stdin.handle)
-        raw.store(raw.offset(d, 16), c.stdout.handle)
-        raw.store(raw.offset(d, 24), c.stderr.handle)
+        // a reference to the host object it.host.fs (as put_ref_bytes)
+        raw.store(raw.offset(d, 8), it.host.fs)
+        raw.store(raw.offset(d, 20), truncate(u32, it.host.fs))
+        raw.store(raw.offset(d, 24), c.stdin.handle)
+        raw.store(raw.offset(d, 32), c.stdout.handle)
+        raw.store(raw.offset(d, 40), c.stderr.handle)
     }
     w64(fp, dst(it, x, 1), map_err(it, err))
     return true

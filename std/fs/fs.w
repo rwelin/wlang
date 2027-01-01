@@ -60,8 +60,8 @@ pub read :: fn(f: *Fs, file: File, buf: []u8) -> (n: int, err: Error(Detail)) {
 }
 
 // Writes all of bytes to file, or fails.
-pub write :: fn(f: *Fs, file: File, bytes: []u8) -> Error(Detail) {
-    return f.write(f.data, file, bytes)
+pub write :: fn(f: *Fs, file: File, data: []u8) -> Error(Detail) {
+    return f.write(f.data, file, data)
 }
 
 // Returns the size of file in bytes.
@@ -147,10 +147,10 @@ pub read_all :: fn(f: *Fs, a: *Allocator, path: string) -> ([]u8, Error(Detail))
 //
 // Errors: those of `open`, `write` and `close`, with `op` the step that
 // failed (spec std.fs.detail).
-pub write_all :: fn(f: *Fs, path: string, bytes: []u8) -> Error(Detail) {
+pub write_all :: fn(f: *Fs, path: string, data: []u8) -> Error(Detail) {
     file, err, d := open(f, path, .write_create)
     if err != ok { return err, step(.open, path, d) }
-    err, d = write(f, file, bytes)
+    err, d = write(f, file, data)
     cerr, cd := close(f, file)
     if err != ok { return err, step(.write, path, d) }
     if cerr != ok { return cerr, step(.close, path, cd) }
@@ -360,7 +360,7 @@ no_close :: fn(data: any, f: File) -> Error(Detail) { return Unsupported, Detail
 no_read :: fn(data: any, f: File, buf: []u8) -> (n: int, err: Error(Detail)) {
     return 0, Unsupported, Detail.{ op = .read }
 }
-no_write :: fn(data: any, f: File, bytes: []u8) -> Error(Detail) { return Unsupported, Detail.{ op = .write } }
+no_write :: fn(data: any, f: File, b: []u8) -> Error(Detail) { return Unsupported, Detail.{ op = .write } }
 no_size :: fn(data: any, f: File) -> (n: int, err: Error(Detail)) {
     return 0, Unsupported, Detail.{ op = .size }
 }

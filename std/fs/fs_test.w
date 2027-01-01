@@ -5,7 +5,7 @@ random :: import "std/random"
 test "stat, mkdir, rename and exists" (sys: *System) {
     m := testing.mem_files(sys.alloc)
     defer testing.mem_files_release(&m)
-    f := testing.mem_files_fs(&m)
+    f := testing.fs(&m)
     err, d := mkdir(&f, "d")
     assert(err == ok)
     x1 := exists(&f, "d")
@@ -43,7 +43,7 @@ test "optional members that are absent" {
 test "read_text and copy_file" (sys: *System) {
     m := testing.mem_files(sys.alloc)
     defer testing.mem_files_release(&m)
-    f := testing.mem_files_fs(&m)
+    f := testing.fs(&m)
     e0 := testing.mem_files_add(&m, "a", "some text")
     buf: [3]u8
     e1 := copy_file(&f, "a", "b", buf[..])
@@ -63,7 +63,7 @@ test "read_text and copy_file" (sys: *System) {
 test "mkdir_all and remove_all" (sys: *System) {
     m := testing.mem_files(sys.alloc)
     defer testing.mem_files_release(&m)
-    f := testing.mem_files_fs(&m)
+    f := testing.fs(&m)
     e1 := mkdir_all(&f, "a/b/c")
     e2 := mkdir_all(&f, "a/b/c")
     e3 := mkdir_all(&f, "a/b/")
@@ -87,7 +87,7 @@ test "mkdir_all and remove_all" (sys: *System) {
 test "temp_dir" (sys: *System) {
     m := testing.mem_files(sys.alloc)
     defer testing.mem_files_release(&m)
-    f := testing.mem_files_fs(&m)
+    f := testing.fs(&m)
     g := random.gen(1)
     r := random.gen_random(&g)
     e0 := mkdir(&f, "tmp")
@@ -111,7 +111,7 @@ test "temp_dir" (sys: *System) {
 test "show names the new operations" (sys: *System) {
     m := testing.mem_files(sys.alloc)
     defer testing.mem_files_release(&m)
-    f := testing.mem_files_fs(&m)
+    f := testing.fs(&m)
     b := str.builder(sys.alloc)
     defer str.builder_release(&b)
     w := str.builder_writer(&b)
@@ -142,7 +142,7 @@ test "list_dir on the real file system frees what it made when an allocation fai
     // an OOM sweep: each failure leaks nothing (the test's allocator checks)
     for n in 0..20 {
         fl := testing.failing(a, n)
-        fa := testing.failing_allocator(&fl)
+        fa := testing.allocator(&fl)
         names, e := list_dir(sys.fs, &fa, dir)
         if e != ok {
             assert(e == core.OutOfMemory)

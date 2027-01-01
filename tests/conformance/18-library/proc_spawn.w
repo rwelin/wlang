@@ -8,7 +8,7 @@ mem :: import "std/mem"
 proc :: import "std/proc"
 str :: import "std/str"
 run :: fn(sys: *System, cmd: proc.Command, limit: int) {
-    out, err, d := proc.run(sys.process, sys.fs, sys.alloc, cmd, limit)
+    out, err, d := proc.run(sys.process, sys.alloc, cmd, limit)
     if err != ok {
         _ = proc.show(sys.stdout, err, d)
         _ = fmt.print(sys.stdout, " (%)\n", d.op == .wait)
@@ -42,14 +42,14 @@ main :: fn(sys: *System) -> int {
     _ = fmt.print(sys.stdout, "empty: % %\n", error_name(e1), d1.op == .spawn)
     c, e2 := proc.spawn(sys.process, proc.Command.{ path = "/bin/cat", stdin = .pipe, stdout = .pipe })
     m := [3]u8.{ 'x', 'y', '\n' }
-    _ = fs.write(sys.fs, c.stdin, m[..])
-    _ = fs.close(sys.fs, c.stdin)
+    _ = fs.write(c.fs, c.stdin, m[..])
+    _ = fs.close(c.fs, c.stdin)
     buf: [16]u8
-    n, _ := fs.read(sys.fs, c.stdout, buf[..])
-    _ = fs.close(sys.fs, c.stdout)
+    n, _ := fs.read(c.fs, c.stdout, buf[..])
+    _ = fs.close(c.fs, c.stdout)
     st, e3 := proc.wait(sys.process, c)
     _, e4, d4 := proc.wait(sys.process, c)
-    _ = fmt.print(sys.stdout, "cat: % % % % % % %\n", error_name(e2), n, error_name(e3), st.code, error_name(e4), d4.op == .wait, d4.path == "")
+    _ = fmt.print(sys.stdout, "cat: % % % % % % % %\n", error_name(e2), n, error_name(e3), st.code, error_name(e4), d4.op == .wait, d4.path == "", c.fs == sys.fs)
     a7 := [1]string.{ "last" }
     c2, _ := proc.spawn(sys.process, proc.Command.{ path = "/bin/echo", args = a7[..] })
     _, _ = proc.wait(sys.process, c2)

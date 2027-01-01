@@ -73,10 +73,10 @@ CL7 and CL10 were in progress when AU4 ran.
 | 21 | TD-L11 | one materialisability rule; the E05xx heading | S | low | CL17 (codes stay) |
 | 22 | TD-L18 | stale statements in the docs | S | none | CL15 |
 | 23 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 |
-| 24 | TD-S2, S5, S6, S10 | std written as if it could not import | S | low | CL11 (S2, S10), CL16 (S5, S6) |
+| 24 | TD-S5, S6 | std written as if it could not import | S | low | CL16 |
 | 25 | TD-C14 | dead functions | S | none | CL15 |
 | 26 | TD-C19 | runtime-only instantiations found by their first site (latent) | S | low | CL15 |
-| 27 | TD-L8, L12, L13, S8, S9 | decisions and naming (decided 2027-01-01) | — | — | CL17, CL11 |
+| 27 | TD-L8, L12, L13 | decisions and naming (decided 2027-01-01) | — | — | CL17 |
 | 28 | TD-S7 | `fmt.Out` as the one first-error mechanism | S | low | CL11 |
 | 29 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
 | 30 | TD-B8 | test-script plumbing written several times | S | low | CL18 |
@@ -84,18 +84,15 @@ CL7 and CL10 were in progress when AU4 ran.
 | 32 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
 | 33 | TD-C8 | `cgen/rt.w`: the C shim embedded as strings | S–M | low | CL10 |
 | 34 | TD-C9 | intrinsics recognised by name in five places | S–M | low | CL10 |
-| 35 | TD-S11 | stale std docs (std/README, STYLE tiers) | S | none | CL11 |
-| 36 | TD-S12 | overlapping search, hash and write helpers | S | low | CL11 |
-| 37 | TD-S13 | 21 parameters named `bytes` shadow the universe type | S | none | CL11 |
-| 38 | TD-S14 | fmt wrappers as function values | S–M | low | CL11 (approved) |
-| 39 | TD-S15 | one value-formatting rule | S–M | low | CL11 (approved) |
-| 40 | TD-S17 | traps inside std have no user location | S–M | low | CL11 (approved) |
-| 41 | TD-L6 | the same thing described in several places | M | none | CL12 |
-| 42 | TD-L4 | §18 restates std | M | low | CL13 |
-| 43 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
-| 44 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
-| 45 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
-| 46 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
+| 35 | TD-S14 | fmt wrappers as function values | S–M | low | CL11 (approved) |
+| 36 | TD-S15 | one value-formatting rule | S–M | low | CL11 (approved) |
+| 37 | TD-S17 | traps inside std have no user location | S–M | low | CL11 (approved) |
+| 38 | TD-L6 | the same thing described in several places | M | none | CL12 |
+| 39 | TD-L4 | §18 restates std | M | low | CL13 |
+| 40 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
+| 41 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
+| 42 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
+| 43 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
 
 ## C: compiler
 
@@ -456,17 +453,16 @@ CL7 and CL10 were in progress when AU4 ran.
 - **Size:** S, about −45 std and −8 spec lines. **Risk:** low.
   **Status:** scheduled, CL16. **Source:** audit 3 S1.
 
-### TD-S2. `testing` copies `io`
+### TD-S3. `raw.init_header`: an intrinsic with no caller
 
-- **Where:** `std/testing/testing.w:585–607` (`discard_writer`,
-  `list_write`, `list_write_str`, `sbytes`; CL8's "one sbytes" merged
-  only the compiler's copies).
-- **Problem.** The cause is STYLE §2's "std has no import cycles"
-  (`std/STYLE.md:54`; `io_test.w` imports testing), which the language
-  does not require.
-- **Fix.** The rule ignores `_test.w` imports, and testing imports io.
-- **Size:** S, about −23 lines. **Risk:** low. **Status:** scheduled,
-  CL11. **Source:** audit 3 S2.
+- **Where:** `std/raw/raw.w:36`, spec `docs/spec.md:2294`; `ir/ir.w:176`
+  and `195`, `ir/opt.w:331`, `lower/lexpr.w:1198`, `cgen/cfunc.w:2511`,
+  `native/func.w:2251`, `interp/intrin.w:39`; `docs/std/raw.md`
+  (generated). `std/rt/heap.w` writes headers itself.
+- **Fix.** Delete it. Also fix `docs/ir.md:214` ("the 17 `std/raw`
+  functions": there are 18 today, 17 after this), or drop the count.
+- **Size:** S, about −40 lines. **Risk:** none. **Status:** scheduled,
+  CL10. **Source:** audit 3 S3; first audit (the ir.md count).
 
 ### TD-S4. One detail shape, many copies
 
@@ -515,83 +511,6 @@ CL7 and CL10 were in progress when AU4 ran.
 - **Fix.** When CL11 adds `fmt.Out` (approved), move these onto it.
 - **Size:** S, about −60 lines. **Risk:** low. **Status:** scheduled,
   CL11. **Source:** audit 3 S7.
-
-### TD-S8. `proc.run` takes an `Fs` that must match the `Process`
-
-- **Where:** `std/proc/proc.w:89 run(p, f: *fs.Fs, …)`; pipe handles
-  belong to the process's own Fs (`std/testing/testing.w:492`).
-- **Problem.** A mismatch silently reads the wrong handles.
-- **Fix.** Put the `Fs` in `Child`, set by `spawn`.
-- **Size:** S. **Risk:** medium (spec `core.proc.*`, a visible API
-  change). **Status:** approved 2027-01-01 (user), CL11. **Source:** audit 3 S8.
-
-### TD-S9. Naming of the testing fakes and adapters
-
-- **Where:** `std/testing/testing.w`: `failing`/`failing_allocator`; a
-  `Faulty` literal (no constructor, line 86) + `faulty_reader` (98);
-  `fake_process_state` (504, against STYLE §1) + `fake_process` (518).
-  `std/io/io.w:138 discard(count: *int) -> Writer` is an adapter named as
-  a verb (by STYLE §1, `count_writer`).
-- **Fix.** Constructors named for their type, adapters for their
-  capability (`testing.fs(&m)`, `testing.clock(&c)`, …); rename
-  `io.discard`.
-- **Size:** S, about 65 call sites, mechanical. **Risk:** low (visible
-  names). **Status:** approved 2027-01-01 (user), CL11. **Source:**
-  audit 3 S9; audit 2 T3.
-
-### TD-S10. Small copies in std
-
-- **Where and fix.**
-  - `rotl` three times: `std/hash/hash.w:101`, `std/random/random.w:75`,
-    and `bits.rotl` (`std/bits/bits.w:39`); use `bits.rotl`.
-  - `random.bits64` decodes little-endian by hand; use `bin.le_u64`.
-  - The `fs.Random` re-export (`std/fs/fs.w:30`) exists only for
-    `temp_dir`.
-  - `splitmix` three times: `std/random/random.w:67`, `std/rt/sys.w:411`
-    and `compiler/src/interp/host.w:371`; one copy where both std/rt and
-    random can import it (`std/bits`), or comments naming the twins.
-- **Size:** S, about −20 lines. **Risk:** none. **Status:** scheduled,
-  CL11. **Source:** audit 3 S10; audit 2 I5 (`hash.rotl`).
-
-### TD-S11. Stale std documentation
-
-- **Where:** `std/README.md` "How it runs" (lines 53–58) still names
-  `std/rt/c/body.c` "the w1 C runtime" and `std/rt` "the native
-  runtime" (wrong since CL5: `std/rt` is the runtime of both compiled
-  targets). The tier wording in `std/STYLE.md` at lines 53, 267 and 291
-  ("Tier 0 never imports Tier 1+", "Tests of Tier 0 modules", "Tier 0
-  records no instrumentation zones"), and §13 "Tiers" (272), which TD-L4 also
-  changes.
-- **Fix.** Rewrite them (CL9 already rewrote the rule that every module
-  may use every feature).
-- **Size:** S. **Risk:** none. **Status:** scheduled, CL11. **Source:**
-  audit 2 T1; audit 3 S10.
-
-### TD-S12. Overlapping helpers
-
-- **Where and fix.**
-  - `str.find` and `str.count` (`std/str/str.w:181`, `std/str/text.w:40`)
-    and `bin.index` (`std/bin/bin.w:42`, generic over `[]u8 | string |
-    bytes`) are the same search: make one call the other.
-  - `bin.equal(x, y)` (`bin.w:27`) on two strings is `==`; its doc should
-    say it is for mixed types.
-  - `map.hash_*` (`std/map/map.w:74`) is a separate mixer because Tier 0
-    `map` could not import `hash`. Decide whether `map.STRING` uses
-    `hash.xxh64` or keeps its own.
-  - `bufio.write` and `write_str` (`std/bufio/bufio.w:203–235`) are the
-    same 12 lines for `[]u8` and `string` (optional: measure the C size).
-- **Size:** S, about −40 lines. **Risk:** low. **Status:** scheduled,
-  CL11. **Source:** audit 2 T2.
-
-### TD-S13. Parameters named `bytes` shadow the universe type
-
-- **Where:** about 21 parameters and locals in std (`grep -rn
-  "(bytes:\|bytes: \[\]u8" std`), some in `pub` signatures
-  (`core.Writer.write`, `io.write`, `fs.write`, …). STYLE §1 forbids
-  shadowing a universe name.
-- **Fix.** Rename them (`data`). The future of `bytes` itself is TD-L16.
-- **Size:** S. **Risk:** none (parameter names only). **Status:**
-  scheduled, CL11. **Source:** audit 2 T3/L7.
 
 ### TD-S14. Every `fmt.print` program carries every wrapper and both float directions
 
@@ -771,8 +690,7 @@ CL7 and CL10 were in progress when AU4 ran.
   `std.fmt.write_any`, …). Replace the signature blocks with one rule: the
   API of a std module is its `pub` declarations and their contracts, with
   a link to `docs/std`. This also removes the "Tier 0 is normative in
-  §18, Tier 1 by the generated reference" split (`std/STYLE.md` §13,
-  TD-S11).
+  §18, Tier 1 by the generated reference" split (`std/STYLE.md` §13).
 - **Size:** M, about −280 spec lines. **Risk:** low. **Status:**
   scheduled, CL13 (moved rules keep their ids; verify with `rule_ids.sh`
   and `coverage.sh`). **Source:** audit 2 L3.
@@ -921,7 +839,8 @@ CL7 and CL10 were in progress when AU4 ran.
   parameter cannot accept a caller's `[]u8`.
 - **Fix.** After S3 and S4 (the decoders), either make binary inputs
   `bytes` with a safe `[]u8 → bytes` view, or drop `bytes` and use
-  `[]u8`/`string` (`is_bytes` over two types). The renames are TD-S13.
+  `[]u8`/`string` (`is_bytes` over two types). (CL11 renamed std's
+  parameters named `bytes`.)
 - **Size:** M. **Risk:** visible either way. **Status:** needs decision, after S4 (user, 2027-01-01). **Source:** audit 2 L7.
 
 ### TD-L17. One ordering principle for a unit's first error
@@ -976,7 +895,14 @@ Surveys need not re-examine these unless something changes:
 - `std/rt`'s size is justified, with a clear platform layer (`os.w`); no
   split.
 - No overlap worth merging between diag, check, lint and testing beyond
-  TD-S1, nor between fmt/str or io/bufio beyond TD-S2 and TD-S7.
+  TD-S1, nor between fmt/str or io/bufio beyond TD-S7.
+- `bin.index` and `str.find` are the same search, but `str` (spec §18)
+  imports only §18 modules (`std/STYLE.md` §2), and `bin.index` is generic
+  over bytes-like types. `map.STRING` keeps its own FNV-1a, which spec
+  `std.map.hashes` pins, rather than importing `hash`. `bufio.write` and
+  `write_str` stay two loops (a string is not a `[]u8` without `unsafe`).
+  `fs.Random` re-exports the core type of `temp_dir`'s parameter, as
+  STYLE §2 asks (CL11).
 - Compiling the C runtime once per flag set and linking it with each
   test (measured in CL6c): only about 1.1 k of a program's 10.5 k runtime
   lines are the fixed C shim; about 6.3 k are `std/rt` W code compiled

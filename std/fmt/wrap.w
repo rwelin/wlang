@@ -174,8 +174,8 @@ write_hex_bytes :: fn(w: *Writer, h: HexBytes) -> Error {
 }
 
 // The Writer that counts the code points written to it: data is an *int.
-count_write :: fn(data: any, bytes: []u8) -> Error {
-    for c in bytes {
+count_write :: fn(data: any, b: []u8) -> Error {
+    for c in b {
         if c & 0xC0 != 0x80 { from_any(int, data).* += 1 }
     }
     return ok

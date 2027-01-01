@@ -6,7 +6,7 @@ mem :: import "std/mem"
 str :: import "std/str"
 
 show_run :: fn(sys: *System, label: string, cmd: proc.Command) {
-    out, err, d := proc.run(sys.process, sys.fs, sys.alloc, cmd, 1 << 16)
+    out, err, d := proc.run(sys.process, sys.alloc, cmd, 1 << 16)
     if err != ok {
         _ = fmt.print(sys.stdout, "%: ", label)
         _ = proc.show(sys.stdout, err, d)
@@ -47,11 +47,11 @@ main :: fn(sys: *System) -> int {
     c, err := proc.spawn(sys.process, proc.Command.{ path = "/bin/cat", stdin = .pipe, stdout = .pipe })
     if err != ok { return 1 }
     msg := [6]u8.{ 'p', 'i', 'p', 'e', 'd', '\n' }
-    e1 := fs.write(sys.fs, c.stdin, msg[..])
-    e2 := fs.close(sys.fs, c.stdin)
+    e1 := fs.write(c.fs, c.stdin, msg[..])
+    e2 := fs.close(c.fs, c.stdin)
     buf: [64]u8
-    n, e3 := fs.read(sys.fs, c.stdout, buf[..])
-    _ = fs.close(sys.fs, c.stdout)
+    n, e3 := fs.read(c.fs, c.stdout, buf[..])
+    _ = fs.close(c.fs, c.stdout)
     st, e4 := proc.wait(sys.process, c)
     _ = fmt.print(sys.stdout, "cat: % % % % % code %\n", error_name(e1), error_name(e2), error_name(e3), n, error_name(e4), st.code)
     _, e5, _ := proc.wait(sys.process, c)
@@ -65,6 +65,6 @@ main :: fn(sys: *System) -> int {
 }
 
 show_limit :: fn(sys: *System, args: []string) {
-    _, err, d := proc.run(sys.process, sys.fs, sys.alloc, proc.Command.{ path = "/bin/sh", args = args }, 1000)
+    _, err, d := proc.run(sys.process, sys.alloc, proc.Command.{ path = "/bin/sh", args = args }, 1000)
     _ = fmt.print(sys.stdout, "limit: % %\n", error_name(err), d.op == .wait)
 }

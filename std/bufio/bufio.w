@@ -201,17 +201,17 @@ pub flush :: fn(b: *Output) -> Error {
 // Writes bytes to b.
 //
 // Errors: as `flush`, when the buffer is passed on.
-pub write :: fn(b: *Output, bytes: []u8) -> Error {
+pub write :: fn(b: *Output, data: []u8) -> Error {
     if b.err != ok { return b.err }
-    if b.n + len(bytes) > len(b.buf) {
+    if b.n + len(data) > len(b.buf) {
         flush(b) else return
-        if len(bytes) >= len(b.buf) {
-            b.err = b.dst.write(b.dst.data, bytes)
+        if len(data) >= len(b.buf) {
+            b.err = b.dst.write(b.dst.data, data)
             return b.err
         }
     }
-    for c, i in bytes { b.buf[b.n + i] = c }
-    b.n += len(bytes)
+    for c, i in data { b.buf[b.n + i] = c }
+    b.n += len(data)
     return ok
 }
 
@@ -252,5 +252,5 @@ pub output_writer :: fn(b: *Output) -> Writer {
     return Writer.{ data = to_any(b), write = output_write, write_str = output_write_str }
 }
 
-output_write :: fn(data: any, bytes: []u8) -> Error { return write(from_any(Output, data), bytes) }
+output_write :: fn(data: any, b: []u8) -> Error { return write(from_any(Output, data), b) }
 output_write_str :: fn(data: any, s: string) -> Error { return write_str(from_any(Output, data), s) }

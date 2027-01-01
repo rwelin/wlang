@@ -35,7 +35,7 @@ test "decode runs out of memory cleanly" (sys: *System) {
     n := 0
     while true {
         f := testing.failing(sys.alloc, n)
-        a := testing.failing_allocator(&f)
+        a := testing.allocator(&f)
         s, err := decode(&a, units[..])
         if err == ok {
             assert(str.rune_count(s) == 40)

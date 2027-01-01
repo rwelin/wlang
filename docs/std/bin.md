@@ -58,7 +58,8 @@ pub equal :: fn(x: $A, y: $B) -> bool
     requires is_bytes(A) && is_bytes(B)
 ```
 
-Reports whether x and y hold the same bytes.
+Reports whether x and y hold the same bytes, for two different
+bytes-like types (two strings compare with `==`).
 
 Cost: instantiates one function per pair of types. Pure.
 

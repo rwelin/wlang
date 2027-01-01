@@ -30,7 +30,10 @@ Constructors, destructors and adapters:
 - `free(a, v)` returns the memory of a value that does not store its
   allocator (`str.free`, `fs.free_list`).
 - A capability adapter is `<impl>_<capability>`: `mem.arena_allocator`,
-  `diag.collector_sink`, `io.unsupported_writer`.
+  `diag.collector_sink`, `io.unsupported_writer`, `io.count_writer`. In
+  `std/testing`, whose every type is a fake, a fake's state is made by the
+  function named for its type (`testing.mem_files(a)`) and its adapter is
+  named for the capability alone (`testing.fs(&m)`, `testing.clock(&c)`).
 - A function that fills a caller's buffer ends in `_into`, returns the
   count, and has a sizing function: `encode_into(dst, src) -> int`
   with `requires len(dst) >= encoded_len(len(src))`.
@@ -50,8 +53,11 @@ Constructors, destructors and adapters:
   (`pub NotFound :: core.NotFound`), so a user imports one module.
   `OutOfMemory`, which every allocating function returns, is the
   exception: it is `mem.OutOfMemory` everywhere.
-- Imports point downwards: Tier 0 never imports Tier 1+, pure modules
-  never import capability modules, and std has no import cycles.
+- Imports point downwards: the modules of spec §18 import only each
+  other (and `rt/flt`), pure modules never import capability modules,
+  and std has no import cycles. A module's `_test.w` files are not
+  counted: they may import any module, even one that imports the module
+  under test (`io_test.w` imports `testing`, which imports `io`).
 - One module stays below about 3 000 lines; split a family into sibling
   modules, so importing one never drags in the rest.
 
@@ -266,7 +272,7 @@ the first), and the module doc starts `std/<m>: `.
 - OOM paths, short reads and fakes: test with `std/testing`'s failing
   allocator (an OOM sweep: `testing.failing(parent, n)` for every n until
   the operation succeeds) and faulty reader, and with fakes built from
-  `unsupported`. Tests of Tier 0 modules may import `std/testing`.
+  `unsupported`.
 - Known-answer vectors of a few lines (a hash's published test vectors)
   go in `<m>_test.w`; large vectors and corpora live in `tests/std/<m>/`,
   not in the module, so ordinary builds do not parse them.
@@ -275,13 +281,15 @@ the first), and the module doc starts `std/<m>: `.
 
 Tier 0 is the modules of spec §18: `core mem str io fs fmt time proc diag
 raw c pool list map bits math thread meta`. Their APIs are normative in
-spec §18. The reference of Tier 1+ is the generated one. Every module may
-use every feature w1 implements (`bytes`, macros, tags), and every
-module's tests run on every target.
+spec §18; the reference of the other modules (Tier 1) is the generated
+one (`docs/std`). Every module may use every feature w1 implements
+(`bytes`, macros, tags), and every module's tests run on every target.
 
-`std/rt` (and `std/rt/flt`, `std/rt/report`) is the runtime of the native
-target and is internal: these rules do not apply to it, and it has no
-reference page.
+`std/rt` and `std/rt/report` are w1's runtime (spec `std.src.runtime`):
+`std/rt` of both compiled targets (C and native), `std/rt/report` of
+those and of w1's interpreter. These rules do not apply to them, and
+they have no reference page. `std/rt/flt` is an internal library module
+(`std.src.kept`).
 
 ## Exceptions in today's std
 
@@ -290,10 +298,7 @@ reference page.
   `std/core`: it is not part of `System`.
 - `std/raw` and `std/meta` are compiler-facing: `raw` is intrinsics,
   `meta` is compile-time-only, and neither follows §3's allocation rules.
-- A function whose body the compiler supplies (in `raw`, `ast`, `lint`,
-  `prof`, `rt`) carries `#tag raw.supplied` and a placeholder body (spec
-  `std.src.supplied`), and is listed in `compiler/src/check/supplied.w`.
-- Tier 0 records no instrumentation zones (it has no operation large
-  enough to need one).
+- The modules of spec §18 record no instrumentation zones (none has an
+  operation large enough to need one).
 - Allocators have no `unsupported`: an allocator that always fails is
   `testing.failing(parent, 0)`.
