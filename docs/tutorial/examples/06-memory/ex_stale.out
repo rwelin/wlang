@@ -1,5 +1,5 @@
 $ w1 run ex_stale.w
 xs[2] = 7
 trap: stale: reference expects generation 1, heap header has generation 2
-  at ex_stale.w:11:48 in main.main
+  at ex_stale.w:12:48 in main.main
 [exit status 134]

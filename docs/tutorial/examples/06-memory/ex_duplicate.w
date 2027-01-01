@@ -3,7 +3,8 @@ mem :: import "std/mem"
 
 // A copy of xs in memory from a; free it with mem.free_slice.
 duplicate :: fn(a: *Allocator, xs: []int) -> ([]int, Error) {
-    ys, err := mem.make(int, a, len(xs))
+    ys: []int
+    ys, err := mem.make(a, len(xs))
     if err != ok { return _, err }
     mem.copy(ys, xs)
     return ys, ok

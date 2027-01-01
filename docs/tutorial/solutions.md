@@ -374,7 +374,8 @@ fmt :: import "std/fmt"
 mem :: import "std/mem"
 
 main :: fn(sys: *System) -> int {
-    xs, err := mem.make(int, sys.alloc, 4)
+    xs: []int
+    xs, err := mem.make(sys.alloc, 4)
     if err != ok { return 1 }
     tail := xs[2..]                     // a view of the same allocation
     tail[0] = 7
@@ -390,7 +391,7 @@ main :: fn(sys: *System) -> int {
 $ w1 run ex_stale.w
 xs[2] = 7
 trap: stale: reference expects generation 1, heap header has generation 2
-  at ex_stale.w:11:48 in main.main
+  at ex_stale.w:12:48 in main.main
 [exit status 134]
 ```
 
@@ -403,7 +404,8 @@ mem :: import "std/mem"
 
 // A copy of xs in memory from a; free it with mem.free_slice.
 duplicate :: fn(a: *Allocator, xs: []int) -> ([]int, Error) {
-    ys, err := mem.make(int, a, len(xs))
+    ys: []int
+    ys, err := mem.make(a, len(xs))
     if err != ok { return _, err }
     mem.copy(ys, xs)
     return ys, ok
@@ -688,7 +690,7 @@ sort :: import "std/sort"
 
 main :: fn(sys: *System) -> int {
     text := "mississippi"
-    counts := map.init(int, int, map.INT, sys.alloc)     // code point -> count
+    counts: map.Map(int, int, map.INT) = map.init(sys.alloc)    // code point -> count
     defer map.release(&counts)
     for c in text {
         k := cast(int, c)
@@ -726,9 +728,9 @@ map  :: import "std/map"
 // The words of xs without repeats, in the order they first appear.
 // The result is a list from a; release it with list.release.
 dedupe :: fn(a: *Allocator, xs: []string) -> (list.List(string), Error) {
-    seen := map.init(string, bool, map.STRING, a)    // a set: only the keys matter
+    seen: map.Map(string, bool, map.STRING) = map.init(a)    // a set: only the keys matter
     defer map.release(&seen)
-    out := list.init(string, a)
+    out: list.List(string) = list.init(a)
     for x in xs {
         if map.has(&seen, x) { continue }
         err := map.put(&seen, x, true)
@@ -818,7 +820,8 @@ testing :: import "std/testing"
 repeat :: fn(a: *Allocator, x: int, n: int) -> ([]int, Error)
     requires n >= 0
 {
-    xs := mem.make(int, a, n) else err { return _, err }
+    xs: []int
+    xs = mem.make(a, n) else err { return _, err }
     for &v in xs { v.* = x }
     return xs, ok
 }

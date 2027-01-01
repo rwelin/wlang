@@ -8,10 +8,10 @@ main :: fn(sys: *System) -> int {
     text := "the cat and the dog and the bird"
 
     // word -> count; the keys are views of text, which outlives the map
-    counts := map.init(string, int, map.STRING, sys.alloc)
+    counts: map.Map(string, int, map.STRING) = map.init(sys.alloc)
     defer map.release(&counts)
     // the distinct words, in the order they first appear
-    words := list.init(string, sys.alloc)
+    words: list.List(string) = list.init(sys.alloc)
     defer list.release(&words)
 
     total := 0

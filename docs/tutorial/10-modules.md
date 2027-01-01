@@ -231,10 +231,10 @@ main :: fn(sys: *System) -> int {
     text := "the cat and the dog and the bird"
 
     // word -> count; the keys are views of text, which outlives the map
-    counts := map.init(string, int, map.STRING, sys.alloc)
+    counts: map.Map(string, int, map.STRING) = map.init(sys.alloc)
     defer map.release(&counts)
     // the distinct words, in the order they first appear
-    words := list.init(string, sys.alloc)
+    words: list.List(string) = list.init(sys.alloc)
     defer list.release(&words)
 
     total := 0
@@ -270,9 +270,10 @@ dog    1
 the    3
 ```
 
-- `map.init(string, int, map.STRING, a)` makes a map from strings to
-  ints. The third argument, `map.STRING`, says how to hash and compare
-  the keys; `map.INT` is the one for `int` keys.
+- `map.Map(string, int, map.STRING)` is a map from strings to ints.
+  Its third argument, `map.STRING`, says how to hash and compare the
+  keys; `map.INT` is the one for `int` keys. `map.init(a)` and
+  `list.init(a)` take their types from the variable they initialise.
 - `map.get` returns a copy of the value as an optional, and
   `map.get_ptr` a pointer to it, through which `n.* += 1` changes the
   value in the map. The pointer is checked like any other: it goes

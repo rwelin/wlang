@@ -5,7 +5,7 @@ sort :: import "std/sort"
 
 main :: fn(sys: *System) -> int {
     text := "mississippi"
-    counts := map.init(int, int, map.INT, sys.alloc)     // code point -> count
+    counts: map.Map(int, int, map.INT) = map.init(sys.alloc)    // code point -> count
     defer map.release(&counts)
     for c in text {
         k := cast(int, c)

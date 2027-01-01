@@ -5,9 +5,9 @@ map  :: import "std/map"
 // The words of xs without repeats, in the order they first appear.
 // The result is a list from a; release it with list.release.
 dedupe :: fn(a: *Allocator, xs: []string) -> (list.List(string), Error) {
-    seen := map.init(string, bool, map.STRING, a)    // a set: only the keys matter
+    seen: map.Map(string, bool, map.STRING) = map.init(a)    // a set: only the keys matter
     defer map.release(&seen)
-    out := list.init(string, a)
+    out: list.List(string) = list.init(a)
     for x in xs {
         if map.has(&seen, x) { continue }
         err := map.put(&seen, x, true)
