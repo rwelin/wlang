@@ -6,6 +6,7 @@
 // `sort.sort(people, fn(a: Person, b: Person) -> bool { return a.age < b.age })`.
 //
 // Nothing here allocates or fails.
+str :: import "std/str"
 
 // Sorts xs in place by less; elements that are neither less than the
 // other may end up in any order (use `sort_stable` to keep their order).
@@ -266,17 +267,11 @@ pub search :: fn(xs: []$T, x: T, $less: fn(a: T, b: T) -> bool) -> ?int
 // Pure.
 pub less_int :: fn(a: int, b: int) -> bool { return a < b }
 
-// Reports whether a goes before b byte by byte (as `str.compare(a, b) <
-// 0`): for UTF-8, the order of code points.
+// Reports whether a goes before b byte by byte (`str.compare`): for
+// UTF-8, the order of code points.
 //
 // Pure.
-pub less_string :: fn(a: string, b: string) -> bool {
-    n := min(len(a), len(b))
-    for i in 0..n {
-        if a[i] != b[i] { return a[i] < b[i] }
-    }
-    return len(a) < len(b)
-}
+pub less_string :: fn(a: string, b: string) -> bool { return str.compare(a, b) < 0 }
 
 // Reports whether a goes before b in the total order of IEEE 754: -NaN
 // first, then -inf … -0.0, 0.0 … inf, then NaN; so a slice with NaNs

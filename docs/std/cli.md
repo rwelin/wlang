@@ -102,7 +102,7 @@ the arguments after the flags (a view into args).
 
 Errors: `UnknownFlag` (arg: the argument), `MissingValue` (arg and
 flag: the flag's), `InvalidValue` for a value given to a flag that
-takes none (arg: the value). Pure.
+takes none (arg: the value).
 
 ## `index`
 

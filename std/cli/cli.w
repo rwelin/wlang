@@ -46,7 +46,7 @@ pub Detail :: struct {
 //
 // Errors: `UnknownFlag` (arg: the argument), `MissingValue` (arg and
 // flag: the flag's), `InvalidValue` for a value given to a flag that
-// takes none (arg: the value). Pure.
+// takes none (arg: the value).
 pub parse :: fn(flags: []Flag, args: []string) -> ([]string, Error(Detail)) {
     for i in 0..len(flags) {
         flags[i].count = 0

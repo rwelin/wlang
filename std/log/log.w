@@ -77,10 +77,8 @@ start :: fn(lg: *Logger, lv: Level) -> fmt.Out {
     o := fmt.out(lg.w)
     if c := lg.clock {
         t := time.from_unix_ns(time.wall_ns(c), 0)
-        if t.date.year >= 0 && t.date.year <= 9999 {
-            ow := fmt.out_writer(&o)
-            _ = time.format_rfc3339(&ow, t)     // kept in o
-        }
+        ow := fmt.out_writer(&o)
+        _ = time.format_rfc3339(&ow, t)     // kept in o
         fmt.put(&o, " ")
     }
     fmt.put(&o, "% %", level_name(lv), lg.prefix)

@@ -127,8 +127,8 @@ Pure.
 pub less_string :: fn(a: string, b: string) -> bool
 ```
 
-Reports whether a goes before b byte by byte (as `str.compare(a, b) <
-0`): for UTF-8, the order of code points.
+Reports whether a goes before b byte by byte (`str.compare`): for
+UTF-8, the order of code points.
 
 Pure.
 
