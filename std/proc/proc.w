@@ -125,16 +125,12 @@ pub run :: fn(p: *Process, a: *Allocator, cmd: Command, limit: int) -> (Output, 
 }
 
 // Writes err and its detail to w as "OP PATH: MSG", for example
-// "spawn cc: not found" (spec std.proc.show).
+// "spawn cc: not found" (spec std.proc.show; `core.show_proc`, the
+// formatter that `errors.show` uses for this detail).
 //
 // PATH and its space are left out when d.path is empty. No newline is
 // written, and d.os is not shown.
-pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error {
-    op := "spawn"
-    if d.op == .wait { op = "wait" }
-    if len(d.path) == 0 { return fmt.print(w, "%: %", op, error_message(err)) }
-    return fmt.print(w, "% %: %", op, d.path, error_message(err))
-}
+pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error { return core.show_proc(w, err, d) }
 
 // Returns a Process with no environment and no child processes: env
 // returns none, spawn and wait are absent (so their wrappers fail with

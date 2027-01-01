@@ -22,3 +22,29 @@ test "levels and the first write error" (sys: *System) {
     info(&bad, "lost")
     assert(status(&bad) == io.Unsupported && level_name(.info) == "info")
 }
+
+test "failed: the message, the error and its causes" (sys: *System) {
+    b := str.builder(sys.alloc)
+    defer str.builder_release(&b)
+    w := str.builder_writer(&b)
+    lg := logger(&w, .warn)
+    lg.prefix = "cfg: "
+    d := Outer.{ path = "app.ini", cause = .{ err = core.NotFound, d = .{ op = .open, path = "app.ini" } } }
+    failed(&lg, .err, Unreadable, d, "loading %", "app.ini")
+    failed(&lg, .info, Unreadable, d, "not written")
+    failed(&lg, .warn, core.NotFound, NoDetail.{}, "plain")
+    out := str.finish(&b)
+    defer str.free(sys.alloc, out)
+    assert(out == "error cfg: loading app.ini: cannot read the configuration .{path = app.ini}\n  caused by: open app.ini: not found\nwarn cfg: plain: not found\n", "%", out)
+    n := 0
+    u := io.unsupported_writer(to_any(&n))
+    bad := logger(&u, .info)
+    failed(&bad, .err, Unreadable, d, "lost")
+    assert(status(&bad) == io.Unsupported)
+}
+
+Unreadable :: error "cannot read the configuration"
+Outer :: struct {
+    pub path:  string
+    pub cause: errors.Cause(core.FsDetail)
+}

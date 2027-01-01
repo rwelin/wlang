@@ -3,11 +3,13 @@
 // writer, the least level it writes, a prefix, and optionally a clock
 // that stamps each line with the UTC time. A line is
 // `[TIME ]LEVEL PREFIXMESSAGE` and a newline, the message formatted by
-// `fmt.print`. A write error does not stop the program: the logger keeps
+// `fmt.print`; `failed` adds an error with its detail and causes
+// (`errors.show`). A write error does not stop the program: the logger keeps
 // the first one, which `status` returns.
 //
 // Errors: the writer's, through `status`.
 core :: import "std/core"
+errors :: import "std/errors"
 fmt :: import "std/fmt"
 time :: import "std/time"
 
@@ -42,6 +44,35 @@ pub write :: fn(lg: *Logger, lv: Level, format: string, args: ..any)
     requires fmt.placeholders(format) == len(args)
 {
     if cast(int, lv) < cast(int, lg.level) { return }
+    o := start(lg, lv)
+    fmt.put(&o, format, ..args)
+    fmt.put(&o, "\n")
+    if lg.first == ok { lg.first = fmt.out_error(&o) }
+}
+
+// Writes an entry of level lv for the error err with its detail d: the
+// line `[TIME ]LEVEL PREFIXMESSAGE: TEXT`, where MESSAGE is format with
+// args and TEXT is what `errors.show` writes for err and d, so each cause
+// continues the entry on a line that starts with two spaces. Nothing if lv
+// is below lg.level.
+//
+// Log an error once, where it is handled (a request handler, `main`, a
+// task's top level), not in the functions that pass it up.
+pub failed :: fn(lg: *Logger, lv: Level, err: Error, d: $D, format: string, args: ..any)
+    requires fmt.placeholders(format) == len(args)
+{
+    if cast(int, lv) < cast(int, lg.level) { return }
+    o := start(lg, lv)
+    fmt.put(&o, format, ..args)
+    fmt.put(&o, ": ")
+    ow := fmt.out_writer(&o)
+    _ = errors.show(&ow, err, d)        // kept in o
+    fmt.put(&o, "\n")
+    if lg.first == ok { lg.first = fmt.out_error(&o) }
+}
+
+// The output of a new line of level lv, after its time, level and prefix.
+start :: fn(lg: *Logger, lv: Level) -> fmt.Out {
     // each line is tried, even after a failed one; the first error is kept
     o := fmt.out(lg.w)
     if c := lg.clock {
@@ -53,9 +84,7 @@ pub write :: fn(lg: *Logger, lv: Level, format: string, args: ..any)
         fmt.put(&o, " ")
     }
     fmt.put(&o, "% %", level_name(lv), lg.prefix)
-    fmt.put(&o, format, ..args)
-    fmt.put(&o, "\n")
-    if lg.first == ok { lg.first = fmt.out_error(&o) }
+    return o
 }
 
 // Writes a line of level debug (`write`).

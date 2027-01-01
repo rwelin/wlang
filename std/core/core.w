@@ -34,6 +34,18 @@ pub ThreadPool :: struct {
 // (spec §10.5, err.detail.form); also a universe alias.
 pub NoDetail :: struct {}
 
+// The type of the tag that names the formatter of detail type D
+// (`errors.ShownBy`): `#tag shown_by(D, show)` on D's declaration.
+pub ShownBy :: fn($D: type) -> type {
+    return struct { pub f: fn(w: *Writer, err: Error, d: D) -> Error }
+}
+
+// Returns the tag that makes f the formatter of detail type D
+// (`errors.shown_by`).
+pub shown_by :: fn($D: type, f: fn(w: *Writer, err: Error, d: D) -> Error) -> ShownBy(D) {
+    return ShownBy(D).{ f = f }
+}
+
 // The id of a key of a static registry (spec §13.11, ct.registry.opaque):
 // `static_id(R, "key")`; also a universe alias. Ids compare with `==`
 // and `!=`; `static_key(id)` is the key. The representation is internal.
@@ -83,7 +95,9 @@ pub OpenMode :: enum { read; write_create; append; write_executable }
 // The `Fs` member that failed (spec core.fs.detail).
 pub FsOp     :: enum { open; close; read; write; size; remove; list_dir; stat; mkdir; rename }
 
-// The detail of every fallible `Fs` member (spec §10.5, core.fs.detail).
+// The detail of every fallible `Fs` member (spec §10.5, core.fs.detail),
+// shown by `show_fs`.
+#tag shown_by(FsDetail, show_fs)
 pub FsDetail :: struct {
     pub op:   FsOp
     pub path: string     // the path argument; "" for the handle-based members
@@ -165,7 +179,9 @@ pub ExitStatus :: struct {
 // The `Process` member that failed (spec core.proc.detail).
 pub ProcOp :: enum { spawn; wait }
 
-// The detail of every fallible `Process` member (spec §10.5, core.proc.detail).
+// The detail of every fallible `Process` member (spec §10.5,
+// core.proc.detail), shown by `show_proc`.
+#tag shown_by(ProcDetail, show_proc)
 pub ProcDetail :: struct {
     pub op:   ProcOp
     pub path: string     // the command's path; "" for wait
@@ -231,3 +247,49 @@ pub ConnectionRefused :: error "connection refused"
 pub ConnectionReset   :: error "connection reset"
 // The object (a connection, a stream) is closed.
 pub Closed            :: error "closed"
+
+// Writes err and its detail to w as "OP PATH: MSG", for example
+// "open in.txt: not found" (`fs.show`, spec std.fs.show).
+//
+// PATH and its space are left out when d.path is empty. No newline is
+// written, and d.os is not shown, so the text is the same on every backend.
+pub show_fs :: fn(w: *Writer, err: Error, d: FsDetail) -> Error {
+    return show_op(w, err, fs_op_name(d.op), d.path)
+}
+
+// Writes err and its detail to w as "OP PATH: MSG", for example
+// "spawn cc: not found" (`proc.show`, spec std.proc.show).
+//
+// PATH and its space are left out when d.path is empty. No newline is
+// written, and d.os is not shown.
+pub show_proc :: fn(w: *Writer, err: Error, d: ProcDetail) -> Error {
+    op := "spawn"
+    if d.op == .wait { op = "wait" }
+    return show_op(w, err, op, d.path)
+}
+
+// Writes "OP PATH: MSG", or "OP: MSG" when path is empty.
+show_op :: fn(w: *Writer, err: Error, op: string, path: string) -> Error {
+    e := w.write_str(w.data, op)
+    if e == ok && len(path) > 0 { e = w.write_str(w.data, " ") }
+    if e == ok && len(path) > 0 { e = w.write_str(w.data, path) }
+    if e == ok { e = w.write_str(w.data, ": ") }
+    if e == ok { e = w.write_str(w.data, error_message(err)) }
+    return e
+}
+
+// The name of op as `show_fs` writes it: the member's name.
+fs_op_name :: fn(op: FsOp) -> string {
+    switch op {
+    case .open: return "open"
+    case .close: return "close"
+    case .read: return "read"
+    case .write: return "write"
+    case .size: return "size"
+    case .remove: return "remove"
+    case .list_dir: return "list_dir"
+    case .stat: return "stat"
+    case .mkdir: return "mkdir"
+    case .rename: return "rename"
+    }
+}

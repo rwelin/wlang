@@ -19,6 +19,7 @@ pub UnexpectedEof :: core.UnexpectedEof
 pub Writer :: core.Writer
 
 // Where the input is wrong: the detail of `decode`.
+#tag core.shown_by(Detail, show)
 pub Detail :: struct {
     pub offset: int     // the offset of the wrong byte; the length for an odd length
 }

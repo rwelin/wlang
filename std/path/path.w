@@ -166,6 +166,7 @@ pub join :: fn(a: *Allocator, parts: ..string) -> (string, Error) {
 }
 
 // Where a pattern is malformed: the detail of `match`.
+#tag core.shown_by(Detail, show)
 pub Detail :: struct {
     pub offset: int     // the offset in the pattern
 }

@@ -20,6 +20,7 @@ pub Writer :: core.Writer
 
 // Where the input is wrong: the detail of every error of this module but
 // `OutOfMemory` (spec std.str.detail).
+#tag core.shown_by(Detail, show)
 pub Detail :: struct {
     pub offset: int         // byte offset in the input (see the function)
     pub expected: string    // what the input should have had there, or "" (a static text)

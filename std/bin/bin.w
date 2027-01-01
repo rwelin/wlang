@@ -153,6 +153,7 @@ pub put_be_u64 :: fn(b: []u8, i: int, x: u64)
 }
 
 // Where a varint is wrong: the detail of `uvarint` and `varint`.
+#tag core.shown_by(Detail, show)
 pub Detail :: struct {
     pub offset: int     // the offset of the varint's first byte
 }

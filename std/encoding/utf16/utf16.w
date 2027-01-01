@@ -15,6 +15,7 @@ pub InvalidData :: core.InvalidData
 pub Writer :: core.Writer
 
 // Where the input is wrong: the detail of `decode`.
+#tag core.shown_by(Detail, show)
 pub Detail :: struct {
     pub index: int      // the index of the unpaired surrogate
 }

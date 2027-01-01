@@ -287,29 +287,12 @@ pub list_dir :: fn(f: *Fs, a: *Allocator, path: string) -> ([]string, Error(Deta
 }
 
 // Writes err and its detail to w as "OP PATH: MSG", for example
-// "open in.txt: not found" (spec std.fs.show).
+// "open in.txt: not found" (spec std.fs.show; `core.show_fs`, the
+// formatter that `errors.show` uses for this detail).
 //
 // PATH and its space are left out when d.path is empty. No newline is
 // written, and d.os is not shown, so the text is the same on every backend.
-pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error {
-    if len(d.path) == 0 { return fmt.print(w, "%: %", op_name(d.op), error_message(err)) }
-    return fmt.print(w, "% %: %", op_name(d.op), d.path, error_message(err))
-}
-
-op_name :: fn(op: Op) -> string {
-    switch op {
-    case .open: return "open"
-    case .close: return "close"
-    case .read: return "read"
-    case .write: return "write"
-    case .size: return "size"
-    case .remove: return "remove"
-    case .list_dir: return "list_dir"
-    case .stat: return "stat"
-    case .mkdir: return "mkdir"
-    case .rename: return "rename"
-    }
-}
+pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error { return core.show_fs(w, err, d) }
 
 // Frees names, a result of `list_dir` from a, and every name in it.
 pub free_list :: fn(a: *Allocator, names: []string) {

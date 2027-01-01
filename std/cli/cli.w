@@ -34,6 +34,7 @@ pub Flag :: struct {
 }
 
 // What went wrong, and where (`show`).
+#tag core.shown_by(Detail, show)
 pub Detail :: struct {
     pub arg:  string    // the argument (or for InvalidValue the value) as given
     pub flag: string    // the flag's long name, or "" (an unknown flag; a flag without one)

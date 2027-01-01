@@ -39,6 +39,7 @@ pub RAW_STD :: Encoding.{ alphabet = STD.alphabet }
 pub RAW_URL :: Encoding.{ alphabet = URL.alphabet }
 
 // Where the input is wrong: the detail of `decode`.
+#tag core.shown_by(Detail, show)
 pub Detail :: struct {
     pub offset: int     // the offset of the wrong byte; the length if the text ends early
 }
