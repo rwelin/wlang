@@ -87,7 +87,8 @@ $ w1 run detail.w
   the zero value when the call succeeded, and when the error was
   returned without one (`return _, Empty`).
 - By convention, a module with a detail type has a `show` function that
-  writes an error with its detail as one line.
+  writes an error with its detail as one line. The section "Showing any
+  detail" below lets one function, `errors.show`, find it.
 
 So details cost nothing on success, and nothing for callers that
 don't want them. That is why every parser and every file operation in
@@ -406,6 +407,116 @@ on one side. To drop a detail on purpose, write
 same rule as `return f()`: `check_length(s, 6) else return` in
 `check_code` is the same error.
 
+## Showing any detail, and causes
+
+Every module's `show` has a different name and detail type, so code that
+handles errors of many kinds (`main`, a test helper, a logger) would
+need to know them all. `std/errors` has one function for every detail
+type, `errors.show(w, err, d)`. A detail type names its formatter with a
+**tag** on its declaration, `#tag errors.shown_by(LineDetail,
+show_line)` (tags are chapter 13's; this one may mention the type it is
+on), and `errors.show` calls it. A detail without one is shown as the
+error's message and its `pub` fields. Every detail type of the standard
+library is tagged, so `errors.show` of an `fs.Detail` writes what
+`fs.show` writes.
+
+Passing the code up (the previous section) is the first choice. When a
+layer really means a new error, "cannot read the configuration" rather
+than "not found", it returns its own code and keeps the one it handled
+as a **cause**: a field of type `errors.Cause(D)`, which holds the old
+error and its detail. `errors.show` writes one line per level, and
+`errors.is` and `errors.find` look through the causes:
+
+<!-- example: 08-details/causes.w -->
+```w
+errors :: import "std/errors"
+fmt    :: import "std/fmt"
+fs     :: import "std/fs"
+io     :: import "std/io"
+str    :: import "std/str"
+
+NoPort :: error "no port setting"
+ConfigUnreadable :: error "cannot read the configuration"
+
+// The detail of find_port: the line, shown by show_line.
+#tag errors.shown_by(LineDetail, show_line)
+LineDetail :: struct { pub line: int }
+
+show_line :: fn(w: *io.Writer, err: Error, d: LineDetail) -> Error {
+    return fmt.print(w, "line %: %", d.line, error_message(err))
+}
+
+find_port :: fn(text: string) -> (int, Error(LineDetail)) {
+    n := 0
+    lines := str.lines(text)
+    while line := str.lines_next(&lines) {
+        n += 1
+        if str.starts_with(line, "port=") {
+            port := str.parse_int(line[5..], 10) else err { return _, err, .{ line = n } }
+            return port, ok
+        }
+    }
+    return _, NoPort, .{ line = n }
+}
+
+// The detail of load: the path, and the error load handled.
+LoadDetail :: struct {
+    pub path:  string
+    pub cause: errors.Cause(fs.Detail)
+}
+
+load :: fn(f: *fs.Fs, a: *Allocator, path: string) -> (string, Error(LoadDetail)) {
+    text := fs.read_text(f, a, path) else err, d {
+        return _, ConfigUnreadable, .{ path = path, cause = .{ err = err, d = d } }
+    }
+    return text, ok
+}
+
+main :: fn(sys: *System) -> int {
+    w := sys.stdout
+    _, err, d := find_port("host=a\nname=b\n")
+    _ = errors.show(w, err, d)                  // the tag names show_line
+    _ = io.write_str(w, "\n")
+
+    _, err2, d2 := load(sys.fs, sys.alloc, "missing.ini")
+    _ = errors.show(w, err2, d2)                // the message, the fields, then the cause
+    _ = io.write_str(w, "\n")
+    if errors.is(err2, d2, fs.NotFound) {
+        _ = io.write_str(w, "no file: using the defaults\n")
+    }
+    if fd := errors.find(d2, fs.Detail) {
+        _ = fmt.print(w, "the path that failed: %\n", fd.path)
+    }
+    return 0
+}
+```
+
+<!-- output: 08-details/causes.out -->
+```console
+$ w1 run causes.w
+line 2: no port setting
+cannot read the configuration .{path = missing.ini}
+  caused by: open missing.ini: not found
+no file: using the defaults
+the path that failed: missing.ini
+```
+
+- The cause is a value inside the detail, so nothing is allocated, and
+  its depth is fixed by the types: `LoadDetail` holds an `fs.Detail`,
+  which holds no cause.
+- `errors.is(err, d, code)` is true when `err` or one of the causes is
+  `code`; `errors.find(d, T)` returns the first value of type `T` in
+  `d` or its causes. `errors.depth` and `errors.show_level` give the
+  levels one by one, for structured logs.
+- Each level shows only itself: `show_line` knows nothing about causes,
+  and `errors.show` adds the `caused by:` lines.
+- A detail holds at most one cause per level. For several errors at once
+  (every bad field of a form), collect them in an `errors.List(D)` over
+  a buffer of yours: `errors.add` records one, `errors.first` gives the
+  code to return, and `errors.show_list` writes them all.
+- `log.failed(&lg, .err, err, d, "loading %", path)` writes the same
+  lines to a log (`std/log`). Log an error once, where it is handled.
+
 ## In short
 
 - `Error(D)` adds a detail of type `D` to a function's errors; it
@@ -415,6 +526,9 @@ same rule as `return f()`: `check_length(s, 6) else return` in
 - Pass the code up unchanged and wrap the detail in one of your own,
   often a union with a variant per step: `else return .step`.
 - `return f()` forwards results only when the detail types agree.
+- `errors.show(w, err, d)` shows any detail, through the formatter its
+  type's tag names; a new error keeps the old one as an
+  `errors.Cause(D)` field, which `errors.is` and `errors.find` see.
 
 ## Exercises
 
