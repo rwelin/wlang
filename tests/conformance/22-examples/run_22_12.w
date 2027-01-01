@@ -1,6 +1,5 @@
 // rules: conf.impl.accept err.detail.bind err.detail.value
 // kind: run
-// example: 22_12.w
 // args: good.ini missing.ini bad.ini
 fmt :: import "std/fmt"
 fs  :: import "std/fs"

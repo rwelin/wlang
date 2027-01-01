@@ -23,10 +23,9 @@ One directory per spec section, named by section number: `00-conformance`
 `10-errors`, `11-modules`, `12-generics`, `13-comptime`, `14-memory`
 (§14, including C interop and the `c` target), `16-asserts`, `17-traps`, `18-library` (§18, entry point and `std`),
 `19-tests`, `20-driver`, `21-later` ([later] features rejected with E0001),
-`22-examples` (the programs of §22; `22-examples/spec/` holds the
-verbatim copies extracted by `tools/extract_examples.sh`, which are not
-tests themselves), `23-instrumentation`, `24-code`, `24-macro` and
-`24-lint` (§24, from milestone M2 on; the syntax of §24 is tested in
+`22-examples` (whole programs that combine many sections; they began as
+the examples of spec §22, which now points to the tutorial),
+`23-instrumentation`, `24-code`, `24-macro` and `24-lint` (§24, from milestone M2 on; the syntax of §24 is tested in
 `02-lexical`, `03-syntax` and `21-later`), `A-builtins` (Appendix A).
 
 A test is one of:
@@ -69,7 +68,6 @@ are joined with spaces. Keys:
 | `args:` | arguments placed after the program path: program arguments (`run`, `trap`, `instr`, `c-run`), or what the driver must reject after it (`compile-error`) |
 | `cmd:` | the driver command for `compile-error` (default `check`) and `instr` (default `run`) tests |
 | `stderr: ignore` | do not compare standard error (only for driver errors, whose text the spec leaves open) |
-| `example:` | the spec §22 example (`22-examples/spec/NAME`) this test runs; its body (after the header) must begin with that example verbatim (checked by `tools/extract_examples.sh --check`) |
 
 ## Running a test
 

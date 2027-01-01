@@ -1,6 +1,5 @@
 // rules: conf.impl.accept
 // kind: run
-// example: 22_1.w
 io :: import "std/io"
 
 main :: fn(sys: *System) -> int {

@@ -75,7 +75,6 @@
 #   w1-self-native     w1 built natively builds itself, writes the same C
 #                      (a second, independent code generator agrees)
 #   boot-c89only, boot-asan   bootstrap-check
-#   extract-examples   spec section 22 matches the tests
 #
 # The tests that do not depend on the backend (the conformance kinds check
 # and compile-error) run once, in w1-conformance; the backend checks run only the tests that run a program
@@ -158,7 +157,7 @@ check:
 # (longest first) and CHECK_OK but the C smoke test (test-c runs every
 # program it runs)
 CHECK_ALL_ONLY = w1-test-c-asan w1-test-c-emul boot-asan boot-c89only \
-                 w1-test-c w1-self-native extract-examples
+                 w1-test-c w1-self-native
 CHECK_ALL_OK = $(CHECK_ALL_ONLY) $(filter-out w1-test-c-smoke,$(CHECK_OK))
 
 check-all:
@@ -222,10 +221,6 @@ $(OK)/rule-ids: Makefile $(SPEC) tools/rule_ids.sh | $(OK)
 $(OK)/coverage: Makefile $(SPEC) $(TOOL_DEPS) $(CONF_DEPS) | $(OK)
 	$(BEGIN)
 	sh tools/coverage.sh
-	$(END)
-$(OK)/extract-examples: Makefile $(SPEC) $(TOOL_DEPS) $(CONF_DEPS) | $(OK)
-	$(BEGIN)
-	sh tools/extract_examples.sh --check
 	$(END)
 
 # w1 (compiler/build/w1 and the tests of compiler/Makefile)

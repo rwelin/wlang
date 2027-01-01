@@ -8,8 +8,8 @@
 // written as the wrapper says, `fmt.print(w, "% %", fmt.pad(6, n),
 // fmt.fixed(t, 3))`. `sprint` returns the text as a new string.
 //
-// `print` and `write_any` are the code of spec §22.9, extended to every
-// integer width, f32 and the wrappers.
+// `print` and `write_any` are the program of conformance test 22-examples/
+// run_22_9.w, extended to every integer width, f32 and the wrappers.
 io  :: import "std/io"
 str :: import "std/str"
 flt :: import "std/rt/flt"

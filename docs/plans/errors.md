@@ -73,7 +73,7 @@ They share one answer, summarised in §8:
 - **Error-return traces** are specified but `[later]` and unimplemented
   (`err.trace.buffer`, `err.detail.trace`): per thread, 32 entries, a
   return of a declared constant *clears* the buffer.
-- **Idioms** (the note after `err.detail.unobservable`, §22.12, tutorial
+- **Idioms** (the note after `err.detail.unobservable`, tutorial
   ch. 7 "Layers"): pass the code up unchanged and wrap the detail in a union
   variant per step; a layer that maps to its own code keeps the original as
   `inner: Error`; each module exports `show(w, err, d)`; a detail is a fixed

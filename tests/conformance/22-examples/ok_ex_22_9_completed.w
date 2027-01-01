@@ -1,4 +1,4 @@
-// rules: conf.impl.accept conf.impl.accept
+// rules: conf.impl.accept
 // kind: check
 // flags: --lib
 io :: import "std/io"

@@ -1,7 +1,6 @@
 // rules: conf.impl.accept
 // kind: run
-// example: 22_10.w
-// spec 22.10 Calling C, with a main
+// Calling C, with a main
 c   :: import "std/c"
 mem :: import "std/mem"
 

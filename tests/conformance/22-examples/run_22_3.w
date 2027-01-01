@@ -1,6 +1,5 @@
 // rules: conf.impl.accept err.detail.bind
 // kind: run
-// example: 22_3.w
 fmt :: import "std/fmt"
 io  :: import "std/io"
 

@@ -1,7 +1,6 @@
 // rules: conf.impl.accept
 // kind: run
-// example: 22_4.w
-// spec 22.4 A generic container with contracts and a test, with a main
+// A generic container with contracts and a test, with a main
 mem :: import "std/mem"
 
 pub Stack :: fn($T: type) -> type {

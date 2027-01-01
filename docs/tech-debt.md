@@ -73,7 +73,6 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 | — |
 | TD-B4 | coverage.sh fails when a [later] rule has tests | S | none | CL7 | — |
 | TD-L1 | last stale [later] tags | S | none | CL7 | — |
-| TD-L2 | §22 examples out of the spec | S | none | CL7 | — |
 | TD-L3 | retired identifiers in an appendix | S | none | CL7 | — |
 | TD-C8 | `cgen/rt.w`: the C shim embedded as strings | S–M | low | CL10 | — |
 | TD-C9 | intrinsics recognised by name in five places | S–M | low | CL10 | — |
@@ -706,19 +705,6 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   re-check the list with `tools/coverage.sh -v` and TD-B4's guard.
 - **Size:** S. **Risk:** none. **Status:** scheduled, CL7. **Source:**
   audit 2 L1a.
-
-### TD-L2. §22 Examples in the spec
-
-- **Where:** `docs/spec.md` §22 (line 2783), about 640 informative lines,
-  kept in step with `tests/conformance/22-examples` by
-  `tools/extract_examples.sh` and the `extract-examples` check
-  (`Makefile:205`).
-- **Problem.** The tutorial (checked) teaches the same material.
-- **Fix.** Delete §22, keeping a one-line pointer to the tutorial. The
-  `22-examples` tests stay as ordinary conformance tests (update their
-  README note). Delete `extract_examples.sh` and its stamp.
-- **Size:** S, about −640 spec lines, −100 script lines, −1 check.
-  **Risk:** none. **Status:** scheduled, CL7. **Source:** audit 2 L4.
 
 ### TD-L3. Retired identifiers inline
 

@@ -16,7 +16,7 @@ Tier 0, the modules of spec §18 (normative there):
 | `mem` | typed allocation, `Arena`, the leak-counting `Tracking` allocator |
 | `str` | UTF-8 validation, copies, comparison, search, cutting, splitting, trimming, `Builder`, and number parsing with error details |
 | `io`, `fs`, `time`, `proc` | wrappers of the capabilities, with `unsupported` ones for fakes (`std.cap.unsupported`); `fs` helpers (`read_text`, `copy_file`, `mkdir_all`, `remove_all`, `temp_dir`), `time` civil dates and RFC 3339, `proc.run` |
-| `fmt` | `print`, `append` and `sprint` with `%` placeholders (spec §22.9), and wrappers for hexadecimal, padding, fixed-point and quoting |
+| `fmt` | `print`, `append` and `sprint` with `%` placeholders, and wrappers for hexadecimal, padding, fixed-point and quoting |
 | `diag` | diagnostic sinks for tools that report many diagnostics |
 | `list`, `map`, `pool` | growable arrays, hash maps, generational handles (generic) |
 | `bits`, `math` | bit operations and exact IEEE float operations, in W, so every backend gives the same bits |

@@ -1,6 +1,5 @@
 // rules: instr.out.summary instr.zone.tree instr.flag.instrument instr.prof.zone instr.prof.count instr.prim.record
 // kind: instr
-// example: 22_11.w
 fmt :: import "std/fmt"
 prof :: import "std/prof"
 

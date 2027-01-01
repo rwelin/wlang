@@ -1,7 +1,6 @@
 // rules: conf.impl.accept
 // kind: test
-// example: 22_7.w
-// spec 22.7 An allocator in unsafe code, with a main
+// An allocator in unsafe code, with a main
 raw :: import "std/raw"
 mem :: import "std/mem"
 
