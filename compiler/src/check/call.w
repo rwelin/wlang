@@ -103,15 +103,18 @@ unsafe_ok :: fn(c: *Checker, n: u32, ft: u32) -> bool {
 // the function called directly (-1: through a function value) and ft its
 // type; the operand's x is ft (O_CALL).
 finish_call :: fn(c: *Checker, n: u32, nd: ast.Node, callee: int, ft: u32) -> Opnd {
+    // a call in a compile-time evaluation is not a call of the function
+    // (fn.pure.transitive)
+    rt := c.ct_ctx == 0
     if callee >= 0 {
-        if c.fc.fn_ >= 0 { vec.push(&c.edges, c.a, Edge.{ from = c.fc.fn_, to = callee }) }
+        if c.fc.fn_ >= 0 && rt { vec.push(&c.edges, c.a, Edge.{ from = c.fc.fn_, to = callee }) }
         if c.fc.pure_mode > 0 {
             vec.push(&c.preqs, c.a, PureReq.{ unit = c.unit, file = c.file, tok = first_tok(c, n), fn_ = callee })
         }
         const_call_record(c, n, nd, callee)
         ct_use(c, callee, first_tok(c, n))
     } else {
-        impure(c)
+        if rt { impure(c) }
         if sig_ct_only(c, ft) { ct_use(c, -1, first_tok(c, n)) }
     }
     if !ct_call_result(c, n, ft) { return err_opnd() }
