@@ -2168,19 +2168,14 @@ pub write_uint  :: fn(w: *Writer, x: u64) -> Error
 pub write_float :: fn(w: *Writer, x: f64) -> Error
 pub write_rune  :: fn(w: *Writer, r: rune) -> Error
 // the wrappers (std.fmt.wrappers): values that write_any writes as stated
-pub Hex      :: struct { … }
-pub hex       :: fn(x: $T) -> Hex                                      // any integer type
-pub hex_width :: fn(x: $T, digits: int) -> Hex   requires digits >= 1 && digits <= 16
-pub HexBytes :: struct { … }
-pub hex_bytes :: fn(b: []u8) -> HexBytes
-pub Pad      :: struct { … }
-pub pad       :: fn(width: int, v: ..any) -> Pad   requires len(v) == 1
-pub Fixed    :: struct { … }
-pub fixed     :: fn(x: f64, digits: int) -> Fixed  requires digits >= 0 && digits <= 40
-pub Quoted   :: struct { … }
-pub quoted    :: fn(s: string) -> Quoted
-pub Custom   :: struct { … }
-pub custom    :: fn(v: any, write: fn(w: *Writer, v: any) -> Error) -> Custom
+pub Wrapped   :: struct { … }                                      // every wrapper's type
+pub hex       :: fn(x: $T) -> Wrapped                                  // any integer type
+pub hex_width :: fn(x: $T, digits: int) -> Wrapped   requires digits >= 1 && digits <= 16
+pub hex_bytes :: fn(b: []u8) -> Wrapped
+pub pad       :: fn(width: int, v: ..any) -> Wrapped   requires len(v) == 1
+pub fixed     :: fn(x: f64, digits: int) -> Wrapped  requires digits >= 0 && digits <= 40
+pub quoted    :: fn(s: string) -> Wrapped
+pub custom    :: fn(v: any, write: fn(w: *Writer, v: any) -> Error) -> Wrapped
 
 // std/time — durations and times are nanoseconds in an i64
 pub NS :: 1; pub US :: 1000; pub MS :: 1000_000; pub S :: 1000_000_000; pub MIN :: 60 * S; pub H :: 60 * MIN
@@ -2282,7 +2277,7 @@ pub is_c_compatible :: fn(t: type) -> bool                 // ffi.ctype.def
 ```
 
 - [std.math.exact] Each `std/math` function returns the IEEE 754 result of its operation (roundToIntegral for the rounding functions, `squareRoot`, `fusedMultiplyAdd`, `copySign`) in round-to-nearest-even: `sqrt` and `fma` are correctly rounded (`fma` rounds the exact `x * y + z` once, including into the subnormal range and to ±inf on overflow), the rounding functions are exact. The sign of a zero result is IEEE's: the rounding functions keep the sign of `x` (`floor(-0.0)` and `ceil(-0.5)` are `-0.0`), `sqrt(-0.0)` is `-0.0`, `fma` returns `-0.0` for an exact zero result only when `x * y` is a negative zero and `z` is `-0.0` (an exact cancellation gives `+0.0`). A NaN operand, `sqrt` of a number below zero, and `fma` of an infinity times zero give a NaN (its payload is unspecified, as for arithmetic, `type.float.ieee`); infinities propagate as in IEEE. The result is the same in compile-time evaluation, interpreters and every target. For `f32`, `cast(f32, math.sqrt(cast(f64, x)))` and the rounding functions through `f64` are exact `f32` operations (an `f64` square root rounded to `f32` is correctly rounded).
-- [std.fmt.write_any] `fmt.write_any` (and so `print`, `append` and `sprint`) formats: signed integers of every width in decimal (`write_int`), unsigned integers of every width in decimal (`write_uint`), `f64` with `trap.format.float` (`write_float`), `f32` by converting it to `f64` first, `string` verbatim, `rune` as its UTF-8 encoding, `bool` as `true`/`false`, `Error` as `error_name(e)`, the wrappers as `std.fmt.wrappers` says, and any other type as `<` + `any_type_name(a)` + `>`. Only the number of arguments is checked at compile time (by the `requires` clause); their types are not ([later] `@fmt.print` interpolation, §18.13, expands to typed `write_*` calls and so checks them).
+- [std.fmt.write_any] `fmt.write_any` (and so `print`, `append` and `sprint`) formats: signed integers of every width in decimal (`write_int`), unsigned integers of every width in decimal (`write_uint`), `f64` and `f32` with `trap.format.float` for the value's own width (`write_float` for an `f64`; so `0.1f32` is written `0.1`), `string` verbatim, `rune` as its UTF-8 encoding, `bool` as `true`/`false`, `Error` as `error_name(e)`, the wrappers as `std.fmt.wrappers` says, and any other type as `<` + `any_type_name(a)` + `>`. Only the number of arguments is checked at compile time (by the `requires` clause); their types are not ([later] `@fmt.print` interpolation, §18.13, expands to typed `write_*` calls and so checks them).
 - [std.fmt.wrappers] A wrapper is a value that `write_any` writes in a form its function chooses; the format string has no options. `hex(x)` writes the integer `x` (of any integer type) in lowercase hexadecimal without a prefix, with `-` before a negative value; `hex_width(x, n)` the same with zeros in front to at least `n` digits. `hex_bytes(b)` writes two lowercase hexadecimal digits per byte of `b`. `pad(width, v)` writes `v` as `write_any` writes it, preceded (`width > 0`) or followed (`width < 0`) by spaces to make at least `abs(width)` code points; it refers to the caller's copy of `v` (`fn.variadic.any`). `fixed(x, d)` writes `x` in decimal with exactly `d` digits after a `.` (none and no `.` for `d = 0`), the exact value of `x` rounded to the nearest such number, ties to even, with `-` if the sign bit of `x` is set (also when it rounds to zero); a NaN or infinity is written as `write_float` writes it. `quoted(s)` writes a string literal (§2.10) that denotes `s`: `"`, then each byte of `s` with LF, CR, HT, NUL, `\` and `"` as `\n`, `\r`, `\t`, `\0`, `\\`, `\"`, the other bytes below 0x20 and 0x7F as `\x` and two lowercase hexadecimal digits, and every other byte unchanged, then `"`. `custom(v, f)` is written by calling `f(w, v)`. `sprint(a, format, …)` returns, in a new allocation from `a`, the text `print` would write.
 - [std.io.read_full] `io.read_full(r, buf)` reads until `buf` is full and returns `ok`. If `r` reports its end first, it returns `End` when no byte was read and `UnexpectedEof` otherwise; a read error is returned as it is.
 - [std.io.read_all] `io.read_all(r, a, limit)` reads `r` until it reports its end and returns the bytes read, in a new allocation from `a`. If `r` holds more than `limit` bytes it returns `LimitExceeded` (having read at most `limit + 1`); a read error or `OutOfMemory` is returned as it is. On every error nothing it allocated remains allocated.

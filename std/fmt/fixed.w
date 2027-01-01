@@ -97,8 +97,8 @@ nat_inc :: fn(b: *Nat) {
     nat_muladd(b, 1, 1)
 }
 
-write_fixed :: fn(w: *Writer, f: Fixed) -> Error {
-    x := f.x
+write_fixed :: fn(w: *Writer, f: *Wrapped) -> Error {
+    x := bitcast(f64, f.x)
     bits := bitcast(u64, x)
     exp := cast(int, (bits >> 52) & 0x7FF)
     if exp == 0x7FF { return write_float(w, x) }        // nan, inf, -inf
@@ -114,7 +114,7 @@ write_fixed :: fn(w: *Writer, f: Fixed) -> Error {
         q.l[1] = truncate(u32, m >> 32)
         q.n = 2
     }
-    for k in 0..f.digits { nat_muladd(&q, 10, 0) }
+    for k in 0..f.i { nat_muladd(&q, 10, 0) }
     if e >= 0 {
         nat_shl(&q, e)
     } else {
@@ -127,7 +127,7 @@ write_fixed :: fn(w: *Writer, f: Fixed) -> Error {
     // the decimal digits of q, at least digits + 1 of them, last first
     buf: [400]u8
     n := 0
-    while q.n > 0 || n < f.digits + 1 {
+    while q.n > 0 || n < f.i + 1 {
         r := nat_divmod(&q, 1_000_000_000)
         for k in 0..9 {
             buf[n] = truncate(u8, cast(u64, '0') + r % 10)
@@ -135,7 +135,7 @@ write_fixed :: fn(w: *Writer, f: Fixed) -> Error {
             n += 1
         }
     }
-    while n > f.digits + 1 && buf[n - 1] == '0' { n -= 1 }
+    while n > f.i + 1 && buf[n - 1] == '0' { n -= 1 }
     // reverse into out, with the sign and the point
     out: [404]u8
     o := 0
@@ -145,7 +145,7 @@ write_fixed :: fn(w: *Writer, f: Fixed) -> Error {
     }
     i := n - 1
     while i >= 0 {
-        if i == f.digits - 1 {
+        if i == f.i - 1 {
             out[o] = '.'
             o += 1
         }

@@ -18,7 +18,7 @@ err := fmt.print(sys.stdout, "% + % = %, 100%%\n", 1, 2.5, 1 + 2.5)
 assert(err == ok)
 ```
 
-Declarations: [`Writer`](#writer) · [`placeholders`](#placeholders) · [`print`](#print) · [`write_any`](#write_any) · [`append`](#append) · [`write_int`](#write_int) · [`write_uint`](#write_uint) · [`write_float`](#write_float) · [`write_rune`](#write_rune) · [`Hex`](#hex) · [`hex`](#hex-1) · [`hex_width`](#hex_width) · [`HexBytes`](#hexbytes) · [`hex_bytes`](#hex_bytes) · [`Pad`](#pad) · [`pad`](#pad-1) · [`Fixed`](#fixed) · [`fixed`](#fixed-1) · [`Quoted`](#quoted) · [`quoted`](#quoted-1) · [`Custom`](#custom) · [`custom`](#custom-1) · [`sprint`](#sprint)
+Declarations: [`Writer`](#writer) · [`placeholders`](#placeholders) · [`print`](#print) · [`write_any`](#write_any) · [`append`](#append) · [`write_int`](#write_int) · [`write_uint`](#write_uint) · [`write_float`](#write_float) · [`write_rune`](#write_rune) · [`Wrapped`](#wrapped) · [`hex`](#hex) · [`hex_width`](#hex_width) · [`hex_bytes`](#hex_bytes) · [`pad`](#pad) · [`fixed`](#fixed) · [`quoted`](#quoted) · [`custom`](#custom) · [`sprint`](#sprint)
 
 ## `Writer`
 
@@ -127,18 +127,21 @@ Writes the UTF-8 encoding of r to w.
 
 Errors: the writer's.
 
-## `Hex`
+## `Wrapped`
 
 ```w
-pub Hex :: struct { … }
+pub Wrapped :: struct { … }
 ```
 
-An integer to write in hexadecimal (`hex`, `hex_width`).
+A value that `print` writes with the writing function its wrapper
+function chose (`hex`, `hex_width`, `hex_bytes`, `pad`, `fixed`,
+`quoted`, `custom`): `write_any` calls p.write(w, p). A program's code
+for a wrapper is reachable only if it calls the wrapper's function.
 
 ## `hex`
 
 ```w
-pub hex :: fn(x: $T) -> Hex
+pub hex :: fn(x: $T) -> Wrapped
 ```
 
 Returns x as a wrapper that `print` writes in lowercase hexadecimal,
@@ -159,7 +162,7 @@ assert(s == "ff 000a -1")
 ## `hex_width`
 
 ```w
-pub hex_width :: fn(x: $T, digits: int) -> Hex
+pub hex_width :: fn(x: $T, digits: int) -> Wrapped
     requires digits >= 1 && digits <= 16
 ```
 
@@ -169,18 +172,10 @@ front to at least digits digits: hex_width(10, 4) prints "000a".
 x may have any integer type. Cost: instantiates one small function per
 type. Pure.
 
-## `HexBytes`
-
-```w
-pub HexBytes :: struct { … }
-```
-
-Bytes to write as two lowercase hexadecimal digits each (`hex_bytes`).
-
 ## `hex_bytes`
 
 ```w
-pub hex_bytes :: fn(b: []u8) -> HexBytes
+pub hex_bytes :: fn(b: []u8) -> Wrapped
 ```
 
 Returns a wrapper that `print` writes as the bytes of b, two lowercase
@@ -188,18 +183,10 @@ hexadecimal digits each and nothing between them: "00ff10".
 
 The wrapper is a view into b. Pure.
 
-## `Pad`
-
-```w
-pub Pad :: struct { … }
-```
-
-A value to write in a field of a width (`pad`).
-
 ## `pad`
 
 ```w
-pub pad :: fn(width: int, v: ..any) -> Pad
+pub pad :: fn(width: int, v: ..any) -> Wrapped
     requires len(v) == 1
 ```
 
@@ -220,18 +207,10 @@ defer str.free(sys.alloc, s)
 assert(s == "[   42][ab   ]")
 ```
 
-## `Fixed`
-
-```w
-pub Fixed :: struct { … }
-```
-
-A float to write with a fixed number of digits after the point (`fixed`).
-
 ## `fixed`
 
 ```w
-pub fixed :: fn(x: f64, digits: int) -> Fixed
+pub fixed :: fn(x: f64, digits: int) -> Wrapped
     requires digits >= 0 && digits <= 40
 ```
 
@@ -244,18 +223,10 @@ is left out when digits is 0. A negative x, and -0.0, keep their "-"
 even when they round to zero ("-0.00"); NaN and the infinities print as
 `write_float` prints them. Pure.
 
-## `Quoted`
-
-```w
-pub Quoted :: struct { … }
-```
-
-A string to write as a W string literal (`quoted`).
-
 ## `quoted`
 
 ```w
-pub quoted :: fn(s: string) -> Quoted
+pub quoted :: fn(s: string) -> Wrapped
 ```
 
 Returns a wrapper that `print` writes as a W string literal that
@@ -274,18 +245,10 @@ defer str.free(sys.alloc, s)
 assert(s == "\"say \\\"hi\\\"\\n\"")
 ```
 
-## `Custom`
-
-```w
-pub Custom :: struct { … }
-```
-
-A value with its own writing function (`custom`).
-
 ## `custom`
 
 ```w
-pub custom :: fn(v: any, write: fn(w: *Writer, v: any) -> Error) -> Custom
+pub custom :: fn(v: any, write: fn(w: *Writer, v: any) -> Error) -> Wrapped
 ```
 
 Returns a wrapper that `print` writes by calling write(w, v): how a type

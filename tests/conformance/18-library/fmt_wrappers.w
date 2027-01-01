@@ -25,6 +25,9 @@ main :: fn(sys: *System) -> int {
     _ = fmt.print(w, "[%][%][%][%]\n", fmt.fixed(-1.5, 0), fmt.fixed(2.5, 0), fmt.fixed(-0.001, 2), fmt.fixed(-0.0, 1))
     _ = fmt.print(w, "[%][%][%]\n", fmt.fixed(0.1, 30), fmt.fixed(1e22, 1), fmt.fixed(5e-324, 3))
     _ = fmt.print(w, "[%][%][%]\n", fmt.fixed(0.0 / 0.0, 2), fmt.fixed(1.0 / 0.0, 2), fmt.fixed(-1.0 / 0.0, 0))
+    f: f32 = 0.1
+    g: f32 = 16777217.0
+    _ = fmt.print(w, "[%][%][%]\n", f, g, cast(f64, f))
     _ = fmt.print(w, "%\n", fmt.quoted("a\"b\\c\n\t\r\0\x01\x1f\x7f é"))
     p := Point.{ x = 1, y = -2 }
     _ = fmt.print(w, "[%]\n", fmt.custom(to_any(&p), write_point))

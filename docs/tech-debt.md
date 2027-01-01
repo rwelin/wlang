@@ -84,15 +84,14 @@ CL7 and CL10 were in progress when AU4 ran.
 | 32 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
 | 33 | TD-C8 | `cgen/rt.w`: the C shim embedded as strings | S–M | low | CL10 |
 | 34 | TD-C9 | intrinsics recognised by name in five places | S–M | low | CL10 |
-| 35 | TD-S14 | fmt wrappers as function values | S–M | low | CL11 (approved) |
-| 36 | TD-S15 | one value-formatting rule | S–M | low | CL11 (approved) |
-| 37 | TD-S17 | traps inside std have no user location | S–M | low | CL11 (approved) |
-| 38 | TD-L6 | the same thing described in several places | M | none | CL12 |
-| 39 | TD-L4 | §18 restates std | M | low | CL13 |
-| 40 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
-| 41 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
-| 42 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
-| 43 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
+| 35 | TD-S15 | one value-formatting rule (enum names, aggregates) | M | low | approved; after CL10, CL15 |
+| 36 | TD-S17 | traps inside std have no user location | S–M | low | CL11 (approved) |
+| 37 | TD-L6 | the same thing described in several places | M | none | CL12 |
+| 38 | TD-L4 | §18 restates std | M | low | CL13 |
+| 39 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
+| 40 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
+| 41 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
+| 42 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
 
 ## C: compiler
 
@@ -512,43 +511,38 @@ CL7 and CL10 were in progress when AU4 ran.
 - **Size:** S, about −60 lines. **Risk:** low. **Status:** scheduled,
   CL11. **Source:** audit 3 S7.
 
-### TD-S14. Every `fmt.print` program carries every wrapper and both float directions
-
-- **Where:** `std/fmt/fmt.w` `write_any`, whose type switch names `Hex`,
-  `HexBytes`, `Pad`, `Fixed` and `Quoted`, so all of them (and `Fixed`'s
-  bignum `fmt.nat`) are reachable from any `print`. Hello world was 13,727
-  lines of C at audit 2 (7,553 after the performance round): prelude
-  3,533, `std/rt/flt` 2,286 (`format` 544 and `float_literal` 522, called
-  from `format`), `fmt.write_*` 1,291, `fmt.nat` 457.
-- **Fix (approved, user 2026-12-31).** Wrappers become one struct with a
-  function value: `Wrapped { write: fn(w: *Writer, p: *Wrapped) -> Error;
-  x: u64; i: int; s: string; args: []any }`. Each constructor (`hex`,
-  `fixed`, …) stores its writer, so a wrapper's code is reachable only if
-  the program calls its constructor; `write_any` gets one case instead of
-  five. Separately, make `flt.format` not depend on the parser, or accept
-  the cost.
-- **Size:** S–M, about −30 W lines and −2 k C lines per C test program.
-  **Risk:** low; visible: the wrapper type names in `std.fmt.wrappers`.
-  **Status:** approved; scheduled, CL11 (record the hello-world C line
-  count in the commit). **Source:** audit 2 P1.
-
 ### TD-S15. Two rules for formatting a value
 
 - **Where:** `trap.format.values` (§17, assert and panic messages) formats
-  an enum by member name and an `f32` at its own width;
-  `std.fmt.write_any` formats an enum as `<main.Suit>` and an `f32` by
-  converting to f64 (`std/fmt/fmt.w:106`), so `fmt.print` of `0.1f32`
-  prints `0.10000000149011612` while an assert prints `0.1`.
+  an enum by member name; `std.fmt.write_any` formats it as `<main.Suit>`,
+  and every optional, array, slice, struct and union as `<type name>`.
+  (CL11 made `write_any` format an `f32` at its own width.)
 - **Fix (approved, user 2026-12-31).** One rule: `write_any` follows
   `trap.format.values` for every type it covers and adds the wrappers and
   `<type name>` for the rest; extended to optionals, arrays, structs and
-  unions (roadmap CL11). f32: `flt.format(x, 32, …)` (the formatter
-  supports width 32). Enum names at run time: a builtin
-  `any_member_name(a) -> ?string` (or `meta.member_name`), backed by the
-  type-name table that `any_type_name` uses.
-- **Size:** S–M, about +40 compiler and +10 std lines; one spec rule
+  unions (the ergonomics proposal's item 5: `none` or the value, `[1, 2]`,
+  `.{x = 1, y = 2}`, `.v(payload)`, recursively; pointers, `any` and
+  function values stay `<*main.P>`), with `E0612` retired for those types
+  in `assert` messages and `@check.*`.
+- **Found in CL11 (stopped there).** Both halves need a run-time type
+  descriptor per type id that reaches `any` (kind; enum member values and
+  names; field names, offsets and type ids; element type id and length;
+  variant names and payload ids), emitted by both code generators and
+  read by the interpreter, with a builtin to query it. Enum names alone
+  (`any_member_name(a) -> ?string`, the entry's first estimate of +40
+  compiler lines) are one column of that table; doing them first and the
+  table later would design it twice. The ergonomics proposal's estimate
+  for the whole is about +200 compiler lines (the table in the shared
+  back end, `cgen`, `native`, the interpreter, a builtin through check,
+  lower and the IR) and +80 in `std/fmt`, plus spec rules (Appendix A, a
+  new builtin; §17 and §18 one rule) — M, and all of it in
+  `compiler/src` areas that CL10 (the C shim, `interp`, `check/call.w`)
+  and CL15 are changing. Schedule it after CL10 and CL15 land, as its own
+  milestone; ER1's `errors.show` falls back to it.
+- **Size:** M, about +200 compiler and +80 std lines; one spec rule
   instead of two. **Risk:** low; `.out` goldens and tutorial transcripts
-  change. **Status:** approved; scheduled, CL11. **Source:** audit 2 L2.
+  change. **Status:** approved; to be rescheduled (after CL10, CL15).
+  **Source:** audit 2 L2.
 
 ### TD-S16. `str.Builder`'s growth code duplicates `list.List(u8)`
 

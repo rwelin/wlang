@@ -101,19 +101,10 @@ pub write_any :: fn(w: *Writer, a: any) -> Error {
     case u8(v):
         return write_uint(w, cast(u64, v))
     case f32(v):
-        return write_float(w, cast(f64, v))
-    case Hex(h):
-        return write_hex(w, h)
-    case HexBytes(h):
-        return write_hex_bytes(w, h)
-    case Pad(p):
-        return write_pad(w, p)
-    case Fixed(f):
-        return write_fixed(w, f)
-    case Quoted(q):
-        return write_quoted(w, q)
-    case Custom(c):
-        return c.write(w, c.v)
+        return write_float_bits(w, cast(f64, v), 32)
+    case Wrapped(p):
+        q := p
+        return q.write(w, &q)
     else:
         return print(w, "<%>", any_type_name(a))
     }
@@ -178,9 +169,12 @@ pub write_uint :: fn(w: *Writer, x: u64) -> Error {
 // "100.0", "1.0e+20", "nan", "inf", "-inf" (spec trap.format.float).
 //
 // Errors: the writer's.
-pub write_float :: fn(w: *Writer, x: f64) -> Error {
+pub write_float :: fn(w: *Writer, x: f64) -> Error { return write_float_bits(w, x, 64) }
+
+// Writes x, an f32 value when bits is 32, per spec trap.format.float.
+write_float_bits :: fn(w: *Writer, x: f64, bits: int) -> Error {
     buf: [32]u8
-    n := flt.format(x, 64, buf[..])
+    n := flt.format(x, bits, buf[..])
     s := ""
     unsafe { s = str.view_bytes(buf[..n]) else return }
     return io.write_str(w, s)
