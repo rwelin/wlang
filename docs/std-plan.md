@@ -11,16 +11,16 @@ they differ. -->
 
 # W standard library plan: decision
 
-Status: design proposal, nothing implemented. Inputs: `README.md`, `docs/design.md` (§1, §6, §9, §10, §13, §15, decision log to 62), `docs/spec.md` (§10.5, §12, §14, §15, §18, §19, §21, §23, Appendix A), every module in `std/`, `docs/macros-decision.md`, and `docs/tour/content.py`, as of `d5414a2`. Probe programs are in `try/` next to this file. They were run with w1, and every probe passed except where noted.
+Status: S0–S2 landed (`docs/roadmap.md` has what is left). Inputs: `README.md`, `docs/design.md` (§1, §6, §9, §10, §13, §15, decision log to 62), `docs/spec.md` (§10.5, §12, §14, §15, §18, §19, §21, §23, Appendix A), every module in `std/` and `docs/macros-decision.md`, as of `d5414a2`. Probe programs (not kept) were run with w1, and every probe passed except where noted.
 
 Probe results that this plan relies on:
-- A generic with a compile-time comparator `$less: fn(a: T, b: T) -> bool` works, including with a function literal argument (`try/sort.w`, `try/probe.w`).
-- A compile-time *ops bundle* `$ops: KeyOps(K)` works: a struct of function values passed as one `$` parameter (`try/ops.w`).
-- A `$B` parameter constrained by `requires B == []u8 || B == string` works (`try/bytes.w`).
-- `#run`-built constant tables can be indexed at run time (`try/crc.w`).
-- Union details, Readers written in W, and caller-buffered `bufio` all work (`try/probe.w`, `try/bufio.w`).
-- An optional function-valued capability member `?fn(…)` can be left out of a struct literal (`try/optfn.w`).
-- Test bodies of *imported* modules are type-checked on every `w run` (`try/tproj`): see gap L5.
+- A generic with a compile-time comparator `$less: fn(a: T, b: T) -> bool` works, including with a function literal argument.
+- A compile-time *ops bundle* `$ops: KeyOps(K)` works: a struct of function values passed as one `$` parameter.
+- A `$B` parameter constrained by `requires B == []u8 || B == string` works.
+- `#run`-built constant tables can be indexed at run time.
+- Union details, Readers written in W, and caller-buffered `bufio` all work.
+- An optional function-valued capability member `?fn(…)` can be left out of a struct literal.
+- Test bodies of *imported* modules are type-checked on every `w run`: see gap L5.
 
 ---
 

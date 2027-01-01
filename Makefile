@@ -64,7 +64,8 @@
 #   std-os-interp, std-os-c, std-os-native   std on the real runtime
 #                      (tools/std_os_test.sh: tests/std on each target)
 #
-# check-all (CHECK_ALL_OK): everything check does, and
+# check-all (CHECK_ALL_OK): everything check does except w1-test-c-smoke
+# (w1-test-c covers it), and
 #   w1-test-c          the C target (compiler test-c): as w1-test-native, the
 #                      tests as C compiled with gcc -O2 -Wall -Wextra -Werror
 #   w1-test-c-emul     the C target with -DW_EMULATE_I64 -DW_NO_POSIX, the

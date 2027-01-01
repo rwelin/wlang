@@ -450,7 +450,7 @@ test dispatcher, and the platform shim (`std/rt/c/body.c`). The shim is
 the C half of the runtime `std/rt`: ordinary C, which `w1 build` reads
 from the std directory (`--std`, `$W_STD`, as for std's W sources) and
 copies around the program. The generated C compiles warning-free under `gcc -std=c89
--pedantic-errors -Wall -Wextra -Werror` at -O0…-O3, natively and with
+-pedantic-errors -Wall -Wextra -Werror` (and clang with the same flags) at -O0…-O3, natively and with
 `-DW_EMULATE_I64` and `-DW_NO_POSIX`, and is clean under ASan + UBSan.
 
 - **Files.** `cgen.w`: driver of the translation, names and mangling (`wf_`

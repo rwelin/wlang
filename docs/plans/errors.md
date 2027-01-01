@@ -90,10 +90,11 @@ They share one answer, summarised in §8:
 - **Traps**: `called from` only for `requires` (`trap.report.called_from`);
   CL11 adds it for traps located in std (`docs/tech-debt.md` TD-S17).
 
-How much code propagates: in `compiler/src`, `std`, `tests` and the tutorial
-there are about 233 `if err != ok {` sites (94 of them the one-line
-`if err != ok { return _, err }`), and 25 `else` clauses so far (E1 landed
-today), 6 of which are pure forwards (`else err { return _, err }`,
+How much code propagated when this plan was written (just after E1): in
+`compiler/src`, `std`, `tests` and the tutorial there were about 233
+`if err != ok {` sites (94 of them the one-line
+`if err != ok { return _, err }`), and 25 `else` clauses, 6 of which were
+pure forwards (`else err { return _, err }`,
 `else err, d { return _, err, .x(d) }`).
 
 ### 1.2 Q1, origin: today

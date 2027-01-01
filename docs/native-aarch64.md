@@ -22,7 +22,8 @@ runtime, W code compiled with every native program).
 | `native/func.w` | translation of one IR function (`docs/ir.md`) |
 | `native/ra.w` | register allocation |
 | `native/elf.w` | ELF header and program headers |
-| `std/rt/rt.w` | state, system calls, start-up, exit, abort |
+| `std/rt/rt.w` | state, start-up, exit, abort |
+| `std/rt/os.w` | the platform layer: Linux system calls here, the functions of the C shim `std/rt/c` on the C target |
 | `std/rt/trap.w` | the trap path, call-table lookup, message arguments, string/name helpers |
 | `std/rt/heap.w` | runtime allocator (`core.alloc.runtime`) |
 | `std/rt/frame.w` | frame region (boxed locals) |
