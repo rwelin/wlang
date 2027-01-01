@@ -80,8 +80,7 @@ pub release :: fn(c: *Counter) {
 lower :: fn(a: *Allocator, word: string) -> (string, Error) {
     b := str.builder(a)
     for r in word {
-        err := str.append_rune(&b, unicode.to_lower(r))
-        if err != ok {
+        str.append_rune(&b, unicode.to_lower(r)) else err {
             str.builder_release(&b)
             return _, err
         }
@@ -94,15 +93,14 @@ pub add :: fn(c: *Counter, word: string) -> Error
     requires len(word) > 0
     ensures  c.total == old(c.total) + 1
 {
-    key, err := lower(c.alloc, word)
-    if err != ok { return err }
+    key := lower(c.alloc, word) else err { return err }
     if i := map.get(&c.index, key) {
         str.free(c.alloc, key)                      // c has its own copy
         list.items(&c.entries)[i].count += 1
         c.total += 1
         return ok
     }
-    err = list.push(&c.entries, .{ word = key, count = 1 })
+    err := list.push(&c.entries, .{ word = key, count = 1 })
     if err != ok {
         str.free(c.alloc, key)
         return err
@@ -121,8 +119,7 @@ pub add :: fn(c: *Counter, word: string) -> Error
 pub add_text :: fn(c: *Counter, text: string) -> Error {
     it := words(text)
     while w := next(&it) {
-        err := add(c, w)
-        if err != ok { return err }
+        add(c, w) else err { return err }
     }
     return ok
 }
@@ -154,16 +151,14 @@ pub top :: fn(c: *Counter, a: *Allocator, n: int) -> (entries: []Entry, err: Err
 {
     all := list.items(&c.entries)
     sorted: []Entry
-    sorted, err := mem.make(a, len(all))
-    if err != ok { return _, err }
+    sorted = mem.make(a, len(all)) else err { return _, err }
     mem.copy(sorted, all)
     sort.sort(sorted, before)
     if len(sorted) <= n { return sorted, ok }
     result: []Entry
-    result, err2 := mem.make(a, n)
-    if err2 != ok {
+    result = mem.make(a, n) else err {
         mem.free_slice(a, sorted)
-        return _, err2
+        return _, err
     }
     mem.copy(result, sorted[..n])
     mem.free_slice(a, sorted)

@@ -4,7 +4,28 @@ So far every program ran in w1's interpreter, which starts instantly
 and is the quickest way to try things. For a program you want to ship,
 w1 has two backends: a C translation that runs anywhere a C89 compiler
 does, and a native code generator for Linux on 64-bit ARM. All three
-behave the same way, down to the bytes of their trap reports.
+behave the same way, down to the bytes of their trap reports:
+
+```
+    prog.w and the std modules it imports
+          |
+          v
+    w1: parse, resolve names, check types and contracts,
+        run compile-time code
+          |
+          +------------------+------------------------+
+          v                  v                        v
+    interpreter         one C89 file             aarch64 ELF executable
+    (w1 run)            (--target=c)             (--target=linux-aarch64;
+                             |                    runtime: std/rt)
+                             v
+                        cc -> executable
+```
+
+Everything before the split is the same for every backend: parsing,
+name resolution, type and contract checking, and all compile-time
+evaluation. So a program that checks, checks everywhere, and its
+constants are the same everywhere.
 
 ## One program, three ways to run it
 
@@ -98,12 +119,13 @@ trap: bounds: index 3 out of range for length 3
 ```
 
 The runtime of the native target, from the allocator to the trap
-reports, is written in W (`std/rt`) on raw Linux system calls. On a
-Raspberry Pi 5, the native program counts the primes more than 20 times
-faster than the interpreter does.
+reports, is written in W (`std/rt`) on raw Linux system calls. Both
+compiled targets run the program many times faster than the
+interpreter: use `w1 run` to try things, and a build for real work.
 
-(The transcripts of this section are not run by `make tutorial-check`,
-which only uses the interpreter to stay fast.)
+(Unlike the other transcripts of this tutorial, the ones in this
+section are not checked, because they need a C compiler or an aarch64
+machine.)
 
 ## Build modes
 
@@ -121,10 +143,40 @@ $ w1 build --release --target=c -o primes.c primes.w
 
 When a program needs code that differs between targets, it asks the
 compiler: `build_option("target")` is `"c"`, `"linux-aarch64"` or
-`"interp"`, known at compile time, and an `if` on it keeps only the
-branch that applies (both are checked on every target). That is how
-the standard library's file system code chooses between Linux system
-calls and the C library.
+`"interp"`, known at compile time.
+
+<!-- example: 14-building/target.w -->
+```w
+fmt :: import "std/fmt"
+
+// Known while compiling: "interp", "c" or "linux-aarch64".
+TARGET :: build_option("target")
+
+backend :: fn() -> string {
+    if TARGET == "linux-aarch64" {
+        return "native code"
+    } else if TARGET == "c" {
+        return "C, through a C compiler"
+    }
+    return "w1's interpreter"
+}
+
+main :: fn(sys: *System) -> int {
+    _ = fmt.print(sys.stdout, "running on %\n", backend())
+    return 0
+}
+```
+
+<!-- output: 14-building/target.out -->
+```console
+$ w1 run target.w
+running on w1's interpreter
+```
+
+Because `TARGET` is a constant, an `if` on it keeps only the branch
+that applies, and costs nothing at run time; every branch is still
+checked on every target. That is how the standard library's file
+system code chooses between Linux system calls and the C library.
 
 ## Instrumentation and profiling
 
@@ -197,5 +249,25 @@ For `w1 build`, instrumentation is chosen at build time: an executable
 built without `--instrument=zones` contains no instrumentation code at
 all. If the program traps, the zones that are open are closed at the
 trap and both outputs are still written.
+
+## In short
+
+- `w1 run` interprets; `w1 build` makes an executable through C or
+  natively for aarch64 Linux; all three behave the same.
+- Every check stays on in every build mode; `--release` only turns off
+  `audit`.
+- `build_option("target")` selects code per target at compile time.
+- `std/prof` zones and counters cost nothing unless you build with
+  `--instrument=zones`.
+
+## Exercises
+
+1. Add a counter of the primes found to `profile.w`, and read it in the
+   profile summary.
+2. Build `primes.w` with `--target=c` and with `--release`, and check
+   that the trap report is the same as the interpreter's. (No solution:
+   it needs a C compiler.)
+
+Solutions: [chapter 14](solutions.md#chapter-14).
 
 Next: [15. Project: a word-frequency tool](15-project.md).

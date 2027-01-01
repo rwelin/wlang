@@ -1,0 +1,7 @@
+$ w1 run tally.w
+8 words, 5 distinct, the first is "the"
+and    2
+bird   1
+cat    1
+dog    1
+the    3

@@ -24,8 +24,8 @@ parse_args :: fn(args: []string) -> (Options, Error) {
     opts := Options.{ top = 10, files = args }
     if len(args) >= 1 && args[0] == "-n" {
         if len(args) < 2 { return _, Usage }
-        n, err := str.parse_int(args[1], 10)
-        if err != ok || n < 0 { return _, Usage }
+        n := str.parse_int(args[1], 10) else { return _, Usage }
+        if n < 0 { return _, Usage }
         opts.top = n
         opts.files = args[2..]
     }
@@ -53,29 +53,34 @@ show :: fn(w: *io.Writer, err: Error, name: string, d: Detail) -> Error {
 
 // Counts the words of data, which is named name.
 count_bytes :: fn(c: *words.Counter, a: *Allocator, data: []u8) -> Error(Detail) {
-    text, err, ud := str.from_bytes(a, data)
-    if err != ok { return err, .text(ud) }
+    text := str.from_bytes(a, data) else err, d { return err, .text(d) }
     defer str.free(a, text)
     return words.add_text(c, text)
 }
 
-count_file :: fn(c: *words.Counter, sys: *System, path: string) -> Error(Detail) {
-    data, err, d := fs.read_all(sys.fs, sys.alloc, path)
-    if err != ok { return err, .read(d) }
-    defer mem.free_slice(sys.alloc, data)
-    return count_bytes(c, sys.alloc, data)
+// Counts the words of the file path, which it reads through f.
+count_file :: fn(c: *words.Counter, f: *fs.Fs, a: *Allocator, path: string) -> Error(Detail) {
+    data := fs.read_all(f, a, path) else err, d { return err, .read(d) }
+    defer mem.free_slice(a, data)
+    return count_bytes(c, a, data)
 }
 
-count_stdin :: fn(c: *words.Counter, sys: *System) -> Error(Detail) {
-    data, err := io.read_all(sys.stdin, sys.alloc, MAX_INPUT)
-    if err != ok { return err }
-    defer mem.free_slice(sys.alloc, data)
-    return count_bytes(c, sys.alloc, data)
+// Counts the words of everything r delivers, up to MAX_INPUT bytes.
+count_stream :: fn(c: *words.Counter, r: *io.Reader, a: *Allocator) -> Error(Detail) {
+    data := io.read_all(r, a, MAX_INPUT) else err { return err }
+    defer mem.free_slice(a, data)
+    return count_bytes(c, a, data)
+}
+
+// Writes "wf: ", then the failure, as one line.
+report :: fn(w: *io.Writer, err: Error, name: string, d: Detail) {
+    _ = io.write_str(w, "wf: ")
+    _ = show(w, err, name, d)
+    _ = io.write_str(w, "\n")
 }
 
 main :: fn(sys: *System) -> int {
-    opts, err := parse_args(sys.args[1..])
-    if err != ok {
+    opts := parse_args(sys.args[1..]) else err {
         _ = fmt.print(sys.stderr, "%\n", error_message(err))
         return 2
     }
@@ -83,24 +88,22 @@ main :: fn(sys: *System) -> int {
     defer words.release(&c)
     status := 0
     if len(opts.files) == 0 {
-        cerr, d := count_stdin(&c, sys)
-        if cerr != ok {
-            _ = show(sys.stderr, cerr, "-", d)
-            _ = io.write_str(sys.stderr, "\n")
+        count_stream(&c, sys.stdin, sys.alloc) else err, d {
+            report(sys.stderr, err, "-", d)
             return 1
         }
     }
     for path in opts.files {
-        cerr, d := count_file(&c, sys, path)
-        if cerr != ok {
-            _ = io.write_str(sys.stderr, "wf: ")
-            _ = show(sys.stderr, cerr, path, d)
-            _ = io.write_str(sys.stderr, "\n")
+        count_file(&c, sys.fs, sys.alloc, path) else err, d {
+            report(sys.stderr, err, path, d)
             status = 1
+            continue
         }
     }
-    top, terr := words.top(&c, sys.alloc, opts.top)
-    if terr != ok { return 1 }
+    top := words.top(&c, sys.alloc, opts.top) else err {
+        report(sys.stderr, err, "-", .other)
+        return 1
+    }
     defer mem.free_slice(sys.alloc, top)
     for e in top {
         _ = fmt.print(sys.stdout, "% %\n", fmt.pad(4, e.count), e.word)

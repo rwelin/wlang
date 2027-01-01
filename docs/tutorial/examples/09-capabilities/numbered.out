@@ -1,0 +1,5 @@
+$ printf 'one\ntwo\n\nfour\n' | w1 run numbered.w
+  1 one
+  2 two
+  3 
+  4 four

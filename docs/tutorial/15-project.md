@@ -139,8 +139,7 @@ pub release :: fn(c: *Counter) {
 lower :: fn(a: *Allocator, word: string) -> (string, Error) {
     b := str.builder(a)
     for r in word {
-        err := str.append_rune(&b, unicode.to_lower(r))
-        if err != ok {
+        str.append_rune(&b, unicode.to_lower(r)) else err {
             str.builder_release(&b)
             return _, err
         }
@@ -153,15 +152,14 @@ pub add :: fn(c: *Counter, word: string) -> Error
     requires len(word) > 0
     ensures  c.total == old(c.total) + 1
 {
-    key, err := lower(c.alloc, word)
-    if err != ok { return err }
+    key := lower(c.alloc, word) else err { return err }
     if i := map.get(&c.index, key) {
         str.free(c.alloc, key)                      // c has its own copy
         list.items(&c.entries)[i].count += 1
         c.total += 1
         return ok
     }
-    err = list.push(&c.entries, .{ word = key, count = 1 })
+    err := list.push(&c.entries, .{ word = key, count = 1 })
     if err != ok {
         str.free(c.alloc, key)
         return err
@@ -180,8 +178,7 @@ pub add :: fn(c: *Counter, word: string) -> Error
 pub add_text :: fn(c: *Counter, text: string) -> Error {
     it := words(text)
     while w := next(&it) {
-        err := add(c, w)
-        if err != ok { return err }
+        add(c, w) else err { return err }
     }
     return ok
 }
@@ -213,16 +210,14 @@ pub top :: fn(c: *Counter, a: *Allocator, n: int) -> (entries: []Entry, err: Err
 {
     all := list.items(&c.entries)
     sorted: []Entry
-    sorted, err := mem.make(a, len(all))
-    if err != ok { return _, err }
+    sorted = mem.make(a, len(all)) else err { return _, err }
     mem.copy(sorted, all)
     sort.sort(sorted, before)
     if len(sorted) <= n { return sorted, ok }
     result: []Entry
-    result, err2 := mem.make(a, n)
-    if err2 != ok {
+    result = mem.make(a, n) else err {
         mem.free_slice(a, sorted)
-        return _, err2
+        return _, err
     }
     mem.copy(result, sorted[..n])
     mem.free_slice(a, sorted)
@@ -237,8 +232,9 @@ nothing, or `none` at the end. A caller loops with
 (and in the standard library): a struct, a constructor named for what
 it yields, and a `next` that returns an optional. `str.decode` decodes
 the rune at a byte offset and returns its size, so the loop can step
-through UTF-8 by hand; cutting at ASCII characters keeps every slice on
-a code point boundary.
+through UTF-8 by hand. `pos` always advances by whole runes, so every
+slice `next` makes starts and ends on a code point boundary, even where
+a separator is not ASCII, such as the em dash in `panic—the`.
 
 A word is a run of letters, digits and apostrophes. `std/unicode`
 knows which runes are letters, so `café's` is one word and the em dash
@@ -262,7 +258,10 @@ entry back off the list) before it returns the error, so the counter is
 unchanged. That is the standard library's rule too, and it is what lets
 a caller continue after an error.
 
-**Sorting.** `top` copies the entries, sorts them with `std/sort` and
+**Sorting.** `top` names its results, `entries` and `err`, only so
+that its `ensures` clause can talk about `entries`; the names are not
+variables (chapter 3), so the `err` of its `else` clauses is an
+ordinary local of each block. `top` copies the entries, sorts them with `std/sort` and
 returns at most `n` of them in memory from the caller's allocator. Its
 doc comment says what a caller must know: how to free the result
 (`mem.free_slice`), and that the words are views into the counter,
@@ -393,8 +392,8 @@ parse_args :: fn(args: []string) -> (Options, Error) {
     opts := Options.{ top = 10, files = args }
     if len(args) >= 1 && args[0] == "-n" {
         if len(args) < 2 { return _, Usage }
-        n, err := str.parse_int(args[1], 10)
-        if err != ok || n < 0 { return _, Usage }
+        n := str.parse_int(args[1], 10) else { return _, Usage }
+        if n < 0 { return _, Usage }
         opts.top = n
         opts.files = args[2..]
     }
@@ -422,29 +421,34 @@ show :: fn(w: *io.Writer, err: Error, name: string, d: Detail) -> Error {
 
 // Counts the words of data, which is named name.
 count_bytes :: fn(c: *words.Counter, a: *Allocator, data: []u8) -> Error(Detail) {
-    text, err, ud := str.from_bytes(a, data)
-    if err != ok { return err, .text(ud) }
+    text := str.from_bytes(a, data) else err, d { return err, .text(d) }
     defer str.free(a, text)
     return words.add_text(c, text)
 }
 
-count_file :: fn(c: *words.Counter, sys: *System, path: string) -> Error(Detail) {
-    data, err, d := fs.read_all(sys.fs, sys.alloc, path)
-    if err != ok { return err, .read(d) }
-    defer mem.free_slice(sys.alloc, data)
-    return count_bytes(c, sys.alloc, data)
+// Counts the words of the file path, which it reads through f.
+count_file :: fn(c: *words.Counter, f: *fs.Fs, a: *Allocator, path: string) -> Error(Detail) {
+    data := fs.read_all(f, a, path) else err, d { return err, .read(d) }
+    defer mem.free_slice(a, data)
+    return count_bytes(c, a, data)
 }
 
-count_stdin :: fn(c: *words.Counter, sys: *System) -> Error(Detail) {
-    data, err := io.read_all(sys.stdin, sys.alloc, MAX_INPUT)
-    if err != ok { return err }
-    defer mem.free_slice(sys.alloc, data)
-    return count_bytes(c, sys.alloc, data)
+// Counts the words of everything r delivers, up to MAX_INPUT bytes.
+count_stream :: fn(c: *words.Counter, r: *io.Reader, a: *Allocator) -> Error(Detail) {
+    data := io.read_all(r, a, MAX_INPUT) else err { return err }
+    defer mem.free_slice(a, data)
+    return count_bytes(c, a, data)
+}
+
+// Writes "wf: ", then the failure, as one line.
+report :: fn(w: *io.Writer, err: Error, name: string, d: Detail) {
+    _ = io.write_str(w, "wf: ")
+    _ = show(w, err, name, d)
+    _ = io.write_str(w, "\n")
 }
 
 main :: fn(sys: *System) -> int {
-    opts, err := parse_args(sys.args[1..])
-    if err != ok {
+    opts := parse_args(sys.args[1..]) else err {
         _ = fmt.print(sys.stderr, "%\n", error_message(err))
         return 2
     }
@@ -452,24 +456,22 @@ main :: fn(sys: *System) -> int {
     defer words.release(&c)
     status := 0
     if len(opts.files) == 0 {
-        cerr, d := count_stdin(&c, sys)
-        if cerr != ok {
-            _ = show(sys.stderr, cerr, "-", d)
-            _ = io.write_str(sys.stderr, "\n")
+        count_stream(&c, sys.stdin, sys.alloc) else err, d {
+            report(sys.stderr, err, "-", d)
             return 1
         }
     }
     for path in opts.files {
-        cerr, d := count_file(&c, sys, path)
-        if cerr != ok {
-            _ = io.write_str(sys.stderr, "wf: ")
-            _ = show(sys.stderr, cerr, path, d)
-            _ = io.write_str(sys.stderr, "\n")
+        count_file(&c, sys.fs, sys.alloc, path) else err, d {
+            report(sys.stderr, err, path, d)
             status = 1
+            continue
         }
     }
-    top, terr := words.top(&c, sys.alloc, opts.top)
-    if terr != ok { return 1 }
+    top := words.top(&c, sys.alloc, opts.top) else err {
+        report(sys.stderr, err, "-", .other)
+        return 1
+    }
     defer mem.free_slice(sys.alloc, top)
     for e in top {
         _ = fmt.print(sys.stdout, "% %\n", fmt.pad(4, e.count), e.word)
@@ -480,8 +482,9 @@ main :: fn(sys: *System) -> int {
 ```
 
 - `main` handles the arguments and the output, and gives every other
-  function only the capabilities it needs: `count_file` reads through
-  `sys.fs`, `read_stream` through a reader.
+  function only the capabilities it needs: `count_file` reads files
+  through an `*fs.Fs`, and `count_stream` reads from an `*io.Reader`,
+  which is `sys.stdin` here and can be a fake in a test.
 - `parse_args` returns an `Options` or `Usage`. `main` prints the
   message and returns 2, the conventional exit status for a usage error.
 - `str.parse_int(s, 10)` parses the number after `-n`; any error, or a
@@ -491,15 +494,23 @@ main :: fn(sys: *System) -> int {
   accepts.
 - `count_bytes` turns bytes into a string with `str.from_bytes`, which
   rejects invalid UTF-8 with a `str.Detail` holding the offset of the
-  first bad byte; `str.show` prints it. The
-  string must be valid for the word iterator's slicing to be safe, and
-  the type system guarantees it is.
+  first bad byte; `str.show` prints it. The string must be valid for
+  the word iterator's slicing to be safe, and the type system
+  guarantees it is.
+- `str.from_bytes` **copies** the bytes, so for a moment `wf` holds
+  each file twice. `str.view_bytes` would make a string that views the
+  bytes without a copy, but it is `unsafe`: a string must never change,
+  and nothing would stop the program from changing the bytes under it.
+  Copying is the safe default; the unsafe view is for code that has
+  measured the copy and can promise to leave the bytes alone.
+- Every failure is reported by `report`, as one line that starts with
+  `wf: `.
 - `Detail` is the detail of the counting functions: which step failed,
   with the callee's own detail as payload. Its first variant has no
   payload, so the zero value, which a caller gets for an error returned
   without a detail (an `OutOfMemory` from `add_text`), is `.other`.
   `return words.add_text(c, text)` forwards an `Error` without a detail
-  from a function that returns `Error(Detail)`, which chapter 7 showed
+  from a function that returns `Error(Detail)`, which chapter 8 showed
   is allowed: there is no detail to lose.
 - A file that can't be read doesn't stop the program: `main` reports
   it, counts the other files, and exits with 1.
@@ -527,28 +538,45 @@ $ w1 test --all wf
 test "words are runs of letters" ... ok
 test "counting ignores case" ... FAIL
 trap: stale: reference expects generation 1, heap header has generation 2
-  at std/map/map.w:61:28 in std/map.hash_string
+  at std/map/map.w:91:28 in std/map.hash_string
 ```
 
 The trap is in the standard library, where the stale string was first
-read, but it names the kind of bug exactly: a string was used after it
-was freed, and `add` has only one `str.free`. The version above, in
-which the list owns the words, is the fix.
+read, and the report doesn't yet name the call in your code that led
+there (a leak report does, chapter 11). But it names the kind of bug
+exactly: a string was used after it was freed, and `add` has only one
+`str.free`. The version above, in which the list owns the words, is the
+fix.
 
 ## Where to go from here
 
-Things to try with `wf`:
+Things to try with `wf` (no solutions: these are yours):
 
 - add a `-i` option that keeps case, by passing a flag through to the
   counter;
 - write your own sort instead of `sort.sort`, and keep `top`'s
   postcondition: it will tell you if you get it wrong;
+- test `count_stream` with `testing.faulty_reader`, which delivers the
+  input in small pieces and can fail at a chosen offset: the counts
+  must not change, and an error must come out as an error;
+- add a `-json` option that writes the result as a JSON array with
+  `fmt` (`fmt.quote` quotes a string);
+- parse the arguments with `std/cli` instead of by hand;
 - build it with `w1 build --target=linux-aarch64` or `--target=c` and
-  run it on a large file;
-- write a fake `io.Reader` and test `read_stream` with input that
-  arrives in small pieces.
+  run it on a large file.
 
-For the parts of W this tutorial only touched, read
-[the Tour](../tour/README.md) for an overview with every feature, the
-[standard library reference](../std/README.md), and the
-[specification](../spec.md) when you need the exact rule.
+This tutorial left some of W out. The [Tour](../tour/README.md) gives
+an overview of the whole language, and the [specification](../spec.md)
+has the exact rules:
+
+- `distinct` types, which make a new type with the representation of
+  another (`Meters :: distinct f64`, spec §5.18);
+- `switch` on the dynamic type of an `any` (spec §8.7);
+- `unsafe` code, raw pointers and calling C with `#foreign` (spec §14);
+- `bytes`, an immutable view of bytes without the UTF-8 promise, for
+  binary data computed at compile time and stored in the program (spec
+  §5.22);
+- concurrency: parallel loops and tasks are specified or planned (spec
+  §15) but not implemented yet.
+
+For the library, read the [standard library reference](../std/README.md).

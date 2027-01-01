@@ -9,8 +9,9 @@ system in chapter 9; this chapter looks at them properly.
 
 <!-- example: 11-tests/roman.w -->
 ```w
-check :: import "std/check"
-str   :: import "std/str"
+check   :: import "std/check"
+str     :: import "std/str"
+testing :: import "std/testing"
 
 VALUES  :: [_]int.{ 1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1 }
 NUMERAL :: [_]string.{ "M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I" }
@@ -57,6 +58,25 @@ test "subtractive forms" (sys: *System) {
         .{ sys.alloc, 1994, "MCMXCIV" },
         .{ sys.alloc, 3999, "MMMCMXCIX" })
 }
+
+// Every allocation roman makes fails once: each failure must free what
+// roman allocated, or the leak checker fails the test.
+test "roman survives running out of memory" (sys: *System) {
+    n := 0
+    while true {
+        f := testing.failing(sys.alloc, n)    // n allocations succeed, then they fail
+        a := testing.failing_allocator(&f)
+        s, err := roman(&a, 3888)             // MMMDCCCLXXXVIII: the longest numeral
+        if err == ok {
+            @check.eq(len(s), 15)
+            str.free(&a, s)
+            break
+        }
+        @check.eq(err, testing.OutOfMemory)
+        n += 1
+    }
+    @check.eq(n, 1)          // roman made one allocation
+}
 ```
 
 <!-- output: 11-tests/roman.out -->
@@ -64,7 +84,8 @@ test "subtractive forms" (sys: *System) {
 $ w1 test roman.w
 test "single numerals" ... ok
 test "subtractive forms" ... ok
-2 passed, 0 failed
+test "roman survives running out of memory" ... ok
+3 passed, 0 failed
 ```
 
 - `test "name" { … }` declares a test at module scope. With a parameter
@@ -75,6 +96,9 @@ test "subtractive forms" ... ok
   module of the project.
 - A test passes if it returns without trapping, and, if it took `sys`,
   without leaking memory.
+- `roman` frees its builder on failure with `str.builder_release`. The
+  convention of chapter 6 would call it `release`, but `std/str` has
+  more than one type, so its tear-down functions carry the type's name.
 - `VALUES` and `NUMERAL` are constant arrays. A constant's initialiser
   is evaluated by the compiler, and the result is stored in read-only
   data.
@@ -85,7 +109,16 @@ read the source of their operands, so a failure shows the expression
 *and* its values: `@check.eq(a, b)`, `@check.ne`, `@check.near` for
 floats and `@check.contains` for slices. `@check.table(f, rows…)`
 calls `f` once per row, and a failure inside `f` is reported at the
-row's line, so you can see which row it was.
+row's line, so you can see which row it was. The rows look like
+composite literals without a type, but they are not values: they are
+code that `check.table` turns into the calls `expect(sys.alloc, 4,
+"IV")` and so on, which is why a macro can do it and a function
+couldn't.
+
+Test blocks are like Go's `TestXxx` functions, named by a string and
+without a `*testing.T`. A failed check is a trap, so a test stops at its
+first failed check (as with Go's `t.Fatal`, not `t.Error`), and the run
+goes on with the next test.
 
 ## When tests fail
 
@@ -162,7 +195,8 @@ Four tests, three kinds of failure:
   test returns, anything still allocated fails it, and the report names
   the size and the call that allocated it: the `mem.make` on line 25.
   The location is the innermost call outside `std`, which is the one you
-  can do something about.
+  can do something about. (Trap reports don't do this yet: a trap
+  inside std shows only the std position, as chapter 15 shows.)
 - **A broken contract.** `average` requires a non-empty slice, and the
   test broke the contract. A trapping test fails without stopping the
   run: the next test starts with a fresh stack.
@@ -181,12 +215,18 @@ mode, so `audit` checks are on.
 The paths a program takes when something fails are the ones that run
 least, so they hide the most bugs. `std/testing` has two fakes for
 them. `testing.failing(parent, n)` is an allocator whose first `n`
-allocations succeed and whose later ones fail with `OutOfMemory`: run
-an operation with n = 0, 1, 2, … until it succeeds, and check after
-each failure that nothing leaked and nothing is half-changed. And
-`testing.faulty_reader` hands out its data in small pieces and can
-fail at a chosen offset, which tests every consumer of a stream against
-short reads and I/O errors. Chapter 15 has an out-of-memory sweep.
+allocations succeed and whose later ones fail with `OutOfMemory`. The
+last test of `roman.w` uses it for an **out-of-memory sweep**: it runs
+`roman` with n = 0, 1, 2, … until it succeeds, so every allocation
+`roman` makes fails once. After each failure the test checks the error,
+and the leak checker checks that the failed call freed what it had
+allocated. Like the arena of chapter 6, the failing allocator is a
+state, `f`, and an `Allocator` made from it, `a`.
+
+`testing.faulty_reader` hands out its data in small pieces and can fail
+at a chosen offset, which tests every consumer of a stream against
+short reads and I/O errors. Chapter 15 has a larger out-of-memory
+sweep.
 
 ## Where to put tests
 
@@ -202,5 +242,25 @@ Contracts and tests work together. A `requires` or `ensures` is checked
 on every call a test makes, so a test of the outer function also
 tests every contract of the functions it calls: write the contract
 once, and every test checks it.
+
+## In short
+
+- `test "name" { … }` blocks run with `w1 test`; with `(sys: *System)`
+  a test gets a leak-checked allocator.
+- `@check.eq` and friends show the source and the values of a failed
+  check; `@check.table` reports the failing row.
+- A failed check is a trap: the test stops there, and the run goes on.
+- `testing.failing` makes every allocation fail once, for
+  out-of-memory sweeps.
+
+## Exercises
+
+1. Test `str.parse_int` with two `@check.table`s: one for numbers
+   that parse, one for strings that don't, with the offset of the
+   error.
+2. Write a function that makes two allocations, and an out-of-memory
+   sweep that proves it frees the first when the second fails.
+
+Solutions: [chapter 11](solutions.md#chapter-11).
 
 Next: [12. Generics and compile-time execution](12-comptime.md).

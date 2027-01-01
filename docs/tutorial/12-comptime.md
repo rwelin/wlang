@@ -4,7 +4,9 @@ In W, types are values that the compiler computes with, and any
 function can run while the program compiles. Generics are built from
 that one idea: a generic function takes some arguments at compile time,
 a generic type is a function that returns a type, and a constraint is an
-ordinary `requires` clause evaluated by the compiler.
+ordinary `requires` clause evaluated by the compiler. So where Rust
+writes a trait bound and Go a type-set constraint, W writes a
+`requires` on the `$` parameters, in ordinary W.
 
 ## Generic functions and types
 
@@ -87,8 +89,10 @@ trap: requires: precondition failed
   `xs, err := mem.make(a, n)` makes `T` `int`.
 - Each distinct set of compile-time arguments makes one **instantiation**,
   checked and compiled separately: here, `largest` for `int` and for
-  `f64`.
-  A generic body is checked for real types, never as a template.
+  `f64`. As with Zig's comptime generics and C++ templates, and unlike
+  Rust and Go, the body is checked once per instantiation, with the
+  actual types; a type error in it is reported for the instantiation
+  that has it, at the call that made it.
 - `Stack` is a **type function**: an ordinary function whose result is a
   `type`. `Stack(string, 2)` is the type, computed once and cached, and
   `*Stack($T, $N)` is a pattern that binds both. `list.List(T)` and
@@ -239,9 +243,14 @@ cttrap.w:9:12: error[E0901]: compile-time trap: bounds: index 8 out of range for
 ## Looking at types
 
 `type_info(T)` describes a type: it is a union with one variant per kind
-of type (`.integer`, `.float`, `.record`, `.pointer`, …), and
-`field_info(T, i)` describes the `i`th field of a struct: its name, type
-and offset.
+of type (`.integer`, `.float`, `.record` for a struct, `.tagged` for a
+union, `.pointer`, …), and `field_info(T, i)` describes the `i`th field
+of a struct: its name, type and offset. The payload of each variant is
+what you need next: for `.integer` the signedness and bits, for
+`.pointer` the target type, and for `.record` the number of fields. So
+`unwrap(type_info(t).record)` is the field count of a struct `t`
+(selecting a variant gives an optional, chapter 4), and traps at
+compile time if `t` is not a struct.
 
 <!-- example: 12-comptime/fields.w -->
 ```w
@@ -296,20 +305,82 @@ stamp is at offset 16
 field 1: length u32 at offset 4
 ```
 
-`padding` and `largest_field` take a `type` parameter without `$`, which
-makes them **compile-time-only** functions: they may store types in
-variables and loop over fields, and they can only be called at compile
-time, here with `#run`. `std/meta` is written this way: `offset_of`,
-`is_c_compatible` and the other helpers there are ordinary W you can
-read.
-
 The 10 bytes of padding come from C layout rules: W lays out a struct
 exactly as C would lay out the same fields, so the layout is
-predictable and `#foreign` C functions can take W structs. Ordering
-the fields from largest to smallest would bring `Packet` down to 16
-bytes.
+predictable, and a struct whose fields are all C types (numbers,
+`bool`, raw pointers, such structs; not strings, slices or checked
+references) can be passed to C functions declared with `#foreign`
+(spec §14.12). Ordering the fields from largest to smallest would
+bring `Packet` down to 16 bytes.
+
+## `$T: type` and `t: type`
+
+`padding` and `largest_field` take a `type` parameter *without* `$`.
+That makes them **compile-time-only** functions: they may store types
+in variables and loop over fields, and they can only be called at
+compile time, here with `#run`. `std/meta` is written this way:
+`offset_of`, `is_c_compatible` and the other helpers there are ordinary
+W you can read.
+
+The difference from `largest(xs: []$T)` is one character, and it
+matters:
+
+| parameter | the function is | a call |
+|---|---|---|
+| `$T: type` | generic: one instantiation per type, which runs when the program does | `largest(xs)` anywhere |
+| `t: type` | compile-time-only: it runs in the compiler | only where the compiler evaluates: `#run padding(Packet)`, a constant's initialiser, a `$` argument |
+
+Forget the `#run`, and the compiler says so:
+
+<!-- example: 12-comptime/norun.w -->
+```w
+fmt :: import "std/fmt"
+
+Packet :: struct {
+    kind:   u8
+    length: u32
+}
+
+field_count :: fn(t: type) -> int {
+    return unwrap(type_info(t).record)
+}
+
+main :: fn(sys: *System) -> int {
+    _ = fmt.print(sys.stdout, "% fields\n", field_count(Packet))
+    return 0
+}
+```
+
+<!-- output: 12-comptime/norun.out -->
+```console
+$ w1 run norun.w
+norun.w:13:45: error[E0485]: 'main.field_count' is compile-time-only and cannot be used at run time: its parameter 't' has type 'type' (call it in '#run' or another compile-time position, or make the parameter a '$' parameter)
+        _ = fmt.print(sys.stdout, "% fields\n", field_count(Packet))
+                                                ^
+[exit status 1]
+```
 
 Asking questions about types is half of metaprogramming. The other
 half is generating code from the answers, which is the next chapter.
+
+## In short
+
+- `$T` parameters make generic functions; a type function returns a
+  `type`.
+- A constraint is a `requires` on `$` parameters, checked once per
+  instantiation.
+- Constants, `$` arguments and `#run` are evaluated while compiling,
+  with every check of run time.
+- `type_info` and `field_info` describe types; a function with a `type`
+  parameter without `$` runs only at compile time.
+
+## Exercises
+
+1. Write a generic `sum(xs: []$T) -> T` that accepts only integer and
+   float element types.
+2. Write a compile-time function that counts the fields of type `int`
+   of a struct, and print the count for a struct of your own.
+
+Solutions: [chapter 12](solutions.md#chapter-12).
 
 Next: [13. Macros: code as data](13-macros.md).

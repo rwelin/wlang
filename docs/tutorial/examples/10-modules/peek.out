@@ -1,8 +1,8 @@
 $ w1 check peek.w
-peek.w:4:12: error[E0315]: outside its module, a struct with internal fields has only the empty literal
+peek.w:5:12: error[E0315]: outside its module, a struct with internal fields has only the empty literal
         return stock.Item.{ name = "plum", count = 100 }
                ^
-peek.w:8:18: error[E0314]: the field 'items' is internal to its module
-        return len(s.items)
-                     ^
+peek.w:9:26: error[E0314]: the field 'items' is internal to its module
+        return list.count(&s.items)
+                             ^
 [exit status 1]

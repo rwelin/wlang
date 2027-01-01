@@ -1,5 +1,6 @@
-check :: import "std/check"
-str   :: import "std/str"
+check   :: import "std/check"
+str     :: import "std/str"
+testing :: import "std/testing"
 
 VALUES  :: [_]int.{ 1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1 }
 NUMERAL :: [_]string.{ "M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I" }
@@ -45,4 +46,23 @@ test "subtractive forms" (sys: *System) {
         .{ sys.alloc, 14, "XIV" },
         .{ sys.alloc, 1994, "MCMXCIV" },
         .{ sys.alloc, 3999, "MMMCMXCIX" })
+}
+
+// Every allocation roman makes fails once: each failure must free what
+// roman allocated, or the leak checker fails the test.
+test "roman survives running out of memory" (sys: *System) {
+    n := 0
+    while true {
+        f := testing.failing(sys.alloc, n)    // n allocations succeed, then they fail
+        a := testing.failing_allocator(&f)
+        s, err := roman(&a, 3888)             // MMMDCCCLXXXVIII: the longest numeral
+        if err == ok {
+            @check.eq(len(s), 15)
+            str.free(&a, s)
+            break
+        }
+        @check.eq(err, testing.OutOfMemory)
+        n += 1
+    }
+    @check.eq(n, 1)          // roman made one allocation
 }

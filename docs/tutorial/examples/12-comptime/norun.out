@@ -1,0 +1,5 @@
+$ w1 run norun.w
+norun.w:13:45: error[E0485]: 'main.field_count' is compile-time-only and cannot be used at run time: its parameter 't' has type 'type' (call it in '#run' or another compile-time position, or make the parameter a '$' parameter)
+        _ = fmt.print(sys.stdout, "% fields\n", field_count(Packet))
+                                                ^
+[exit status 1]

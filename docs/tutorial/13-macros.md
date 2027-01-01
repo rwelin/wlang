@@ -1,5 +1,9 @@
 # 13. Macros: code as data
 
+You have used macros already: `@check.eq(a, b)` in chapter 11 printed
+the *source* of its operands when a check failed, which no function
+could do. This chapter shows how that works.
+
 A **macro** in W is an ordinary function that takes code and returns
 code, run by the compiler. There is no separate macro language: you
 build code with quotes and with `std/ast`, using everything from the
@@ -14,8 +18,8 @@ ast :: import "std/ast"
 fmt :: import "std/fmt"
 
 // A macro is an ordinary function from code to code.
-// @show(w, e) prints the source text of e and its value.
-show :: fn(w: code, e: code) -> code {
+// @dump(w, e) prints the source text of e and its value.
+dump :: fn(w: code, e: code) -> code {
     return #quote {
         _ = fmt.print($(w), "% = %\n", $(ast.format(e)), $(e))
     }
@@ -27,6 +31,7 @@ twice :: fn(body: code) -> code {
 }
 
 // Names a quote declares are hygienic: this tmp is not the caller's.
+// Each argument is spliced twice, so it should be a plain variable.
 swap :: fn(a: code, b: code) -> code {
     return #quote {
         tmp := $(a)
@@ -38,16 +43,16 @@ swap :: fn(a: code, b: code) -> code {
 main :: fn(sys: *System) -> int {
     out := sys.stdout
     x := 6
-    @show(out, x * 7)
-    @show(out, x > 5 && x % 2 == 0)
+    @dump(out, x * 7)
+    @dump(out, x > 5 && x % 2 == 0)
     @twice() {
         x += 1
     }
-    @show(out, x)
+    @dump(out, x)
     tmp, y := 1, 2
     @swap(tmp, y)
-    @show(out, tmp)
-    @show(out, y)
+    @dump(out, tmp)
+    @dump(out, y)
     return 0
 }
 ```
@@ -67,28 +72,33 @@ y = 1
 - `#quote { … }` (statements) and `#quote(e)` (an expression) write
   code. Inside a quote, `$(x)` inserts a value: a piece of code, or a
   string, a number or a type, which becomes a literal or a name.
-- `@show(out, x * 7)` calls `show` **at compile time** with the
+- `@dump(out, x * 7)` calls `dump` **at compile time** with the
   *syntax* of its arguments, and splices the code it returns in place
   of the invocation. `ast.format(e)` turns code back into text, which is
-  how `@show` can print the expression it was given.
+  how `@dump` can print the expression it was given.
 - A block after an invocation is passed as one more code argument:
-  `@twice() { … }`. `std/ast` builds and combines code: `ast.concat`
+  `@twice() { … }`. The parentheses are required even when the block
+  is the only argument. `std/ast` builds and combines code: `ast.concat`
   joins two lists of statements.
 
 Names are **hygienic**. A name written in a quote means what it means
-where the macro is defined: `fmt` in `show`'s quote is `show`'s import,
+where the macro is defined: `fmt` in `dump`'s quote is `dump`'s import,
 even in a module that has never imported `std/fmt`, and the `tmp` that
 `swap` declares is a fresh variable, not the caller's `tmp`. So a macro
 can't capture your variables by accident, and you can't break a macro
 by naming a variable the way it names one.
 
-Notice what a macro can do that a function can't: `@show` sees the
+Notice what a macro can do that a function can't: `@dump` sees the
 expression, not only its value. `std/check` (chapter 11) is built on
 exactly that.
 
-A macro's argument is code, and code that is spliced twice runs twice:
-`@twice` relies on it, and a macro that should evaluate an argument once
-stores it in a variable first, as `swap` does.
+A macro's argument is code, and code that is spliced twice runs twice.
+`@twice` relies on it; `swap` splices each argument twice (`tmp := $(a)`
+and `$(a) = $(b)`), which is fine for plain variables, but
+`@swap(xs[next(&i)], y)` would call `next` twice and swap the wrong
+element. A macro that takes a *value* should store it in a variable
+once and use the variable; an argument that is a *place*, as in `swap`,
+can't be stored, so document that it is evaluated more than once.
 
 ## Macros that declare things
 
@@ -158,7 +168,12 @@ spades
 - `printer` is our own. It loops over the fields of `T` with
   `type_info` and `field_info`, exactly as in chapter 12, and builds one
   statement per field. `v.$(f.name)` is a field selection whose name is
-  computed. The generated function is an ordinary declaration: checked
+  computed.
+- The per-field quote uses `w` and `v`, which the outer quote declares.
+  That works because hygiene separates *invocations*, not quotes: all
+  the quotes one invocation produces share a context, so their names
+  meet, while the names of two different invocations, or of the
+  invocation and its caller, never do. The generated function is an ordinary declaration: checked
   like hand-written code, and callable from anywhere in the module.
 
 Errors and traps in generated code are reported at the `@` that
@@ -229,10 +244,19 @@ lint.w:29:1: error[main.NotPure]: logged_area is not pure
 
 - `#tag Pure.{}` attaches a constant to the declaration after it. Tags
   do nothing by themselves; macros and lints read them.
-- `#lint must_be_pure` enables the lint for this module. Its `run` gets
-  a `lint.View` whose queries answer with the checker's results: the
-  module's declarations, the type of an expression, what a name refers
-  to, the tags of a declaration, and here, whether a function is pure.
+- `#lint must_be_pure` enables the lint for this module. A `lint.Lint`
+  is a struct with a `run` function, which every lint has the same
+  signature for: a `lint.View` of the checked module, an allocator for
+  scratch memory (unused here) and a `diag.Sink` to report to.
+- The `View`'s queries answer with the checker's results: the module's
+  declarations (`lint.decls`), the tags of a declaration
+  (`lint.has_tag`), whether a function is pure (`lint.is_pure`), and
+  also the type of an expression and what a name refers to.
+- `ast.node(x)` looks at the syntax of declaration `x`;
+  `.const_decl` selects the variant for `name :: value`, whose `name`
+  is the declared identifier. `lint.loc` gives its source position,
+  and `diag.report` reports the error `NotPure` there with a message
+  that `ast.join` builds from the name.
 - With `--lint=deny`, or with `#lint lint.deny(must_be_pure)`, the
   reports are errors and the program doesn't run. `std/lint` has two
   ready-made lints: `lint.discarded_errors` reports every `_` that
@@ -349,5 +373,23 @@ More tools for macros and lints:
   its `View`, with the answer, and each report it makes.
 - A trap at run time in code a macro wrote ends with the same `in the
   expansion of` lines.
+
+## In short
+
+- A macro is a function from `code` to `code`, invoked with `@`.
+- `#quote` writes code and `$(x)` splices into it.
+- Names are hygienic per invocation: a macro's names never meet the
+  caller's.
+- A spliced argument runs as often as it is spliced: store values once.
+- Module-scope macros declare code from types; lints check the program
+  with the checker's results.
+
+## Exercises
+
+1. Write `@unless(cond) { body }`.
+2. Write `@square(w, e)`, which prints `e` and `e * e`, evaluating `e`
+   only once. Check it with an argument that counts its calls.
+
+Solutions: [chapter 13](solutions.md#chapter-13).
 
 Next: [14. Building programs and profiling](14-building.md).
