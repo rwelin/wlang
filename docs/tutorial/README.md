@@ -2,14 +2,16 @@
 
 This tutorial teaches W to programmers who already know another
 language. Each chapter builds small programs and explains not only what
-W does but why it was designed that way. Every example is a file in
+W does but why it was designed that way; where W differs from C, Go,
+Rust or Zig, the text says how. Every example is a file in
 [`examples/`](examples/), and every transcript shows what the
-repository's compiler really prints, errors and trap reports included.
+repository's compiler really prints, errors and trap reports included:
+`make tutorial-check` runs them all.
 
 1. [Getting started](01-getting-started.md): `w1 run`, `main(sys)`,
    printing, errors that can't be ignored
-2. [Values, types and control flow](02-values.md): declarations, no
-   implicit conversions, overflow traps, `if`, `for`, `switch`
+2. [Values, types and control flow](02-values.md): declarations, names,
+   no implicit conversions, overflow traps, `if`, `for`, `switch`
 3. [Functions and contracts](03-functions.md): multiple results,
    `requires` and `ensures`, `assert` and `audit`, variadics
 4. [Structs, enums and unions](04-data.md): pointers, tagged unions and
@@ -18,25 +20,32 @@ repository's compiler really prints, errors and trap reports included.
    UTF-8 strings and `str.Builder`
 6. [Memory](06-memory.md): allocators, `defer`, checked references,
    references to locals, arenas
-7. [Errors](07-errors.md): `Error` values, error details, wrapping and
-   forwarding
-8. [Capabilities](09-capabilities.md): files, standard input, the
+7. [Errors](07-errors.md): `Error` values, the `else` clause, why not
+   exceptions
+8. [Error details](08-details.md): saying how a call failed, details
+   in layers, forwarding
+9. [Capabilities](09-capabilities.md): files, standard input, the
    environment, testing with fakes
-9. [Modules and the standard library](10-modules.md): directory
-   programs, `pub` and opaque types, the std conventions
-10. [Tests](11-tests.md): `test` blocks, `@check`, the leak checker
-11. [Generics and compile-time execution](12-comptime.md): `$T`, type
+10. [Modules and the standard library](10-modules.md): directory
+    programs, `pub` and opaque types, collections, the std conventions
+11. [Tests](11-tests.md): `test` blocks, `@check`, the leak checker,
+    out-of-memory sweeps
+12. [Generics and compile-time execution](12-comptime.md): `$T`, type
     functions, constraints, `#run`, `type_info`
-12. [Macros: code as data](13-macros.md): quotes, `@m`, hygiene,
+13. [Macros: code as data](13-macros.md): quotes, `@m`, hygiene,
     module-scope macros, lints
-13. [Building programs and profiling](14-building.md): the C and native
-    targets, build modes, instrumentation
-14. [Project: a word-frequency tool](15-project.md): a complete program
+14. [Building programs and profiling](14-building.md): the C and native
+    targets, build modes, `std/prof`
+15. [Project: a word-frequency tool](15-project.md): a complete program
     that uses most of the above
 
-The chapters build on each other, but each one can be read alone once
-you know the first three. For a one-page overview of the whole
-language, see [the Tour](../tour/README.md); for the exact rules, the
+Read chapters 1 to 8 in order; after that the chapters are mostly
+independent, except that the project (chapter 15) uses nearly
+everything. Each chapter ends with a short summary and a few exercises,
+whose solutions are in [Solutions to the exercises](solutions.md).
+
+For a one-page overview of the whole language, see
+[the Tour](../tour/README.md); for the exact rules, the
 [specification](../spec.md); for the library, the
 [std reference](../std/README.md).
 
@@ -52,31 +61,5 @@ hello, world
 ```
 
 The transcripts write the compiler as plain `w1`; put `build/bin` on
-your `PATH` to do the same.
-
-## How the tutorial is checked
-
-`make tutorial-check` (part of `make check`) runs
-[`check.sh`](check.sh), which takes a few seconds and checks two things:
-
-- **Transcripts.** Each `examples/NN-name/X.out` is a transcript: its
-  lines starting with `$ ` are shell commands, and the other lines are
-  what they write, standard output and standard error together, with
-  `[exit status N]` after a command that exits with N ≠ 0. `check.sh`
-  runs each command with w1 in a fresh copy of the chapter's example
-  directory and compares. Every `.w` file and program directory of a
-  chapter must be run by one of its transcripts.
-- **Markdown.** A line `<!-- example: NN-name/X.w -->` must be followed
-  by a code block whose content is exactly that file, and
-  `<!-- output: NN-name/X.out -->` by the transcript. So the prose can't
-  show code or output that differs from what the compiler does.
-
-After changing an example, or the compiler, run
-`sh docs/tutorial/check.sh --update`: it rewrites the transcripts (only
-the command lines are input) and the blocks in the Markdown, so that
-`git diff` shows what changed. To add an example, write the `.w` file
-and a `.out` file with its command lines, add the two markers with empty
-code blocks to the chapter, and run `--update`. Only interpreter
-commands belong in transcripts, to keep the check fast; chapter 14
-shows builds with the C and native targets in blocks that are not
-checked.
+your `PATH` to do the same. To change the tutorial itself, see
+[MAINTAINING.md](MAINTAINING.md).
