@@ -328,7 +328,7 @@ pub clean :: fn(c: *Cleaner, m: *Module, f: u32) {
                 case .utf8_decode:
                     if checked(c, rs, list_at(m, x.b, 0)) { m.ins.items[j].flags |= IRI_CHECKED }
                     c.epoch += 1
-                case .store, .copy, .fill, .init_header, .bump_gen, .type_name, .error_name, .error_message,
+                case .store, .copy, .fill, .bump_gen, .type_name, .error_name, .error_message,
                      .syscall, .set_tp, .ctx_save, .ctx_restore:
                     c.epoch += 1
                 else:

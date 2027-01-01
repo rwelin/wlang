@@ -52,51 +52,47 @@ CL7 and CL10 were in progress when AU4 ran.
 |---|---|---|---|---|---|
 | 1 | TD-S19 | `fs.remove_all` follows symbolic links (data loss) | S | low | CL11 |
 | 2 | TD-S18 | leaks and a dropped error on std's failure paths | S | none | CL11 |
-| 3 | TD-C2 | compiler-provided generics typed by ordinary inference | M | low–med | CL10 |
-| 4 | TD-C20 | the unreachable `build --lib` C library mode | S | none | CL15 (approved) |
-| 5 | TD-C3 | eleven hand-written sorts in the compiler → `std/sort` | S | low | CL15 |
-| 6 | TD-L7 | remove `#insert` | S–M | low | CL17 |
-| 7 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 |
-| 8 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
-| 9 | TD-C4 | duplicated printers from MX | S | none | CL15 |
-| 10 | TD-C5 | site texts twice; site-table stride in three places | S | low | CL15 |
-| 11 | TD-S3 | `raw.init_header`: an intrinsic with no caller | S | none | CL10 |
-| 12 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | S–M | low–med | CL18 |
-| 13 | TD-S20 | forwarding sites that can use `else return` | S | none | CL11 (std, tutorial), CL15 (compiler) |
-| 14 | TD-S4 | six `Detail {offset}` types, five copies of `show` | S | low | CL16 |
-| 15 | TD-C10 | `ValueHook`/`LintQ`: a 4-layer RPC for 14 lint queries | M | low–med | CL10 |
-| 16 | TD-B7 | three duplicate compile-error tests | S | none | CL18 |
-| 17 | TD-C24 | small copies in the compiler (byte appends, union tag type) | S | none | CL15 |
-| 18 | TD-C22 | `else_return` repeats three checks of `return` | S | none | CL15 |
-| 19 | TD-B1 | two transcript runners | S | none | CL18 |
-| 20 | TD-B2 | `tests/std`: a fourth test kind with its own runner | S | low | CL18 |
-| 21 | TD-C11 | parallel enum/name tables, hand-numbered constants | M | low | CL19 (constants), M6 (names) |
-| 22 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 |
-| 23 | TD-L11 | one materialisability rule; the E05xx heading | S | low | CL17 (codes stay) |
-| 24 | TD-L18 | stale statements in the docs | S | none | CL15 |
-| 25 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 |
-| 26 | TD-S2, S5, S6, S10 | std written as if it could not import | S | low | CL11 (S2, S10), CL16 (S5, S6) |
-| 27 | TD-C14 | dead functions | S | none | CL15 |
-| 28 | TD-C19 | runtime-only instantiations found by their first site (latent) | S | low | CL15 |
-| 29 | TD-L8, L12, L13, S8, S9 | decisions and naming (decided 2027-01-01) | — | — | CL17, CL11 |
-| 30 | TD-S7 | `fmt.Out` as the one first-error mechanism | S | low | CL11 |
-| 31 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
-| 32 | TD-B8 | test-script plumbing written several times | S | low | CL18 |
-| 33 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 |
-| 34 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
-| 35 | TD-C9 | intrinsics recognised by name in five places | S–M | low | CL10 |
-| 36 | TD-S11 | stale std docs (std/README, STYLE tiers) | S | none | CL11 |
-| 37 | TD-S12 | overlapping search, hash and write helpers | S | low | CL11 |
-| 38 | TD-S13 | 21 parameters named `bytes` shadow the universe type | S | none | CL11 |
-| 39 | TD-S14 | fmt wrappers as function values | S–M | low | CL11 (approved) |
-| 40 | TD-S15 | one value-formatting rule | S–M | low | CL11 (approved) |
-| 41 | TD-S17 | traps inside std have no user location | S–M | low | CL11 (approved) |
-| 42 | TD-L6 | the same thing described in several places | M | none | CL12 |
-| 43 | TD-L4 | §18 restates std | M | low | CL13 |
-| 44 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
-| 45 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
-| 46 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
-| 47 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
+| 3 | TD-C20 | the unreachable `build --lib` C library mode | S | none | CL15 (approved) |
+| 4 | TD-C3 | eleven hand-written sorts in the compiler → `std/sort` | S | low | CL15 |
+| 5 | TD-L7 | remove `#insert` | S–M | low | CL17 |
+| 6 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 |
+| 7 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
+| 8 | TD-C4 | duplicated printers from MX | S | none | CL15 |
+| 9 | TD-C5 | site texts twice; site-table stride in three places | S | low | CL15 |
+| 10 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | S–M | low–med | CL18 |
+| 11 | TD-S20 | forwarding sites that can use `else return` | S | none | CL11 (std, tutorial), CL15 (compiler) |
+| 12 | TD-S4 | six `Detail {offset}` types, five copies of `show` | S | low | CL16 |
+| 13 | TD-B7 | three duplicate compile-error tests | S | none | CL18 |
+| 14 | TD-C24 | small copies in the compiler (byte appends, union tag type) | S | none | CL15 |
+| 15 | TD-C22 | `else_return` repeats three checks of `return` | S | none | CL15 |
+| 16 | TD-B1 | two transcript runners | S | none | CL18 |
+| 17 | TD-B2 | `tests/std`: a fourth test kind with its own runner | S | low | CL18 |
+| 18 | TD-C11 | parallel enum/name tables, hand-numbered constants | M | low | CL19 (constants), M6 (names) |
+| 19 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 |
+| 20 | TD-L11 | one materialisability rule; the E05xx heading | S | low | CL17 (codes stay) |
+| 21 | TD-L18 | stale statements in the docs | S | none | CL15 |
+| 22 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 |
+| 23 | TD-S2, S5, S6, S10 | std written as if it could not import | S | low | CL11 (S2, S10), CL16 (S5, S6) |
+| 24 | TD-C14 | dead functions | S | none | CL15 |
+| 25 | TD-C19 | runtime-only instantiations found by their first site (latent) | S | low | CL15 |
+| 26 | TD-L8, L12, L13, S8, S9 | decisions and naming (decided 2027-01-01) | — | — | CL17, CL11 |
+| 27 | TD-S7 | `fmt.Out` as the one first-error mechanism | S | low | CL11 |
+| 28 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
+| 29 | TD-B8 | test-script plumbing written several times | S | low | CL18 |
+| 30 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 |
+| 31 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
+| 32 | TD-S11 | stale std docs (std/README, STYLE tiers) | S | none | CL11 |
+| 33 | TD-S12 | overlapping search, hash and write helpers | S | low | CL11 |
+| 34 | TD-S13 | 21 parameters named `bytes` shadow the universe type | S | none | CL11 |
+| 35 | TD-S14 | fmt wrappers as function values | S–M | low | CL11 (approved) |
+| 36 | TD-S15 | one value-formatting rule | S–M | low | CL11 (approved) |
+| 37 | TD-S17 | traps inside std have no user location | S–M | low | CL11 (approved) |
+| 38 | TD-L6 | the same thing described in several places | M | none | CL12 |
+| 39 | TD-L4 | §18 restates std | M | low | CL13 |
+| 40 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
+| 41 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
+| 42 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
+| 43 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
 
 ## C: compiler
 
@@ -213,56 +209,6 @@ CL7 and CL10 were in progress when AU4 ran.
   CL15.
   **Source:** audit 3 C5; audit 2 I5 (check messages); first audit B3.
 
-### TD-C9. Intrinsics are recognised by name in five places
-
-- **Where:** lowering decides that a std function is provided by the
-  compiler by string comparisons on module path and name:
-  `lower/lexpr.w:1008` and `1031` (`"std/raw"` + `ir.raw_intrin`,
-  `INTRIN_NAMES` at `ir/ir.w:194`); `lexpr.w:1043` (`"std/rt"` +
-  `ir.rt_intrin`); `lexpr.w:1034` (a special case for `raw.syscall`);
-  `lexpr.w:1009–1017` (`"std/ast"` with hard-coded tag functions, and
-  `"std/lint"` `tag`); `lower/lcode.w code_op` (`syn.OPS` and
-  `syn.LINT_OPS`, `syn/syn.w:1406` and `1439`). The std sides are
-  placeholder bodies: 18 `panic(…)` stubs in `std/raw`, and stubs in
-  `std/ast`, `std/lint` and `std/rt`.
-- **Fix.** Resolve once: when the checker declares a function of
-  `std/raw`, `std/rt`, `std/ast` or `std/lint`, look its name up in one
-  table, (module, name) → (group, op), and store the result in `Func`
-  (one `u16`). `call_m`, `code_op` and the body hook in `lower.w` read
-  that field. Mark the declarations in std with a tag
-  (`#tag raw.Intrinsic.{}`), so the table is visible where the stubs are.
-  TD-C2 and TD-C10 build on the field and the table.
-- **Size:** S–M, about −50 lines. **Risk:** low: the conformance suite
-  covers every intrinsic. **Status:** scheduled, CL10. **Source:** audit
-  2 I2; first audit (the tag).
-
-### TD-C10. The lint and code queries go through a 4-layer RPC
-
-- **Where:** `interp/code.w:11 ValueHook`, `interp/code.w:26 LintQ`,
-  `ct/ct.w:87` and `ct/ct.w:317 lint_cb`, `check/check.w:238 CtHooks`,
-  `syn/syn.w:1406–1460` (`OPS`, `LINT_OPS`, the `OP_*` and 14 `L_*`
-  constants).
-- **Problem.** One `std/lint` call:
-
-  ```
-  std/lint fn (stub) --lower--> Intrin.code op LINT_OP+i   (syn.LINT_OPS names + 14 L_* consts)
-    --interp/code.w--> pack registers into LintQ {h,i,j,s[3] -> rh,rt,rb,ri,rj,rs}
-    --ValueHook.lint(any)--> ct.lint_cb switch (ct.w:317) --> check.lint_*(c, …)
-  ```
-
-  `ValueHook` has 4 `any`-context callbacks (`f`, `decl`, `tag`, `lint`);
-  `CtHooks` and `interp.lower_fn` are two more. The spec permits import
-  cycles (`mod.import.cycles`): the layering is a design choice, not a
-  constraint of the language.
-- **Fix.** Keep check independent of the back ends, but collapse the
-  plumbing: interp gets one hook, `host_op(ctx, op, regs)`; `ct`
-  implements every compiler-provided compile-time function in one place,
-  table-driven from the TD-C9 table, whose entry holds the handler, not
-  only an op number. `LintQ`, the `L_*` and the `OP_*` constants go.
-- **Size:** M, about −80 lines. **Risk:** low–medium (`--lint-trace`
-  output). **Status:** scheduled, CL10 (after TD-C9). **Source:** audit 3
-  C7.
-
 ### TD-C11. Parallel enum/name tables and hand-numbered constants
 
 - **Where:**
@@ -271,16 +217,16 @@ CL7 and CL10 were in progress when AU4 ran.
   |---|---|---|
   | `check/check.w:126 BUILTIN_NAMES` [38] | `enum B` | `@enums.to_string` |
   | `ir/ir.w:43 OP_NAMES` [68] | `enum Op` (`switch_`, `cast_` need a name tag) | same + tag |
-  | `ir/ir.w:194 INTRIN_NAMES` [42], `raw_intrin`/`rt_intrin` loops by index range | `enum Intrin` | same, + `from_string` |
+  | `ir/ir.w INTRIN_NAMES` [41] (the IR dump) | `enum Intrin` | same |
   | `backend/backend.w:177 RT_NAMES` [36] + the `RT_*` int constants | nothing (ints) | make it an enum first |
-  | `syn/syn.w:1422 OPS` [23] + 22 `OP_*`, `LINT_OPS` (1456) [15] + 14 `L_*` | nothing | enum, or TD-C10 |
   | `backend/backend.w:187` `INFO_*` (28 ints, one "unused" hole) | `std/rt` reads the same offsets | an enum shared by both |
   | `syn.V` + `ROLES` [71] (`syn/syn.w:568`) | std/ast `Node`'s variant order | TD-C13 |
   | `ast/dump.w:91 FLAG_NAMES` [16], `167 LABELS` [78] (CL8, ER2) | flag bits; `ast.Kind` | same; for now a check `len(LABELS) == len(ast.SHAPES)` |
 
 - **Fix.** Now, without macros: turn the hand-numbered int families
-  (`RT_*`, `OP_*`, `L_*`, `INFO_*`) into enums, which removes about 100
-  numbered lines and the off-by-one risk. The name arrays follow with M6
+  (`RT_*`, `INFO_*`; CL10 made the enum `syn.Op` of `OP_*` and `L_*`)
+  into enums, which removes about 100 numbered lines and the off-by-one
+  risk. The name arrays follow with M6
   ("generated keyword tables"). Names with a trailing `_` need a tag or an
   exception.
 - **Size:** M, about −150 lines. **Risk:** low. **Status:** scheduled:
@@ -542,17 +488,6 @@ CL7 and CL10 were in progress when AU4 ran.
 - **Fix.** The rule ignores `_test.w` imports, and testing imports io.
 - **Size:** S, about −23 lines. **Risk:** low. **Status:** scheduled,
   CL11. **Source:** audit 3 S2.
-
-### TD-S3. `raw.init_header`: an intrinsic with no caller
-
-- **Where:** `std/raw/raw.w:36`, spec `docs/spec.md:2294`; `ir/ir.w:176`
-  and `195`, `ir/opt.w:331`, `lower/lexpr.w:1198`, `cgen/cfunc.w:2511`,
-  `native/func.w:2251`, `interp/intrin.w:39`; `docs/std/raw.md`
-  (generated). `std/rt/heap.w` writes headers itself.
-- **Fix.** Delete it. Also fix `docs/ir.md:214` ("the 17 `std/raw`
-  functions": there are 18 today, 17 after this), or drop the count.
-- **Size:** S, about −40 lines. **Risk:** none. **Status:** scheduled,
-  CL10. **Source:** audit 3 S3; first audit (the ir.md count).
 
 ### TD-S4. One detail shape, many copies
 

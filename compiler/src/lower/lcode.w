@@ -3,7 +3,7 @@
 // ir.Intrin.code operations on the checker's code store (syn), and the
 // thunks of macro invocations.
 
-// A quote: the operation syn.QUOTE on (file, quote node, the values of
+// A quote: the operation syn.Op.quote on (file, quote node, the values of
 // its unquote operands in source order).
 quote :: fn(l: *Lowerer, n: u32) -> u32 {
     if !l.ct { panic("lower: internal error (quote)") }
@@ -21,32 +21,21 @@ quote :: fn(l: *Lowerer, n: u32) -> u32 {
     }
     d := new_reg(l, types.T_CODE)
     emit(l, Ins.{ op = .intrin, dst = one(l, d), a = cast(u32, ir.Intrin.code), b = ir.list(l.m, vec.view(&regs)),
-        c = syn.QUOTE, site = site(l, .call, first_tok(l, n), 0) })
+        c = cast(u32, syn.Op.quote), site = site(l, .call, first_tok(l, n), 0) })
     return d
 }
 
-// The operation (syn.OPS, syn.LINT_OPS) that is the body of function cfn,
-// a function of std/ast or std/lint that the compiler implements, or 0.
-code_op :: fn(l: *Lowerer, cfn: int) -> u32 {
-    if cfn < 0 { return 0 }
-    cf := l.c.fns.items[cfn]
-    if cf.sym == 0 { return 0 }
-    mp := modpath(l, cf.module)
-    if mp == "std/ast" { return syn.op_of(sym_name(l, cf.sym)) }
-    if mp == "std/lint" { return syn.lint_op_of(sym_name(l, cf.sym)) }
-    return 0
-}
-
-// The body of such a function: the operation on its parameters, into its
+// The body of a function of std/ast or std/lint that the compiler
+// supplies (check/supplied.w): the operation on its parameters, into its
 // results.
-code_body :: fn(l: *Lowerer, fu: ir.Func, op: u32) {
+code_body :: fn(l: *Lowerer, fu: ir.Func, op: syn.Op) {
     if !l.ct { panic("lower: internal error (code_body)") }
     regs: vec.Vec(u32)
     defer vec.free(&regs, l.a)
     cf := l.c.fns.items[fu.cfn]
     for i in 0..fu.nparams { vec.push(&regs, l.a, l.symreg.items[cast(int, cf.params) + i]) }
     emit(l, Ins.{ op = .intrin, dst = ir.list(l.m, vec.view(&l.res)), a = cast(u32, ir.Intrin.code),
-        b = ir.list(l.m, vec.view(&regs)), c = op, site = site(l, .call, l.stmt_tok, 0) })
+        b = ir.list(l.m, vec.view(&regs)), c = cast(u32, op), site = site(l, .call, l.stmt_tok, 0) })
     to_epilogue(l)
 }
 
@@ -56,32 +45,31 @@ value_call :: fn(l: *Lowerer, n: u32, nd: ast.Node) -> u32 {
     if !l.ct { panic("lower: internal error (value_call)") }
     rl := one(l, new_reg(l, types.T_CODE))
     emit(l, Ins.{ op = .intrin, dst = rl, a = cast(u32, ir.Intrin.code), b = one(l, expr(l, list_at(l, nd.b, 0))),
-        c = syn.OP_VALUE, site = site(l, .call, first_tok(l, n), 0) })
+        c = cast(u32, syn.Op.value), site = site(l, .call, first_tok(l, n), 0) })
     return rl
 }
 
-// A call of a tag query ast.type_tag(t, Tag), field_tag(t, i, Tag) …
-// (which 0 … 3), or lint.tag(v, d, Tag) (which 4: the tag of the
-// declaration d): the operation on (t or d, i, which) into a ?Tag.
-tag_call :: fn(l: *Lowerer, n: u32, nd: ast.Node, which: int) -> u32 {
+// A call of a tag query ast.type_tag(t, Tag), field_tag(t, i, Tag) …,
+// or lint.tag(v, d, Tag) (the tag of the declaration d): the operation op
+// on (t or d, i) into a ?Tag.
+tag_call :: fn(l: *Lowerer, n: u32, nd: ast.Node, op: syn.Op) -> u32 {
     if !l.ct { panic("lower: internal error (tag_call)") }
     regs: vec.Vec(u32)
     defer vec.free(&regs, l.a)
-    if which == 4 {
+    if op == .tag {
         _ = expr(l, list_at(l, nd.b, 0))      // the view: evaluated, not needed
         vec.push(&regs, l.a, expr(l, list_at(l, nd.b, 1)))
     } else {
         vec.push(&regs, l.a, expr(l, list_at(l, nd.b, 0)))
     }
-    if which == 0 || which == 4 {
+    if op == .type_tag || op == .tag {
         vec.push(&regs, l.a, kint(l, T_INT, 0))
     } else {
         vec.push(&regs, l.a, expr_to(l, list_at(l, nd.b, 1), T_INT))
     }
-    vec.push(&regs, l.a, kint(l, T_INT, cast(u64, which)))
     rl := one(l, new_reg(l, l.a_ty[n]))
     emit(l, Ins.{ op = .intrin, dst = rl, a = cast(u32, ir.Intrin.code), b = ir.list(l.m, vec.view(&regs)),
-        c = syn.OP_TAG, site = site(l, .call, first_tok(l, n), 0) })
+        c = cast(u32, op), site = site(l, .call, first_tok(l, n), 0) })
     return rl
 }
 
@@ -116,7 +104,7 @@ capture :: fn(l: *Lowerer, rl: u32, d: u32) {
     is_failure: u64 = 0
     if types.get(l.tt, d).name == "std/ast.Failure" { is_failure = 1 }
     vec.push(&regs, l.a, kint(l, T_INT, is_failure))
-    emit(l, Ins.{ op = .intrin, a = cast(u32, ir.Intrin.code), b = ir.list(l.m, vec.view(&regs)), c = syn.FAIL,
+    emit(l, Ins.{ op = .intrin, a = cast(u32, ir.Intrin.code), b = ir.list(l.m, vec.view(&regs)), c = cast(u32, syn.Op.fail),
         site = site(l, .call, l.stmt_tok, 0) })
 }
 

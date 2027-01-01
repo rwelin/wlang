@@ -186,7 +186,7 @@ shared with the native runtime).
 
 ### The checker
 
-`src/check/` is one module in ten files: `check.w` (driver, symbols,
+`src/check/` is one module in eleven files: `check.w` (driver, symbols,
 declarations, units, resolution, cycles, scopes), `value.w` (constant
 values and exact integer/float arithmetic with traps), `texpr.w` (type
 expressions, signatures, struct/enum/union/distinct definitions and
@@ -197,7 +197,30 @@ literals, casts, format strings, constant-argument requires), `stmt.w`
 (inference, instantiation, type functions, instantiation names),
 `ctexec.w` (what is executed, the evaluation loop, E09xx), `macro.w`
 (invocations, expansion, hygiene, tags), `lint.w` (`#lint`, lint runs and
-the view's queries).
+the view's queries), `supplied.w` (the std functions whose bodies the
+compiler supplies).
+
+**Supplied functions** (`check/supplied.w`, spec `std.src.supplied`).
+One table, `SUPPLIED`, maps (module, name) to an IR intrinsic
+(`ir.Intrin`: `std/raw`, the platform primitives of `std/rt`,
+`prof.now`/`record`) or an operation on code values (`syn.Op`: `std/ast`,
+`std/lint`). `new_func` resolves each module-scope function of std once
+into `Func.intrin` / `Func.code`; in std each of them is tagged
+`#tag raw.supplied` (`tests/supplied.sh` checks that the tags and the table
+agree). A call of a supplied generic (`raw.load`, `ast.value`,
+`lint.tag`, …) is typed by ordinary inference and the signature in the
+generic context, and nothing is instantiated. Lowering turns a call of an
+intrinsic into an `intrin` instruction (`lower/lexpr.w call_m`); the body
+of a code function is one `Intrin.code` operation on its parameters
+(`lower/lcode.w code_body`), which the interpreter performs on the code
+store (`interp/code.w`) or, for the operations that need the checker
+(`decl_of`, the tag queries, the lint view), passes to its one host hook
+`interp.Host`, which `ct.host_op` implements:
+
+```
+std/lint.callee ─lower─> intrin code .callee ─interp─> Host.op(.callee, q) ─ct─> check.lint_callee
+                                                       (operands and results: interp.arg_u64, set, …)
+```
 
 - **Symbols** (`Sym`) are one array for module-scope declarations,
   imports, locals, parameters and universe names; `Func` holds per-function
@@ -308,9 +331,9 @@ compile-time module.
 checked without errors (and with `--lint` not `off`), `run_lints` calls
 `std/lint`'s private `run_lint(l, m)` once per distinct `(module, Lint)`
 through the ordinary compile-time call path. The view's queries are
-code-store intrinsics (`syn.LINT_OPS`, executed by `interp/code.w` through
-`ValueHook.lint`, answered by `ct` from the checker's annotations, which
-outlive checking); reports become `diag` entries with a name instead of a
+operations on code values (`syn.Op`, passed by `interp/code.w` to
+`interp.Host`, answered by `ct.host_op` from the checker's annotations,
+which outlive checking); reports become `diag` entries with a name instead of a
 code, warnings unless denied. Programs without `#lint` pay nothing.
 
 ### IR, lowering and interpreter

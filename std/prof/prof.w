@@ -14,6 +14,7 @@
 // Errors: `EmptyName`, `TooManyAmounts`, `NotLiteral` (failures of the
 // macros).
 ast :: import "std/ast"
+raw :: import "std/raw"
 
 // The static registry of zone names (spec §13.11).
 pub Zone :: struct {}
@@ -109,6 +110,7 @@ pub Stamp :: struct {
 //
 // Pure. The call in the body is the intrinsic (implemented by the
 // compiler).
+#tag raw.supplied
 pub now :: fn() -> Stamp {
     return now()
 }
@@ -120,6 +122,7 @@ pub now :: fn() -> Stamp {
 //
 // Pure. The call in the body is the intrinsic (implemented by the
 // compiler).
+#tag raw.supplied
 pub record :: fn(kind: EventKind, id: StaticId, at: Stamp, amount: int) {
     record(kind, id, at, amount)
 }

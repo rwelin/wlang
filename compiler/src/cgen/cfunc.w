@@ -2513,20 +2513,6 @@ intrinsic :: fn(g: *Gen, x: ir.Ins) {
         s(g, ", W_IDX(")
         op(g, arg_(g, x, 2))
         s(g, "));\n")
-    case .init_header:
-        s(g, "    { w_u32 w_a = ")
-        op(g, arg_(g, x, 1))
-        s(g, ", w_b = ")
-        op(g, arg_(g, x, 2))
-        s(g, "; w_i64 w_c = ")
-        op(g, arg_(g, x, 3))
-        s(g, "; memcpy(")
-        op(g, arg_(g, x, 0))
-        s(g, ", &w_a, 4); memcpy(")
-        op(g, arg_(g, x, 0))
-        s(g, " + 4, &w_b, 4); memcpy(")
-        op(g, arg_(g, x, 0))
-        s(g, " + 8, &w_c, 8); }\n")
     case .header_gen, .header_flags, .header_size:
         if !needed(g, d) { return }
         s(g, "    memcpy(&")

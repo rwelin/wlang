@@ -13,6 +13,7 @@
 // Errors: `SyntaxError` from `parse_expr` and `parse_list`.
 fmt :: import "std/fmt"
 str :: import "std/str"
+raw :: import "std/raw"
 
 // The version of the node set (spec code.ast.normative).
 pub VERSION :: 4
@@ -185,6 +186,7 @@ pub Variant   :: struct { pub tags: code; pub name: code; pub payload: code }
 // Returns one level of c.
 //
 // Pure.
+#tag raw.supplied
 pub node :: fn(c: code) -> Node {
     return Node.absent
 }
@@ -192,6 +194,7 @@ pub node :: fn(c: code) -> Node {
 // Returns the code of n.
 //
 // Pure.
+#tag raw.supplied
 pub make :: fn(n: Node) -> code
     requires valid(n)
 {
@@ -203,6 +206,7 @@ pub make :: fn(n: Node) -> code
 // rules of spec §3 hold.
 //
 // Pure.
+#tag raw.supplied
 pub valid :: fn(n: Node) -> bool {
     return false
 }
@@ -210,6 +214,7 @@ pub valid :: fn(n: Node) -> bool {
 // Returns the category of c.
 //
 // Pure.
+#tag raw.supplied
 pub category :: fn(c: code) -> Category {
     return .absent
 }
@@ -231,6 +236,7 @@ pub absent :: fn() -> code {
 // contexts or positions.
 //
 // Pure.
+#tag raw.supplied
 pub equal :: fn(a: code, b: code) -> bool {
     return false
 }
@@ -239,6 +245,7 @@ pub equal :: fn(a: code, b: code) -> bool {
 // of a list child stand in its place.
 //
 // Pure.
+#tag raw.supplied
 pub children :: fn(c: code) -> code {
     return c
 }
@@ -248,6 +255,7 @@ pub children :: fn(c: code) -> code {
 // Returns the number of items of list l.
 //
 // Pure.
+#tag raw.supplied
 pub count :: fn(l: code) -> int
     requires category(l) == .list
 {
@@ -257,6 +265,7 @@ pub count :: fn(l: code) -> int
 // Returns item i of list l.
 //
 // Pure.
+#tag raw.supplied
 pub at :: fn(l: code, i: int) -> code
     requires category(l) == .list && 0 <= i && i < count(l)
 {
@@ -267,6 +276,7 @@ pub at :: fn(l: code, i: int) -> code
 // items, and absent items are left out.
 //
 // Pure.
+#tag raw.supplied
 pub list :: fn(items: ..code) -> code {
     return absent()
 }
@@ -274,6 +284,7 @@ pub list :: fn(items: ..code) -> code {
 // Returns l with x appended (the items of x, if it is a list).
 //
 // Pure.
+#tag raw.supplied
 pub push :: fn(l: code, x: code) -> code
     requires category(l) == .list
 {
@@ -284,6 +295,7 @@ pub push :: fn(l: code, x: code) -> code
 // node).
 //
 // Pure.
+#tag raw.supplied
 pub concat :: fn(a: code, b: code) -> code {
     return a
 }
@@ -293,6 +305,7 @@ pub concat :: fn(a: code, b: code) -> code {
 // Reports whether s is an identifier that is not a keyword.
 //
 // Pure.
+#tag raw.supplied
 pub is_name :: fn(s: string) -> bool {
     return false
 }
@@ -301,6 +314,7 @@ pub is_name :: fn(s: string) -> bool {
 // mean written at the invocation (spec macro.hyg.context).
 //
 // Pure.
+#tag raw.supplied
 pub ident :: fn(name: string) -> code
     requires is_name(name)
 {
@@ -311,6 +325,7 @@ pub ident :: fn(name: string) -> code
 // only to bindings made by itself.
 //
 // Pure.
+#tag raw.supplied
 pub fresh :: fn(base: string) -> code
     requires is_name(base)
 {
@@ -334,6 +349,7 @@ pub name :: fn(c: code) -> string
 // materialisable.
 //
 // Pure.
+#tag raw.supplied
 pub value :: fn(v: $T) -> code {
     return absent()
 }
@@ -372,6 +388,7 @@ pub string_lit :: fn(s: string) -> code { return make(Node.string_lit(s)) }
 // macro argument), from its first to its last byte; none otherwise.
 //
 // Pure.
+#tag raw.supplied
 pub source :: fn(c: code) -> ?string {
     return none
 }
@@ -379,6 +396,7 @@ pub source :: fn(c: code) -> ?string {
 // Returns the canonical text of c, on one line (spec code.ast.format).
 //
 // Pure.
+#tag raw.supplied
 pub format :: fn(c: code) -> string {
     return ""
 }
@@ -392,6 +410,7 @@ pub text :: fn(c: code) -> string {
 }
 
 // a ++ b (the join helper)
+#tag raw.supplied
 cat :: fn(a: string, b: string) -> string {
     return a
 }
@@ -429,6 +448,7 @@ pub ParseDetail :: struct { pub offset: int; pub message: string }
 
 // The code of s parsed as an Expr (list false) or a QuoteList; absent and
 // the error's offset and message on failure.
+#tag raw.supplied
 parse :: fn(s: string, list: bool) -> (code, int, string) {
     return absent(), 0, ""
 }
@@ -463,6 +483,7 @@ pub parse_list :: fn(s: string) -> (code, Error(ParseDetail)) {
 // located where like is (spec macro.loc.rule).
 //
 // Pure.
+#tag raw.supplied
 pub with_pos :: fn(c: code, like: code) -> code {
     return c
 }
@@ -479,6 +500,7 @@ pub Failure :: struct { pub at: code; pub note: string }
 // code.ast.decl_of).
 //
 // Pure.
+#tag raw.supplied
 pub decl_of :: fn(t: type) -> code {
     return absent()
 }
@@ -487,6 +509,7 @@ pub decl_of :: fn(t: type) -> code {
 // field, member or variant of program text, or none.
 //
 // Pure.
+#tag raw.supplied
 pub doc :: fn(c: code) -> ?string {
     return none
 }
@@ -495,6 +518,7 @@ pub doc :: fn(c: code) -> ?string {
 // has type Tag (spec code.ast.tags), or none.
 //
 // Pure.
+#tag raw.supplied
 pub type_tag :: fn(t: type, $Tag: type) -> ?Tag {
     return none
 }
@@ -504,6 +528,7 @@ pub type_tag :: fn(t: type, $Tag: type) -> ?Tag {
 // `field_info`.
 //
 // Pure.
+#tag raw.supplied
 pub field_tag :: fn(t: type, i: int, $Tag: type) -> ?Tag {
     return none
 }
@@ -511,6 +536,7 @@ pub field_tag :: fn(t: type, i: int, $Tag: type) -> ?Tag {
 // The same for member i of enum type t.
 //
 // Pure.
+#tag raw.supplied
 pub member_tag :: fn(t: type, i: int, $Tag: type) -> ?Tag {
     return none
 }
@@ -518,6 +544,7 @@ pub member_tag :: fn(t: type, i: int, $Tag: type) -> ?Tag {
 // The same for variant i of union type t.
 //
 // Pure.
+#tag raw.supplied
 pub variant_tag :: fn(t: type, i: int, $Tag: type) -> ?Tag {
     return none
 }

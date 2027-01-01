@@ -1008,18 +1008,11 @@ call_m :: fn(l: *Lowerer, n: u32, mode: int) -> u32 {
     cs := l.a_sym[nd.a]
     if cs != 0 && l.c.syms.items[cs].kind == .builtin { return builtin(l, n, nd, cast(check.B, l.c.syms.items[cs].aux)) }
     if cs != 0 && l.c.syms.items[cs].flags & check.S_GENERIC != 0 {
-        fi := cast(int, l.c.syms.items[cs].aux)
-        cf := l.c.fns.items[fi]
-        if modpath(l, cf.module) == "std/raw" { return raw_call(l, n, nd, ir.raw_intrin(sym_name(l, cf.sym))) }
-        if modpath(l, cf.module) == "std/ast" {
-            nm := sym_name(l, cf.sym)
-            if nm == "type_tag" { return tag_call(l, n, nd, 0) }
-            if nm == "field_tag" { return tag_call(l, n, nd, 1) }
-            if nm == "member_tag" { return tag_call(l, n, nd, 2) }
-            if nm == "variant_tag" { return tag_call(l, n, nd, 3) }
-            return value_call(l, n, nd)
-        }
-        if modpath(l, cf.module) == "std/lint" && sym_name(l, cf.sym) == "tag" { return tag_call(l, n, nd, 4) }
+        cf := l.c.fns.items[cast(int, l.c.syms.items[cs].aux)]
+        // the compiler supplies the body (check/supplied.w): not instantiated
+        if cf.intrin != .none_ { return raw_call(l, n, nd, cf.intrin) }
+        if cf.code == .value { return value_call(l, n, nd) }
+        if cf.code != .none_ { return tag_call(l, n, nd, cf.code) }
         // an instantiation: the checker put its function value on the callee
         iv := l.a_val[nd.a]
         if !known(iv) || l.c.vals.items[iv].kind != .fn_ { panic("lower: internal error (call_m)") }
@@ -1032,22 +1025,14 @@ call_m :: fn(l: *Lowerer, n: u32, mode: int) -> u32 {
     fnreg: u32 = 0
     if direct >= 0 {
         cf := l.c.fns.items[direct]
-        mp := modpath(l, cf.module)
-        if mp == "std/raw" && cf.sym != 0 {
-            k := ir.raw_intrin(sym_name(l, cf.sym))
-            if k != .none_ { return raw_call(l, n, nd, k) }
-            // raw.syscall: a call that traps except on the linux targets (std.raw.syscall)
-            if l.platform && l.c.opt.target == "linux-aarch64" && sym_name(l, cf.sym) == "syscall" {
-                return raw_call(l, n, nd, .syscall)
-            }
-        }
-        if mp == "std/prof" && cf.sym != 0 {
-            nm := sym_name(l, cf.sym)
-            if nm == "now" || nm == "record" { return prof_call(l, n, nd, ct, nm == "now") }
-        }
-        if l.platform && mp == "std/rt" && cf.sym != 0 {
-            k := ir.rt_intrin(sym_name(l, cf.sym))
-            if k != .none_ { return raw_call(l, n, nd, k) }
+        switch cf.intrin {
+        case .none_:
+        case .prof_now, .prof_record: return prof_call(l, n, nd, ct, cf.intrin == .prof_now)
+        // raw.syscall: a call that traps except on the linux targets (std.raw.syscall)
+        case .syscall: if l.platform && l.c.opt.target == "linux-aarch64" { return raw_call(l, n, nd, .syscall) }
+        // the runtime's platform primitives: on the compiled targets
+        case .tp, .set_tp, .fp, .ctx_save, .ctx_restore, .info: if l.platform { return raw_call(l, n, nd, cf.intrin) }
+        else: return raw_call(l, n, nd, cf.intrin)
         }
         if cf.flags & check.F_FOREIGN != 0 { return foreign_call(l, n, nd, ct, cf) }
     } else {
@@ -1174,7 +1159,7 @@ raw_call :: fn(l: *Lowerer, n: u32, nd: ast.Node, k: ir.Intrin) -> u32 {
     args := ir.list(l.m, vec.view(&regs))
     rl: u32 = 0
     rt := l.a_ty[n]
-    if rt != 0 && !types.is_absorbing(l.tt, rt) && k != .store && k != .copy && k != .fill && k != .init_header &&
+    if rt != 0 && !types.is_absorbing(l.tt, rt) && k != .store && k != .copy && k != .fill &&
        k != .set_tp && k != .ctx_restore {
         rl = one(l, new_reg(l, rt))
     }

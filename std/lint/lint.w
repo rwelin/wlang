@@ -23,6 +23,7 @@
 ast  :: import "std/ast"
 diag :: import "std/diag"
 mem  :: import "std/mem"
+raw  :: import "std/raw"
 
 // A lint: `run` is called once per module that enables it (spec lint.when).
 pub Lint :: struct {
@@ -66,6 +67,7 @@ pub decls :: fn(v: *View) -> []code { return v.items }
 // one, if it expanded to nothing, or in a generic body.
 //
 // Pure.
+#tag raw.supplied
 pub expansion :: fn(v: *View, inv: code) -> code { return ast.absent() }
 
 // ---- types and names ----------------------------------------------------------------------------------
@@ -74,12 +76,14 @@ pub expansion :: fn(v: *View, inv: code) -> code { return ast.absent() }
 // statement, a node of a generic body, synthetic code).
 //
 // Pure.
+#tag raw.supplied
 pub expr_type :: fn(v: *View, e: code) -> (type, bool) { return int, false }
 
 // Returns the type that type expression t denotes, and false if t is not
 // one of the checked program.
 //
 // Pure.
+#tag raw.supplied
 pub denoted :: fn(v: *View, t: code) -> (type, bool) { return int, false }
 
 // What a name denotes (`target`): the declaring node of a local
@@ -104,6 +108,7 @@ pub target :: fn(v: *View, e: code) -> Target {
     }
 }
 
+#tag raw.supplied
 target_of :: fn(e: code) -> (int, code, string) { return 0, ast.absent(), "" }
 
 // Returns the constant declaration of the function that call `call`
@@ -112,23 +117,27 @@ target_of :: fn(e: code) -> (int, code, string) { return 0, ast.absent(), "" }
 // function literal.
 //
 // Pure.
+#tag raw.supplied
 pub callee :: fn(v: *View, call: code) -> code { return ast.absent() }
 
 // Reports whether `call` is a call of a builtin function (spec Appendix A).
 //
 // Pure.
+#tag raw.supplied
 pub is_builtin_call :: fn(v: *View, call: code) -> bool { return false }
 
 // Returns the canonical path of the module whose text d is, or "" for
 // synthetic code.
 //
 // Pure.
+#tag raw.supplied
 pub module_of :: fn(v: *View, d: code) -> string { return "" }
 
 // Returns the value of the first tag of declaration d whose value has
 // type T (spec decl.tag.inert), or none.
 //
 // Pure.
+#tag raw.supplied
 pub tag :: fn(v: *View, d: code, $T: type) -> ?T { return none }
 
 // Reports whether declaration d has a tag of type T.
@@ -140,6 +149,7 @@ pub has_tag :: fn(v: *View, d: code, $T: type) -> bool { return tag(v, d, T) != 
 // fn.pure.transitive); false for generic functions and other declarations.
 //
 // Pure.
+#tag raw.supplied
 pub is_pure :: fn(v: *View, d: code) -> bool { return false }
 
 // Returns the location of c (spec macro.loc.rule, with the display path);
@@ -151,6 +161,7 @@ pub loc :: fn(v: *View, c: code) -> diag.Loc {
     return diag.Loc.{ file = f, line = l, col = k }
 }
 
+#tag raw.supplied
 position :: fn(c: code) -> (string, int, int) { return "", 0, 0 }
 
 // ---- the driver (the compiler calls run_lint) --------------------------------------------------------
@@ -175,10 +186,15 @@ report :: fn(data: any, err: Error, loc: diag.Loc, msg: string)
     emit(error_name(err), loc.file, loc.line, loc.col, msg)
 }
 
+#tag raw.supplied
 items :: fn(m: int) -> int { return 0 }
+#tag raw.supplied
 item :: fn(m: int, i: int) -> code { return ast.absent() }
+#tag raw.supplied
 path :: fn(m: int) -> string { return "" }
+#tag raw.supplied
 emit :: fn(name: string, file: string, line: int, col: int, msg: string) {}
+#tag raw.supplied
 heap :: fn() -> *Allocator { panic("std/lint: heap is implemented by the compiler") }
 
 // ---- standard lints -------------------------------------------------------------------------------------

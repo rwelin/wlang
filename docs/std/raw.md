@@ -2,11 +2,28 @@
 
 Memory access below the safe language (spec §18.5), for
 allocators, runtimes and C interop. Every function is an `unsafe fn`
-that the compiler implements as an intrinsic: the bodies here are
-placeholders. See spec §14.8 for the allocator contract and the block
-header these functions maintain.
+that the compiler implements as an intrinsic (`#tag supplied`): the
+bodies here are placeholders. See spec §14.8 for the allocator
+contract and the block header these functions maintain.
 
-Declarations: [`Block`](#block) · [`HEADER_SIZE`](#header_size) · [`GEN_STATIC`](#gen_static) · [`GEN_RETIRED`](#gen_retired) · [`FLAG_STATIC`](#flag_static-flag_frame-flag_poison) · [`FLAG_FRAME`](#flag_static-flag_frame-flag_poison) · [`FLAG_POISON`](#flag_static-flag_frame-flag_poison) · [`offset`](#offset) · [`diff`](#diff) · [`load`](#load) · [`store`](#store) · [`copy`](#copy) · [`fill`](#fill) · [`init_header`](#init_header) · [`header_gen`](#header_gen) · [`header_flags`](#header_flags) · [`header_size`](#header_size-1) · [`bump_gen`](#bump_gen) · [`make_ptr`](#make_ptr) · [`make_slice`](#make_slice) · [`make_string`](#make_string) · [`block_of`](#block_of) · [`slice_block`](#slice_block) · [`string_block`](#string_block) · [`syscall`](#syscall)
+Declarations: [`Supplied`](#supplied) · [`supplied`](#supplied-1) · [`Block`](#block) · [`HEADER_SIZE`](#header_size) · [`GEN_STATIC`](#gen_static) · [`GEN_RETIRED`](#gen_retired) · [`FLAG_STATIC`](#flag_static-flag_frame-flag_poison) · [`FLAG_FRAME`](#flag_static-flag_frame-flag_poison) · [`FLAG_POISON`](#flag_static-flag_frame-flag_poison) · [`offset`](#offset) · [`diff`](#diff) · [`load`](#load) · [`store`](#store) · [`copy`](#copy) · [`fill`](#fill) · [`header_gen`](#header_gen) · [`header_flags`](#header_flags) · [`header_size`](#header_size-1) · [`bump_gen`](#bump_gen) · [`make_ptr`](#make_ptr) · [`make_slice`](#make_slice) · [`make_string`](#make_string) · [`block_of`](#block_of) · [`slice_block`](#slice_block) · [`string_block`](#string_block) · [`syscall`](#syscall)
+
+## `Supplied`
+
+```w
+pub Supplied :: struct {}
+```
+
+The type of `supplied`.
+
+## `supplied`
+
+```w
+pub supplied :: Supplied.{}
+```
+
+The tag of the functions of std whose bodies the implementation
+supplies (spec std.src.supplied): their bodies are placeholders.
 
 ## `Block`
 
@@ -97,14 +114,6 @@ pub fill         :: unsafe fn(dst: rawptr, byte: u8, n: int)
 ```
 
 Sets n bytes at dst to byte.
-
-## `init_header`
-
-```w
-pub init_header  :: unsafe fn(h: rawptr, gen: u32, flags: u32, size: int)
-```
-
-Writes a header at h with the given generation, flags and size.
 
 ## `header_gen`
 

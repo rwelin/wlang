@@ -972,9 +972,8 @@ lower_func :: fn(l: *Lowerer, f: u32) {
         if kn.flags & ast.AUDIT != 0 && !l.audits { continue }
         collect_olds(l, kn.a)
     }
-    op := code_op(l, fu.cfn)
-    if op != 0 {
-        code_body(l, fu, op)
+    if fu.cfn >= 0 && l.c.fns.items[fu.cfn].code != .none_ {
+        code_body(l, fu, l.c.fns.items[fu.cfn].code)
     } else {
         lower_block(l, body)
     }

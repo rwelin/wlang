@@ -34,7 +34,7 @@ pub Ct :: struct {
     lw:     ?*lower.Lowerer
     it:     ?*interp.Interp
     pub evals: int              // evaluations (for --stats)
-    chk:    ?*check.Checker     // the checker of the current evaluation (for value_cb)
+    chk:    ?*check.Checker     // the checker of the current evaluation (for host_op)
     pub events: ?Events         // observers of the evaluations (none: no cost)
     used:   i64                 // the steps the last evaluation took
 }
@@ -84,7 +84,7 @@ start :: fn(x: *Ct, c: *check.Checker) {
     if e3 != ok { panic("out of memory") }
     it.ct = true
     it.nodetail = check.nodetail_type(c)
-    it.value = interp.ValueHook.{ ctx = to_any(x), f = value_cb, decl = decl_cb, tag = tag_cb, lint = lint_cb }
+    it.host_ct = interp.Host.{ ctx = to_any(x), op = host_op }
     x.m = m
     x.lw = lw
     x.it = it
@@ -265,140 +265,184 @@ code_func :: fn(x: *Ct, v: u64) -> int {
     return m.funcs.items[cast(int, f)].cfn
 }
 
-// The checker value of the bytes b of type t and its canonical text, for
-// the value nodes of code (ast.value, code.quote.convert); 0 if the value
-// cannot be one.
-value_cb :: fn(ctx: any, b: []u8, t: u32) -> (u32, string) {
+// ---- the operations on code values that need the checker -------------------------------------
+
+// The host of the interpreter (interp.Host): the std/ast and std/lint
+// functions that the checker answers (check/supplied.w, syn.Op), and
+// `.value`, the checker value of a value and its canonical text (for the
+// value nodes of code: ast.value, code.quote.convert).
+host_op :: fn(ctx: any, op: syn.Op, q: *interp.Call) -> string {
     x := from_any(Ct, ctx)
     c := unwrap(x.chk)
-    v, ok_ := to_val(x, c, b, 0, t)
-    if !ok_ { return 0, "" }
-    return v, check.ct_text(c, v)
-}
-
-// ---- declarations and tags (ast.decl_of, ast.type_tag …) ------------------------------------------
-
-decl_cb :: fn(ctx: any, t: u32) -> u32 {
-    x := from_any(Ct, ctx)
-    c := unwrap(x.chk)
-    f, n := check.decl_of(c, t)
-    if n == 0 { return 0 }
-    return syn.view(check.store(c), f, n)
-}
-
-tag_cb :: fn(ctx: any, t: u32, which: int, i: i64, ot: u32, out: []u8) -> bool {
-    x := from_any(Ct, ctx)
-    c := unwrap(x.chk)
-    tt := &c.tt
-    if which > 0 && which < 4 {
-        n := check.item_count(c, t, which)
-        if i < 0 || i >= cast(i64, n) { return false }
+    switch op {
+    case .value:
+        b := interp.value_bytes(q, x.a)
+        defer vec.free_slice(x.a, b)
+        v, ok_ := to_val(x, c, b, 0, q.ty)
+        if ok_ {
+            q.val = v
+            q.text = check.ct_text(c, v)
+        }
+    case .decl_of:
+        f, n := check.decl_of(c, cast(u32, interp.arg_u64(q, 0)))
+        h: u32 = 0
+        if n != 0 { h = syn.view(check.store(c), f, n) }
+        interp.set(q, 0, cast(u64, h))
+    case .type_tag, .field_tag, .member_tag, .variant_tag, .tag: return tag(x, c, op, q)
+    else: lint(x, c, op, q)
     }
+    return ""
+}
+
+// A tag query (ast.type_tag …, lint.tag) on (t or the declaration's code,
+// i): the ?Tag value.
+tag :: fn(x: *Ct, c: *check.Checker, op: syn.Op, q: *interp.Call) -> string {
+    tt := &c.tt
+    t := cast(u32, interp.arg_u64(q, 0))
+    i := bitcast(i64, interp.arg_u64(q, 1))
+    which := 0
+    switch op {
+    case .field_tag: which = 1
+    case .member_tag: which = 2
+    case .variant_tag: which = 3
+    else:
+    }
+    if which > 0 && (i < 0 || i >= cast(i64, check.item_count(c, t, which))) {
+        return "the index is not one of a field, member or variant of the type"
+    }
+    ot := interp.res_type(q, 0)
     et := types.get(tt, ot).elem
     v: u32 = 0
-    if which == 4 {
+    if op == .tag {
         v = check.lint_tag(c, t, et)       // lint.tag: t is the declaration's code
         if check.lint_tracing(c) {
             ans := "none"
-            if v != 0 { ans = check.ct_value_text(c, v) }
-            check.lint_trace(c, syn.LINT_OP, t, check.trace_type(c, et), ans)
+            if v != 0 { ans = check.ct_text(c, v) }
+            check.lint_trace(c, op, t, check.trace_type(c, et), ans)
         }
     } else {
         v = check.tag_value(c, t, which, cast(int, i), et)
     }
-    if v == 0 { return true }       // none: zero bytes (the niches of ?T are zero too)
-    put_val(x, c, v, et, out, 0)
-    if ir.opt_niche(tt, ot) == 0 { out[cast(int, ir.size(tt, et))] = 1 }
-    return true
-}
-
-// ---- the view of lints (std/lint) ----------------------------------------------------------------
-
-lint_cb :: fn(ctx: any, q: *interp.LintQ) {
-    x := from_any(Ct, ctx)
-    c := unwrap(x.chk)
-    switch q.op {
-    case syn.L_ITEMS: q.ri = cast(i64, check.lint_items(c, cast(int, q.i)))
-    case syn.L_ITEM: q.rh = check.lint_item(c, cast(int, q.i), cast(int, q.j))
-    case syn.L_PATH:
-        if q.i >= 0 && q.i < cast(i64, c.prog.modules.n) { q.rs = c.prog.modules.items[cast(int, q.i)].path }
-    case syn.L_EXPANSION: q.rh = check.lint_expansion(c, q.h)
-    case syn.L_EXPR_TYPE: q.rt = check.lint_expr_type(c, q.h)
-    case syn.L_DENOTED: q.rt = check.lint_denoted(c, q.h)
-    case syn.L_TARGET: q.ri, q.rh, q.rs = check.lint_target(c, q.h)
-    case syn.L_CALLEE: q.rh = check.lint_callee(c, q.h)
-    case syn.L_BUILTIN: q.rb = check.lint_builtin_call(c, q.h)
-    case syn.L_MODULE_OF: q.rs = check.lint_module_of(c, q.h)
-    case syn.L_PURE: q.rb = check.lint_is_pure(c, q.h)
-    case syn.L_POSITION: q.rs, q.ri, q.rj = check.lint_position(c, q.h)
-    case syn.L_EMIT: check.lint_emit(c, q.s[0], q.s[1], q.i, q.j, q.s[2])
-    else:
+    out := vec.make(u8, x.a, cast(int, ir.size(tt, ot)))
+    defer vec.free_slice(x.a, out)
+    if v != 0 {                     // none: zero bytes (the niches of ?T are zero too)
+        put_val(x, c, v, et, out, 0)
+        if ir.opt_niche(tt, ot) == 0 { out[cast(int, ir.size(tt, et))] = 1 }
     }
-    if check.lint_tracing(c) { trace_lint(c, q, x.a) }
+    interp.set_bytes(q, 0, out)
+    return ""
 }
 
-// --lint-trace: the query and its answer.
-trace_lint :: fn(c: *check.Checker, q: *interp.LintQ, al: *Allocator) {
-    b := mem.arena(al, 256)
-    defer mem.arena_release(&b)
-    a := mem.arena_allocator(&b)
-    s := str.builder(&a)
+// A query of the view of lints (std/lint) and, with --lint-trace, the
+// query and its answer.
+lint :: fn(x: *Ct, c: *check.Checker, op: syn.Op, q: *interp.Call) {
+    ar := mem.arena(x.a, 256)          // the trace's texts
+    defer mem.arena_release(&ar)
+    a := mem.arena_allocator(&ar)
+    ans := str.builder(&a)
+    h: u32 = 0                         // the code operand
     arg := ""
-    h := q.h
-    switch q.op {
-    case syn.L_ITEMS:
-        h = 0
-        arg = module_path(c, q.i)
-        _ = str.append_int(&s, q.ri)
-    case syn.L_ITEM:
-        h = 0
-        arg = module_path(c, q.i)
+    switch op {
+    case .items:
+        m := bitcast(i64, interp.arg_u64(q, 0))
+        n := cast(i64, check.lint_items(c, cast(int, m)))
+        interp.set(q, 0, bitcast(u64, n))
+        arg = module_path(c, m)
+        _ = str.append_int(&ans, n)
+    case .item:
+        m := bitcast(i64, interp.arg_u64(q, 0))
+        j := bitcast(i64, interp.arg_u64(q, 1))
+        r := check.lint_item(c, cast(int, m), cast(int, j))
+        interp.set(q, 0, cast(u64, r))
         ab := str.builder(&a)
-        _ = str.append(&ab, arg)
+        _ = str.append(&ab, module_path(c, m))
         _ = str.append(&ab, ", ")
-        _ = str.append_int(&ab, q.j)
+        _ = str.append_int(&ab, j)
         arg = str.finish(&ab)
-        check.write_code(c, q.rh, &s)
-    case syn.L_PATH:
-        h = 0
-        _ = str.append_int(&s, q.i)
-        arg = str.finish(&s)
-        s = str.builder(&a)
-        _ = str.append(&s, q.rs)
-    case syn.L_EXPANSION, syn.L_CALLEE: check.write_code(c, q.rh, &s)
-    case syn.L_EXPR_TYPE, syn.L_DENOTED: _ = str.append(&s, check.trace_type(c, q.rt))
-    case syn.L_TARGET:
-        _ = str.append_int(&s, q.ri)
-        _ = str.append(&s, ", ")
-        check.write_code(c, q.rh, &s)
-        _ = str.append(&s, ", \"")
-        _ = str.append(&s, q.rs)
-        _ = str.append(&s, "\"")
-    case syn.L_BUILTIN, syn.L_PURE:
-        if q.rb { _ = str.append(&s, "true") } else { _ = str.append(&s, "false") }
-    case syn.L_MODULE_OF: _ = str.append(&s, q.rs)
-    case syn.L_POSITION:
-        _ = str.append(&s, q.rs)
-        _ = str.append(&s, ":")
-        _ = str.append_int(&s, q.ri)
-        _ = str.append(&s, ":")
-        _ = str.append_int(&s, q.rj)
-    case syn.L_EMIT:
-        h = 0
+        check.write_code(c, r, &ans)
+    case .path:
+        m := bitcast(i64, interp.arg_u64(q, 0))
+        p := ""
+        if m >= 0 && m < cast(i64, c.prog.modules.n) { p = c.prog.modules.items[cast(int, m)].path }
+        interp.set_str(q, 0, p)
+        _ = str.append_int(&ans, m)
+        arg = str.finish(&ans)
+        ans = str.builder(&a)
+        _ = str.append(&ans, p)
+    case .expansion, .callee:
+        h = cast(u32, interp.arg_u64(q, 1))   // (v: *View, c: code)
+        r: u32 = 0
+        if op == .expansion { r = check.lint_expansion(c, h) } else { r = check.lint_callee(c, h) }
+        interp.set(q, 0, cast(u64, r))
+        check.write_code(c, r, &ans)
+    case .expr_type, .denoted:
+        h = cast(u32, interp.arg_u64(q, 1))   // (v: *View, c: code)
+        t: u32 = 0
+        if op == .expr_type { t = check.lint_expr_type(c, h) } else { t = check.lint_denoted(c, h) }
+        interp.set(q, 0, cast(u64, t))
+        interp.set(q, 1, b2u(t != 0))
+        _ = str.append(&ans, check.trace_type(c, t))
+    case .target_of:
+        h = cast(u32, interp.arg_u64(q, 0))
+        k, r, nm := check.lint_target(c, h)
+        interp.set(q, 0, bitcast(u64, k))
+        interp.set(q, 1, cast(u64, r))
+        interp.set_str(q, 2, nm)
+        _ = str.append_int(&ans, k)
+        _ = str.append(&ans, ", ")
+        check.write_code(c, r, &ans)
+        _ = str.append(&ans, ", \"")
+        _ = str.append(&ans, nm)
+        _ = str.append(&ans, "\"")
+    case .is_builtin_call, .is_pure:
+        h = cast(u32, interp.arg_u64(q, 1))   // (v: *View, c: code)
+        yes := false
+        if op == .is_pure { yes = check.lint_is_pure(c, h) } else { yes = check.lint_builtin_call(c, h) }
+        interp.set(q, 0, b2u(yes))
+        if yes { _ = str.append(&ans, "true") } else { _ = str.append(&ans, "false") }
+    case .module_of:
+        h = cast(u32, interp.arg_u64(q, 1))   // (v: *View, c: code)
+        p := check.lint_module_of(c, h)
+        interp.set_str(q, 0, p)
+        _ = str.append(&ans, p)
+    case .position:
+        h = cast(u32, interp.arg_u64(q, 0))
+        f, ln, col := check.lint_position(c, h)
+        interp.set_str(q, 0, f)
+        interp.set(q, 1, bitcast(u64, ln))
+        interp.set(q, 2, bitcast(u64, col))
+        _ = str.append(&ans, f)
+        _ = str.append(&ans, ":")
+        _ = str.append_int(&ans, ln)
+        _ = str.append(&ans, ":")
+        _ = str.append_int(&ans, col)
+    case .emit:
+        name := interp.arg_str(q, 0)
+        file := interp.arg_str(q, 1)
+        ln := bitcast(i64, interp.arg_u64(q, 2))
+        col := bitcast(i64, interp.arg_u64(q, 3))
+        msg := interp.arg_str(q, 4)
+        check.lint_emit(c, name, file, ln, col, msg)
         ab := str.builder(&a)
-        _ = str.append(&ab, q.s[0])
+        _ = str.append(&ab, name)
         _ = str.append(&ab, " at ")
-        _ = str.append(&ab, q.s[1])
+        _ = str.append(&ab, file)
         _ = str.append(&ab, ":")
-        _ = str.append_int(&ab, q.i)
+        _ = str.append_int(&ab, ln)
         _ = str.append(&ab, ":")
-        _ = str.append_int(&ab, q.j)
+        _ = str.append_int(&ab, col)
         _ = str.append(&ab, ": ")
-        _ = str.append(&ab, q.s[2])
+        _ = str.append(&ab, msg)
         arg = str.finish(&ab)
     else:
+        panic("ct: internal error (an unknown code operation)")
     }
-    check.lint_trace(c, q.op, h, arg, str.finish(&s))
+    check.lint_trace(c, op, h, arg, str.finish(&ans))
+}
+
+b2u :: fn(b: bool) -> u64 {
+    if b { return 1 }
+    return 0
 }
 
 module_path :: fn(c: *check.Checker, m: i64) -> string {

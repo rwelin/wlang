@@ -2248,14 +2248,6 @@ intrinsic :: fn(g: *Gen, x: ir.Ins) {
         gload(g, arg_(g, x, 2), 9)
         gload(g, arg_(g, x, 0), IP0)
         call_word(g, g.w_memset)
-    case .init_header:
-        gload(g, arg_(g, x, 0), IP0)
-        p1 := gpr(g, arg_(g, x, 1), 9)
-        emit(g, ldst(STRW, p1, IP0, 0))
-        p2 := gpr(g, arg_(g, x, 2), 9)
-        emit(g, ldst(STRW, p2, IP0, 4))
-        p3 := gpr(g, arg_(g, x, 3), 9)
-        emit(g, ldst(STRX, p3, IP0, 8))
     case .header_gen, .header_flags, .header_size:
         gload(g, arg_(g, x, 0), IP0)
         pd := gdst(g, d, 9)

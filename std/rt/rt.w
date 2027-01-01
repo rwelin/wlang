@@ -31,16 +31,22 @@ report :: import "std/rt/report"
 // ---- intrinsics ---------------------------------------------------------------------------
 
 // The thread pointer: the State's address.
+#tag raw.supplied
 tp :: fn() -> uint { return 0 }
+#tag raw.supplied
 set_tp :: fn(p: uint) { }
 // The frame pointer (x29) of the calling function (linux-aarch64; 0 on c).
+#tag raw.supplied
 fp :: fn() -> uint { return 0 }
 // Saves the callee-saved registers, sp, fp and a resume address in
 // buf[0..168); returns 0, or v when ctx_restore(buf, v) resumes it
 // (linux-aarch64 only: on c the shim's setjmp, os.w run_test).
+#tag raw.supplied
 ctx_save :: fn(buf: uint) -> int { return 0 }
+#tag raw.supplied
 ctx_restore :: fn(buf: uint, v: int) { }
 // The address of the program info table.
+#tag raw.supplied
 info :: fn() -> uint { return 0 }
 
 // ---- memory access ------------------------------------------------------------------------

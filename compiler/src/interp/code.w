@@ -1,41 +1,77 @@
 // interp/code.w: ir.Intrin.code, the operations on code values (spec
 // §24; compile time only): the std/ast primitives, quotes and the failure
-// capture of macro calls, on the checker's code store (syn).  A code value
+// capture of macro calls, on the checker's code store (syn); the
+// operations that need the checker go to the host (module ct).  A code value
 // is a u32 handle of the store; ast.Node values are written and read in
 // the layout of the union type of the register (its variants and their
 // payload fields in the order of std/ast, syn.Fields).
 
-// The hook that turns compile-time values into value nodes (module ct):
-// the checker value of the bytes of a value of type t and its canonical
-// text (0: not materialisable).
-pub ValueHook :: struct {
+// The host of compile-time execution (module ct, check/supplied.w): the
+// operations that need the checker (syn.Op.decl_of and after) and the
+// value conversion `.value`, the checker value of the bytes of a value (for
+// ast.value and unquoted values; Call.val 0: not materialisable).  op
+// returns "" or the message of a requires trap.
+//
+//     std/lint.callee ─lower─> Intrin.code .callee ─code_op─> host.op(.callee, q) ─ct─> check.lint_callee
+//                                                            (operands, results: arg, set … on q)
+pub Host :: struct {
     pub ctx: any
-    pub f:   fn(ctx: any, b: []u8, t: u32) -> (u32, string)
-    // ast.decl_of(t): the code of t's declaration (0: absent)
-    pub decl: fn(ctx: any, t: u32) -> u32
-    // a tag query (which: 0 type_tag, 1 field_tag, 2 member_tag, 3
-    // variant_tag): writes the ?Tag value (type ot) into out; false if i
-    // is not an index of t's fields, members or variants
-    pub tag: fn(ctx: any, t: u32, which: int, i: i64, ot: u32, out: []u8) -> bool
-    // a std/lint query (syn.LINT_OPS), answered by the checker
-    pub lint: fn(ctx: any, q: *LintQ)
+    pub op:  fn(ctx: any, op: syn.Op, q: *Call) -> string
 }
 
-// A std/lint query: the operation and its operands (h a code, i and j
-// integers, s the strings), and its results.
-pub LintQ :: struct {
-    pub op: u32
-    pub h:  u32
-    pub i:  i64
-    pub j:  i64
-    pub s:  [3]string
-    // results
-    pub rh: u32         // a code
-    pub rt: u32         // a type (0: none)
-    pub rb: bool
-    pub ri: i64
-    pub rj: i64
-    pub rs: string
+// The operands (typed list b) and results (typed list c) of a host
+// operation in the frame fp; for `.value`, the value at frame offset at of
+// type ty, and the answer.
+pub Call :: struct {
+    it:       *Interp
+    fp:       rawptr
+    b:        u32
+    c:        u32
+    at:       u32
+    pub ty:   u32
+    pub val:  u32
+    pub text: string
+}
+
+// The 64 bits of operand i of q.
+pub arg_u64 :: fn(q: *Call, i: int) -> u64 {
+    unsafe { return r64(q.fp, lo(q.it, q.b, i)) }
+}
+
+// The string operand i of q.
+pub arg_str :: fn(q: *Call, i: int) -> string {
+    unsafe { return get_str(q.it, q.fp, lo(q.it, q.b, i)) }
+}
+
+// The type of result i of q.
+pub res_type :: fn(q: *Call, i: int) -> u32 { return lt(q.it, q.c, i) }
+
+// Sets result i of q to the 64 bits v, the string s, the bytes b.
+pub set :: fn(q: *Call, i: int, v: u64) {
+    unsafe { w64(q.fp, lo(q.it, q.c, i), v) }
+}
+
+pub set_str :: fn(q: *Call, i: int, s: string) {
+    unsafe { set_string(q.it, q.fp, lo(q.it, q.c, i), s) }
+}
+
+pub set_bytes :: fn(q: *Call, i: int, b: []u8) {
+    sync_data(q.it)
+    unsafe {
+        d := at(q.fp, lo(q.it, q.c, i))
+        for k in 0..len(b) { raw.store(raw.offset(d, k), b[k]) }
+    }
+}
+
+// The bytes of the value of q.ty at q.at (a new array of a).
+pub value_bytes :: fn(q: *Call, a: *Allocator) -> []u8 {
+    n := cast(int, ir.size(q.it.tt, q.ty))
+    b := vec.make(u8, a, n)
+    unsafe {
+        p := at(q.fp, q.at)
+        for i in 0..n { b[i] = raw.load(u8, raw.offset(p, i)) }
+    }
+    return b
 }
 
 // The type of operand i of typed list l.
@@ -58,7 +94,7 @@ get_str :: unsafe fn(it: *Interp, fp: rawptr, r: u32) -> string {
 }
 
 // Writes string s (copied into static data) to frame offset r.
-set_str :: unsafe fn(it: *Interp, fp: rawptr, r: u32, s: string) {
+set_string :: unsafe fn(it: *Interp, fp: rawptr, r: u32, s: string) {
     off := ir.data_string(it.m, s)
     put_str(it, fp, r, off, cast(u32, len(s)))
 }
@@ -78,61 +114,61 @@ code_op :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
     if it.store == none { return internal_trap(it, x, "no code store") }
     s := unwrap(it.store)
     tt := it.tt
-    op := x.a
+    op := cast(syn.Op, cast(u8, x.a))
     b := x.b
     c := x.c
     switch op {
-    case syn.OP_NODE:
+    case .node:
         f := syn.decode(s, r32(fp, lo(it, b, 0)))
         write_node(it, at(fp, lo(it, c, 0)), lt(it, c, 0), f)
-    case syn.OP_MAKE:
+    case .make:
         f := read_node(it, at(fp, lo(it, b, 0)), lt(it, b, 0))
         if !syn.valid(s, f) { return code_trap(it, x, "ast.make: the node is not valid (ast.valid)") }
         w64(fp, lo(it, c, 0), cast(u64, syn.make(s, f)))
-    case syn.OP_VALID:
+    case .valid:
         w64(fp, lo(it, c, 0), b2u(syn.valid(s, read_node(it, at(fp, lo(it, b, 0)), lt(it, b, 0)))))
-    case syn.OP_CATEGORY:
+    case .category:
         w64(fp, lo(it, c, 0), cast(u64, syn.category(s, r32(fp, lo(it, b, 0)))))
-    case syn.OP_EQUAL:
+    case .equal:
         w64(fp, lo(it, c, 0), b2u(syn.equal(s, r32(fp, lo(it, b, 0)), r32(fp, lo(it, b, 1)))))
-    case syn.OP_CHILDREN:
+    case .children:
         w64(fp, lo(it, c, 0), cast(u64, syn.children(s, r32(fp, lo(it, b, 0)))))
-    case syn.OP_COUNT:
+    case .count:
         h := r32(fp, lo(it, b, 0))
         if syn.category(s, h) != .list { return code_trap(it, x, "ast.len: the code is not a list") }
         w64(fp, lo(it, c, 0), cast(u64, syn.count(s, h)))
-    case syn.OP_AT:
+    case .at:
         h := r32(fp, lo(it, b, 0))
         i := bitcast(i64, r64(fp, lo(it, b, 1)))
         if syn.category(s, h) != .list || i < 0 || i >= cast(i64, syn.count(s, h)) {
             return code_trap(it, x, "ast.at: not a list, or the index is out of range")
         }
         w64(fp, lo(it, c, 0), cast(u64, syn.at(s, h, cast(int, i))))
-    case syn.OP_LIST:
+    case .list:
         items, ok := code_slice(it, fp, lo(it, b, 0))
         defer vec.free_slice(it.a, items)
         if !ok { return code_trap(it, x, "ast.list: invalid slice") }
         w64(fp, lo(it, c, 0), cast(u64, syn.list(s, items)))
-    case syn.OP_PUSH:
+    case .push:
         h := r32(fp, lo(it, b, 0))
         if syn.category(s, h) != .list { return code_trap(it, x, "ast.push: the code is not a list") }
         w64(fp, lo(it, c, 0), cast(u64, syn.push(s, h, r32(fp, lo(it, b, 1)))))
-    case syn.OP_CONCAT:
+    case .concat:
         w64(fp, lo(it, c, 0), cast(u64, syn.concat(s, r32(fp, lo(it, b, 0)), r32(fp, lo(it, b, 1)))))
-    case syn.OP_IS_NAME:
+    case .is_name:
         w64(fp, lo(it, c, 0), b2u(syn.is_name(get_str(it, fp, lo(it, b, 0)))))
-    case syn.OP_IDENT, syn.OP_FRESH:
+    case .ident, .fresh:
         nm := get_str(it, fp, lo(it, b, 0))
         if !syn.is_name(nm) { return code_trap(it, x, "the name is not an identifier (ast.is_name)") }
         h: u32 = 0
-        if op == syn.OP_IDENT { h = syn.ident(s, nm, 0) } else { h = syn.fresh(s, nm) }
+        if op == .ident { h = syn.ident(s, nm, 0) } else { h = syn.fresh(s, nm) }
         w64(fp, lo(it, c, 0), cast(u64, h))
-    case syn.OP_VALUE:
+    case .value:
         uv := unquote_val(it, fp, lo(it, b, 0), lt(it, b, 0))
         if uv.kind == 0 { return code_trap(it, x, "ast.value: the value cannot be materialised") }
         h := syn.value_code(s, uv)
         w64(fp, lo(it, c, 0), cast(u64, h))
-    case syn.OP_SOURCE:
+    case .source:
         d := at(fp, lo(it, c, 0))
         ot := lt(it, c, 0)
         raw.fill(d, 0, cast(int, ir.size(tt, ot)))
@@ -141,21 +177,18 @@ code_op :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
         } else {
             opt_none(it, d, ot)
         }
-    case syn.OP_FORMAT:
-        set_str(it, fp, lo(it, c, 0), syn.format(s, r32(fp, lo(it, b, 0))))
-    case syn.OP_CAT:
-        set_str(it, fp, lo(it, c, 0), syn.cat(s, get_str(it, fp, lo(it, b, 0)), get_str(it, fp, lo(it, b, 1))))
-    case syn.OP_PARSE:
+    case .format:
+        set_string(it, fp, lo(it, c, 0), syn.format(s, r32(fp, lo(it, b, 0))))
+    case .cat:
+        set_string(it, fp, lo(it, c, 0), syn.cat(s, get_str(it, fp, lo(it, b, 0)), get_str(it, fp, lo(it, b, 1))))
+    case .parse:
         h, off, msg := syn.parse_text(s, get_str(it, fp, lo(it, b, 0)), r64(fp, lo(it, b, 1)) != 0, it.a)
         w64(fp, lo(it, c, 0), cast(u64, h))
         w64(fp, lo(it, c, 1), cast(u64, off))
-        set_str(it, fp, lo(it, c, 2), msg)
-    case syn.OP_WITH_POS:
+        set_string(it, fp, lo(it, c, 2), msg)
+    case .with_pos:
         w64(fp, lo(it, c, 0), cast(u64, syn.with_pos(s, r32(fp, lo(it, b, 0)), r32(fp, lo(it, b, 1)))))
-    case syn.OP_DECL_OF:
-        hook := unwrap(it.value)
-        w64(fp, lo(it, c, 0), cast(u64, hook.decl(hook.ctx, r32(fp, lo(it, b, 0)))))
-    case syn.OP_DOC:
+    case .doc:
         d := at(fp, lo(it, c, 0))
         ot := lt(it, c, 0)
         raw.fill(d, 0, cast(int, ir.size(tt, ot)))
@@ -164,20 +197,9 @@ code_op :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
         } else {
             opt_none(it, d, ot)
         }
-    case syn.OP_TAG:
-        hook := unwrap(it.value)
-        ot := lt(it, c, 0)
-        out := vec.make(u8, it.a, cast(int, ir.size(tt, ot)))
-        defer vec.free_slice(it.a, out)
-        if !hook.tag(hook.ctx, r32(fp, lo(it, b, 0)), cast(int, r64(fp, lo(it, b, 2))), bitcast(i64, r64(fp, lo(it, b, 1))), ot, out) {
-            return code_trap(it, x, "the index is not one of a field, member or variant of the type")
-        }
-        sync_data(it)
-        d := at(fp, lo(it, c, 0))
-        for k in 0..len(out) { raw.store(raw.offset(d, k), out[k]) }
-    case syn.QUOTE:
+    case .quote:
         return quote(it, x, fp, s)
-    case syn.FAIL:
+    case .fail:
         e := r32(fp, lo(it, b, 0))
         s.failed = e != 0
         if e == 0 { return true }
@@ -207,21 +229,7 @@ code_op :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
                 if err2 == ok { s.fail_note = syn.own_string(s, note) }
             }
         }
-    else:
-        if op > syn.LINT_OP { return lint_op(it, x, fp) }
-        return internal_trap(it, x, "unknown code operation")
-    }
-    return true
-}
-
-// A std/lint operation (syn.LINT_OPS): the operands of the query by the
-// signature of its function in std/lint, the results back.
-lint_op :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
-    b := x.b
-    c := x.c
-    q := LintQ.{ op = x.a }
-    switch x.a {
-    case syn.L_HEAP:
+    case .heap:
         // the allocator of lint runs: the host's (one heap for every
         // evaluation, ct.isolated; nothing is freed)
         if it.host.ct_alloc == 0 {
@@ -230,46 +238,11 @@ lint_op :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
         }
         w64(fp, lo(it, c, 0), it.host.ct_alloc)
         w64(fp, lo(it, c, 0) + 8, (it.host.ct_alloc & 0xFFFF_FFFF) << 32)
-        return true
-    case syn.L_ITEMS, syn.L_PATH:
-        q.i = bitcast(i64, r64(fp, lo(it, b, 0)))
-    case syn.L_ITEM:
-        q.i = bitcast(i64, r64(fp, lo(it, b, 0)))
-        q.j = bitcast(i64, r64(fp, lo(it, b, 1)))
-    case syn.L_TARGET, syn.L_POSITION:
-        q.h = r32(fp, lo(it, b, 0))
-    case syn.L_EMIT:
-        q.s[0] = get_str(it, fp, lo(it, b, 0))
-        q.s[1] = get_str(it, fp, lo(it, b, 1))
-        q.i = bitcast(i64, r64(fp, lo(it, b, 2)))
-        q.j = bitcast(i64, r64(fp, lo(it, b, 3)))
-        q.s[2] = get_str(it, fp, lo(it, b, 4))
+    case .none_: return internal_trap(it, x, "unknown code operation")
     else:
-        q.h = r32(fp, lo(it, b, 1))         // (v: *View, c: code)
-    }
-    hook := unwrap(it.value)
-    hook.lint(hook.ctx, &q)
-    switch x.a {
-    case syn.L_ITEMS:
-        w64(fp, lo(it, c, 0), bitcast(u64, q.ri))
-    case syn.L_PATH, syn.L_MODULE_OF:
-        set_str(it, fp, lo(it, c, 0), q.rs)
-    case syn.L_EXPR_TYPE, syn.L_DENOTED:
-        w64(fp, lo(it, c, 0), cast(u64, q.rt))
-        w64(fp, lo(it, c, 1), b2u(q.rt != 0))
-    case syn.L_TARGET:
-        w64(fp, lo(it, c, 0), bitcast(u64, q.ri))
-        w64(fp, lo(it, c, 1), cast(u64, q.rh))
-        set_str(it, fp, lo(it, c, 2), q.rs)
-    case syn.L_BUILTIN, syn.L_PURE:
-        w64(fp, lo(it, c, 0), b2u(q.rb))
-    case syn.L_POSITION:
-        set_str(it, fp, lo(it, c, 0), q.rs)
-        w64(fp, lo(it, c, 1), bitcast(u64, q.ri))
-        w64(fp, lo(it, c, 2), bitcast(u64, q.rj))
-    case syn.L_EMIT:
-    else:
-        w64(fp, lo(it, c, 0), cast(u64, q.rh))
+        q := Call.{ it = it, fp = fp, b = b, c = c }
+        msg := unwrap(it.host_ct).op(unwrap(it.host_ct).ctx, op, &q)
+        if msg != "" { return code_trap(it, x, msg) }
     }
     return true
 }
@@ -308,15 +281,11 @@ unquote_val :: unsafe fn(it: *Interp, fp: rawptr, r: u32, t: u32) -> syn.UVal {
         if !ok { return syn.UVal.{} }
         return syn.UVal.{ kind = syn.U_ITEMS, items = items }
     }
-    hook := unwrap(it.value)
-    n := cast(int, ir.size(tt, t))
-    b := vec.make(u8, it.a, n)
-    defer vec.free_slice(it.a, b)
-    p := at(fp, r)
-    for i in 0..n { b[i] = raw.load(u8, raw.offset(p, i)) }
-    v, text := hook.f(hook.ctx, b, t)
-    if v == 0 { return syn.UVal.{} }
-    return syn.UVal.{ kind = syn.U_VALUE, h = v, ty = t, s = text }
+    q := Call.{ it = it, fp = fp, at = r, ty = t }
+    host := unwrap(it.host_ct)
+    _ = host.op(host.ctx, .value, &q)
+    if q.val == 0 { return syn.UVal.{} }
+    return syn.UVal.{ kind = syn.U_VALUE, h = q.val, ty = t, s = q.text }
 }
 
 quote :: unsafe fn(it: *Interp, x: XIns, fp: rawptr, s: *syn.Store) -> bool {

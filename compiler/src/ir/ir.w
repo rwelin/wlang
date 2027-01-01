@@ -173,7 +173,7 @@ pub Span :: struct {
 pub Intrin :: enum u8 {
     none_
     // std/raw (spec §18.5)
-    offset; diff; load; store; copy; fill; init_header; header_gen; header_flags; header_size; bump_gen
+    offset; diff; load; store; copy; fill; header_gen; header_flags; header_size; bump_gen
     make_ptr; make_slice; make_string; block_of; slice_block; string_block
     // others
     type_name; error_name; error_message; utf8_decode
@@ -187,34 +187,18 @@ pub Intrin :: enum u8 {
     // the linux targets, in code for a code generator only (§4.7)
     syscall; tp; set_tp; fp; ctx_save; ctx_restore; info
     // compile time only: an operation on code values (spec §24; Ins.c is
-    // the operation, syn.OPS)
+    // the operation, syn.Op)
     code
 }
 
-pub INTRIN_NAMES :: [42]string.{
-    "", "offset", "diff", "load", "store", "copy", "fill", "init_header", "header_gen", "header_flags",
+pub INTRIN_NAMES :: [41]string.{
+    "", "offset", "diff", "load", "store", "copy", "fill", "header_gen", "header_flags",
     "header_size", "bump_gen", "make_ptr", "make_slice", "make_string", "block_of", "slice_block",
     "string_block", "type_name", "error_name", "error_message", "utf8_decode",
     "static_key", "prof_now", "prof_record",
     "type_size", "type_align", "type_zeroable", "type_info", "field_info", "member_info", "variant_info",
     "param_info", "result_info",
     "syscall", "tp", "set_tp", "fp", "ctx_save", "ctx_restore", "info", "code",
-}
-
-// The std/raw intrinsic named s (none_ if not one).
-pub raw_intrin :: fn(s: string) -> Intrin {
-    for i in 1..18 {
-        if INTRIN_NAMES[i] == s { return cast(Intrin, i) }
-    }
-    return .none_
-}
-
-// The platform primitive of std/rt named s (none_ if not one).
-pub rt_intrin :: fn(s: string) -> Intrin {
-    for i in cast(int, Intrin.tp)..cast(int, Intrin.info) + 1 {
-        if INTRIN_NAMES[i] == s { return cast(Intrin, i) }
-    }
-    return .none_
 }
 
 // The reserved type id of runtime-provided capability data (ir.md §7.4).

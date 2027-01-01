@@ -1418,75 +1418,24 @@ pub parse_text :: fn(s: *Store, text: string, is_list: bool, ma: *Allocator) -> 
 
 // ---- the std/ast primitives --------------------------------------------------------------------
 
-// The std/ast functions implemented by the compiler, by name; the index is
-// the operation (ir.Intrin.code's sub-operation).  QUOTE evaluates a quote.
-pub OPS :: [23]string.{
-    "", "node", "make", "valid", "category", "equal", "children", "count", "at", "list", "push", "concat",
-    "is_name", "ident", "fresh", "value", "source", "format", "cat", "parse", "with_pos", "decl_of", "doc",
-}
-pub OP_NODE : u32 : 1
-pub OP_MAKE : u32 : 2
-pub OP_VALID : u32 : 3
-pub OP_CATEGORY : u32 : 4
-pub OP_EQUAL : u32 : 5
-pub OP_CHILDREN : u32 : 6
-pub OP_COUNT : u32 : 7
-pub OP_AT : u32 : 8
-pub OP_LIST : u32 : 9
-pub OP_PUSH : u32 : 10
-pub OP_CONCAT : u32 : 11
-pub OP_IS_NAME : u32 : 12
-pub OP_IDENT : u32 : 13
-pub OP_FRESH : u32 : 14
-pub OP_VALUE : u32 : 15
-pub OP_SOURCE : u32 : 16
-pub OP_FORMAT : u32 : 17
-pub OP_CAT : u32 : 18
-pub OP_PARSE : u32 : 19
-pub OP_WITH_POS : u32 : 20
-pub OP_DECL_OF : u32 : 21
-pub OP_DOC : u32 : 22
-pub QUOTE : u32 : 23
-pub FAIL  : u32 : 24     // records a macro's failure (macro.fail.report)
-pub OP_TAG : u32 : 25    // the tag queries (type_tag …: an operand says which), at their call sites
-
-// The std/lint functions implemented by the compiler (spec §18.11), by
-// name; the operation is LINT_OP + the index.  They are answered by the
-// checker (interp.ValueHook.lint).
-pub LINT_OPS :: [15]string.{
-    "", "items", "item", "path", "expansion", "expr_type", "denoted", "target_of", "callee", "is_builtin_call",
-    "module_of", "is_pure", "position", "emit", "heap",
-}
-pub LINT_OP : u32 : 64
-pub L_ITEMS : u32 : 65
-pub L_ITEM : u32 : 66
-pub L_PATH : u32 : 67
-pub L_EXPANSION : u32 : 68
-pub L_EXPR_TYPE : u32 : 69
-pub L_DENOTED : u32 : 70
-pub L_TARGET : u32 : 71
-pub L_CALLEE : u32 : 72
-pub L_BUILTIN : u32 : 73
-pub L_MODULE_OF : u32 : 74
-pub L_PURE : u32 : 75
-pub L_POSITION : u32 : 76
-pub L_EMIT : u32 : 77
-pub L_HEAP : u32 : 78
-
-// The operation of std/ast function name (0: not one).
-pub op_of :: fn(name: string) -> u32 {
-    for i in 1..len(OPS) {
-        if OPS[i] == name { return cast(u32, i) }
-    }
-    return 0
-}
-
-// The operation of std/lint function name (0: not one).
-pub lint_op_of :: fn(name: string) -> u32 {
-    for i in 1..len(LINT_OPS) {
-        if LINT_OPS[i] == name { return LINT_OP + cast(u32, i) }
-    }
-    return 0
+// The operations on code values (ir.Intrin.code's sub-operation): the
+// std/ast and std/lint functions that the compiler supplies
+// (check.SUPPLIED names them), a quote, and a macro's failure.  The
+// interpreter performs those of the store (interp/code.w); the others need
+// the checker and go to the host (interp.Host, module ct).
+pub Op :: enum u8 {
+    none_
+    // std/ast (spec §18.10, §24.3), on the store
+    node; make; valid; category; equal; children; count; at; list; push; concat; is_name; ident; fresh
+    value; source; format; cat; parse; with_pos; doc
+    quote               // evaluates a quote
+    fail                // records a macro's failure (macro.fail.report)
+    heap                // std/lint's allocator (the interpreter's)
+    // std/ast, answered by the checker
+    decl_of; type_tag; field_tag; member_tag; variant_tag
+    // std/lint (§18.11), answered by the checker
+    items; item; path; expansion; expr_type; denoted; target_of; callee; is_builtin_call; module_of; is_pure
+    position; emit; tag
 }
 
 // The tree of file f of prog (for walks that need no store).

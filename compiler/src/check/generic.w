@@ -377,14 +377,6 @@ gen_param_type :: fn(c: *Checker, g: *GenCtx, pn: ast.Node) -> u32 {
 
 generic_call :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int, expected: u32) -> Opnd {
     gf := c.fns.items[fi]
-    if gf.sym != 0 && (c.prog.modules.items[gf.module].path == "std/raw" || c.prog.modules.items[gf.module].path == "std/ast" ||
-                       is_lint_tag(c, gf)) {
-        // the std/raw intrinsics (and ast.value) are typed without instantiation
-        o := generic_call1(c, n, nd, fi)
-        if o.mode == .err { return o }
-        _ = raw_generic(c, n, nd, fi, &o)
-        return o
-    }
     if gf.ty == 0 || gf.ty == T_ERR {
         skip_args(c, nd)
         if gf.flags & F_TYPEFN != 0 { return type_opnd(T_UNKNOWN) }
@@ -412,6 +404,16 @@ generic_call :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int, expected: u32) ->
             err(c, 806, first_tok(c, n), msg_name(c, "the generic name", g.names.items[i], m))
             return err_opnd()
         }
+    }
+    if is_supplied(gf) {
+        // the compiler supplies the body (supplied.w): the signature in the
+        // generic context types the call, and nothing is instantiated
+        sv := gen_enter(c, &g)
+        ft, _ := inst_signature(c, fi)
+        gen_leave(c, &g, sv)
+        if ft == T_ERR { return err_opnd() }
+        if !unsafe_ok(c, n, ft) { return err_opnd() }
+        return finish_call(c, n, nd, fi, ft)
     }
     ii := instantiate(c, fi, &g, n)
     if ii == 0 { return err_opnd() }

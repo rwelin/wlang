@@ -42,7 +42,7 @@ The debugger itself is a new module, `compiler/src/dbg`. It holds
 breakpoints, stepping, frames, a value printer and a small expression
 language, and has two front ends: a line-oriented REPL (first) and DAP
 over stdio (second). The interpreter reaches it through a hook struct, the
-way it already reaches the checker through `ValueHook` (interp/code.w:11).
+way it already reaches the checker through `interp.Host` (interp/code.w).
 `interp` therefore does not import `dbg`.
 
 Native programs come later. w1's ELF writer would emit a DWARF line and
@@ -339,8 +339,8 @@ spliced at shapes.w:3:1 as nodes 912..919; hidden names: hash_Point@1
 
 - **The arguments as code.** These are `q.args`. A `code` parameter is a
   view handle and prints with `ast.format`. Other parameters are checker
-  values, printed through `ct.to_val`'s inverse, the value text the
-  `ValueHook` already produces (interp/code.w:14).
+  values, printed through `ct.to_val`'s inverse, the value text
+  `ct.host_op` already produces for `.value` (ct/ct.w).
 - **The result before splicing.** This is the `end` event's value (a
   `code` handle). For a `(code, Error(ast.Failure))` macro, the failure
   and its `at` are shown, with `at` located by `macro.loc.rule`.

@@ -12,6 +12,7 @@
 // - stmt.w: statements and function bodies.
 // - value.w: compile-time values and folding arithmetic.
 // - macro.w: quotes, invocations, tags (spec §24); lint.w: lints (§24.8).
+// - supplied.w: the std functions whose bodies the compiler supplies.
 //
 // Order independence (decl.order.module) is demand driven: every
 // module-scope declaration is resolved (type and value) when first
@@ -44,6 +45,7 @@ types  :: import "types"
 flt    :: import "std/rt/flt"
 source :: import "source"
 syn    :: import "syn"
+ir     :: import "ir"
 mem    :: import "std/mem"
 
 Tok  :: lex.Tok
@@ -169,6 +171,8 @@ pub Func :: struct {
     pub active: int         // F_GENERIC: instances whose annotations are in the file's arrays
     pub ictx:   u32         // the instantiation whose annotation set holds this function's nodes (0: none)
     pub ebase:  int         // F_BUSY: c.evals.n when its checking started (ct.cycle)
+    pub intrin: ir.Intrin   // a function of std the compiler supplies (supplied.w): its intrinsic,
+    pub code:   syn.Op      //   or its operation on code values
 }
 
 // An instantiation of a generic function or type function (spec §12):
@@ -1685,6 +1689,7 @@ new_func :: fn(c: *Checker, s: u32, n: u32, outer: int) -> int {
     if c.cur_inst > 0 { ictx = cast(u32, c.cur_inst) }
     vec.push(&c.fns, c.a, Func.{ sym = s, file = c.file, node = n, module = c.module, outer = outer, unit = c.unit,
         ictx = ictx })
+    if s != 0 && c.syms.items[s].flags & S_LOCAL == 0 && c.prog.modules.items[c.module].std { supply(c, &c.fns.items[c.fns.n - 1]) }
     return c.fns.n - 1
 }
 

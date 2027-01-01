@@ -149,7 +149,7 @@ pub Interp :: struct {
     pub incomplete: u32         // ct: the type a type query found incomplete (0: none)
     pub nodetail: u32           // ct: the type NoDetail (type queries)
     pub store: ?*syn.Store      // ct: the checker's code values (code.w)
-    pub value: ?ValueHook       // ct: values in code (code.w)
+    pub host_ct: ?Host          // ct: the checker's operations on code values (code.w)
     trapped: bool
     // host
     host:   HostState

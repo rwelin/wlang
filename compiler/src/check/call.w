@@ -337,61 +337,6 @@ generic_sig :: fn(c: *Checker, n: u32) -> u32 {
     return types.func_d(&c.tt, sig, fe.flags & ast.UNSAFE != 0, variadic, d)
 }
 
-// The generic intrinsics of std/raw (load, store, make_ptr, make_slice,
-// block_of, slice_block, spec §18.5) are typed here, without
-// instantiation: their result types follow from the arguments, so std code
-// using them is fully typed for lowering.  Returns false
-// for other generic functions.
-raw_generic :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int, o: *Opnd) -> bool {
-    f := c.fns.items[fi]
-    if f.sym == 0 { return false }
-    nm := name_str(c, c.syms.items[f.sym].name)
-    na := ast.list_len(c.t, nd.b)
-    if c.prog.modules.items[f.module].path == "std/ast" || is_lint_tag(c, f) {
-        // the tag queries: ?Tag for their last argument Tag
-        if na == 0 || nm != "type_tag" && nm != "field_tag" && nm != "member_tag" && nm != "variant_tag" && nm != "tag" { return false }
-        al := ast.list_at(c.t, nd.b, na - 1)
-        v := c.a_val[al]
-        if c.a_ty[al] != T_TYPE || v <= V_DEFER || c.vals.items[v].kind != .type_ { return false }
-        o.ty = types.opt(&c.tt, cast(u32, c.vals.items[v].bits))
-        return true
-    }
-    if c.prog.modules.items[f.module].path != "std/raw" { return false }
-    targ: u32 = 0
-    if na > 0 {
-        a0 := ast.list_at(c.t, nd.b, 0)
-        v := c.a_val[a0]
-        if c.a_ty[a0] == T_TYPE && v > V_DEFER && c.vals.items[v].kind == .type_ { targ = cast(u32, c.vals.items[v].bits) }
-    }
-    if nm == "load" {
-        if targ == 0 { return false }
-        o.ty = targ
-        return true
-    }
-    if nm == "make_ptr" {
-        if targ == 0 { return false }
-        o.ty = types.ptr(&c.tt, targ)
-        return true
-    }
-    if nm == "make_slice" {
-        if targ == 0 { return false }
-        o.ty = types.slice(&c.tt, targ)
-        return true
-    }
-    if nm == "store" {
-        if na != 2 || absorbing(c, c.a_ty[ast.list_at(c.t, nd.b, 1)]) { return false }
-        return true
-    }
-    if nm == "block_of" || nm == "slice_block" {
-        if na != 1 { return false }
-        at := c.a_ty[ast.list_at(c.t, nd.b, 0)]
-        if absorbing(c, at) { return false }
-        k := tkind(c, at)
-        return nm == "block_of" && k == .ptr || nm == "slice_block" && k == .slice
-    }
-    return false
-}
-
 // Is parameter i of generic function fi (or of an instantiation) a `$`
 // value or type parameter?
 pub dollar_param :: fn(c: *Checker, fi: int, i: int) -> bool {
@@ -401,58 +346,6 @@ pub dollar_param :: fn(c: *Checker, fi: int, i: int) -> bool {
     fe := t.nodes.items[f.node]
     if i >= ast.list_len(t, fe.a) { return false }
     return t.nodes.items[ast.list_at(t, fe.a, i)].flags & ast.DOLLAR != 0
-}
-
-generic_call1 :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int) -> Opnd {
-    gt := c.fns.items[fi].ty
-    if gt == 0 || absorbing(c, gt) {
-        skip_args(c, nd)
-        if c.fns.items[fi].flags & F_TYPEFN != 0 { return type_opnd(T_UNKNOWN) }
-        return unknown_opnd()
-    }
-    np := types.nparams(&c.tt, gt)
-    variadic := types.is_variadic(&c.tt, gt)
-    na := ast.list_len(c.t, nd.b)
-    for i in 0..na {
-        arg := ast.list_at(c.t, nd.b, i)
-        an := node(c, arg)
-        pt := T_UNKNOWN
-        if i < np { pt = types.param(&c.tt, gt, i) }
-        if variadic && i >= np - 1 {
-            pt = types.param(&c.tt, gt, np - 1)
-            if an.kind != .spread && !absorbing(c, pt) { pt = elem_of(c, pt) }
-        }
-        x := arg
-        if an.kind == .spread { x = an.a }
-        if pt == T_TYPE || absorbing(c, pt) {
-            o := expr(c, x, T_UNKNOWN)
-            if o.mode == .err { return o }
-            if pt != T_TYPE && dollar_param(c, fi, i) && o.mode != .type_ {
-                _, okv := ct_value(c, o, x, "an argument for a $ parameter must be known at compile time")
-                if !okv { return err_opnd() }
-            }
-            continue
-        }
-        if dollar_param(c, fi, i) {
-            o := expr_to(c, x, pt)
-            if o.mode == .err { return o }
-            _, okv := ct_value(c, o, x, "an argument for a $ parameter must be known at compile time")
-            if !okv { return err_opnd() }
-            continue
-        }
-        if pt == T_ANY && variadic && i >= np - 1 && an.kind != .spread {
-            if !any_arg(c, x) { return err_opnd() }
-            continue
-        }
-        if expr_to(c, x, pt).mode == .err { return err_opnd() }
-    }
-    if !variadic && na > np && np > 0 {
-        err_at(c, 460, ast.list_at(c.t, nd.b, np), "too many arguments")
-        return err_opnd()
-    }
-    if c.fns.items[fi].flags & F_TYPEFN != 0 { return type_opnd(T_UNKNOWN) }
-    if !unsafe_ok(c, n, gt) { return err_opnd() }
-    return finish_call(c, n, nd, fi, gt)
 }
 
 // ---- variant constructors (type.union.construct) ---------------------------------------------------

@@ -7,7 +7,7 @@
 // --lint is not off, every distinct (module, lint) pair is one compile-time
 // evaluation of std/lint's `run_lint(l, module)`, which builds the view
 // and calls the lint; the std/lint functions that the compiler implements
-// (syn.LINT_OPS) are answered here from the annotations, which stay in
+// (supplied.w) are answered here from the annotations, which stay in
 // place after checking.  A program without `#lint` items runs nothing of
 // this.
 
@@ -79,12 +79,6 @@ lint_type :: fn(c: *Checker) -> u32 {
     v := c.syms.items[s].val
     if v <= V_DEFER || c.vals.items[v].kind != .type_ { return 0 }
     return cast(u32, c.vals.items[v].bits)
-}
-
-// Is f std/lint's generic `tag` (typed like ast.type_tag, without an
-// instantiation)?
-is_lint_tag :: fn(c: *Checker, f: Func) -> bool {
-    return f.sym != 0 && c.prog.modules.items[f.module].path == "std/lint" && name_str(c, c.syms.items[f.sym].name) == "tag"
 }
 
 // lint.when: the lint runs, after a program checked without errors.
@@ -366,19 +360,16 @@ trace_out :: fn(c: *Checker, x: string) {
     if w := c.opt.lint_out { _ = io.write_str(w, x) }
 }
 
-// The text of checker value v (as in diagnostics).
-pub ct_value_text :: fn(c: *Checker, v: u32) -> string { return ct_text(c, v) }
-
 // Whether the running lint is traced (--lint-trace).
 pub lint_tracing :: fn(c: *Checker) -> bool { return c.lrun.trace }
 
 // With --lint-trace: writes query op of the running lint, with operand
 // code h (0: none) or text arg, and its answer.
-pub lint_trace :: fn(c: *Checker, op: u32, h: u32, arg: string, answer: string) {
-    if !c.lrun.trace || op == syn.L_HEAP { return }
+pub lint_trace :: fn(c: *Checker, op: syn.Op, h: u32, arg: string, answer: string) {
+    if !c.lrun.trace { return }
     b := str.builder(c.ma)
     _ = str.append(&b, "lint:   ")
-    if op == syn.LINT_OP { _ = str.append(&b, "tag") } else { _ = str.append(&b, syn.LINT_OPS[cast(int, op - syn.LINT_OP)]) }
+    _ = str.append(&b, code_name(op))
     _ = str.append(&b, "(")
     if h != 0 { write_code(c, h, &b) }
     if h != 0 && arg != "" { _ = str.append(&b, ", ") }

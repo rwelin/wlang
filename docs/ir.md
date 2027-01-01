@@ -211,7 +211,8 @@ Results are written to the registers of the list `dst` (list 0: none).
 | `intrin` | a = intrinsic (`ir.Intrin`), b = argument list, T = the `$T` of a generic `std/raw` intrinsic |
 | `dstore a` | stores a into this invocation's error-detail slot, if it has one (below) |
 
-Intrinsics: the 17 `std/raw` functions (spec §18.5; `make_ptr`/`make_slice`
+Intrinsics (which function of std is one: `check/supplied.w`): the
+`std/raw` functions (spec §18.5; `make_ptr`/`make_slice`
 read the generation from the header; `block_of`/`slice_block` (non-empty)
 generation-check), `type_name(id)`, `error_name(e)`, `error_message(e)`,
 `utf8_decode(s, i) -> (rune, size)` (generation-checked; used by `for c in

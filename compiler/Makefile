@@ -19,7 +19,9 @@
 #   make check-valid  w1 check accepts every valid program of the suite (run,
 #                     trap, test, instr tests) without any diagnostic
 #   make check-self   w1 check accepts the compiler sources and all of std
-#                     (tests/std_all.sh: a library importing every std module)
+#                     (tests/std_all.sh: a library importing every std module);
+#                     std's #tag raw.supplied functions are those of
+#                     src/check/supplied.w (tests/supplied.sh)
 #   make golden       w1's own outputs that the spec leaves to the
 #                     implementation (human diagnostics and their notes,
 #                     w1 expand, --trace-ct, --lint-trace): the transcripts of
@@ -112,6 +114,7 @@ golden: build/w1
 	sh tests/golden.sh build/w1
 
 check-self: build/w1
+	sh tests/supplied.sh
 	sh tests/std_all.sh build/std_all
 	build/w1 check src
 	build/w1 check --lib build/std_all

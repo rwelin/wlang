@@ -1807,23 +1807,14 @@ What of `std/` an implementation compiles as shipped, what it supplies itself, a
 
 ```
 std/                      compiled from the shipped sources (std.src.kept), except:
-  raw, ast, lint, prof    + the bodies of the functions of std.src.supplied
+  raw, ast, lint, prof    + the bodies of the functions tagged raw.supplied (std.src.supplied)
   ast, lint               + internal declarations the implementation may replace (std.src.internal)
   rt, rt/report           the reference compiler's runtime: not the library (std.src.runtime)
 ```
 
 - [std.src.kept] Every module of `std/` except those of `std.src.runtime` is part of the library: an implementation compiles its shipped sources unchanged (`conf.impl.std`) apart from what `std.src.supplied` and `std.src.internal` allow. This includes modules internal to the library, such as `std/rt/flt` (exact float formatting and parsing, imported by `std/fmt` and `std/str`). A library module's behaviour is that of its sources where §18 says nothing else.
-- [std.src.supplied] The bodies of these functions are supplied by the implementation; in the sources each body is a placeholder that an implementation does not run (it returns a fixed value, does nothing, panics or calls itself). Their signatures and their `requires` and `ensures` clauses are as written, and their behaviour is the one the referenced sections give:
-
-  | Module | Functions |
-  |---|---|
-  | `std/raw` (§18.5) | every function |
-  | `std/ast` (§18.10, §24.3) | `node`, `make`, `valid`, `category`, `equal`, `children`, `count`, `at`, `list`, `push`, `concat`, `is_name`, `ident`, `fresh`, `value`, `source`, `format`, `with_pos`, `decl_of`, `doc`, `type_tag`, `field_tag`, `member_tag`, `variant_tag` |
-  | `std/lint` (§18.11) | `expansion`, `expr_type`, `denoted`, `callee`, `is_builtin_call`, `module_of`, `is_pure`, `tag` |
-  | `std/prof` (§18.12) | `now`, `record` |
-
-  The other `pub` functions of these modules (`ast.present`, `ast.text`, `ast.join`, `lint.target`, `lint.loc`, …) are W code on top of these and are compiled as shipped, except under `std.src.internal`.
-- [std.src.internal] The internal (non-`pub`) declarations of `std/ast` and `std/lint`, and the fields of `lint.View`, belong to the implementation: it may replace them, provided every `pub` declaration keeps the behaviour §18.10, §18.11 and §24 give it. This covers how an implementation runs a lint over a module (`lint.when`) and how `ast.text`, `ast.join`, `ast.parse_expr`, `ast.parse_list`, `lint.target` and `lint.loc` reach the compiler. *Note:* w1 supplies the bodies of the internal `ast.cat` and `ast.parse` and of the internal `std/lint` hooks `items`, `item`, `path`, `target_of`, `position`, `emit` and `heap`, and runs a lint by calling the internal `run_lint(l, m)` once per module (m is its module number) at compile time.
+- [std.src.supplied] The bodies of the functions whose declarations carry the tag `raw.supplied` (`#tag raw.supplied`, in `std/raw` itself `#tag supplied`; §6.6) are supplied by the implementation; in the sources each body is a placeholder that an implementation does not run (it returns a fixed value, does nothing, panics or calls itself). Their signatures and their `requires` and `ensures` clauses are as written, and their behaviour is the one the referenced sections give: every function of `std/raw` (§18.5); the primitives of `std/ast` (§18.10, §24.3: `node`, `make`, `ident`, `value`, `decl_of`, the tag queries `type_tag` …); the queries of `std/lint`'s view (§18.11: `expansion`, `expr_type`, `callee`, `tag`, …); `prof.now` and `prof.record` (§18.12). The tag marks the declarations for readers and tools; like every tag it has no meaning in the language (`decl.tag.inert`). The other `pub` functions of these modules (`ast.present`, `ast.text`, `ast.join`, `lint.target`, `lint.loc`, …) are W code on top of these and are compiled as shipped, except under `std.src.internal`.
+- [std.src.internal] The internal (non-`pub`) declarations of `std/ast` and `std/lint`, and the fields of `lint.View`, belong to the implementation: it may replace them, provided every `pub` declaration keeps the behaviour §18.10, §18.11 and §24 give it. This covers how an implementation runs a lint over a module (`lint.when`) and how `ast.text`, `ast.join`, `ast.parse_expr`, `ast.parse_list`, `lint.target` and `lint.loc` reach the compiler. *Note:* the internal functions tagged `raw.supplied` are w1's: `ast.cat`, `ast.parse` and the `std/lint` hooks `items`, `item`, `path`, `target_of`, `position`, `emit` and `heap` (as are those of its runtime `std/rt`). w1 runs a lint by calling the internal `run_lint(l, m)` once per module (m is its module number) at compile time.
 - [std.src.runtime] `std/rt` and `std/rt/report` are not part of the library. They are the reference compiler's runtime: `std/rt` is the runtime of its compiled targets, built on its own intrinsics and, on the C target, on the C shim in `std/rt/c` (`head.h`, `body.c`), and `std/rt/report` writes the text of trap reports, test results, leak reports and instrumentation output, which §17.2–17.3, §19 and §23.6 specify. An implementation may replace or omit them; a program that imports them is not portable, and conformance tests do not. Code of the runtime is not part of the program (`mod.program`).
 
 ### 18.1 Entry point
@@ -2315,9 +2306,11 @@ Library functions describe failures with detail results (§10.5). `diag.Sink` is
 
 ### 18.5 `std/raw`
 
-[std.raw.api] All functions are `unsafe fn` intrinsics implemented by the compiler.
+[std.raw.api] All functions are `unsafe fn` intrinsics implemented by the compiler (`std.src.supplied`).
 
 ```
+pub Supplied :: struct {}
+pub supplied :: Supplied.{}        // the tag of the functions of std.src.supplied
 pub Block :: struct { pub addr: rawptr; pub header: rawptr; pub size: int }
 pub HEADER_SIZE :: 16
 pub GEN_STATIC   : u32 : 0
@@ -2332,7 +2325,6 @@ pub load         :: unsafe fn($T: type, p: rawptr) -> T
 pub store        :: unsafe fn(p: rawptr, v: $T)
 pub copy         :: unsafe fn(dst: rawptr, src: rawptr, n: int)     // overlapping allowed
 pub fill         :: unsafe fn(dst: rawptr, byte: u8, n: int)
-pub init_header  :: unsafe fn(h: rawptr, gen: u32, flags: u32, size: int)
 pub header_gen   :: unsafe fn(h: rawptr) -> u32
 pub header_flags :: unsafe fn(h: rawptr) -> u32
 pub header_size  :: unsafe fn(h: rawptr) -> int

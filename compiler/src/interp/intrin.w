@@ -36,12 +36,6 @@ intrinsic :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
         d, ok := ptr(it, r64(fp, lo(it, b, 0)), n)
         if !ok { return access_trap(it, x) }
         raw.fill(d, truncate(u8, r64(fp, lo(it, b, 1))), cast(int, n))
-    case .init_header:
-        h, ok := ptr(it, r64(fp, lo(it, b, 0)), 16)
-        if !ok { return access_trap(it, x) }
-        raw.store(h, truncate(u32, r64(fp, lo(it, b, 1))))
-        raw.store(raw.offset(h, 4), truncate(u32, r64(fp, lo(it, b, 2))))
-        raw.store(raw.offset(h, 8), r64(fp, lo(it, b, 3)))
     case .header_gen, .header_flags, .header_size:
         h, ok := ptr(it, r64(fp, lo(it, b, 0)), 16)
         if !ok { return access_trap(it, x) }
