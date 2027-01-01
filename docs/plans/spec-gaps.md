@@ -41,22 +41,10 @@ The gaps below are what remains. They are ranked by how likely a rewrite is to d
   - w1: exclude the runtime modules from the numbering, or give them ids from a reserved range, as `HOST_TID` already is.
   - Test: `12-generics/any_ids_absolute`, a directory test with a module `zz` that prints `type_id(zz.Z)` and `type_id(str.Builder)` as absolute numbers. The suite already runs it on the C backend with `W_BACKEND=c`.
 
-## 2. HIGH: features tagged [later] are required by the suite and implemented by w1
+## 2. Resolved: features tagged [later] that w1 implements
 
-- **Spec:**
-  - `build_option` is in §13.10, which is tagged [later]. E0913 is marked [later] in Appendix C. §21 tells a v0 implementation to reject `build_option` with E0001 (`v0.later.report`).
-  - `bytes` is in §5.22, which is tagged [later].
-  - `raw.syscall` is listed as [later] in §21, but `std.raw.syscall` sits in the [v0] section §18.5 and counts as a covered v0 rule.
-- **Evidence:**
-  - These tests expect the features to work: `08-statements/if_static`, `13-comptime/build_option_values`, `13-comptime/build_option_unknown` (expects E0913), and `05-types/bytes_*` (5 tests).
-  - They are absent from `compiler/known-failures.txt`. stage0 lists them as "reports E0001".
-  - `tools/coverage.sh` reports "[later] rules covered: 8 of 60". By my count, 7 of those are `ct.build.option`, `ct.build.target` and the five `type.bytes.*` rules.
-  - The v0 rule `stmt.if.static` is defined in terms of `build_option`.
-- **Why a rewrite diverges:** a team that follows §21 rejects these programs with E0001 and fails 8 tests. A team that follows the tests contradicts the spec. Either way, the [v0]/[later] tags do not describe w1's feature set: v0 + M0–M4 + `bytes` + `build_option`, part of M7.
-- **Fix:**
-  - Retag §5.22, §13.10, E0913 and `std.raw.syscall` as [v0], and the `expr.conv.bytes` rows with them.
-  - Remove `build_option` and `raw.syscall` from §21's [later] list and from the E0001 list of `v0.later.report`.
-  - Alternatively, define a named profile ("w1 = v0 + …") that the suite targets.
+M7 retagged them [v0], and CL9 replaced the v0 subset with a single [later] tag
+(spec §0.1): untagged features are required.
 
 ## 3. MED-HIGH: the spec does not say which std code is normative and which functions the compiler must provide
 
@@ -143,10 +131,9 @@ I sampled about 40 rules, weighted to generics, comptime, macros, errors, memory
 ## 9. LOW: stale or contradictory text
 
 - `tests/conformance/README.md`, "Layout", lists `15-concurrency`, but no such directory exists.
-- The §21 library list omits `std/bits` and `std/math`, which have [v0] API rules (`std.bits.api`, `std.math.api`), and `std/check`, `std/enums`, `std/derive`, `std/flags` and `std/soa` (§18.13 [v0]).
-- `raw.syscall` and `build_option`: see gap 2. Limits: see gap 6.
+- Limits: see gap 6.
 - §0.2 says std is compiled "as the std package", but `std/rt` is w1-internal and full of w1 IR intrinsics: see gap 3.
-- I found no contradiction between spec.md and design.md in the areas I checked: reference and header layout, generations, the frame region, the M7 plan. design.md marks build options as "later, M7" in the same way the spec does, which shares the problem of gap 2.
+- I found no contradiction between spec.md and design.md in the areas I checked: reference and header layout, generations, the frame region, the M7 plan.
 
 ## 10. The bootstrap (`bootstrap/w1.c`)
 

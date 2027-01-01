@@ -1,4 +1,4 @@
-// rules: syn.parallel.select v0.parse.full
+// rules: syn.parallel.select conf.parse.full
 // kind: compile-error
 // flags: --lib
 // a parallel loop with reductions and a worker clause parses (and is E0001

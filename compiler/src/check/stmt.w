@@ -949,7 +949,7 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
         switch k {
         case .i8, .i16, .i32, .i64, .u8, .u16, .u32, .u64, .rune, .boolean, .enum_t, .error_val, .union_t, .any:
         case .string:
-            err(c, 1, nd.tok, "switch on strings is not supported by v0")
+            err(c, 1, nd.tok, "switch on strings is not supported yet (a [later] feature)")
             t = T_ERR
         else:
             err_at(c, 514, nd.a, msg_type(c, "a value of type", t, " cannot be switched on"))

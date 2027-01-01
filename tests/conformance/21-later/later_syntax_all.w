@@ -1,4 +1,4 @@
-// rules: v0.later.report v0.parse.full syn.name.unquote syn.unquote.list syn.tag.target
+// rules: conf.later.report conf.parse.full syn.name.unquote syn.unquote.list syn.tag.target
 // rules: syn.simple.shape lex.token.at lex.token.unquote
 // kind: compile-error
 // flags: --lib

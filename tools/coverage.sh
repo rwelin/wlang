@@ -9,8 +9,9 @@
 # compile-error tests expect (.diag files) with the codes of spec Appendix C.
 #
 # Prints, per spec section: rules, [later] rules, untestable rules
-# (tests/conformance/untestable.txt), covered and uncovered [v0] rules; then
-# the uncovered [v0] identifiers and the [v0] codes no test expects.
+# (tests/conformance/untestable.txt), covered and uncovered required rules
+# (those not tagged [later], spec §0.1); then the uncovered required
+# identifiers and the required codes no test expects.
 # -v also lists uncovered [later] rules.
 #
 # Exit status 1 if a test names an identifier the specification does not
@@ -28,17 +29,17 @@ trap 'rm -rf "$tmp"' EXIT
 
 sh "$root/tools/rule_ids.sh" "$spec" > "$tmp/ids"
 
-# [v0]/[later] status of every identifier: a rule is [later] if its section
-# heading (or an enclosing one) is tagged [later], or if its own text
-# starts with [later].
+# status of every identifier: a rule is [later] if its section heading (or
+# an enclosing one) is tagged [later], or if its own text starts with
+# [later]; otherwise it is required ("req").
 awk '
 /^```/ { code = !code; next }
 code { next }
 /^#+ / {
     lvl = index($0, " ") - 1
-    tag[lvl] = ($0 ~ /\[later\]/) ? "later" : (($0 ~ /\[v0\]/) ? "v0" : "")
+    tag[lvl] = ($0 ~ /\[later\]/) ? "later" : ""
     for (k = lvl + 1; k < 8; k++) tag[k] = ""
-    st = "v0"
+    st = "req"
     for (k = 1; k <= lvl; k++) if (tag[k] != "") st = tag[k]
     next
 }
@@ -100,23 +101,23 @@ FILENAME == ARGV[3] { unt[$1] = 1; next }
     if (!(sec in seen)) { seen[sec] = 1; order[++ns] = sec }
     tot[sec]++
     if (st[id] == "later") { lat[sec]++; if (used[id]) latc[sec]++; next }
-    v0[sec]++
+    req[sec]++
     if (used[id]) cov[sec]++
     else if (unt[id]) un[sec]++
     else { miss[sec]++; missing = missing "  " sec "\t" id "\n" }
 }
 END {
-    printf "%-8s %5s %5s %5s %5s %5s %7s\n", "section", "rules", "later", "untst", "cover", "miss", "v0 cov"
+    printf "%-8s %5s %5s %5s %5s %5s %7s\n", "section", "rules", "later", "untst", "cover", "miss", "req cov"
     for (i = 1; i <= ns; i++) {
         s = order[i]
-        t = v0[s] - un[s]
+        t = req[s] - un[s]
         printf "%-8s %5d %5d %5d %5d %5d %6s\n", s, tot[s], lat[s], un[s], cov[s], miss[s], t ? sprintf("%5.1f%%", 100 * cov[s] / t) : "-"
         T += tot[s]; L += lat[s]; U += un[s]; C += cov[s]; M += miss[s]; LC += latc[s]
     }
     printf "%-8s %5d %5d %5d %5d %5d %6.1f%%\n", "total", T, L, U, C, M, (T - L - U) ? 100 * C / (T - L - U) : 0
-    printf "\n[v0] rules: %d; untestable: %d; testable: %d; covered: %d (%.1f%%); [later] rules covered: %d of %d\n",
+    printf "\nrequired rules: %d; untestable: %d; testable: %d; covered: %d (%.1f%%); [later] rules covered: %d of %d\n",
         T - L, U, T - L - U, C, (T - L - U) ? 100 * C / (T - L - U) : 0, LC, L
-    if (missing != "") printf "\nuncovered [v0] rules:\n%s", missing
+    if (missing != "") printf "\nuncovered required rules:\n%s", missing
 }' "$tmp/status" "$tmp/used" "$tmp/untestable" "$tmp/ids"
 
 if [ $verbose = 1 ]; then
@@ -127,7 +128,7 @@ fi
 # diagnostic codes: Appendix C rows "| E0123 | condition |...", [later] if
 # the condition says so
 awk '/^## Appendix C/ { on = 1; next } /^## Appendix D/ { on = 0 } on && /^\| E[0-9][0-9][0-9][0-9] \|/ {
-    split($0, c, "|"); code = c[2]; gsub(/ /, "", code); print code "\t" ((c[3] ~ /\[later\]/) ? "later" : "v0") }' "$spec" | sort > "$tmp/codes"
+    split($0, c, "|"); code = c[2]; gsub(/ /, "", code); print code "\t" ((c[3] ~ /\[later\]/) ? "later" : "req") }' "$spec" | sort > "$tmp/codes"
 # (a lint diagnostic has a lint name, a qualified name, instead of a code:
 # diag.lint.format)
 cat "$suite"/*/*.diag 2>/dev/null | awk '$NF !~ /[.]/ { print $NF }' | sort -u > "$tmp/usedcodes"
@@ -145,9 +146,9 @@ fi
 awk -F'\t' 'FILENAME == ARGV[1] { u[$1] = 1; next } FILENAME == ARGV[2] { x[$1] = 1; next }
     { if ($2 == "later") { L++; if (u[$1]) LC++; next } V++
       if (u[$1]) C++; else if (x[$1]) { X++; xl = xl " " $1 } else miss = miss " " $1 }
-    END { printf "\ndiagnostic codes: [v0] %d, untestable %d, expected by some test %d (%.1f%% of testable); [later] %d, tested %d\n", V, X, C, V - X ? 100 * C / (V - X) : 0, L, LC
-          if (xl != "") print "[v0] untestable codes:" xl
-          if (miss != "") print "[v0] codes no test expects:" miss }' "$tmp/usedcodes" "$tmp/untcodes" "$tmp/codes"
+    END { printf "\ndiagnostic codes: required %d, untestable %d, expected by some test %d (%.1f%% of testable); [later] %d, tested %d\n", V, X, C, V - X ? 100 * C / (V - X) : 0, L, LC
+          if (xl != "") print "required untestable codes:" xl
+          if (miss != "") print "required codes no test expects:" miss }' "$tmp/usedcodes" "$tmp/untcodes" "$tmp/codes"
 nt=$(for m in "$suite"/*/*.w "$suite"/*/*.meta; do
     case $m in *.meta) [ -d "${m%.meta}" ] && echo "$m" ;; *) [ -f "$m" ] && echo "$m" ;; esac
 done | wc -l)

@@ -23,12 +23,12 @@ One directory per spec section, named by section number: `00-conformance`
 `10-errors`, `11-modules`, `12-generics`, `13-comptime`, `14-memory`
 (§14, including C interop and the `c` target), `15-concurrency`,
 `16-asserts`, `17-traps`, `18-library` (§18, entry point and `std`),
-`19-tests`, `20-driver`, `21-v0` ([later] features rejected with E0001),
+`19-tests`, `20-driver`, `21-later` ([later] features rejected with E0001),
 `22-examples` (the programs of §22; `22-examples/spec/` holds the
 verbatim copies extracted by `tools/extract_examples.sh`, which are not
 tests themselves), `23-instrumentation`, `24-code`, `24-macro` and
 `24-lint` (§24, from milestone M2 on; the syntax of §24 is tested in
-`02-lexical`, `03-syntax` and `21-v0`), `A-builtins` (Appendix A).
+`02-lexical`, `03-syntax` and `21-later`), `A-builtins` (Appendix A).
 
 A test is one of:
 
@@ -211,7 +211,8 @@ is counted as an expected failure; a listed test that passes is an error
 
 ## Coverage
 
-`tools/coverage.sh` lists, per spec section, the [v0] rules covered by some
+`tools/coverage.sh` lists, per spec section, the required rules (those not tagged
+[later]) covered by some
 test, the rules listed in `untestable.txt` (rules that cannot be checked
 black-box, each with a reason), and the uncovered rules; and which
 Appendix C codes some `compile-error` test expects. It fails if a test
@@ -219,6 +220,6 @@ names a rule identifier that the spec does not define.
 
 `untestable.txt` has one entry per line, `ID REASON`; `#` starts a comment
 line. An entry whose first word is a diagnostic code (`E0290`) marks a
-[v0] code that no conforming test can expect (for example, exceeding an
+required code that no conforming test can expect (for example, exceeding an
 implementation limit that an implementation may set higher); such codes
 are reported separately from the codes no test expects.

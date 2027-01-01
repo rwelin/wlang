@@ -60,7 +60,7 @@ w1 build --target=linux-aarch64 [-o OUT] [--test [--all]] [flags] <dir|file.w>
 `check` loads the root module and everything it imports (§11), then
 reports per spec §0.4: if any file has a lexical or syntax error, only
 those (first per file); else the first [later] construct of each file
-(E0001, `v0.later.report`) if any; else
+(E0001, `conf.later.report`) if any; else
 the checker's diagnostics, first per unit. Diagnostics are sorted by
 (display path, line, column, code) and deduplicated.
 
@@ -239,8 +239,8 @@ the view's queries).
 ### Generics and compile-time execution
 
 w1 implements all of spec §12 and §13 except the [later] parts (`#system`,
-`#insert`, caching across builds). E0903 (`limit.ct.heap`) is not
-reachable: without `#system` v0 compile-time code has no heap.
+caching across builds). E0903 (`limit.ct.heap`) is not reachable:
+without `#system` compile-time code has no heap.
 
 **Instantiation** (`check/generic.w`). A generic's `Func` keeps its
 `fn_expr` node range `lo ..= node` (the parser records the first node of

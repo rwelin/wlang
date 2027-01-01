@@ -1,4 +1,4 @@
-// rules: conf.impl.later v0.parse.full v0.later.report
+// rules: conf.impl.later conf.parse.full conf.later.report
 // kind: compile-error
 // Of the syntactic [later] constructs only the file's first is reported,
 // and nothing else: not the others, not the missing main (no --lib), not

@@ -204,7 +204,7 @@ std_root :: fn(sys: *System, o: *Options, ma: *Allocator) -> string {
     return load.join(ma, d, "../../std")
 }
 
-// v0.later.report: if some file contains a [later] construct recognised
+// conf.later.report: if some file contains a [later] construct recognised
 // from the syntax alone, E0001 at the first one of each such file and
 // nothing else.  Returns whether there was one.
 syntactic_laters :: fn(p: *load.Program, ds: *diag.Diags, a: *Allocator, ma: *Allocator) -> bool {
@@ -215,7 +215,7 @@ syntactic_laters :: fn(p: *load.Program, ds: *diag.Diags, a: *Allocator, ma: *Al
         any_ = true
         b := str.builder(ma)
         _ = str.append(&b, f.parsed.later_what)
-        _ = str.append(&b, " by this v0 implementation")
+        _ = str.append(&b, " yet (a [later] feature)")
         diag.add(ds, a, fi, cast(int, f.lexed.toks.items[f.parsed.later].pos), 1, str.finish(&b))
     }
     return any_

@@ -20,8 +20,8 @@ explicitly. Contracts and tests are part of the language, and any function can r
 <p>Some smaller design rules come up throughout the tour: <em>no methods</em> (all behaviour is free
 functions in modules), <em>no null</em>, <em>no module-level variables</em>, <em>no exceptions</em>,
 <em>no implicit conversions</em>, <em>no garbage collector</em>, and "when in doubt, leave it out".</p>
-<p class="callout">The spec tags each feature <strong>[v0]</strong> (the subset every implementation has, which w1 implements)
-or <strong>[later]</strong> (specified but not built yet). This tour marks [later] features with """ + LATER + """
+<p class="callout">The spec tags the features that are specified but not built yet <strong>[later]</strong>; everything
+else is implemented by w1. This tour marks [later] features with """ + LATER + """
 and shows no output for them, except the compiler's real "not supported yet" diagnostic.</p>
 """)
 
@@ -353,7 +353,7 @@ ex("generics.w", [("w1", ["run", "generics.w"])]),
 parameters, evaluated once per instantiation using type predicates (<code>type_info</code>, <code>is_zeroable</code>,
 <code>size_of</code>, …):</p>""",
 ex("generr.w", [("w1", ["check", "generr.w"])]),
-"""<p>Generic functions are not values in v0, so you can't take their address. A value parameter can be any type that can be
+"""<p>Generic functions are not values, so you can't take their address. A value parameter can be any type that can be
 materialised at compile time: <code>$N: int</code>, or even a function, as in <code>Map</code>'s <code>$hash</code>. Making the hash a
 compile-time parameter keeps lookups as direct calls, so <code>map.get</code> stays pure and can be used in contracts.</p>""",
 )
@@ -579,9 +579,9 @@ run_block([("w1", ["build", "--target=c", "-o", "w1-self.c", "compiler/src"], No
 )
 
 section("status", "Implemented today vs planned",
-"""<p>From the spec's v0 subset (§21), the README and the w1 README:</p>
+"""<p>From the spec's [later] tags, the README and the w1 README:</p>
 <table>
-<tr><th>Implemented in w1 (v0)</th><th>Planned """ + LATER + """</th></tr>
+<tr><th>Implemented in w1</th><th>Planned """ + LATER + """</th></tr>
 <tr><td>
 <ul>
 <li>the whole lexical structure and grammar, automatic semicolons, raw strings</li>

@@ -14,8 +14,8 @@
 # A conformance test that runs an example names it in its header
 # ("// example: NAME", or "example: NAME" in a .meta file); the check
 # requires its body -- everything after the leading // header lines --
-# to begin with the example's text, byte for byte. Every [v0] example
-# (one whose ### heading is tagged [v0]) must be named by at least one test.
+# to begin with the example's text, byte for byte. Every example whose
+# ### heading is not tagged [later] must be named by at least one test.
 #
 # Exit status: 0 on success, 1 on any mismatch.
 
@@ -31,9 +31,9 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/wex.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT INT TERM
 mkdir "$tmp/ex"
 
-# extract: writes $tmp/ex/NAME and lists "NAME v0|later" in $tmp/list
+# extract: writes $tmp/ex/NAME and lists "NAME req|later" in $tmp/list
 awk -v dir="$tmp/ex" -v list="$tmp/list" '
-/^### 22\./ { tag = ($0 ~ /\[later\]/) ? "later" : "v0" }
+/^### 22\./ { tag = ($0 ~ /\[later\]/) ? "later" : "req" }
 /^<!-- example: [A-Za-z0-9_.-]+ -->$/ { name = $3; want = 1; next }
 want && /^```/ { want = 0; out = dir "/" name; printf "" > out; inblock = 1; print name " " tag > list; next }
 want { printf "%s:%d: example marker not followed by a code block\n", FILENAME, NR > "/dev/stderr"; bad = 1; want = 0 }
@@ -92,8 +92,8 @@ for t in "$suite"/*/*.w "$suite"/*/*.meta; do
     done
 done
 while read -r name tag; do
-    [ "$tag" = v0 ] || continue
-    grep -qx "$name" "$tmp/named" || { echo "examples: no test runs [v0] example $name"; status=1; }
+    [ "$tag" = req ] || continue
+    grep -qx "$name" "$tmp/named" || { echo "examples: no test runs example $name"; status=1; }
 done < "$tmp/list"
 
 [ $status = 0 ] && echo "examples: $(wc -l < "$tmp/list" | tr -d ' ') examples match the spec"

@@ -38,7 +38,7 @@ w1's modules in more detail.
   `load`/`store`, `refoff` are byte offsets computed from the type
   table's layouts (`compiler/src/types`), which are the target (C, LP64, little-endian) layouts of spec
   §5 / §14.2. The IR is therefore target-specific in its constants but
-  every v0 target shares one layout.
+  every target shares one layout.
 - **Flat arrays, 32-bit indices.** All IR lives in one module (`ir.Module`,
   `m` below): functions, instructions, blocks, register types, operand lists,
   constants, sites, static data, blobs and relocations are flat arrays

@@ -9,9 +9,9 @@
 // do not stop the parse, and the error with the smallest position wins
 // (a later E0201 can never precede an earlier shape error).
 //
-// [later] constructs (spec §21) are parsed in full; the parser records the
+// [later] constructs (spec §0.2, conf.parse.full) are parsed in full; the parser records the
 // first one of the file in `later`, where E0001 is reported for it
-// (v0.later.report).  Constructs whose [later]-ness needs types (string
+// (conf.later.report).  Constructs whose [later]-ness needs types (string
 // switches, type_info, offset_of, C variadic #foreign) are left to the
 // checker.
 //
@@ -217,7 +217,7 @@ expect :: fn(p: *Parser, k: Tok, what: string) -> u32 {
     return t
 }
 
-// Records a [later] construct at its first token t (v0.later.report: the
+// Records a [later] construct at its first token t (conf.later.report: the
 // file's first one is reported, E0001).
 later :: fn(p: *Parser, t: u32, what: string) {
     if p.failed || p.out.later != 0 { return }

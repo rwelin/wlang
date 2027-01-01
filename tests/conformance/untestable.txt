@@ -1,10 +1,10 @@
-# [v0] rules that no conformance test can check: ID REASON (see README.md).
+# Required (untagged) rules that no conformance test can check: ID REASON (see README.md).
 # tools/coverage.sh counts these separately.
 conf.ids.form          about this document's notation; checked by tools/rule_ids.sh, not by programs
 conf.ids.pattern       about this document's notation; checked by tools/rule_ids.sh, not by programs
 conf.ids.scope         about this document's notation (which text a rule identifier governs)
 diag.format.human      the human-readable format is implementation-defined
-limit.ct.heap          v0 compile-time code has no allocator (the compile-time System is [later]), so no evaluation can allocate heap memory
+limit.ct.heap          compile-time code has no allocator (the compile-time System is [later]), so no evaluation can allocate heap memory
 limit.ct.clause        whether a clause exceeds the step limit depends on the implementation's IR; either way the observable result is the same run-time check
 limit.ct.deterministic determinism of one implementation's step counting cannot be checked by a fixed expected output
 obs.unobservable       states what is not observable (timing, addresses, instrumentation output, backtraces)
@@ -16,13 +16,13 @@ opt.assert.facts       an optimisation permission; programs cannot distinguish w
 opt.check.dominated    an optimisation permission; programs cannot distinguish whether it is used
 assert.assume          an optimisation permission (opt.assert.facts)
 fn.result.abi          the internal calling convention is implementation-defined
-stmt.break.parallel    parallel for is [later]: a v0 implementation rejects it with E0001 (21-v0)
+stmt.break.parallel    parallel for is [later]: w1 rejects it with E0001 (21-later)
 ctarget.threads        parallel loops and tasks are [later]
 ctarget.stack          C stack exhaustion is outside this specification
 err.use.other_results  advice to programmers ("should not be used"); the values are unspecified
 generic.any.host       the dynamic type of runtime capability data is implementation-defined
-ct.materialise.no_memory  v0 compile-time code cannot allocate heap memory (no compile-time System), so nothing could become reachable
-ct.isolated            no v0 program can make one compile-time evaluation observe another (no shared heap, no compile-time System)
+ct.materialise.no_memory  compile-time code cannot allocate heap memory (no compile-time System), so nothing could become reachable
+ct.isolated            no program can make one compile-time evaluation observe another (no shared heap, no compile-time System)
 ct.deterministic       a consequence of ct.isolated and the [later] compile-time System
 mem.safe.no_ub         a principle; each of its rules (bounds, generations, definite initialisation, unsafe) has its own tests
 mem.check.ptr_nobounds a consequence of how references are created; there is no check whose absence a program could observe
@@ -34,7 +34,7 @@ mem.alloc.i5           an obligation on allocator implementations; violating it 
 mem.unsafe.ub          undefined behaviour has no specified outcome
 trap.kinds.ub          undefined behaviour may or may not trap
 mem.target.frame_pointers  native targets are [later]; frame pointers are not observable behaviour
-ffi.memory.c           the v0 #foreign functions available to tests (abs, strlen, memcpy, memset, puts, putchar) return no C memory
+ffi.memory.c           the #foreign functions available to tests (abs, strlen, memcpy, memset, puts, putchar) return no C memory
 trap.report.backtrace  the backtrace is optional and not observable; the runner removes it (README, Normalisation)
 trap.report.expansion  the lines are optional and not observable; the runner removes them (README, Normalisation)
 std.map.order          the key order is unspecified
@@ -43,19 +43,21 @@ instr.ordering         timestamps and the attribution of work near zone boundari
 instr.flag.build       states what the executable does not contain; not observable behaviour
 instr.threads          threads are [later]
 instr.out.trace        the trace contains timestamps; the suite compares only the deterministic summary (23-instrumentation)
-limit.ct.heap_what     v0 compile-time code has no allocator from the compiler (the compile-time System is [later]), so nothing is counted
+limit.ct.heap_what     compile-time code has no allocator from the compiler (the compile-time System is [later]), so nothing is counted
 trap.kinds.only        a prohibition; every trap test checks the kind it expects
 build.driver.run_foreign  which #foreign functions an interpreter supports is implementation-defined
 # Diagnostic codes no conforming test can expect (lines starting with a code):
 E0290 limit.nest.syntax: an implementation may allow deeper nesting, so no program is guaranteed to exceed its limit (tests check 200 levels are accepted)
 E0490 limit.nest.type: as E0290, for nested type definitions
-E0903 limit.ct.heap: v0 compile-time code cannot allocate heap memory
+E0903 limit.ct.heap: compile-time code cannot allocate heap memory
 mem.target.native_foreign  a permission for one target, which an implementation need not provide; w1's native tests check its message (compiler/tests/backend_tests.sh)
 core.fs.executable     no capability can read file permissions; the native-target runners (tests/conformance/run.sh, compiler/tests/backend_tests.sh) execute the files w build writes without chmod
 core.stream.error      a statement about the shape of the core stream types (already given by their signatures)
-v0.later.syntactic     retired (replaced by v0.later.report)
-v0.later.checked       retired (part of v0.later.report)
-v0.later.order         retired (part of v0.later.report)
+v0.parse.full          retired (now conf.parse.full)
+v0.later.report        retired (now conf.later.report)
+v0.later.syntactic     retired (replaced by conf.later.report)
+v0.later.checked       retired (part of conf.later.report)
+v0.later.order         retired (part of conf.later.report)
 type.opt.type          retired (?type is a compile-time-only type, ct.only.opt)
 type.fn.no_type_result retired (type results make a function compile-time-only, ct.only.fn)
 ct.typekind.def        retired (replaced by type_info, ct.typeinfo.def)

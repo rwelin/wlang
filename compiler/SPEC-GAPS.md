@@ -18,9 +18,9 @@ resolution — are in the git history of this file.
 | G6 | what counts as a nesting level | `limit.nest.depth`, `limit.nest.syntax` |
 | G7 | type context in enum member values | `syn.type_ctx.reset` |
 | G8 | `f(),` as an expression statement | `syn.exprlist.trailing` |
-| G9 | E0001 at every [later] construct or the first per declaration | `v0.later.syntactic` |
-| G10 | [later] constructs only the checker can recognise | `v0.later.checked` |
-| G11 | relative order of E0001 and syntax errors | `v0.later.order`, `v0.later.syntactic` |
+| G9 | E0001 at every [later] construct or the first per declaration | `conf.later.report` |
+| G10 | [later] constructs only the checker can recognise | `conf.later.report` |
+| G11 | relative order of E0001 and syntax errors | `conf.later.report` |
 | G12 | position of an automatic semicolon and of end of file | `diag.loc.syntax`, `lex.semi.position` |
 | G13 | display paths of a single-file program | `mod.root.file`, `diag.loc.path` |
 | G14 | `--name=value` and `--name value`; usage errors | `build.driver.flag_order`, `build.driver.usage` |
@@ -42,7 +42,7 @@ resolution — are in the git history of this file.
 | G30 | canonical form of compile-time arguments | `type.name.ct_value` |
 | G31 | what `limit.ct.steps` counts | `limit.ct.step_count` |
 | G32 | the name of a type-function result the instantiation did not create | `generic.typefn.created`, `type.name.canonical`, `generic.infer.order` |
-| G33 | E0903 (`limit.ct.heap`) is not reachable in v0 | `limit.ct.heap_what` |
+| G33 | E0903 (`limit.ct.heap`) is not reachable without `#system` | `limit.ct.heap_what` |
 | G34 | unit and location of E0907 for a symbol cycle through an evaluation | `ct.cycle`, `ct.cycle.report` |
 | — | operator and operand errors in one unit | `expr.op.order` |
 | G35 | `w build` when the compiler cannot run a C compiler | `build.driver.target_default` |

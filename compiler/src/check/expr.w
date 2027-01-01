@@ -766,7 +766,7 @@ fn_literal :: fn(c: *Checker, n: u32, nd: ast.Node) -> Opnd {
 foreign :: fn(c: *Checker, n: u32, nd: ast.Node) -> Opnd {
     tn := node(c, nd.b)
     if tn.kind == .fn_expr && fn_type_variadic(c, nd.b) {
-        err(c, 1, nd.tok, "C variadic functions are not supported by v0")
+        err(c, 1, nd.tok, "C variadic functions are not supported yet (a [later] feature)")
         return err_opnd()
     }
     t := type_expr(c, nd.b)

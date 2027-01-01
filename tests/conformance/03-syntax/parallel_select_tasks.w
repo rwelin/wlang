@@ -1,4 +1,4 @@
-// rules: syn.parallel.select v0.parse.full v0.later.report
+// rules: syn.parallel.select conf.parse.full conf.later.report
 // kind: compile-error
 // flags: --lib
 // after "parallel (pool)", "{" selects a task block and "worker" a task

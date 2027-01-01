@@ -30,7 +30,7 @@ complexity: macros took over exactly what design.md §8b said they would.
 
 What has grown is **cost around the code**, not the code itself:
 
-1. **stage0 is now pure overhead** (§4, S1). It fails 181 tests
+1. **stage0 was pure overhead** (§4; deleted in CL9). It failed 181 tests
    (frozen), and M7 adds more. Yet it still accounts for:
    - 10 of the 32 parallel checks in `check-all` (plus the serial
      `bench-check`), and `stage0-test` in `make check`;
@@ -202,76 +202,8 @@ Outliers:
 
 ## 4. stage0
 
-### S1. Delete stage0 **[needs approval: strategic; no language change]**
-
-*Evidence: it is not "lagging" any more; it has stopped.*
-
-- **It fails 181 tests.** `stage0/known-failures.txt` has 188 lines: 67
-  M2, 31 M1, 28 M3, 23 M0, 19 M4, 5 `bytes`, 3 `build_option`, 3 E0001
-  order, 1 test selection. M7 removes `#zone` from the language, which
-  stage0 keeps.
-- **Its checks:**
-  - in check-all: `stage0-test{,-asan,-emul,-c,-c-emul,-c-asan}`,
-    `stage0-fuzz`, `w1-unit` (w1's tests interpreted by stage0),
-    `w1-check-asan`, `boot-stage0`, and the serial `stage0-bench-check`;
-  - in `make check`: `stage0-test`, which builds the stage0 executables
-    first.
-- **Its stamps rerun constantly.** They depend on `$(CONF_DEPS)
-  $(STD_DEPS)` (Makefile `S0_IN`), so every test or std change reruns all
-  six stage0 suites. Three of them are full C-suite runs.
-- **What it blocks:**
-  - M6 (w1's own sources may not use macros);
-  - std Tier 0: no `bytes`, macros or tags (STYLE §13,
-    `tools/std_w1_only.txt`, `std_test_modules.sh --stage0`);
-  - tag-based intrinsic marking (I3);
-  - the `[v0]` subset as a concept (L1b).
-
-*What would be lost, and the replacement for each:*
-
-| loss | replacement |
-|---|---|
-| The differential check: two independent compilers agree on w1's translation | `self-native`: a second, independent code generator (native) builds w1, which then writes the same C. Keep the tag `stage0-final` in git. |
-| ASan on a large compile: `check-asan` runs stage0-asan over w1's sources | New `boot-asan`: `bootstrap/w1.c` built with `-fsanitize=address,undefined` regenerates itself (w1's own code under ASan, a better target than stage0's). About 15 Makefile lines. |
-| A grammar and mutation fuzzer (`stage0/tests/fuzz.c`, against stage0's parser) | Port it as a W test driver over `lex`/`parse` (like `parse/tests.w`), about 200 lines; or accept the loss. Fuzzing a frozen parser finds bugs no one fixes. |
-| `bench-check`, a throughput threshold | A threshold on `compiler/tests/bench.sh` for w1 (which is what matters). Note that threshold checks are flaky on a shared machine. |
-| Benchmark programs (`stage0/bench/c/*.w`, `ptrsize/*`), used by `compiler/tests/native_bench.sh` and design.md §15 | Move the `.w` programs to `tests/bench/`. The C reference variants can go, or move to `tests/bench/ptrsize/` as data. |
-| A C89 hand-written second opinion for spec gaps | The conformance suite and the spec. w1 itself showed rewritability. |
-
-*What it takes:*
-
-1. `git tag stage0-final` and `git rm -r stage0`.
-2. **Top-level Makefile.** Delete:
-   - `S0_*`, `stage0-bins*`, `S0_FIRST` and `BOOT_AFTER`;
-   - the 10 stage0 checks and `bench-check`;
-   - `W1_S0_IN`.
-
-   The phase logic shrinks with them. Estimate: −90 of 372 lines.
-3. **compiler/Makefile.** Replace `unit` with `cd src && ../build/w1 test
-   --all .` (1 s, measured). Remove `check-asan`, `build/w1-stage0` and
-   the stage0 columns of `bench.sh`, `interp_bench.sh` and `c_bench.sh`.
-4. **std.** Delete `tools/std_w1_only.txt` and `--stage0` in
-   `std_test_modules.sh`. Rewrite STYLE §13 (no tiers by implementation)
-   and std/README's "Tier 0" and "How it runs".
-5. **Docs** (about 85 references):
-   - README "The two compilers";
-   - design.md §13 "Role of stage0", §13.1 (drop it: compiler/README
-     already describes w1's C target), decisions 60 and 65 (mark
-     closed);
-   - `docs/ir.md`: 12 references, and make w1 primary;
-   - compiler/README: 20 references;
-   - the tour: 3 references;
-   - `tests/conformance/README.md`: 1 reference.
-
-*Payoff:*
-
-- −44,377 lines in the tree; −11 checks (about a third of check-all's
-  work by my estimate, including 3 of the 6 C-suite runs); `make check`
-  loses the stage0 build and suite;
-- one compiler to keep in mind;
-- M6, Tier 0 features and I3 unblocked.
-
-*Risk:* low. The bootstrap seed is `bootstrap/w1.c`, verified by its
-fixpoints. *Semantics:* none for W programs.
+Done (CL9): stage0 is deleted, kept at the tag `stage0-final`; `boot-asan`
+and `self-native` took over its checks (design.md §13).
 
 ## 5. Build and test infrastructure
 
@@ -325,7 +257,7 @@ fixpoints. *Semantics:* none for W programs.
   - Drop `w1-self` from check-all, keeping `make -C compiler self` for
     working on a stale bootstrap.
   - Reduce `BOOT_VARIANTS` to `native-O2 emul-O2 c89only`.
-  - After S1, add `boot-asan` (S1's table).
+  - Add `boot-asan` (done in CL9).
 - **Size:** about −10 lines. Payoff: 3 fewer whole-compiler gcc builds
   and regenerations per check-all.
 - **Risk:** low. The bootstrap is then never tested at -O0; that would
@@ -425,26 +357,6 @@ coverage.sh confirms 8 [later] rules with passing tests, among them
    declare their `rules:`. It is the mechanism that keeps tags honest.
 
 Size: about 30 spec edits and +10 lines in coverage.sh. Risk: none.
-
-### L1b. Retire the "v0 subset" **[needs approval: changes the conformance definition]**
-
-- **Evidence.**
-  - "[v0]" was defined as "the subset stage0 implements so that w1 can
-    be written" (§0.1, §21). It now means "what w1 implements", and §24
-    is tagged [v0] although stage0 cannot parse it.
-  - §21 is a second, drifting list of what is in.
-  - The spec has about 80 `[v0]` tags and 118 `[later]` occurrences.
-  - The tombstones `v0.later.syntactic`, `v0.later.checked` and
-    `v0.later.order` remain.
-- **Proposal (after S1).**
-  - One tag, **[later]**: "specified, not yet implemented by the
-    reference compiler"; everything untagged is required.
-  - Delete the [v0] tags and §21's two lists. Keep `v0.parse.full` and
-    `v0.later.report` as `conf.*` rules (renamed; the old IDs go to the
-    retired table, L5).
-  - coverage.sh's "[v0] coverage" becomes "required-rule coverage".
-- **Size:** about −60 spec lines. **Risk:** low. **Semantics:** only the
-  definition of conformance changes; no program behaves differently.
 
 ### L2. Two rules for formatting a value **[needs approval: visible output change]**
 
@@ -564,17 +476,17 @@ Size: about 30 spec edits and +10 lines in coverage.sh. Risk: none.
 
 ### L8. Two E0001 paths **[needs approval, low priority]**
 
-- **Evidence.** `v0.later.report` has two paths: syntactic constructs
+- **Evidence.** `conf.later.report` has two paths: syntactic constructs
   (`parallel`, `#unchecked`, `#system`, `#export`) are reported before
   checking, first per file, while checker-found ones are unit errors.
-  After S1, only w1's own six unimplemented constructs remain.
+  Only w1's own six unimplemented constructs remain.
 - **Proposal.** Make every E0001 an ordinary error of its unit. The
   parser's 4 `later()` calls (`parse.w:674`, `921`; `expr.w:294`, `304`)
   then produce nodes that the checker rejects. This removes a reporting
   phase from the driver (compiler/README "Commands") and the
   `later_first_per_file` and `later_after_syntax` special cases.
 - **Size:** about −40 lines. **Semantics:** which E0001 lines a file with
-  several [later] constructs reports; about 8 `21-v0` tests are
+  several [later] constructs reports; about 8 `21-later` tests are
   relabelled.
 
 ### L9. Traps inside std have no user location (tutorial NOTES 3) **[needs approval; usability, not simplicity]**
@@ -629,7 +541,7 @@ builds as well. It is listed here because it is a spec rule
     (module, name) → (group, op), and store the result in `Func` (one
     `u16`).
   - `call_m`, `code_op` and the `lower.w:921` body hook read that field.
-  - After S1, mark the declarations in std with a tag
+  - Now that stage0 is gone, mark the declarations in std with a tag
     (`#tag raw.Intrinsic.{}`) so that the table is visible where the
     stubs are (the first audit's suggestion, now possible).
 - **Size:** about −50 lines. **Risk:** low; the conformance suite covers
@@ -715,18 +627,19 @@ them; do not schedule this.
 - std/README says "`rt` is the runtime of the native target", and "How
   it runs" lists five runtimes, including `compiler/rt/body.c` as "the w1
   C runtime". Both have been wrong since CL5.
-- Fix these now, and rewrite the tier text with S1.
+- Fix these now. (CL9 rewrote the tier text: every module may use every
+  feature.)
 
 ### T2. Overlapping helpers
 
 - `str.find` and `str.count` (`str/str.w:182`, `text.w:40`) and
   `bin.index` (generic over `[]u8 | string | bytes`) are the same
-  search. Make `str.find` call `bin.index` (possible once S1 lifts
+  search. Make `str.find` call `bin.index` (possible since CL9 lifted
   Tier 0's restriction), or the reverse.
 - `bin.equal(x, y)` on two strings is `==`. Its doc should say it is for
   mixed types.
 - `map.hash_*` is a separate mixer because Tier 0 `map` cannot import
-  `hash`, which is w1-only. After S1, decide whether `map.STRING` uses
+  `hash`, which was w1-only. Now decide whether `map.STRING` uses
   `hash.xxh64` or keeps its own.
 
 About −40 lines.
@@ -753,12 +666,9 @@ About −40 lines.
 |---|---|
 | README "Testing" | "check-all about 26 minutes" (the user sees more than 4 hours with three agents); "a 32k-line program" (36.6 k) |
 | design.md decision 60 | "6.3 MB, 174k lines" (9.4 MB, 261 k) |
-| design.md §13 bullet "Generated C" and §13.1 | a runtime "in the prelude … the heap on `malloc`" and stage0's `cgen.c`/`rt` layout (pre-CL5) |
 | compiler/README "The C target" → "Files" | says `cgen.w` holds "the call graph (address-taken functions, SCCs …)" (it is in `backend`) and lists `w_Block` (gone in CL5) |
 | compiler/README "The bootstrap" | "the runtime of `rt/` included" |
-| compiler/README "Testing" | "Unit tests … run interpreted by stage0" |
 | `docs/native-aarch64.md:20` and `:215` | `native.RT_NAMES` and `RT_*` (now `backend.RT_NAMES`) |
-| `docs/ir.md:5–10` | stage0 is the primary description |
 | std/README, STYLE §13 | see T1 |
 
 Fixing them is about 40 edits.
@@ -790,10 +700,6 @@ Payoff: about −25 KB of prose. No risk.
 
 ## 9. Decisions for the user
 
-1. **S1: delete stage0 now**, with `stage0-final` tagged and the
-   replacements in S1's table. Recommended.
-2. **L1b: replace [v0]/[later] with a single [later]** (after S1).
-   Recommended.
 3. **L2: one value-formatting rule**: `fmt` prints `f32` at its own width
    and enums by member name. Recommended. The f32 part is trivial.
 4. **P1: wrappers as function values** (`fmt.Hex` and friends become one
@@ -811,7 +717,6 @@ Everything else in this report is internal and needs no approval.
 | rank | item | value | cost | risk | visible |
 |---|---|---|---|---|---|
 | 1 | B1 stop frozen-stage0 configs | high (7 checks) | S | none | no |
-| 2 | S1 delete stage0 | very high | M | low | no (approval: strategic) |
 | 3 | B2 CPU-time limits | high (flakes) | S | low | no |
 | 4 | B3 drop `self`, boot 5→3 | high | S | low | no |
 | 5 | L1a tag fixes + coverage guard | medium | S | none | no |
@@ -827,7 +732,6 @@ Everything else in this report is internal and needs no approval.
 | 15 | P1 fmt wrappers | medium | S–M | low | yes (minor) |
 | 16 | L2 one formatting rule | medium | S–M | low | yes |
 | 17 | D2 doc overlap | medium | M | none | no |
-| 18 | L1b retire v0 | medium | S | low | conformance definition |
 | 19 | I4, I5, T1–T3, L5 | low | S | none | no (T3 renames: no) |
 | 20 | I3 interpreter on std/rt (spike) | high if it works | L | medium | no |
 | 21 | L6, L8, L9 | low (L9: usability) | S–M | medium | yes |
@@ -885,7 +789,7 @@ bootstrap-update`.
 
 - Items: I4, I5 (`sbytes`, check messages; `hash.rotl` is std, so leave
   it to CL11), and D1 for compiler/README, `docs/native-aarch64.md` and
-  design.md decision 60. The stage0 parts of D1 wait for CL9.
+  design.md decision 60. (CL9 fixed the stage0 parts of D1.)
 - Files: `compiler/src/{ast,cgen,native,interp/trap.w}`,
   `compiler/src/parse/tests.w` (goldens), and those docs.
 - Size: about −130 lines.
@@ -894,28 +798,11 @@ bootstrap-update`.
 
 ### Wave 2 (after the stage0 decision, M7 and S2)
 
-**CL9: delete stage0** (S1, and L1b if approved).
-
-- Files: `stage0/` (deleted, with `.w` benchmarks moved to
-  `tests/bench/`), `Makefile`, `compiler/Makefile`,
-  `compiler/tests/*bench*`, `tools/std_test_modules.sh`,
-  `tools/std_w1_only.txt`, STYLE §13, std/README, README, design.md §13,
-  §13.1 and decision 65, `docs/ir.md`, compiler/README, the tour, and
-  spec §0.1, §21 and the tags (L1b).
-- Additions: `boot-asan` (and optionally the W fuzz driver as a follow-up
-  CL9b).
-- Size: −44.4 k lines in the tree; −90 Makefile lines; −60 spec lines.
-- Verify:
-  - check-all green;
-  - `boot-asan` passes;
-  - `self-native` still writes `bootstrap/w1.c`'s C;
-  - grep finds no `stage0` outside history docs.
-
 **CL10: compiler internals after M7 and S2.**
 
 - Items: I1 (move the shim to `std/rt/c/`, read it at build time, delete
   `rt.w` and `embed.sh`, hash the shim in `gen.sh`) and I2 (one intrinsic
-  table in `Func`; tags in std once CL9 has landed).
+  table in `Func`; tags in std).
 - Files: `compiler/src/{cgen,lower,check,ir,syn}`, `compiler/rt` → 
   `std/rt/c`, `bootstrap/gen.sh`, `std/raw`, `std/ast`, `std/lint`,
   `std/rt` (tags only).
