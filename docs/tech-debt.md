@@ -57,7 +57,7 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 | 3 | TD-L7 | remove `#insert` | S–M | low | CL17 |
 | 4 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 |
 | 5 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
-| 6 | TD-C34, C35 | stale compiler comments; rule ids in compiler messages | S | none | CL23 |
+| 6 | TD-C35 | rule ids in compiler messages | S | none | CL23 |
 | 7 | TD-S23 | small std fixes (a false "Pure.", a dead check, a copy of `str.compare`) | S | none | CL23 |
 | 8 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | S–M | low–med | CL18 |
 | 9 | TD-S4 | six `Detail {offset}` types, five copies of `show` | S | low | CL16 |
@@ -322,19 +322,6 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   the goldens.
 - **Size:** S, about −40 lines. **Risk:** low (medium for the path
   helpers). **Status:** CL24. **Source:** AU5.
-
-### TD-C34. Stale compiler comments
-
-- **Where:** `driver/driver.w:204–207`, two stacked comments on
-  `std_root`, the first naming `compiler/build` (it is `build/bin`);
-  `main.w:6–7`, the usage header shows only `build --target=c` (the
-  default is a cc-compiled executable, and `linux-aarch64` exists);
-  `lower/lower.w:952` cites `fn.ensures.old`, which the spec does not have
-  (the only one of about 230 rule-id citations in the compiler that does
-  not resolve); `backend/backend.w:283 rt_calls` lists `.lt/.le/.gt/.ge`
-  for strings, which the checker rejects (E0446).
-- **Fix.** Correct them. (The `core_system` comment goes with TD-C28.)
-- **Size:** S. **Risk:** none. **Status:** CL23. **Source:** AU5.
 
 ### TD-C35. Spec rule ids in the compiler's messages
 

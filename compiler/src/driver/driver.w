@@ -200,10 +200,8 @@ backend :: fn(sys: *System, o: *Options, prog: *load.Program, c: *check.Checker)
     return run_tests(sys, prog, c, o)
 }
 
-// The std root (§20.2): --std DIR, else $W_STD, else <dir of argv0>/../../std
-// (the compiler's build directory is compiler/build).
-// The std root: --std, else $W_STD, else ../../std from the directory of
-// the running executable.
+// The std root (§20.2): --std DIR, else $W_STD, else ../../std from the
+// directory of the running executable (w1 is build/bin/w1).
 std_root :: fn(sys: *System, o: *Options, ma: *Allocator) -> string {
     if len(o.std) > 0 { return o.std }
     if e := proc.env(sys.process, "W_STD") {

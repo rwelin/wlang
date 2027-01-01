@@ -962,7 +962,7 @@ lower_func :: fn(l: *Lowerer, f: u32) {
             l.symreg.items[cast(int, s)] = r
         }
     }
-    // requires clauses, then the old() values (fn.requires.eval, fn.ensures.old)
+    // requires clauses, then the old() values (fn.requires.eval, fn.old.where)
     for k in list_items(l, contracts) {
         kn := node(l, k)
         if kn.flags & ast.ENSURES != 0 { continue }

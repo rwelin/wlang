@@ -3,8 +3,10 @@
 //   w1 check [flags] <prog>      load, parse and check the program
 //   w1 run [flags] <prog> [args]  check, then run main in the interpreter (ir.md §7)
 //   w1 test [flags] <prog>       check, then run the root module's tests
-//   w1 build --target=c [-o OUT.c] [--test [--all]] <prog>
-//                                the program as one C89 file (cgen, design.md §13.1)
+//   w1 build [--target=c|linux-aarch64] [--cc=CC] [-o OUT] [--test [--all]] <prog>
+//                                an executable: by default the C file (cgen,
+//                                design.md §13.1) compiled by cc; --target=c
+//                                the C89 file only; linux-aarch64 native code
 //   w1 dump-ir [--all] <prog>    the IR of the root module's functions (ir.md §6)
 //   w1 lex <file.w>              token dump (debugging)
 //   w1 parse [--stats] <prog>    lex and parse only (benchmarks, tests)

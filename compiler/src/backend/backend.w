@@ -291,7 +291,7 @@ rt_calls :: fn(p: *Prog, f: u32, x: ir.Ins) {
     case .cast_:
         need(p, RT_TRAP_CAST)
         if ir.class(tt, ir.reg_type(m, f, x.a)) == .float_ { need(p, RT_TRAP_FCAST) }
-    case .eq, .ne, .lt, .le, .gt, .ge:
+    case .eq, .ne:     // strings have no ordering (E0446)
         if types.kind(tt, types.base(tt, x.ty)) == .string { need(p, RT_STREQ) }
     case .unreachable: need(p, RT_UNREACHABLE)
     case .frame_enter: need(p, RT_FRAME_ENTER)
