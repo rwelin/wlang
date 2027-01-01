@@ -62,8 +62,7 @@ would reuse `dbg`'s printer and REPL over a ptrace "target".
   interpreter and in `wdb`. The same event hook serves macro debugging,
   `--trace-ct` and compiler profiling.
 - **No dependencies, and C89 bootstrap unaffected.** The debugger is W code
-  in w1. `bootstrap/w1.c` contains it like the rest of w1, and stage0 is
-  untouched (decision 65 D5).
+  in w1. `bootstrap/w1.c` contains it like the rest of w1.
 - **Debugging does not change behaviour** (`build.mode.same_behaviour`).
   `line` has no effect and charges no steps (`limit.ct.step_count` is
   unchanged), and allocation ids and expansion order are unchanged. The

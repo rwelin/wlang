@@ -200,8 +200,8 @@ The runner needs only a POSIX shell and standard tools (`awk`, `sed`,
 summary; the exit status is 0 iff no test failed.
 
 The suite is independent of any implementation: each implementation keeps
-its own list of known failures (`stage0/known-failures.txt`,
-`compiler/known-failures.txt`) and passes it as `XFAIL`. A line is
+its own list of known failures (w1's is `compiler/known-failures.txt`)
+and passes it as `XFAIL`. A line is
 `CONFIG TEST REASON`: the configuration it applies to (`W_CONFIG`, by
 default the backend: `interp`, `c` or `native`; the implementations also
 use names such as `c-asan`; `*` matches every configuration), the test path (`S/NAME.w` or `S/NAME/`), and

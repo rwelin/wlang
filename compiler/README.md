@@ -3,8 +3,9 @@
 w1 is the W compiler, written in W. It was written from the normative spec
 (`docs/spec.md`), the IR description (`docs/ir.md`), the design notes
 (`docs/design.md`) and the conformance suite (`tests/conformance/`) only,
-without reading stage0's sources, to show that these are enough to rewrite
-the compiler. The questions they left open were settled in the spec; the
+without reading the sources of stage0 (the first compiler, since deleted:
+README.md "The compiler"), to show that these are enough to rewrite the
+compiler. The questions they left open were settled in the spec; the
 index is [SPEC-GAPS.md](SPEC-GAPS.md).
 
 It has three backends: the interpreter (`w1 run`, `w1 test`, compile-time
@@ -28,10 +29,8 @@ compiles it with `-std=c89 -O2`. The chain is:
 - w1 builds itself: `make self` (stage2 = w1 built by `build/w1`, which
   rebuilds itself identically) and `make bootstrap-check` (`bootstrap/w1.c`
   regenerates itself byte for byte);
-- stage0 → w1.c == bootstrap/w1.c: stage0 builds w1 too
-  (`build/w1-stage0`), and that compiler must generate `bootstrap/w1.c`
-  exactly (the differential check of `make bootstrap-check` and
-  `check-all`).
+- the native code generator agrees: `make self-native` (w1 built natively
+  writes the same C as `build/w1`; part of `check-all`).
 
 After changing `src/` or `std/`, run `make bootstrap-update` at the top
 level and commit `bootstrap/w1.c`. To use a new language feature in `src/`,
@@ -482,7 +481,7 @@ generation are described in [docs/native-aarch64.md](../docs/native-aarch64.md).
 
 ```
 make bootstrap          build/bin/w1 from bootstrap/w1.c: cc -std=c89 -O2 -o build/bin/w1 bootstrap/w1.c -lm
-make bootstrap-check    the fixpoint in every configuration, and w1 built by stage0 agrees
+make bootstrap-check    the fixpoint in every configuration (native, emulated 64-bit, ASan + UBSan)
 make bootstrap-update   regenerate bootstrap/w1.c after changing compiler/src or std
 make bootstrap-fresh    fail if bootstrap/w1.c is stale (also part of make check)
 ```
@@ -502,12 +501,12 @@ the work.)
   `ls` through `system()`, clocks use `clock()`/`time()`). The binary finds
   `std` through `--std`, `$W_STD`, or `../../std` from its own directory
   (`build/bin/w1` in this tree).
-- **Fixpoint.** `make bootstrap-check` compiles `bootstrap/w1.c` two ways
-  (`-O2 -DW_NATIVE_I64`, and `-O2 -DW_EMULATE_I64 -DW_NO_POSIX` as on a
-  C89-only host), always with `-std=c89
+- **Fixpoint.** `make bootstrap-check` compiles `bootstrap/w1.c` three
+  ways (`-O2 -DW_NATIVE_I64`; `-O2 -DW_EMULATE_I64 -DW_NO_POSIX` as on a
+  C89-only host; ASan + UBSan at `-O1`), always with `-std=c89
   -pedantic-errors -Wall -Wextra -Werror`, lets each binary regenerate the
-  file from the sources and compares byte for byte; it does the same with
-  `build/w1-stage0` (w1 built by stage0). Part of the top-level `check-all`.
+  file from the sources and compares byte for byte. Part of the top-level
+  `check-all`.
 - **Updating.** `make bootstrap-update` starts from `build/bin/w1`
   (`BOOT_W1=` another w1), compiles the sources, builds the result and
   repeats until the generated file stops changing (one round normally, two
@@ -600,35 +599,33 @@ The native target against the C target (`make bench-native`,
 |---|---|---|
 | tests/bench/fib.w | 25 | 18 |
 | tests/bench/loop.w | 43 | 26 |
-| stage0/bench/c/maps.w | 117 | 94 |
-| stage0/bench/c/sieve.w | 97 | 72 |
-| stage0/bench/c/strings.w | 189 | 71 |
-| stage0/bench/c/tables.w | 78 | 26 |
-| stage0/bench/ptrsize/binary_trees.w | 2920 | 1180 |
-| stage0/bench/ptrsize/graph.w | 2009 | 1715 |
-| stage0/bench/ptrsize/linked_list.w | 1157 | 599 |
-| stage0/bench/ptrsize/tree_map.w | 1382 | 1067 |
+| tests/bench/maps.w | 117 | 94 |
+| tests/bench/sieve.w | 97 | 72 |
+| tests/bench/strings.w | 189 | 71 |
+| tests/bench/tables.w | 78 | 26 |
+| tests/bench/binary_trees.w | 2920 | 1180 |
+| tests/bench/graph.w | 2009 | 1715 |
+| tests/bench/linked_list.w | 1157 | 599 |
+| tests/bench/tree_map.w | 1382 | 1067 |
 
-w1 itself: w1n (built natively), w1boot (`bootstrap/w1.c`, gcc -O2) and w1
-built from stage0's C (gcc -O2):
+w1 itself: w1n (built natively) and w1boot (`bootstrap/w1.c`, gcc -O2):
 
-| workload | w1n | w1boot | stage0's C |
-|---|---|---|---|
-| `check --lib` of the 1M-line check benchmark | 3279 | 2026 | 2862 |
-| `check src` | 161 | 104 | 149 |
-| `build --target=linux-aarch64 src` | 612 | 368 | 563 |
-| `run tests/bench/fib.w` (interpreter) | 1205 | 694 | 722 |
-| `run tests/bench/loop.w` (interpreter) | 5056 | 2552 | 2532 |
+| workload | w1n | w1boot |
+|---|---|---|
+| `check --lib` of the 1M-line check benchmark | 3279 | 2026 |
+| `check src` | 161 | 104 |
+| `build --target=linux-aarch64 src` | 612 | 368 |
+| `run tests/bench/fib.w` (interpreter) | 1205 | 694 |
+| `run tests/bench/loop.w` (interpreter) | 5056 | 2552 |
 
 Building w1 natively takes about 0.6 s; `gcc -O2` on `bootstrap/w1.c`
 about a minute. Native code is 1.2–3× slower than gcc -O2 (1.6–2× on the
 compiler): the code generator works instruction by instruction with a
 linear-scan allocator and no inlining, no loop-invariant hoisting of
-checks and no instruction scheduling. On the compiler's own code w1's C is
-about 30 % faster than stage0's: checks are inline compares with cold
-calls, locals are not zeroed, stack probes are emitted only before
-possibly recursive calls, and block-0 constants are substituted rather
-than rematerialised on every call.
+checks and no instruction scheduling. w1's C is fast because checks are
+inline compares with cold calls, locals are not zeroed, stack probes are
+emitted only before possibly recursive calls, and block-0 constants are
+substituted rather than rematerialised on every call.
 
 ## History
 
@@ -636,8 +633,8 @@ w1 was written in stages (milestones 6a–6e, then 7a; design.md §16): the
 front end (lexer, parser, diagnostics), the module loader and checker,
 the IR with lowering and the interpreter, generics and compile-time
 execution, the C target, then the bootstrap (`bootstrap/w1.c`, after which
-stage0 was no longer needed to build W) and the native target. Until the
-bootstrap stage0 built w1, which is why `bootstrap/w1.c` must still equal
-what w1 built by stage0 generates. The code-as-data milestones M0–M7 are
-planned in design.md §16.1. The per-milestone notes and benchmark logs are
+stage0, the first compiler, was no longer needed to build W) and the
+native target. Until the bootstrap stage0 built w1; it was kept as a
+differential tester and deleted in CL9 (tag `stage0-final`). The
+code-as-data milestones M0–M7 are described in design.md §16.1. The per-milestone notes and benchmark logs are
 in the git history of this file.

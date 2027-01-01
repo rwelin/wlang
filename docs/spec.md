@@ -1,6 +1,6 @@
 # The W Programming Language — Specification
 
-Version 0.2 (draft). This document is **normative**: it states what every conforming implementation must do (§0.2). Rationale, the decision log, implementation advice and notes on the prototype compiler (`stage0/`) are in `design.md` (informative); the intermediate representation is described in `ir.md` (informative for this document, normative only for implementations that choose to share its golden tests). Where those documents and this one disagree, this one wins.
+Version 0.2 (draft). This document is **normative**: it states what every conforming implementation must do (§0.2). Rationale, the decision log and implementation advice are in `design.md` (informative); the intermediate representation of the reference compiler is described in `ir.md` (informative). Where those documents and this one disagree, this one wins.
 
 ## 0. Conventions and conformance
 

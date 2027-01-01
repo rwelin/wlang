@@ -30,7 +30,7 @@ machine with nothing but a C89 compiler can build W.
 | path | contents |
 |---|---|
 | `docs/spec.md` | the normative language specification (rule IDs `[area.rule]`) |
-| `docs/ir.md` | the IR and interpreter (informative, shared by both compilers) |
+| `docs/ir.md` | the IR and interpreter (informative) |
 | `docs/design.md` | rationale, implementation notes, decision log |
 | `docs/roadmap.md` | the planned milestones and the planning documents (`docs/plans/`) they need |
 | `docs/native-aarch64.md` | the linux-aarch64 target: executable layout, calling convention, frames, runtime |
@@ -38,7 +38,6 @@ machine with nothing but a C89 compiler can build W.
 | `docs/std/` | the standard library reference, generated from `std/` |
 | `compiler/` | w1, the self-hosted compiler: sources `src/`, C runtime `rt/`, tests ([README](compiler/README.md)) |
 | `bootstrap/` | `w1.c` (w1 translated to C by itself) and the scripts that regenerate and check it |
-| `stage0/` | the strict-C89 prototype compiler, frozen, kept as an optional differential tester ([README](stage0/README.md)) |
 | `tests/conformance/` | the conformance suite: what a conforming implementation does ([README](tests/conformance/README.md)) |
 | `tools/` | rule-ID, coverage and spec-example checks; the std test runner and reference generator (`stddoc`) |
 
@@ -78,16 +77,28 @@ what else the machine runs). After changing
 `compiler/src` or `std`, run `make bootstrap-update` and commit
 `bootstrap/w1.c` (`make check` fails while it is stale).
 
-## The two compilers
+## The compiler
 
-w1 is the primary compiler and is developed from the committed bootstrap:
-`build/bin/w1` (from `bootstrap/w1.c`) builds `compiler/build/w1` from
-`compiler/src`, which builds itself. stage0, the hand-written C89
-prototype that first compiled w1, is frozen (bug fixes only) and stays as
-an optional differential tester, in `check-all` only: the conformance
-suite runs on its interpreter, and w1 built by stage0 must generate the
-same `bootstrap/w1.c` — a differential check of both compilers on w1's
-own sources (`make bootstrap-check`). Its other
-configurations (sanitizers, its C target, fuzzing, benchmarks) are no
-longer checked. See `docs/design.md` §13
-and decision 65.
+w1 is developed from the committed bootstrap:
+
+```
+  bootstrap/w1.c ──── cc -std=c89 ────▶ build/bin/w1
+                                             │ builds compiler/src + std
+                                             ▼ (w1 build --target=c, gcc -O2)
+                                        compiler/build/w1    the w1 every check uses
+                                             │ writes its own C
+                                             ▼ (make bootstrap-update)
+                                        bootstrap/w1.c       a fixpoint: w1 built from it
+                                                             writes it again, byte for byte
+```
+
+`make bootstrap-check` builds `bootstrap/w1.c` with native and emulated
+64-bit integers and with ASan + UBSan, and each build must translate
+`compiler/src` back into the same file; `self-native` (in `check-all`)
+builds w1 with the native code generator, which must write the same C.
+A new language feature is implemented in w1 first, `bootstrap/w1.c` is
+regenerated, and only then may `compiler/src` or std use it.
+
+The first compiler, stage0 (a hand-written C89 prototype that compiled w1
+until w1 could build itself), was deleted; it is in the git history at
+the tag `stage0-final` (`docs/design.md` §13 and decision 65).

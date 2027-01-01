@@ -16,8 +16,8 @@
 #                          ones without POSIX, a C89-only host; both -O2
 #                          -std=c89 -pedantic-errors -Wall -Wextra -Werror)
 #                          translates compiler/src back into bootstrap/w1.c
-#                          byte for byte, and so does w1 built by stage0
-#                          (compiler/build/w1-stage0: the differential check)
+#                          byte for byte; so does w1 built with ASan + UBSan
+#                          (boot-asan: w1's own code under the sanitizers)
 #   make bootstrap-fresh   bootstrap/w1.c is what compiler/src and std give
 #                          (regenerated with compiler/build/w1)
 #   make bootstrap-update  regenerate bootstrap/w1.c (fixpoint from BOOT_W1,
@@ -38,12 +38,8 @@
 #                          recently used first (check and check-all do)
 #
 # The compilers: build/bin/w1 is built from bootstrap/w1.c; it builds
-# compiler/build/w1 from compiler/src, the w1 every check uses. stage0,
-# the frozen C89 prototype, is kept as an optional differential tester:
-# check-all runs its plain `make test` (on its interpreter) and the stage0
-# route of the bootstrap (stage0 → w1 → bootstrap/w1.c), not its other
-# configurations (sanitizers, emulated integers, its C target, fuzzing,
-# benchmarks: stage0/Makefile, by hand). To use a new language feature in
+# compiler/build/w1 from compiler/src, the w1 every check uses (README.md
+# "The compiler" draws the chain). To use a new language feature in
 # compiler/src, first implement it in w1, run bootstrap-update and commit
 # bootstrap/w1.c; then use it.
 #
@@ -71,16 +67,13 @@
 #   w1-test-c-emul     the C target with -DW_EMULATE_I64 -DW_NO_POSIX
 #   w1-test-c-asan     the C target with ASan + UBSan
 #   w1-self-native     w1 built natively builds itself, writes the same C
-#   boot-native-O2, boot-c89only, boot-stage0   bootstrap-check
-#   stage0-test        stage0 `make test` (golden tests, the conformance
-#                      suite on its interpreter, eval-consts,
-#                      instrumentation, std tests)
+#                      (a second, independent code generator agrees)
+#   boot-native-O2, boot-c89only, boot-asan   bootstrap-check
 #   extract-examples   spec section 22 matches the tests
 #   tour-check         the tour's commands exit as expected
 #
 # The tests that do not depend on the backend (the conformance kinds check
-# and compile-error) run once, in w1-conformance (and stage0-test); the
-# backend checks run only the tests that run a program
+# and compile-error) run once, in w1-conformance; the backend checks run only the tests that run a program
 # (tests/conformance/README.md "Backends").
 #
 # Time limits: the conformance runner, the std tests, the tutorial and the
@@ -90,8 +83,8 @@
 # blocks; no check measures speed.
 #
 # Each check is recorded in a stamp build/ok/NAME when it passes. It runs
-# again only when a file it depends on changed (the sources of stage0, of
-# w1, the conformance suite, std, the spec, the scripts, the Makefiles),
+# again only when a file it depends on changed (the sources of w1, the
+# conformance suite, std, the spec, the scripts, the Makefiles),
 # so `make check` or `make check-all` after a small change runs only the
 # checks that change affects; `make check-clean` forgets every result.
 #
@@ -118,18 +111,15 @@ OK         = build/ok
 PAR        = $(MAKE) -j$(CHECK_JOBS) --output-sync=target --no-print-directory
 
 # What the checks read (a check runs again when one of these changes).
-S0_DEPS   := $(shell find stage0 -path stage0/build -prune -o -type f -print)
 W1_DEPS   := $(shell find compiler -path compiler/build -prune -o -type f -print)
 CONF_DEPS := $(shell find tests -type f)
 STD_DEPS  := $(shell find std -type f)
 TOOL_DEPS := $(wildcard tools/*.sh)
 SPEC       = docs/spec.md
 BOOT_DEPS  = bootstrap/w1.c bootstrap/gen.sh bootstrap/check_fresh.sh
-# the stage0 suite; the w1 suites (w1 is built by build/bin/w1)
-S0_IN      = Makefile $(S0_DEPS) $(CONF_DEPS) $(STD_DEPS) $(TOOL_DEPS)
+# the w1 suites (w1 is built by build/bin/w1)
 W1_IN      = Makefile $(W1_DEPS) $(CONF_DEPS) $(STD_DEPS) $(TOOL_DEPS) bootstrap/w1.c
 
-MAKE_STAGE0 = $(MAKE) -C stage0
 MAKE_W1     = $(MAKE) -C compiler
 
 # ---- the quick check ----------------------------------------------------
@@ -150,15 +140,13 @@ check:
 
 # ---- everything ---------------------------------------------------------
 
-# (longest first) and CHECK_OK; stage0-test runs in the first step (it
-# needs nothing else: see below)
-CHECK_ALL_ONLY = w1-test-c-asan w1-test-c-emul boot-c89only boot-native-O2 \
-                 w1-test-c boot-stage0 w1-self-native tour-check extract-examples \
-                 stage0-test
+# (longest first) and CHECK_OK
+CHECK_ALL_ONLY = w1-test-c-asan w1-test-c-emul boot-asan boot-c89only \
+                 boot-native-O2 w1-test-c w1-self-native tour-check extract-examples
 CHECK_ALL_OK = $(CHECK_ALL_ONLY) $(CHECK_OK)
 
 check-all:
-	$(PAR) $(FIRST) $(OK)/stage0-test
+	$(PAR) $(FIRST)
 	$(PAR) CHECK_PHASE=run JOBS=$(or $(JOBS),1) check-all-run
 	@echo "check-all: all checks passed"
 
@@ -175,31 +163,24 @@ check-all-run: $(addprefix $(OK)/,$(CHECK_ALL_OK))
 # ---- builds shared by several checks ------------------------------------
 #
 # check and check-all run in two steps: first (FIRST) the executables
-# several checks use are built: build/bin/w1 and with it compiler/build/w1;
-# for check-all in parallel stage0's, by one sub-make (several sub-makes
-# must not build the same files at once), then its test. Then the checks run
+# several checks use are built: build/bin/w1 and with it compiler/build/w1,
+# by one sub-make (several sub-makes must not build the same files at
+# once). Then the checks run
 # (CHECK_PHASE=run), started in the order of CHECK_OK or CHECK_ALL_OK, as
 # everything they share is built.
 
-S0_BINS = build/w build/runner build/trace_check build/u64_test \
-          build/fltfmt_test build/fltparse_test
-
-stage0-bins:
-	$(MAKE_STAGE0) $(S0_BINS)
 w1-bin: build/bin/w1
 	$(MAKE_W1) build/w1
 
 # compiler/build/w1 is a prerequisite of the w1 checks; the compiler's
 # sub-make decides whether it is out of date.  While the checks run it is
-# only a file (built in the first step), and the stage0 checks wait for
-# nothing (make would otherwise start the checks in another order).
+# only a file (built in the first step).
 ifneq ($(CHECK_PHASE),run)
 compiler/build/w1: w1-bin
 	@:
-S0_FIRST = stage0-bins
 endif
 
-.PHONY: check check-all check-clean check-run check-all-run stage0-bins w1-bin
+.PHONY: check check-all check-clean check-run check-all-run w1-bin
 
 # ---- the checks ---------------------------------------------------------
 
@@ -210,12 +191,6 @@ $(OK):
 # the time the check started, so a file changed while it ran is newer.
 BEGIN = @rm -f $@ && touch $@.start
 END   = @mv -f $@.start $@
-
-# stage0 (its plain configuration only: see the header)
-$(OK)/stage0-test: $(S0_IN) | $(OK) $(S0_FIRST)
-	$(BEGIN)
-	$(MAKE_STAGE0) test
-	$(END)
 
 # the spec and the suite
 $(OK)/rule-ids: Makefile $(SPEC) tools/rule_ids.sh | $(OK)
@@ -296,10 +271,13 @@ BOOT_W1    ?= build/bin/w1
 BOOT_WARN   = -std=c89 -pedantic-errors -Wall -Wextra -Werror
 BOOT_JOBS  ?= 3
 # the configurations of bootstrap-check, CFLAGS per name: native 64-bit
-# integers, and a C89-only host (emulated 64-bit integers, no POSIX)
-BOOT_VARIANTS = native-O2 c89only
+# integers, a C89-only host (emulated 64-bit integers, no POSIX), and
+# ASan + UBSan (w1 may exit without freeing: no leak check)
+BOOT_VARIANTS = native-O2 c89only asan
 BOOT_CFLAGS_native-O2 = -O2 -DW_NATIVE_I64
 BOOT_CFLAGS_c89only   = -O2 -DW_EMULATE_I64 -DW_NO_POSIX
+BOOT_CFLAGS_asan      = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+                        -fno-omit-frame-pointer -DW_NATIVE_I64
 # what w1's translation of compiler/src reads (gen.sh hashes the sources)
 BOOT_GEN_IN = Makefile $(BOOT_DEPS) $(W1_DEPS) $(STD_DEPS)
 STALE = { echo "bootstrap/w1.c is stale or not a fixpoint: run 'make bootstrap-update'"; exit 1; }
@@ -320,7 +298,7 @@ build/boot/w1-%: bootstrap/w1.c
 
 $(OK)/boot-%: build/boot/w1-% $(BOOT_GEN_IN) | $(OK)
 	$(BEGIN)
-	sh bootstrap/gen.sh build/boot/w1-$* build/boot/out-$*.c
+	ASAN_OPTIONS=detect_leaks=0 sh bootstrap/gen.sh build/boot/w1-$* build/boot/out-$*.c
 	cmp build/boot/out-$*.c bootstrap/w1.c || $(STALE)
 	@echo "bootstrap-check: w1 built with $(BOOT_CFLAGS_$*) reproduces bootstrap/w1.c"
 	$(END)
@@ -332,23 +310,12 @@ $(OK)/bootstrap-fresh: compiler/build/w1 $(W1_IN) $(BOOT_GEN_IN) | $(OK)
 	sh bootstrap/check_fresh.sh compiler/build/w1
 	$(END)
 
-# the differential check: w1 built by stage0 translates the sources into
-# bootstrap/w1.c too (the two routes to w1 agree)
-$(OK)/boot-stage0: $(W1_IN) $(S0_DEPS) $(BOOT_GEN_IN) | $(OK) $(S0_FIRST)
-	$(BEGIN)
-	$(MAKE_W1) build/w1-stage0
-	@mkdir -p build/boot
-	sh bootstrap/gen.sh compiler/build/w1-stage0 build/boot/out-stage0.c
-	cmp build/boot/out-stage0.c bootstrap/w1.c || $(STALE)
-	@echo "bootstrap-check: w1 built by stage0 reproduces bootstrap/w1.c"
-	$(END)
-
 bootstrap-check-%: $(OK)/boot-%
 	@:
 
 bootstrap-check:
-	$(MAKE) -j$(BOOT_JOBS) --output-sync=target stage0-bins w1-bin
-	$(MAKE) -j$(BOOT_JOBS) --output-sync=target CHECK_PHASE=run $(addprefix $(OK)/boot-,$(BOOT_VARIANTS) stage0) $(OK)/bootstrap-fresh
+	$(MAKE) w1-bin
+	$(MAKE) -j$(BOOT_JOBS) --output-sync=target CHECK_PHASE=run $(addprefix $(OK)/boot-,$(BOOT_VARIANTS)) $(OK)/bootstrap-fresh
 	@echo "bootstrap-check: ok (bootstrap/w1.c is a fixpoint in every configuration)"
 
 bootstrap-fresh:

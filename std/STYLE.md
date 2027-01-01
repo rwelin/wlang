@@ -241,7 +241,7 @@ the first), and the module doc starts `std/<m>: `.
 - Unit tests are `test` blocks in `<m>_test.w` (they see the module's
   internals). `make std-test` runs them, and the examples, on w1's
   interpreter, the `c` target and the native target (`make check` runs
-  them on all three), and stage0 runs the Tier 0 ones too.
+  them on all three).
 - OOM paths, short reads and fakes: test with `std/testing`'s failing
   allocator (an OOM sweep: `testing.failing(parent, n)` for every n until
   the operation succeeds) and faulty reader, and with fakes built from
@@ -250,18 +250,13 @@ the first), and the module doc starts `std/<m>: `.
   go in `<m>_test.w`; large vectors and corpora live in `tests/std/<m>/`,
   not in the module, so ordinary builds do not parse them.
 
-## 13. Tiers and stage0
+## 13. Tiers
 
-Tier 0 is the v0 modules of spec §18: `core mem str io fs fmt time proc
-diag raw c pool list map bits math thread`. stage0 (frozen) still
-compiles and tests them, so they use only what stage0 supports (no
-`bytes`, macros or other w1-only features), and their APIs are
-normative in spec §18. `meta` is in spec §18 too but needs w1 (M1), as
-do Tier 1+ modules, which may use w1-only features; their tests run on
-w1 only, and the reference of Tier 1+ is the generated one. A module that
-needs w1 is listed in `tools/std_w1_only.txt` (with its submodules, such
-as its examples), which keeps stage0 from testing it; `ast` and `check`
-(code as data, spec §24) are such modules.
+Tier 0 is the modules of spec §18: `core mem str io fs fmt time proc diag
+raw c pool list map bits math thread meta`. Their APIs are normative in
+spec §18. The reference of Tier 1+ is the generated one. Every module may
+use every feature w1 implements (`bytes`, macros, tags), and every
+module's tests run on every target.
 
 `std/rt` (and `std/rt/flt`, `std/rt/report`) is the runtime of the native
 target and is internal: these rules do not apply to it, and it has no

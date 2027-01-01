@@ -2,8 +2,7 @@
 #
 # build/w1 is built by the bootstrap compiler ../build/bin/w1 (w1 compiled
 # from the committed ../bootstrap/w1.c): `w1 build --target=c src`, then
-# gcc -O2. stage0 builds w1 too (build/w1-stage0), for the differential
-# check of the top-level bootstrap-check.
+# gcc -O2.
 #
 # The targets below are the checks of w1; the top-level `make check` and
 # `make check-all` run them, each only when its inputs changed (the
@@ -50,20 +49,18 @@
 #                     on a stale bootstrap)
 #   make bootstrap-fresh  ../bootstrap/w1.c is what build/w1 generates from src
 #                     and std (else run make bootstrap-update at the top level)
-#   make build/w1-stage0  w1 built by stage0 (stage0's C target, then gcc -O2)
-#   make bench        lex+parse and check throughput of w1 and stage0, the
-#                     interpreter's (w1 run --stats on tests/bench/*.w), and the
-#                     C target's (tests/c_bench.sh: w1's C vs stage0's C, w1
-#                     built from its own C vs w1 built by stage0)
+#   make bench        lex+parse and check throughput of w1 (on the generated
+#                     programs of tests/bench/gen*.sh), the interpreter's (w1
+#                     run --stats on tests/bench/*.w), and the C target's
+#                     (tests/c_bench.sh)
 #   make bench-native native executables vs the C target (gcc -O2); w1n vs w1
 #                     built by gcc -O2; native build time of w1 vs gcc -O2
 #
 # Variables: CC (default gcc), CFLAGS (default -O2), W1BOOT (the compiler
-# that builds build/w1), W0 (the stage0 driver).
+# that builds build/w1).
 
 ROOT    := ..
 W1BOOT  ?= $(ROOT)/build/bin/w1
-W0      ?= $(ROOT)/stage0/build/w
 CC      ?= gcc
 CFLAGS  ?= -O2
 W1CFLAGS = -std=c89 -fno-omit-frame-pointer $(CFLAGS)
@@ -82,22 +79,12 @@ all: build/w1
 $(ROOT)/build/bin/w1: $(ROOT)/bootstrap/w1.c
 	$(MAKE) -C $(ROOT) build/bin/w1
 
-$(W0):
-	$(MAKE) -C $(ROOT)/stage0
-
 build/w1.c: $(SRC) $(STDSRC) $(W1BOOT)
 	@mkdir -p build
 	$(W1BOOT) build --target=c -o build/w1.c src
 
 build/w1: build/w1.c
 	$(CCW) $(W1CFLAGS) -o build/w1 build/w1.c -lm
-
-build/w1-stage0.c: $(SRC) $(STDSRC) $(W0)
-	@mkdir -p build
-	$(W0) build --target=c -o build/w1-stage0.c src
-
-build/w1-stage0: build/w1-stage0.c
-	$(CCW) $(W1CFLAGS) -o build/w1-stage0 build/w1-stage0.c -lm
 
 unit: build/w1
 	cd src && ../build/w1 test --all .
@@ -165,10 +152,10 @@ self: build/stage2
 bootstrap-fresh: build/w1
 	sh $(ROOT)/bootstrap/check_fresh.sh build/w1
 
-bench: build/w1 build/w1-stage0
-	sh tests/bench.sh build/w1 $(W0)
-	sh tests/interp_bench.sh build/w1 $(W0)
-	CC=$(CC) sh tests/c_bench.sh build/w1 build/w1-stage0 $(W0)
+bench: build/w1
+	sh tests/bench.sh build/w1
+	sh tests/interp_bench.sh build/w1
+	CC=$(CC) sh tests/c_bench.sh build/w1
 
 bench-native: self-native
 	CC=$(CC) sh tests/native_bench.sh build/w1 build/w1n

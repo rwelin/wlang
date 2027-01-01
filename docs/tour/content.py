@@ -379,7 +379,7 @@ ex("typeinfo.w", [("w1", ["run", "typeinfo.w"])]),
 slicing needs no boundary check, and <code>for</code> yields bytes. <code>cast(bytes, s)</code> views a string for free, and
 <code>cast(bytes, a)</code> of a compile-time-known <code>[N]u8</code> puts the array into the program's read-only data,
 which is how data computed at compile time is embedded. Views between <code>bytes</code> and <code>[]u8</code> need <code>unsafe</code>,
-because the <code>[]u8</code> could write what the <code>bytes</code> promises is constant. (Spec §5.22; stage0 does not have <code>bytes</code>.)</p>""",
+because the <code>[]u8</code> could write what the <code>bytes</code> promises is constant. (Spec §5.22.)</p>""",
 ex("embed.w", [("w1", ["run", "embed.w"])]),
 """<h3>The compile-time System """ + LATER + """</h3>
 <p><code>#system</code> will give code inside <code>#run</code> a sandboxed <code>System</code> whose file reads are recorded for caching.
@@ -562,11 +562,10 @@ section("toolchain", "The toolchain and the bootstrap chain",
 through <code>--std DIR</code> or <code>$W_STD</code>.</p>
 <h3>The bootstrap chain</h3>
 <ol>
-<li><strong>stage0</strong> is a prototype compiler written by hand in strict C89. It implements the v0 subset with a lexer, parser, checker, IR, interpreter and C emitter.</li>
-<li><strong>w1</strong> (<code>compiler/src</code>, about 32k lines of W) is the self-hosted compiler. It was written from the spec and the conformance suite alone, without reading stage0's code, to show that the spec is enough to rewrite the compiler from.</li>
+<li><strong>w1</strong> (<code>compiler/src</code>, about 32k lines of W) is the self-hosted compiler. It was written from the spec and the conformance suite alone, without reading the code of the first compiler (a hand-written C89 prototype, since deleted), to show that the spec is enough to rewrite the compiler from.</li>
 <li><strong><code>bootstrap/w1.c</code></strong> is w1 translated to C by itself, and it is committed. It is a fixed point: w1 built from it regenerates it byte for byte. A machine with nothing but a C89 compiler builds W with
 <code>cc -std=c89 -O2 -o w1 bootstrap/w1.c -lm</code>.</li>
-<li>stage0 stays as the <strong>reference implementation</strong>. The conformance suite (over a thousand programs, each tagged with the spec rule IDs it covers) runs on both compilers and every backend, and stage0 must still build a w1 that generates the same <code>bootstrap/w1.c</code>. That is a differential test of the two compilers on a 32k-line program.</li>
+<li>The <strong>conformance suite</strong> (over a thousand programs, each tagged with the spec rule IDs it covers) runs on every backend. w1 built by its native code generator must write the same <code>bootstrap/w1.c</code>, and so must w1 built with the sanitizers: a differential test of two code generators on a 32k-line program.</li>
 </ol>
 <h3>How fast?</h3>
 <p>w1 checking its own sources (and the parts of <code>std</code> they import) on the Raspberry Pi 5 that produced this page:</p>""",
