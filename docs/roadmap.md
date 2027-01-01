@@ -74,7 +74,12 @@ Planning documents and what retires them:
    CL8 also fixes a false E0504 for an `else` clause after a call
    *statement* of a *generic* error function (`g(1) else { … }` with
    `g :: fn(x: $T) -> Error`; `list.push(&l, x) else { … }` hits it; the
-   define and assign forms work), found by TU.
+   define and assign forms work), found by TU. Cause:
+   `compiler/src/check/generic.w` builds a generic call's single-result
+   operand without `x = ft` (compare `call.w`), so `fn_detail` sees no
+   function type; check whether detail forwarding by `return g(x)`
+   (`stmt.w`, `forward_detail`) and `macro.w`'s use of `fn_detail` are hit
+   too, and add conformance tests for all three.
 4. **CL10: compiler internals** (`docs/simplicity-audit-2.md` §11): the C
    runtime shim read from a file, one intrinsic table.
 5. **CL11: std consistency and formatting** (`docs/simplicity-audit-2.md`
