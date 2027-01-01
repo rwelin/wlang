@@ -161,16 +161,20 @@ round :: fn(n: int, k: int) -> int { return (n + k - 1) / k * k }
 // ---- files -------------------------------------------------------------------------------------
 
 // Writes all of the n bytes at p to fd; false on failure.
-write_fd :: fn(fd: int, p: uint, n: int) -> bool {
-    if C { unsafe { return c_write(fd, cast(rawptr, p), n) == 0 } }
+write_fd :: fn(fd: int, p: uint, n: int) -> bool { return write_fd_errno(fd, p, n) == 0 }
+
+// Writes the n bytes at p to fd: 0, or the (Linux) errno of the failure.
+write_fd_errno :: fn(fd: int, p: uint, n: int) -> int {
+    if C { unsafe { return -c_write(fd, cast(rawptr, p), n) } }
     done := 0
     while done < n {
         r := sys3(SYS_WRITE, fd, cast(int, p) + done, n - done)
         if r == -4 { continue }
-        if r <= 0 { return false }
+        if r < 0 { return -r }
+        if r == 0 { return 5 }     // EIO
         done += r
     }
-    return true
+    return 0
 }
 
 // Reads into the n bytes at p until they are full or at end of file: the

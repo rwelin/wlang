@@ -70,8 +70,8 @@ if command -v timeout > /dev/null 2>&1; then TO="timeout ${W_TIMEOUT:-1200}"; fi
 
 # The normalisation applied to standard output and standard error before
 # comparison (README "Normalisation"): drop backtraces, mask generation
-# numbers, the implementation-defined resource-trap messages and the line
-# and column of locations in std.
+# numbers, the implementation-defined resource-trap messages, the program
+# name of a write error at exit and the line and column of locations in std.
 normalise() {
     awk '
         bt && /^    / { next }
@@ -81,6 +81,7 @@ normalise() {
         { gsub(/generation [0-9]+/, "generation G")
           sub(/^trap: frame region: .*/, "trap: frame region: ...")
           sub(/^trap: stack overflow: .*/, "trap: stack overflow: ...")
+          sub(/^.*: write error: /, "PROG: write error: ")
           s = $0; t = ""
           while (match(s, /std\/[^ :]*\.w:[0-9]+:[0-9]+/)) {
               m = substr(s, RSTART, RLENGTH)
@@ -101,7 +102,8 @@ header() {
         END { print out }' "$1"
 }
 
-# test_info T: sets name meta prog base kind flags args cmd stderr_mode rules
+# test_info T: sets name meta prog base kind flags args cmd stderr_mode
+# stdout_mode rules
 test_info() {
     case $1 in
     */) name=${1%/}; meta=$SUITE/$name.meta; prog=$(basename "$name") ;;
@@ -114,6 +116,7 @@ test_info() {
     args=$(header "$meta" args)
     cmd=$(header "$meta" cmd)
     stderr_mode=$(header "$meta" stderr)
+    stdout_mode=$(header "$meta" stdout)
     rules=$(header "$meta" rules)
 }
 
@@ -233,6 +236,13 @@ for T in $tests; do
     [ -d "$base.files" ] && cp -R "$base.files/." "$TMP/work/"
     stdin=/dev/null
     [ -f "$base.stdin" ] && stdin=$base.stdin
+    # the program's standard output: a file, or /dev/full (stdout: full)
+    out=$TMP/out.raw
+    : > "$TMP/out.raw"
+    if [ "$stdout_mode" = full ]; then
+        if [ ! -w /dev/full ]; then nofull=$((${nofull:-0} + 1)); continue; fi
+        out=/dev/full
+    fi
     rm -f "$TMP/summary"
     want_code=0
     case $kind in
@@ -262,7 +272,7 @@ for T in $tests; do
         esac
         if [ "$st" = 0 ]; then
             # (the outer subshell reports a death by SIGABRT, to /dev/null)
-            ( (limit; cd "$TMP/work" && PATH="$d/bin:$PATH" exec $TO "$prog" $args) < "$stdin" > "$TMP/out.raw" \
+            ( (limit; cd "$TMP/work" && PATH="$d/bin:$PATH" exec $TO "$prog" $args) < "$stdin" > "$out" \
                 2> "$TMP/err.raw"; exit $?) 2> /dev/null
         else
             cp "$d/out" "$TMP/out.raw"; cp "$d/err" "$TMP/err.raw"
@@ -274,9 +284,9 @@ for T in $tests; do
             $TO "$W" "$@" < /dev/null > "$TMP/out.raw" 2> "$TMP/err.raw" &&
             $TO ${W_CC:-cc} -std=c89 -pedantic-errors ${W_CFLAGS:-} -o "$TMP/prog" "$TMP/prog.c" -lm \
                 > "$TMP/out.raw" 2> "$TMP/err.raw" &&
-            $TO "$TMP/prog" $args < "$stdin" > "$TMP/out.raw" 2> "$TMP/err.raw")
+            $TO "$TMP/prog" $args < "$stdin" > "$out" 2> "$TMP/err.raw")
     else
-        (limit; cd "$TMP/work" && $TO "$W" "$@" < "$stdin" > "$TMP/out.raw" 2> "$TMP/err.raw")
+        (limit; cd "$TMP/work" && $TO "$W" "$@" < "$stdin" > "$out" 2> "$TMP/err.raw")
     fi
     code=$?
     normalise "$TMP/out.raw" > "$TMP/out"
@@ -337,5 +347,5 @@ for T in $tests; do
     fi
 done
 [ "${UPDATE:-}" = 1 ] && exit 0
-echo "conformance${W_BACKEND:+ ($BACKEND backend)}: $pass passed, $fail failed, $xfail expected failures, $xpass unexpected passes${W_BACKEND:+; $skipped backend-independent tests not run (they run in the interpreter configuration)}${W_CSELECT:+; not selected by W_CSELECT: $unselected left out, $syntax compiled only}"
+echo "conformance${W_BACKEND:+ ($BACKEND backend)}: $pass passed, $fail failed, $xfail expected failures, $xpass unexpected passes${W_BACKEND:+; $skipped backend-independent tests not run (they run in the interpreter configuration)}${W_CSELECT:+; not selected by W_CSELECT: $unselected left out, $syntax compiled only}${nofull:+; $nofull not run without a writable /dev/full}"
 [ $fail = 0 ] && [ $xpass = 0 ]

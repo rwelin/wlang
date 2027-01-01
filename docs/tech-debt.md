@@ -52,44 +52,43 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 
 | # | id | item | size | risk | status |
 |---|---|---|---|---|---|
-| 1 | TD-S21 | a failed flush of `stdout` at exit is lost | S | low | approved; CL23 |
-| 2 | TD-L19 | stale std names in the spec, tutorial, STYLE and READMEs | S | none | CL23 |
-| 3 | TD-C28 | dead fields, flags and functions in the compiler | S | none | CL23 |
-| 4 | TD-C25 | a local constant holding a `type` crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
-| 5 | TD-L7 | remove `#insert` | S–M | low | CL17 |
-| 6 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 |
-| 7 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
-| 8 | TD-C29, C30 | three core-type lookups; the interpreter's copies of ir's zero helpers | S | low | CL23 |
-| 9 | TD-C34, C35 | stale compiler comments; rule ids in compiler messages | S | none | CL23 |
-| 10 | TD-S23 | small std fixes (a false "Pure.", a dead check, a copy of `str.compare`) | S | none | CL23 |
-| 11 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | S–M | low–med | CL18 |
-| 12 | TD-S4 | six `Detail {offset}` types, five copies of `show` | S | low | CL16 |
-| 13 | TD-B7 | three duplicate compile-error tests | S | none | CL18 |
-| 14 | TD-B1 | two transcript runners | S | none | CL18 |
-| 15 | TD-B2 | `tests/std`: a fourth test kind with its own runner | S | low | CL18 |
-| 16 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 |
-| 17 | TD-C11, C31, C32 | enum/name tables; `ok`'s four special cases; two back-end setups and info tables | M | low | CL19 (constants, C31, C32), M6 (names) |
-| 18 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 (overlaps the compile-time functions redesign) |
-| 19 | TD-L11 | one materialisability rule; the E05xx heading | S | low | CL17 (codes stay) |
-| 20 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 |
-| 21 | TD-S5, S6 | std written as if it could not import | S | low | CL16 |
-| 22 | TD-L8, L12, L13 | decisions and naming (decided 2027-01-01) | — | — | CL17 |
-| 23 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
-| 24 | TD-B8, B9, B10 | test-script plumbing; `22-examples` names; `make self` | S | low | CL18 |
-| 25 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
-| 26 | TD-C33 | the compiler re-implements std helpers (FNV-1a four times, …) | S | low | CL24 |
-| 27 | TD-S24, S25 | `testing.mem_files` paths; pub functions without users | S | low | CL24 |
-| 28 | TD-L20, L21 | stale std-plan rows; the closed `compiler/SPEC-GAPS.md` | S | none | CL12 |
-| 29 | TD-S17 | traps inside std have no user location | S–M | low | approved; CL22; C cost decided (line only in C test builds) |
-| 30 | TD-L6 | the same thing described in several places | M | none | CL12 |
-| 31 | TD-L4 | §18 restates std | M | low | CL13 |
-| 32 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
-| 33 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
-| 34 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
-| 35 | TD-S26 | the macro modules' error declarations | S | low | CL24 (approved) |
-| 36 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
-| 37 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
-| 38 | TD-C37 | a compile-time evaluation in a generic's signature is stale in later instantiations (bug) | S–M | medium | with the compile-time functions milestone |
+| 1 | TD-L19 | stale std names in the spec, tutorial, STYLE and READMEs | S | none | CL23 |
+| 2 | TD-C28 | dead fields, flags and functions in the compiler | S | none | CL23 |
+| 3 | TD-C25 | a local constant holding a `type` crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
+| 4 | TD-L7 | remove `#insert` | S–M | low | CL17 |
+| 5 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 |
+| 6 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
+| 7 | TD-C29, C30 | three core-type lookups; the interpreter's copies of ir's zero helpers | S | low | CL23 |
+| 8 | TD-C34, C35 | stale compiler comments; rule ids in compiler messages | S | none | CL23 |
+| 9 | TD-S23 | small std fixes (a false "Pure.", a dead check, a copy of `str.compare`) | S | none | CL23 |
+| 10 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | S–M | low–med | CL18 |
+| 11 | TD-S4 | six `Detail {offset}` types, five copies of `show` | S | low | CL16 |
+| 12 | TD-B7 | three duplicate compile-error tests | S | none | CL18 |
+| 13 | TD-B1 | two transcript runners | S | none | CL18 |
+| 14 | TD-B2 | `tests/std`: a fourth test kind with its own runner | S | low | CL18 |
+| 15 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 |
+| 16 | TD-C11, C31, C32 | enum/name tables; `ok`'s four special cases; two back-end setups and info tables | M | low | CL19 (constants, C31, C32), M6 (names) |
+| 17 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 (overlaps the compile-time functions redesign) |
+| 18 | TD-L11 | one materialisability rule; the E05xx heading | S | low | CL17 (codes stay) |
+| 19 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 |
+| 20 | TD-S5, S6 | std written as if it could not import | S | low | CL16 |
+| 21 | TD-L8, L12, L13 | decisions and naming (decided 2027-01-01) | — | — | CL17 |
+| 22 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
+| 23 | TD-B8, B9, B10 | test-script plumbing; `22-examples` names; `make self` | S | low | CL18 |
+| 24 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
+| 25 | TD-C33 | the compiler re-implements std helpers (FNV-1a four times, …) | S | low | CL24 |
+| 26 | TD-S24, S25 | `testing.mem_files` paths; pub functions without users | S | low | CL24 |
+| 27 | TD-L20, L21 | stale std-plan rows; the closed `compiler/SPEC-GAPS.md` | S | none | CL12 |
+| 28 | TD-S17 | traps inside std have no user location | S–M | low | approved; CL22; C cost decided (line only in C test builds) |
+| 29 | TD-L6 | the same thing described in several places | M | none | CL12 |
+| 30 | TD-L4 | §18 restates std | M | low | CL13 |
+| 31 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
+| 32 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
+| 33 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
+| 34 | TD-S26 | the macro modules' error declarations | S | low | CL24 (approved) |
+| 35 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
+| 36 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
+| 37 | TD-C37 | a compile-time evaluation in a generic's signature is stale in later instantiations (bug) | S–M | medium | with the compile-time functions milestone |
 
 ## C: compiler
 
@@ -529,28 +528,6 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   scheduled, CL22. C cost decided (user, 2027-01-01): C builds give
   the line only in test builds; native and the interpreter always.
   **Source:** audit 2 L9.
-
-### TD-S21. A failed flush of `stdout` at exit is not reported
-
-- **Where:** `entry.main.exit_flush` (spec §18.1) says the runtime
-  flushes `stdout` and `stderr` when `main` returns, not what happens
-  when that fails; every backend drops the error and exits with main's
-  status. `w1 run p.w > /dev/full` of a program that prints through
-  `fmt.Out` and checks `fmt.out_error` exits 0: the runtime's writer
-  buffers, so the program's own writes succeed (found in CL11, writing the
-  tutorial's `fmt.Out` example).
-- **Fix (decided 2027-01-01: the standard practice).** Do what C
-  programs using gnulib's `close_stdout` (coreutils and most GNU tools)
-  do. When the runtime's flush or close of `stdout` at exit fails, it writes
-  `<program>: write error: <reason>` to `stderr` and, if `main` returned 0,
-  exits with status 1 instead; a non-zero status from `main` is kept. This
-  also covers the other buffered output streams. A broken pipe is
-  not treated specially, because W's runtime does not ignore `SIGPIPE`.
-  The rule goes in `entry.main.exit_flush`. Tests: a program writing to
-  `/dev/full` on each backend, where the platform has it.
-- **Size:** S. **Risk:** low (exit statuses). **Status:** approved
-  2027-01-01 (user: the standard practice); CL23.
-  **Source:** CL11.
 
 ### TD-S23. Small std fixes
 

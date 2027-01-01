@@ -180,7 +180,9 @@ out :: fn(data: any, p: uint, n: int) -> Error {
     }
     if n >= 65536 {
         flush_out(st)
-        if !write_fd(1, p, n) { return core.IoFailure }
+        e := write_fd_errno(1, p, n)
+        note_out(st, e)
+        if e != 0 { return core.IoFailure }
         return ok
     }
     if st.out.n + n > 65536 { flush_out(st) }

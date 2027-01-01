@@ -68,6 +68,7 @@ are joined with spaces. Keys:
 | `args:` | arguments placed after the program path: program arguments (`run`, `trap`, `instr`, `c-run`), or what the driver must reject after it (`compile-error`) |
 | `cmd:` | the driver command for `compile-error` (default `check`) and `instr` (default `run`) tests |
 | `stderr: ignore` | do not compare standard error (only for driver errors, whose text the spec leaves open) |
+| `stdout: full` | the program's standard output is `/dev/full`, where every write fails (`entry.main.exit_flush`); the test is not run, and counted as such, where `/dev/full` is missing or not writable |
 
 ## Running a test
 
@@ -169,6 +170,9 @@ are normalised to remove what the spec leaves implementation-defined:
    compared. (A report locates a trap in `std`
    when the check is there: a failed `requires` of a library function, or
    `bad free` raised through a library function such as `mem.free`.)
+5. The program name before `: write error: ` (`entry.main.exit_flush`)
+   becomes `PROG`: it is the name the process was started under, the
+   executable for a compiled program and `w` itself for `w run`.
 
 Nothing else is masked. Tests avoid every other implementation-defined
 output: the dynamic type names and ids of runtime-provided capability data

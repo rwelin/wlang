@@ -207,6 +207,13 @@ line 2
 line 3
 ```
 
+`sys.stdout` itself is buffered by the runtime, so a write to it can
+succeed although the output is lost later, when the buffer is written
+out. The runtime catches that case at exit: if any write of `stdout`
+failed, it prints a line such as `./out: write error: No space left
+on device` (the program's name first) on `stderr` and exits with
+status 1 instead of 0, as most command-line tools do.
+
 `sys.fs` is the real file system and `sys.clock` the real clock
 (`time.monotonic_ns`, `time.wall_ns`). The environment is reached
 through `sys.process`:

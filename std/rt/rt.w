@@ -151,6 +151,7 @@ State :: struct {
     t0:        i64
     t0set:     bool
     scratch:   [32]u64
+    out_errno: int      // the errno of the first failed write to stdout (0: none)
 }
 
 state :: fn() -> *State {
@@ -226,16 +227,14 @@ start :: fn(a: uint, b: uint) {
         report.exit_code(rep(st), cast(i64, status))
         rep_end(st, cast(u32, info_at(st, INFO_MAIN_SITE)), 0)
     }
-    finish(st)
-    exit(status)
+    exit(finish(st, status))
 }
 
 // The entry point of a test build (`--test`): start runs the tests.
 start_tests :: fn(a: uint, b: uint) {
     st := init(a, b)
     code := run_tests(st)
-    finish(st)
-    exit(code)
+    exit(finish(st, code))
 }
 
 // The state (with a static header), the program info, the platform's
@@ -264,17 +263,65 @@ init :: fn(a: uint, b: uint) -> *State {
     return st
 }
 
-// Normal exit: flush stdout, write instrumentation output.
-finish :: fn(st: *State) {
+// Normal exit (entry.main.exit_flush): flush stdout, write
+// instrumentation output, and report a failed write to stdout as gnulib's
+// close_stdout does: "PROGRAM: write error: REASON" on stderr, and status 1
+// instead of 0. Returns the exit status.
+finish :: fn(st: *State, status: int) -> int {
     flush_out(st)
     if INSTRUMENT { instr_out(st) }
+    if st.out_errno == 0 { return status }
+    m: Buf
+    defer buf_free(&m)
+    if st.argc > 0 {
+        a := cast(uint, ld64(st.argv))
+        buf_put(&m, a, cstr_len(a))
+    } else {
+        buf_str(&m, "w")
+    }
+    buf_str(&m, ": write error: ")
+    errno_text(&m, st.out_errno)
+    buf_byte(&m, '\n')
+    _ = write_fd(2, m.p, m.n)
+    if status == 0 { return 1 }
+    return status
 }
 
+// The reason of a write error, as strerror gives it for the usual ones.
+errno_text :: fn(m: *Buf, e: int) {
+    switch e {
+    case 5:   buf_str(m, "Input/output error")
+    case 9:   buf_str(m, "Bad file descriptor")
+    case 27:  buf_str(m, "File too large")
+    case 28:  buf_str(m, "No space left on device")
+    case 32:  buf_str(m, "Broken pipe")
+    case 122: buf_str(m, "Disk quota exceeded")
+    else:
+        buf_str(m, "error ")
+        d: [20]u8
+        k := 20
+        v := e
+        while true {
+            k -= 1
+            d[k] = cast(u8, '0' + v % 10)
+            v /= 10
+            if v == 0 { break }
+        }
+        buf_bytes(m, d[k..])
+    }
+}
+
+// Writes the stdout buffer; the first failure is kept for finish.
 flush_out :: fn(st: *State) {
     if st.out.n > 0 {
-        _ = write_fd(1, st.out.p, st.out.n)
+        note_out(st, write_fd_errno(1, st.out.p, st.out.n))
         st.out.n = 0
     }
+}
+
+// Records e (an errno of a write to stdout, 0: none) for finish.
+note_out :: fn(st: *State, e: int) {
+    if e != 0 && st.out_errno == 0 { st.out_errno = e }
 }
 
 // Out of memory inside the runtime itself.

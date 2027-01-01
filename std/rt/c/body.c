@@ -344,6 +344,22 @@ static long w_os_errno(int e) {
 #ifdef ENOSYS
     if (e == ENOSYS) return -38;
 #endif
+    /* write errors (entry.main.exit_flush reports them by name) */
+#ifdef ENOSPC
+    if (e == ENOSPC) return -28;
+#endif
+#ifdef EPIPE
+    if (e == EPIPE) return -32;
+#endif
+#ifdef EFBIG
+    if (e == EFBIG) return -27;
+#endif
+#ifdef EDQUOT
+    if (e == EDQUOT) return -122;
+#endif
+#ifdef EBADF
+    if (e == EBADF) return -9;
+#endif
     return -5;
 }
 
@@ -381,10 +397,11 @@ long w_os_remove(void *path);
 long w_os_write(long fd, void *p, long n) {
     FILE *f = w_file(fd);
     if (!f) return -9;
-    if (n > 0 && fwrite(p, 1, (size_t)n, f) != (size_t)n) return -5;
+    errno = 0;
+    if (n > 0 && fwrite(p, 1, (size_t)n, f) != (size_t)n) return w_os_errno(errno);
     /* the runtime buffers stdout itself; the standard streams are flushed
        at once (trap.path.flush: a report follows the program's output) */
-    if (fd <= 2 && fflush(f) != 0) return -5;
+    if (fd <= 2 && fflush(f) != 0) return w_os_errno(errno);
     return 0;
 }
 long w_os_read(long fd, void *p, long n) {
