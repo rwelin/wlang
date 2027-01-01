@@ -3,7 +3,9 @@
 # (one file at a time, as a single-file root module) and checks that the
 # lexical/syntax diagnostics are exactly the expected ones: a file is
 # expected to be clean unless its test's .diag names it with an E01xx or
-# E02xx code.  Every program of the suite (run, trap, check, test, instr,
+# E02xx code (except in the 24-* sections, whose E02xx diagnostics are
+# about spliced code, which the checker checks: stmt.expr.call by
+# macro.loc.rule).  Every program of the suite (run, trap, check, test, instr,
 # c-run tests, and compile-error tests with later errors) must parse.
 #
 #   compiler/tests/parse_all.sh <w1>
@@ -25,10 +27,12 @@ for f in $(find . -name '*.w' | sed 's|^\./||' | sort); do
     diagf=$sect/$tname.diag
     want=
     if [ -f "$diagf" ]; then
+        syn='^E0[12]'
+        case $sect in 24-*) syn='^E01' ;; esac
         # the expected line for this file, with the path made relative to the file's directory
         base=$(basename "$f")
-        want=$(awk -v p="$rel" -v b="$base" '{ split($0, a, ": "); n = split(a[1], q, ":"); path = q[1]; for (i = 2; i < n - 1; i++) path = path ":" q[i]
-            if (path == p && $NF ~ /^E0[12]/) { sub(/^[^:]*/, b); print } }' "$diagf")
+        want=$(awk -v p="$rel" -v b="$base" -v syn="$syn" '{ split($0, a, ": "); n = split(a[1], q, ":"); path = q[1]; for (i = 2; i < n - 1; i++) path = path ":" q[i]
+            if (path == p && $NF ~ syn) { sub(/^[^:]*/, b); print } }' "$diagf")
     fi
     (cd "$(dirname "$f")" && "$W1" parse --diag-format=codes "$(basename "$f")" > /dev/null 2> "$TMP/err")
     st=$?
