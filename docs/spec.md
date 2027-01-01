@@ -1544,9 +1544,10 @@ Allocators are capabilities (§18.3) implemented with `unsafe` code. Every alloc
 - [mem.alloc.i3] **I3 No reuse under the same generation.** A payload byte handed out under header `h` at generation `g` is handed out again (under any header) only after `h.gen ≠ g`.
 - [mem.alloc.i4] **I4 Headers stay mapped.** Header memory remains mapped and readable for the life of the process. Payload pages of freed memory may be released to the OS provided headers are unaffected.
 - [mem.alloc.i5] **I5 Shape.** A block returned by `alloc(size, align)` satisfies: `header` is 8-aligned and holds a live `gen` (≠ 0, ≠ retired); `addr` is aligned to `align`; `[addr, addr + size)` lies inside the header's region; `addr + size − header ≤ 2³² − 1`; the memory is not referenced by any other live block (except arena chunks).
+- [mem.alloc.free_size] **The size given to `free`.** `free(data, block)` gets the `addr` and `header` that `alloc` returned, but `block.size` may be smaller than the size `alloc` was asked for, down to 0: functions that return a prefix of their block (`str.finish`, `list.take`, `path.clean`, `io.read_all`) let their callers free it with the prefix's length. An allocator that needs the block's real size records it itself (`mem.tracking` keeps it in front of the block).
 - [mem.alloc.arena] **Arenas** obtain chunks (each with one header) from a parent allocator and hand out interior blocks under the chunk's header. `free` of an object is a no-op; **reset** bumps each chunk header's `gen`, invalidating every pointer into the arena at once, and then reuses the chunks.
 - [mem.free.checks] **`mem.free`** (the safe entry point) traps (`bad free`) if the reference is stale, or if its header has `STATIC` or `FRAME`; the allocator's `free` traps (`bad free`) if the block is not the start of an allocation it made.
-- [core.alloc.resize] **Resizing.** `resize(data, block, new_size)` (where the allocator has it, `core.cap.optional`) either changes the block's size to `new_size` in place — same `addr` and `header`, the first `min(block.size, new_size)` bytes unchanged, I1–I5 holding for the block with its new size — and returns `true`, or does nothing and returns `false`. `block` must be live and have the `addr` and `header` `alloc` returned and the size of the last `alloc` or successful `resize`. `mem.grow` uses it before falling back to allocate, copy and free, so a slice that grows in place keeps its address. The arena (`mem.arena_allocator`) resizes the block it handed out last, within its chunk; the runtime's allocator and `mem.tracking` provide no `resize`.
+- [core.alloc.resize] **Resizing.** `resize(data, block, new_size)` (where the allocator has it, `core.cap.optional`) either changes the block's size to `new_size` in place — same `addr` and `header`, the first `min(block.size, new_size)` bytes unchanged, I1–I5 holding for the block with its new size — and returns `true`, or does nothing and returns `false`. `block` must be live and have the `addr` and `header` `alloc` returned; its size is at most that of the last `alloc` or successful `resize` (it may be smaller, as for `free`, `mem.alloc.free_size`), and only its first `block.size` bytes are kept. An allocator that cannot tell the block's real size returns `false`. `mem.grow` uses it before falling back to allocate, copy and free, so a slice that grows in place keeps its address. The arena (`mem.arena_allocator`) resizes the block it handed out last, within its chunk; the runtime's allocator and `mem.tracking` provide no `resize`.
 - [mem.alloc.nozero] An allocator's `alloc` need not zero memory: the safe `mem` functions always initialise what they hand out.
 
 ### 14.9 Unsafe code
@@ -1874,10 +1875,11 @@ pub Allocator :: struct {
     pub data:  any
     // size >= 0; align is a power of two <= 4096. Fails with OutOfMemory.
     pub alloc: unsafe fn(data: any, size: int, align: int) -> (raw.Block, Error)
-    // block was returned by this allocator's alloc and is still live.
+    // block has the addr and header this allocator's alloc returned and is
+    // still live; its size may be smaller (mem.alloc.free_size).
     pub free:  unsafe fn(data: any, block: raw.Block)
-    // Optional (core.alloc.resize): block (as returned by alloc, or with the
-    // size of its last successful resize) gets new_size >= 0 bytes in place.
+    // Optional (core.alloc.resize): block (as for free) gets new_size >= 0
+    // bytes in place.
     pub resize: ?unsafe fn(data: any, block: raw.Block, new_size: int) -> bool
 }
 

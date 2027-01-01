@@ -52,45 +52,44 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 
 | # | id | item | size | risk | status |
 |---|---|---|---|---|---|
-| 1 | TD-S22 | `mem.Tracking`'s byte count drifts after `finish`/`take` (bug) | S | low | CL23 |
-| 2 | TD-S21 | a failed flush of `stdout` at exit is lost | S | low | approved; CL23 |
-| 3 | TD-L19 | stale std names in the spec, tutorial, STYLE and READMEs | S | none | CL23 |
-| 4 | TD-C28 | dead fields, flags and functions in the compiler | S | none | CL23 |
-| 5 | TD-C25 | a local constant holding a `type` crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
-| 6 | TD-L7 | remove `#insert` | S–M | low | CL17 |
-| 7 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 |
-| 8 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
-| 9 | TD-C29, C30 | three core-type lookups; the interpreter's copies of ir's zero helpers | S | low | CL23 |
-| 10 | TD-C34, C35 | stale compiler comments; rule ids in compiler messages | S | none | CL23 |
-| 11 | TD-S23 | small std fixes (a false "Pure.", a dead check, a copy of `str.compare`) | S | none | CL23 |
-| 12 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | S–M | low–med | CL18 |
-| 13 | TD-S4 | six `Detail {offset}` types, five copies of `show` | S | low | CL16 |
-| 14 | TD-B7 | three duplicate compile-error tests | S | none | CL18 |
-| 15 | TD-B1 | two transcript runners | S | none | CL18 |
-| 16 | TD-B2 | `tests/std`: a fourth test kind with its own runner | S | low | CL18 |
-| 17 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 |
-| 18 | TD-C11, C31, C32 | enum/name tables; `ok`'s four special cases; two back-end setups and info tables | M | low | CL19 (constants, C31, C32), M6 (names) |
-| 19 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 (overlaps the compile-time functions redesign) |
-| 20 | TD-L11 | one materialisability rule; the E05xx heading | S | low | CL17 (codes stay) |
-| 21 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 |
-| 22 | TD-S5, S6 | std written as if it could not import | S | low | CL16 |
-| 23 | TD-L8, L12, L13 | decisions and naming (decided 2027-01-01) | — | — | CL17 |
-| 24 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
-| 25 | TD-B8, B9, B10 | test-script plumbing; `22-examples` names; `make self` | S | low | CL18 |
-| 26 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
-| 27 | TD-C33 | the compiler re-implements std helpers (FNV-1a four times, …) | S | low | CL24 |
-| 28 | TD-S24, S25 | `testing.mem_files` paths; pub functions without users | S | low | CL24 |
-| 29 | TD-L20, L21 | stale std-plan rows; the closed `compiler/SPEC-GAPS.md` | S | none | CL12 |
-| 30 | TD-S17 | traps inside std have no user location | S–M | low | approved; CL22; C cost decided (line only in C test builds) |
-| 31 | TD-L6 | the same thing described in several places | M | none | CL12 |
-| 32 | TD-L4 | §18 restates std | M | low | CL13 |
-| 33 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
-| 34 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
-| 35 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
-| 36 | TD-S26 | the macro modules' error declarations | S | low | CL24 (approved) |
-| 37 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
-| 38 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
-| 39 | TD-C37 | a compile-time evaluation in a generic's signature is stale in later instantiations (bug) | S–M | medium | with the compile-time functions milestone |
+| 1 | TD-S21 | a failed flush of `stdout` at exit is lost | S | low | approved; CL23 |
+| 2 | TD-L19 | stale std names in the spec, tutorial, STYLE and READMEs | S | none | CL23 |
+| 3 | TD-C28 | dead fields, flags and functions in the compiler | S | none | CL23 |
+| 4 | TD-C25 | a local constant holding a `type` crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
+| 5 | TD-L7 | remove `#insert` | S–M | low | CL17 |
+| 6 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 |
+| 7 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
+| 8 | TD-C29, C30 | three core-type lookups; the interpreter's copies of ir's zero helpers | S | low | CL23 |
+| 9 | TD-C34, C35 | stale compiler comments; rule ids in compiler messages | S | none | CL23 |
+| 10 | TD-S23 | small std fixes (a false "Pure.", a dead check, a copy of `str.compare`) | S | none | CL23 |
+| 11 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | S–M | low–med | CL18 |
+| 12 | TD-S4 | six `Detail {offset}` types, five copies of `show` | S | low | CL16 |
+| 13 | TD-B7 | three duplicate compile-error tests | S | none | CL18 |
+| 14 | TD-B1 | two transcript runners | S | none | CL18 |
+| 15 | TD-B2 | `tests/std`: a fourth test kind with its own runner | S | low | CL18 |
+| 16 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 |
+| 17 | TD-C11, C31, C32 | enum/name tables; `ok`'s four special cases; two back-end setups and info tables | M | low | CL19 (constants, C31, C32), M6 (names) |
+| 18 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 (overlaps the compile-time functions redesign) |
+| 19 | TD-L11 | one materialisability rule; the E05xx heading | S | low | CL17 (codes stay) |
+| 20 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 |
+| 21 | TD-S5, S6 | std written as if it could not import | S | low | CL16 |
+| 22 | TD-L8, L12, L13 | decisions and naming (decided 2027-01-01) | — | — | CL17 |
+| 23 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
+| 24 | TD-B8, B9, B10 | test-script plumbing; `22-examples` names; `make self` | S | low | CL18 |
+| 25 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
+| 26 | TD-C33 | the compiler re-implements std helpers (FNV-1a four times, …) | S | low | CL24 |
+| 27 | TD-S24, S25 | `testing.mem_files` paths; pub functions without users | S | low | CL24 |
+| 28 | TD-L20, L21 | stale std-plan rows; the closed `compiler/SPEC-GAPS.md` | S | none | CL12 |
+| 29 | TD-S17 | traps inside std have no user location | S–M | low | approved; CL22; C cost decided (line only in C test builds) |
+| 30 | TD-L6 | the same thing described in several places | M | none | CL12 |
+| 31 | TD-L4 | §18 restates std | M | low | CL13 |
+| 32 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
+| 33 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
+| 34 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
+| 35 | TD-S26 | the macro modules' error declarations | S | low | CL24 (approved) |
+| 36 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
+| 37 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
+| 38 | TD-C37 | a compile-time evaluation in a generic's signature is stale in later instantiations (bug) | S–M | medium | with the compile-time functions milestone |
 
 ## C: compiler
 
@@ -552,28 +551,6 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 - **Size:** S. **Risk:** low (exit statuses). **Status:** approved
   2027-01-01 (user: the standard practice); CL23.
   **Source:** CL11.
-
-### TD-S22. `mem.Tracking`'s byte count drifts after `finish`, `take`, `clean` or `read_all` (bug)
-
-- **Where:** `str.finish` (`std/str/str.w:352`) makes a string of `b.n`
-  bytes over a block of `cap` bytes; `list.take` (`list/list.w:179`)
-  returns `buf[..count]`; `path.clean` (`path.w:89`) and `io.read_all`
-  (`io.w`, about 108) also return a prefix of their block. `str.free` and
-  `mem.free_slice` then free a block whose `size` is the prefix length,
-  and `tracking_free` (`mem/mem.w:273`) subtracts `block.size`.
-- **Problem.** `builder`, `append("abc")`, `finish`, `free` leaves
-  `live_blocks 0, live_bytes 13`; `list.push`, `take`, `free_slice` leaves
-  `live_bytes 8` (verified AU5). The runtime heap ignores the size, so only
-  `Tracking`, and any user allocator that trusts `size`, is wrong; but
-  `core.alloc.resize` already requires "the size of the last alloc".
-- **Fix.** Either the functions that return a prefix keep the block's size
-  (free the original block, or record the capacity), or the allocator
-  contract (§14.8) says that `free` may receive a shorter size and
-  `Tracking` reads the real one from the block. The first keeps the
-  contract as written; prefer it unless it costs a field. A regression test
-  of both sequences.
-- **Size:** S, about +10 lines. **Risk:** low. **Status:** bug; CL23.
-  **Source:** AU5.
 
 ### TD-S23. Small std fixes
 

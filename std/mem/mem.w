@@ -260,21 +260,38 @@ pub tracking :: fn(parent: *Allocator) -> Tracking {
     return Tracking.{ parent = parent }
 }
 
+// Each block is preceded by a 16-byte record of its padding and size
+// (at addr - 16 and addr - 8), because free may be given a shorter size
+// than alloc returned (mem.alloc.free_size): str.finish and list.take
+// return a prefix of their block.
+//
+//   parent block: [ ... pad ... | pad | size | payload (size bytes) ]
+//                 ^b.addr             ^addr-16 ^addr = b.addr + pad
+//
+// pad is max(align, 16), so addr keeps align and the record fits.
 tracking_alloc :: unsafe fn(data: any, size: int, align: int) -> (raw.Block, Error)
     requires size >= 0 && align > 0
 {
     t := from_any(Tracking, data)
-    b := t.parent.alloc(t.parent.data, size, align) else return
+    pad := max(align, 16)
+    total, fits := add_checked(size, pad)
+    if !fits { return raw.Block.{}, OutOfMemory }
+    b := t.parent.alloc(t.parent.data, total, max(align, 8)) else return
+    addr := raw.offset(b.addr, pad)
+    raw.store(raw.offset(addr, -16), pad)
+    raw.store(raw.offset(addr, -8), size)
     t.blocks += 1
-    t.bytes += b.size
-    return b, ok
+    t.bytes += size
+    return raw.Block.{ addr = addr, header = b.header, size = size }, ok
 }
 
 tracking_free :: unsafe fn(data: any, block: raw.Block) {
     t := from_any(Tracking, data)
-    t.parent.free(t.parent.data, block)
+    pad := raw.load(int, raw.offset(block.addr, -16))
+    size := raw.load(int, raw.offset(block.addr, -8))
+    t.parent.free(t.parent.data, raw.Block.{ addr = raw.offset(block.addr, -pad), header = block.header, size = size + pad })
     t.blocks -= 1
-    t.bytes -= block.size
+    t.bytes -= size
 }
 
 // Returns the allocator of t.

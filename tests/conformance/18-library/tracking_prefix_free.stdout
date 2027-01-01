@@ -1,0 +1,6 @@
+abc live 1 true
+string freed: 0 0
+1 live 1
+slice freed: 0 0
+aligned true live 1 5
+all freed: 0 0
