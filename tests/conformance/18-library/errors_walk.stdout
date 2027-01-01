@@ -1,0 +1,11 @@
+true true true false
+depth 3
+leaf 5
+top t
+a string
+a (main.A)
+b .{tag = t, mid = [.leaf], opt = none} (main.B)
+c .{n = 5} (main.C)
+1 true false
+2 false
+leaf 8

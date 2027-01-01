@@ -1,0 +1,8 @@
+ok 0
+main.BadPort 2 1
+bad port .{name = port}
+  caused by: missing field 0
+missing field .{name = host}
+and 1 more
+ok 0
+|

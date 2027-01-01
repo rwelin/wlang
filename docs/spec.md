@@ -1158,7 +1158,7 @@ text := fs.read_all(sys.fs, sys.alloc, path) else return                   // th
 
 - §8.2 forbids silently dropping an `Error`.
 - [err.use.other_results] When the error result is not `ok`, the other results are unspecified-but-valid values (usually zero or poison) and should not be used.
-- Errors carry no payload. A function describes a failure with a detail result (§10.5). A function that reports many diagnostics per call takes a `*diag.Sink` (§18.4).
+- Errors carry no payload. A function describes a failure with a detail result (§10.5). A function that finds several errors takes an `*errors.List(D)`, one that reports many diagnostics per call a `*diag.Sink` (§18.4).
 
 ### 10.4 Error-return traces [later]
 
@@ -1188,7 +1188,7 @@ return _, NotFound, Detail.{ op = .open, path = path, os = 2 }
 - [err.detail.forward] A `return` whose single operand is a call `f(…)` of an error function (`stmt.return.call_types`) is permitted when `f`'s result types equal the function's result types and the detail types are identical (the detail result is `f`'s), or when either detail type is `NoDetail` (the detail result is the zero value). Otherwise it is E0512 at the call. This applies to functions with one result too: `return check(x)` in a function returning `Error(D1)` is E0512 when `check` returns `Error(D2)`; `e := check(x); return e` drops the detail explicitly.
 - [err.detail.unobservable] Whether a caller receives the detail result is not observable by the callee: an invocation's behaviour is the same in both cases. Producing a detail result is not a write to a place (`fn.pure.local`) and not an observable effect (§7.12).
 
-*Note:* the idioms. A layer passes an error up unchanged with `else return` (§8.12), or propagates the code and wraps the detail: `else return .read` when its detail type is a union with a variant per failing step, or `return _, err, Config.{ path = p, cause = .read(rd) }`, so that `main` can still `switch err` across layers. A layer that maps an error to its own code keeps the original in its detail (`inner: Error`). A module with a detail type exports `show :: fn(w: *io.Writer, err: Error, d: Detail) -> Error`, which writes a one-line description without a newline; wrappers call the inner `show` (tutorial ch. 8, "Layers"). Detail types hold scalars, enums, static strings and strings the caller owns, such as a path argument, not slices of buffers the callee frees: a detail must not refer to memory that a defer of the callee frees. A detail is a fixed value; a variable-depth chain keeps the innermost location plus a depth, or a fixed-size array.
+*Note:* the idioms. A layer passes an error up unchanged with `else return` (§8.12), or propagates the code and wraps the detail: `else return .read` when its detail type is a union with a variant per failing step, or `return _, err, Config.{ path = p, cause = .read(rd) }`, so that `main` can still `switch err` across layers. A layer that maps an error to its own code keeps the original code and detail as an `errors.Cause(D)` field of its detail, which `errors.is`, `errors.find` and `errors.show` look through (§18.4, `std.errors.walk`). A module with a detail type exports `show :: fn(w: *io.Writer, err: Error, d: Detail) -> Error`, which writes a one-line description of its own level without a newline, and names it with `#tag errors.shown_by(Detail, show)` on the type, so that `errors.show` uses it (tutorial ch. 8, "Layers"). Detail types hold scalars, enums, static strings and strings the caller owns, such as a path argument, not slices of buffers the callee frees: a detail must not refer to memory that a defer of the callee frees. A detail is a fixed value, and so is the depth of its causes; several errors go in an `errors.List` over the caller's storage.
 
 ## 11. Modules
 
@@ -1891,8 +1891,9 @@ pub OpenMode :: enum { read; write_create; append; write_executable }
 // The detail type of a plain Error result (§10.5).
 pub NoDetail :: struct {}
 
-// The detail of every fallible Fs member (§10.5).
+// The detail of every fallible Fs member (§10.5), shown by show_fs (below).
 pub FsOp     :: enum { open; close; read; write; size; remove; list_dir; stat; mkdir; rename }
+#tag shown_by(FsDetail, show_fs)
 pub FsDetail :: struct {
     pub op:   FsOp
     pub path: string     // the path argument; "" for the handle-based members
@@ -1940,6 +1941,7 @@ pub Command :: struct {
 pub Child      :: struct { pub pid: int; pub fs: *Fs; pub stdin: File; pub stdout: File; pub stderr: File }
 pub ExitStatus :: struct { pub code: int; pub signal: int }
 pub ProcOp     :: enum { spawn; wait }
+#tag shown_by(ProcDetail, show_proc)
 pub ProcDetail :: struct {
     pub op:   ProcOp
     pub path: string     // the command's path; "" for wait
@@ -2238,6 +2240,29 @@ pub collector_sink :: fn(c: *Collector) -> Sink
 pub collector_release :: fn(c: *Collector)                          // frees the copies
 pub writer_sink    :: fn(w: *Writer) -> Sink                         // prints "file:line:col: msg" lines
 
+// std/errors — showing an error with its detail, causes, lists of errors; nothing allocates
+pub Writer     :: core.Writer
+pub ShownBy    :: fn($D: type) -> type         // core.ShownBy(D): struct { pub f: fn(w: *Writer, err: Error, d: D) -> Error }
+pub shown_by   :: fn($D: type, f: fn(w: *Writer, err: Error, d: D) -> Error) -> ShownBy(D)   // core.shown_by
+pub show       :: fn(w: *Writer, err: Error, d: $D) -> Error      // every level, one per line
+pub show_one   :: fn(w: *Writer, err: Error, d: $D) -> Error      // the first level
+pub Cause      :: fn($D: type) -> type         // struct { pub err: Error; pub d: D }
+pub is         :: fn(err: Error, d: $D, target: Error) -> bool       requires target != ok
+pub find       :: fn(d: $D, $T: type) -> ?T
+pub depth      :: fn(d: $D) -> int
+pub show_level :: fn(w: *Writer, err: Error, d: $D, i: int) -> (level: Error, write_err: Error)
+                      requires 0 <= i && i < depth(d)
+pub List       :: fn($D: type) -> type         // struct { pub items: []Cause(D); pub n: int; pub dropped: int }
+pub list       :: fn(buf: []Cause($D)) -> List(D)                    requires len(buf) > 0
+pub add        :: fn(l: *List($D), err: Error, d: D)                 requires err != ok
+pub first      :: fn(l: *List($D)) -> Error
+pub show_list  :: fn(w: *Writer, l: *List($D)) -> Error
+// std/core (with §18.3): the formatter tags and std's formatters
+pub ShownBy    :: fn($D: type) -> type
+pub shown_by   :: fn($D: type, f: fn(w: *Writer, err: Error, d: D) -> Error) -> ShownBy(D)
+pub show_fs    :: fn(w: *Writer, err: Error, d: FsDetail) -> Error    // fs.show
+pub show_proc  :: fn(w: *Writer, err: Error, d: ProcDetail) -> Error  // proc.show
+
 // std/c — C interop helpers (§14.12)
 pub int :: i32
 pub long :: i64
@@ -2310,9 +2335,14 @@ pub is_c_compatible :: fn(t: type) -> bool                 // ffi.ctype.def
 - [std.str.iter] The iterators return views into `s` and then `none`. `split(s, sep)` yields the pieces between the non-overlapping occurrences of `sep`, found from the start: one more piece than occurrences, so `split("", ",")` yields one empty piece. `fields(s)` yields the maximal runs of bytes that are not ASCII white space (space, HT, LF, VT, FF, CR; the bytes `trim` removes). `lines(s)` yields the pieces between LFs, each without one final CR, except that the empty piece after a final LF (or of an empty `s`) is not a line.
 - [std.cap.unsupported] Each capability's module has a function that returns a capability whose members do nothing, with the given `data`: `fs.unsupported`'s members fail with `Unsupported` (their details have `op` set to the member, and `path` to the path argument where there is one), `io.unsupported_reader`'s `read` returns `0, Unsupported`, `io.unsupported_writer`'s members return `Unsupported`, `time.unsupported`'s members return 0, and `proc.unsupported`'s `env` returns `none`; their optional members are absent, so the wrappers of those fail with `Unsupported` (`time.sleep`, `proc.spawn`, `proc.wait`, `fs.stat`, …). A fake capability starts from one and replaces the members it implements, so a member added later (`core.cap.optional`) does not break it.
 - [std.diag.writer_sink] `diag.writer_sink(w)` reports by writing `FILE:LINE:COL: MSG` and LF to `w`.
+- [std.errors.walk] `is`, `find`, `depth`, `show_level` and `show` walk a detail `d` by its type, at compile time: they visit `d`, then in pre-order and declaration order the `pub` fields of structs, the payload of a union's active variant, an optional's payload, the elements of fixed-size arrays, and the `d` field of every **cause**, a value of a type made by `Cause`, whose `err` is not `ok`; a cause whose `err` is `ok` is skipped with everything in it. They do not follow pointers, slices, strings, `any`, function values or `distinct` types. The **levels** of an error `err` with detail `d` are `(err, d)` and then each cause the walk meets, as `(cause.err, cause.d)`, in walk order. A detail type whose walk can meet more than one cause without passing through one (several causes in one level, including an array of two or more elements that hold one; a union counts one variant at a time), or that holds a cause in a field that is not `pub`, is an error: E0921 by `macro.fail.report`, at the `#insert` in the body of the function that walks it, in its instantiation for that type. Several errors belong in a `List`.
+- [std.errors.show] `show_one(w, err, d)` writes one level: `no error` if `err` is `ok`; otherwise, if `ast.type_tag(D, ShownBy(D))` is a tag `s` (`#tag errors.shown_by(D, f)` on the declaration of `D`, `decl.tag.value`), what `s.f(w, err, d)` writes; otherwise `error_message(err)`, and unless `D` is a struct with no `pub` fields other than causes (so `NoDetail`), a space and the value of `d` in the **fallback form**: a struct as `.{` then each `pub` field that is not a cause (nor an optional or array of causes) as `NAME = VALUE`, separated by `, `, then `}`; a union as `.NAME` for a payloadless variant or one whose payload is a cause, else `.NAME(VALUE)`; an optional as `none` or its payload's form; an array as `[`, the elements separated by `, `, `]`; every other value as `fmt.print(w, "%", v)` writes it. `show(w, err, d)` writes level 0 with `show_one`, then for each further level LF, two spaces, `caused by: ` and that level with `show_one`. Neither writes a newline at the end; both return the writer's first error and write nothing after it.
+- [std.errors.query] `is(err, d, target)` is true iff `err == target` or some cause of the walk has `err == target`. `find(d, T)` is the first value of type `T` in walk order (`d` itself first), or `none`. `depth(d)` is the number of levels (1 and one per cause). `show_level(w, err, d, i)` writes level `i` as `show_one` does and returns that level's error and the writer's. All are pure except `show_level`, and none allocates.
+- [std.errors.list] `list(buf)` is an empty list over the caller's `buf`. `add(l, err, d)` stores `Cause(D).{ err = err, d = d }` in the element of `l.items` at index `l.n` and increments `l.n` if `l.n < len(l.items)`, and otherwise increments `l.dropped`. `first(l)` is the `err` of the first item, or `ok` if `l.n` is 0. `show_list(w, l)` writes each recorded item as `show` does, separated by LF, then, if `l.dropped > 0`, LF and `and N more` with N = `l.dropped`; no newline at the end.
+- [std.errors.std_details] The detail types of std that have a `show` function name it with a formatter tag: `core.FsDetail` (`core.show_fs`, which `fs.show` is), `core.ProcDetail` (`core.show_proc`, which `proc.show` is), and the `Detail` of `str` (so `time.Detail`), `cli`, `path`, `bin`, `hex`, `base64` and `utf16`; for each, `errors.show_one` writes what the module's `show` writes.
 - [std.contracts.pure] Functions documented as pure above, and every function whose implementation is pure by §9.8 (`str.compare`, `str.find`, `str.starts_with`, `str.decode`, `pool.valid`, `list.count`, `list.get`, `map.get`, `map.has`, `map.count`, `map.hash_int`, `map.hash_string`, …), may be used in contracts.
 
-Library functions describe failures with detail results (§10.5). `diag.Sink` is for tools that report several diagnostics per call.
+Library functions describe failures with detail results (§10.5). A function that finds several errors records them in an `errors.List` over the caller's storage and returns the first; `diag.Sink` is for tools that report several diagnostics per call (messages with source locations).
 
 ### 18.5 `std/raw`
 

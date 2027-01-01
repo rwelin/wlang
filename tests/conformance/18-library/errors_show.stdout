@@ -1,0 +1,11 @@
+line 3: malformed line
+malformed line
+no error
+malformed line 42
+cannot read the configuration .{path = app.ini, kind = .at(.{n = 7}), tries = [1, 2], limit = none}
+  caused by: open app.ini: not found
+cannot read the configuration .{path = app.ini, kind = .at(.{n = 7}), tries = [1, 2], limit = none}
+cannot read the configuration
+  caused by: line 1: malformed line
+cannot read the configuration
+byte 5: invalid UTF-8
