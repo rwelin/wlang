@@ -33,6 +33,7 @@ Planning documents and what retires them:
 | `docs/plans/debugger.md` | sections as D1–D8 land; the file after D8 |
 | `docs/plans/concurrency.md` | sections as T1–T3 land; the file after T3 |
 | `docs/plans/errors.md` | sections as ER1–ER3 land; the file after ER3 |
+| `docs/plans/error-trace.md` | ER3 |
 | `docs/tech-debt.md` | never: the living list (each CL milestone deletes its items) |
 | `docs/macros-decision.md` | M6; what stays true moves to design.md, the rest is already the spec (§24) |
 | `docs/std-plan.md` | its conventions (§2) are already `std/STYLE.md`; CL12 removes them here; the file after the last S milestone it plans |
@@ -70,7 +71,7 @@ Planning documents and what retires them:
    whose aggregate formatting `errors.show` falls back to): `errors.show`
    found through `#tag errors.shown_by(f)` (with the spec change that a
    type's tags may mention the type), `errors.Cause(D)` replacing the
-   `inner: Error` convention, `errors.is`, `errors.find`, `errors.levels`,
+   `inner: Error` convention, `errors.is`, `errors.find`, `errors.depth`/`errors.show_level`,
    `errors.List(D)`; `log.failed`; std's detail types tagged.
 9. **CL15: compiler duplicates, dead code and stale docs**
    (`docs/tech-debt.md`): TD-C3 (the compiler's eleven sorts →
@@ -80,13 +81,21 @@ Planning documents and what retires them:
    unreachable `build --lib` mode; approved 2027-01-01), TD-C19
    (runtime-only instantiations), TD-S20's compiler sites, TD-L18 (stale
    statements in the docs).
-10. **ER3: the error trace** (`docs/plans/errors.md` §3.1, §10): a ring of
-    the last 32 error returns per task (per thread until T1), dropped when
-    their error is handled (§3.1a),
-    with origin markers, in every build (`--error-trace=off`); `errors.trace`
-    and its printing; test reports, `log.failed` and `task.wait` carry it;
-    contents normative and tested (spec §10.4 rewritten). Before D4, which
-    adds `break error`.
+10. **ER3: the error trace** (`docs/plans/error-trace.md`, the final
+    design): a stack of the last 32 error records per thread of execution
+    (per task from T1), held by handlers and cut by new errors, so records
+    are dropped when their error is handled; origin/during/propagate/spawn
+    kinds decided statically; in every build (`--error-trace=off`);
+    `errors.trace`, `errors.write_trace`, `log.trace`, trap and test
+    reports; contents normative and tested (spec §10.4 rewritten). Decided
+    2027-01-01: A′ (an earlier test whose block calls nothing and returns
+    no error keeps the trace), the limit B (an error not returned straight
+    from its call starts a new trace), C-1 (`log.failed` plus `log.trace`),
+    D-b (one test at every forwarding return, no delegation), E-b (two at a
+    forwarding return with defers); zero success-path cost is required on
+    native and the interpreter only, C is reported. Before it, on their
+    own: the native `cbz`/`cbnz` fusion and the interpreter's 64-bit `br`.
+    The gate is `error-trace.md` §7. Before D4, which adds `break error`.
 11. **CL16: std written as if it could not import** (`docs/tech-debt.md`):
     TD-S1 (`std/diag`'s `Collector`), TD-S4 (one detail shape and its
     `show`), TD-S5 (`std/fs`), TD-S6 (directory listings sorted once).

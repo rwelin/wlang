@@ -3,8 +3,8 @@
 > 1. `else return` and `else return .v`;
 > 2. the error trace in every build, with `--error-trace=off`;
 > 3. the last 32 records, with origin markers, **dropped when their error
->    is handled** (amended 2027-01-01, §3.1a; replaces "never cleared" and
->    the trace reset);
+>    is handled** (amended 2027-01-01; replaces "never cleared" and the
+>    trace reset; the mechanism is `docs/plans/error-trace.md`);
 > 4. trace contents (sites, codes, order) normative and tested, the printed
 >    form not;
 > 5. a type's tags may mention the type (typed formatters);
@@ -16,6 +16,9 @@
 >
 > Logging (§10, added after approval) is part of the plan. API names in
 > the sketches are provisional. Milestones: `docs/roadmap.md` (ER1–ER3).
+> **The trace (Q1, ER3) is planned in `docs/plans/error-trace.md`**, the
+> final design with the user's decisions of 2027-01-01 (§3 here points to
+> it). That design also refines ER1's API: see §10 and the note in §8.2.
 > **Retire:** each milestone moves what it implements into the spec, the
 > design.md decision log, `std/STYLE.md`, the std reference and the
 > tutorial, and deletes the matching sections here; the file is deleted
@@ -188,140 +191,41 @@ keeps every exit visible.
 
 ## 3. Question 1: where did the error come from?
 
-### 3.1 Option 1A: error-return trace, revised (recommended)
+### 3.1 Option 1A: the error-return trace (chosen; planned in `error-trace.md`)
 
-Keep §10.4's idea, fix its reset rule, make it per task, and make it
-testable.
+Chosen with decisions 2–4 and the amendment that records are dropped when
+their error is handled. The design went through seven rounds, each with a
+semantics and a cost review; `docs/plans/error-trace.md` is the result
+and the plan ER3 implements: its spec text (§10.4, one sentence in
+§8.12), cost table, lowering per backend, steps, tests and gate. This
+section's earlier sketch (a per-task ring, "origin if the operand is a
+constant", records dropped by comparing stack pointers at successful
+returns, `diag.trace`, about 6 instructions per error return, per-site
+`@prof` error counts) is superseded there in every point:
 
-```
-   task control block (or thread, before T1)
-   +-----------------------------------------------------------------+
-   | trace: [32] { site: u32, code: u32 }    next: u32 (mod 32)       |
-   +-----------------------------------------------------------------+
-        ^ written only on the error path of a `return`
+- a per-thread **stack** of 32 records (272 bytes); a handler **holds**
+  its error's record, and a new error first cuts the stack down to the
+  held record, so handled errors are dropped with no work on any success
+  path (a stack-pointer compare would have been neither free nor
+  deterministic);
+- which record belongs to which error is decided statically from the
+  source (kinds `origin`, `during`, `propagate`, `spawn`); nothing is
+  compared at run time;
+- `errors.trace(buf)` and `errors.write_trace(w)` in `std/errors` read the
+  held error's trace; `log.trace(lg, lv)` logs it;
+- the success path pays one test per forwarding return on native and in
+  the interpreter (two at one that runs defers), nothing else; C costs
+  are informational;
+- `std/rt` failures collapse to one origin at the capability member
+  (`std/core.Fs.open`), and the per-site `@prof` counts are dropped
+  (`[later]` if wanted).
 
-   site table (static, exists today for traps: kind, location, function)
-   site k: kind = err_origin | err_propagate, "cfg.w:14:5", "main.load"
-```
-
-**Semantics.**
-
-- Executing `return …, e` (any form: explicit, `return f()`, `else return`
-  of §7) records `(site, e)` when `e != ok`. The site's kind is *origin*
-  if the error operand is a declared error constant (`return _, NotFound`),
-  otherwise *propagate*.
-- **Dropped when handled** (§3.1a). The ring holds the records of errors
-  still on their way up, at most 32. (The current rule clears at each
-  constant return, which erases the cause the moment a layer maps
-  `NotFound` to `ConfigUnreadable`, the Q4 case; wrapping does not handle
-  the old error, so its records stay.)
-- `diag.trace(buf: []diag.TraceEntry) -> []diag.TraceEntry` copies the
-  ring, oldest first; `diag.TraceEntry :: struct { pub loc: Loc; pub
-  function: string; pub code: Error; pub origin: bool }`.
-  `diag.write_trace(w)` prints it. There is no reset function: handling
-  an error drops its records.
-- Printing groups the entries into segments, each starting at an origin,
-  newest first:
-
-  ```
-  error trace (newest first):
-    main.load              cfg.w:30:9     ConfigUnreadable (new)
-      while handling:
-    main.read_conf         cfg.w:14:5     std/core.NotFound
-    std/fs.read_all        std/fs/fs.w:201:9
-    std/rt/sys.open        std/rt/sys.w:88:13    std/core.NotFound (origin)
-  ```
-
-- The test runner appends the trace to the report of a failing `@check`
-  whose operands include an `Error` (like `trap.report.backtrace`, as extra
-  lines), and a trap report may append it too.
-
-**Where it lives.** A fixed 260-byte array per task: in the task's control
-block when T1 lands, per thread until then, reached through the thread
-pointer that `std/rt` already keeps (`tp`). No allocation, ever.
-
-**Cost.**
-
-- Success path: a `return` whose error operand is statically `ok` or
-  statically non-`ok` (inside an `else` block) costs nothing. A `return f()`
-  or `return e` whose value is not known needs a compare and branch that is
-  not taken: about 1 cycle, 2 instructions. Nothing else changes, and there
-  is no hidden parameter (unlike Zig), so the ABI is unchanged.
-- Error path: about 6 instructions (load the ring pointer, store 8 bytes,
-  advance the index). This is a constant cost even for errors used as
-  control flow, such as `End` in a read loop.
-- Binary: one site-table entry per error-return site. w1 has a few thousand
-  of them; at a compact 8 bytes per entry (location offset plus function
-  index) that is tens of KB on a 3.5 MB binary.
-- Profiling: the record function is one place to count errors per site
-  under `@prof` when instrumentation is on, giving "which sites fail most".
-
-**Tasks and threads.** Tasks switch rings with stacks. `task.wait(&g)`
-returns a child's error: it copies the child's newest segment into the
-parent's ring behind a *boundary* entry (the spawn site), so the trace reads
-across tasks. A thread's `wait` does the same. The copy is fixed-size plain
-data, so it is sendable.
-
-**Debugger.** The record function is a natural breakpoint: `break error` /
-`break error fs.NotFound` stops at the origin (D1 on the interpreter, where
-every record is an IR step; `wdb` with a breakpoint on the runtime
-function). A `trace` command prints the ring. At compile time the
-interpreter keeps a ring too, so a macro returning `Error(ast.Failure)` can
-show the path through the macro's helpers, which serves the debugger goal
-of stepping through macro expansion.
-
-**Optimisation and spec.** Records should be preserved by inlining like trap
-reports (`opt.inline.reports`), so that they can be tested. Recording is
-not a write for purity (`fn.pure.local`), like `prof.record`
-(`fn.pure.instr`). Spec: rewrite §10.4 as about 8 rules. Implementation:
-lowering (~60 lines: mark error-return sites, emit the test and the call
-on the error path), `std/rt` ring and `diag.trace` (~100), interpreter
-(~40), a site kind in the table, and no backend-specific code if it is an
-ordinary runtime call. Conformance: `tests/conformance/10-errors/trace_*`
-print `diag.trace` in a test build.
-
-**Build modes: a decision.** §10.4 says debug and test builds. Given the
-cost above, I recommend **every build, with `--error-trace=off`** for the
-rare hot loop that uses errors as control flow. Otherwise the terse form of
-Q5 records nothing in release builds, which is where a user most needs to
-know where a production error came from.
-
-### 3.1a Amendment (approved 2027-01-01): records dropped when handled
-
-"Never cleared" plus a manual reset is a foot gun: a server loop that
-forgets the reset, or resets in the wrong place, prints earlier requests'
-errors as the cause of this one, and errors used as control flow (`End` in
-a read loop, a retry that succeeds) fill the 32 slots and evict the records
-that matter. Both fail silently, in production logs. Instead the ring holds
-only errors **still on their way up**:
-
-- Each record also stores the stack pointer of the frame that made it.
-- An error is **handled** when a frame that received it finishes without
-  passing an error on: an `else` block left by `break`, `continue`, falling
-  through or a successful `return`; or any successful return. Then every
-  record made at that frame or below it is dropped.
-- Wrapping is not handling: an `else` block that returns a new error keeps
-  the old records, which print under "while handling". (Zig's
-  pop-on-handle loses exactly this case.)
-
-```
-  loop ─ handle(A) ─ load ─ read ─ open        NotFound (origin) recorded
-                     load returns ConfigUnreadable (new, keeps NotFound)
-         handle returns it; loop: else err, d { log.failed(...); continue }
-         └─ handled at loop's frame: all of A's records dropped
-  loop ─ handle(B) ...                          B starts with an empty ring
-```
-
-Cost: a successful return, in a function that calls error functions,
-compares its stack pointer with the newest record's (one load, a compare, a
-branch not taken); dropping happens only when there is something to drop.
-Consuming an error in an `else` block is on the error path. Functions that
-call no error function pay nothing.
-
-Limit: an error stored in a value or sent elsewhere and returned much later
-loses its records once something in between returns successfully; its code
-and detail survive. `task.wait` copies a child's records explicitly, so
-only hand-rolled storing is affected, and the reference says so.
+Decisions taken on 2027-01-01 (`error-trace.md` header): A′ (an earlier
+test whose block calls nothing and returns no error keeps the trace), the
+limit B (an error that reaches a `return` other than straight from its
+call starts a new trace there), C-1 (`log.failed` plus `log.trace`), D-b
+(every forwarding return tests once), E-b (a second test at forwarding
+returns with defers).
 
 ### 3.2 Option 1B: an origin location in the detail, by hand
 
@@ -341,7 +245,7 @@ origin wherever it goes: into a detail's cause, a list, another thread. It
 costs a wider `Error` in every struct and register pair, it changes
 `type.error.repr` and decision 1 (32 bits "so that the C89 output compares a
 native `unsigned long`"), and C89 needs a struct or the 64-bit macros.
-Rejected for now: the ring gives the same information for the propagation
+Rejected for now: the trace gives the same information for the propagation
 path, and 1B gives it for stored values where needed.
 
 ### 3.4 Option 1D: a backtrace at the origin
@@ -572,9 +476,9 @@ detail slot: fixed size, no allocation, nothing hidden. A chain is as deep
 as the nesting of the detail types, which is what decision 62's note
 already says ("a detail is a fixed value").
 
-**Relation to Q1**: the trace (with the no-clearing rule of §3.1) shows the
-*path* of both errors (`NotFound` from `std/rt/sys.open` up to `load`,
-then `ConfigUnreadable` from `load` upwards) under one segment "while
+**Relation to Q1**: the trace (`error-trace.md`) shows the *path* of both
+errors (`NotFound` from `std/core.Fs.open` up to `load`, then
+`ConfigUnreadable` from `load` upwards), the old one under "while
 handling". The cause gives *what*; the trace gives *where*.
 
 **Relation to Q2**: list items are `Cause(D)`, so each item's own causes
@@ -622,7 +526,7 @@ E0532, E0533), the rationale and the rejected options (prefix `try`,
 postfix `?`, implicit wrapping) are design.md decision 84, and the
 tutorial teaches it in chapters 7 and 8. What remains for ER3: the
 implied `return` of `else return` is an error `return` like any other,
-so the trace (§3.1) records it at the `return` keyword.
+so the trace records it at the `return` keyword (`error-trace.md` §3.2).
 
 ## 8. Recommendation: one design
 
@@ -638,8 +542,8 @@ so the trace (§3.1) records it at the `return` keyword.
           \_______________|_____________________________/
                           |  every error `return` records (site, code)
                           v
-           per-task trace ring [32]  -->  diag.trace / write_trace, test reports,
-                          |               debugger `break error`, task.wait copies
+           per-task trace [32]      -->  errors.trace / write_trace, log.trace, test
+                          |               reports, debugger `break error`, task.wait copies
                           v
    main:  errors.show(w, err, d)   one name for every detail type:
             tag -> module's show | NoDetail -> message | else aggregate form
@@ -647,9 +551,9 @@ so the trace (§3.1) records it at the `return` keyword.
    many:  errors.List(D) over the caller's buffer of errors.Cause(D)
 ```
 
-1. **Q1**: the error-return trace of §3.1 (dropped when handled, per task, site
-   kinds, `diag.trace`, copied across `task.wait`), in every build by
-   default.
+1. **Q1**: the error-return trace (`error-trace.md`: dropped when handled,
+   per task, record kinds, `errors.trace`, copied across `task.wait`), in
+   every build by default.
 2. **Q3**: `std/errors.show(w, err, d)` with `#tag errors.shown_by(f)` on
    detail types, plus the tag-evaluation spec change of §4.3 (ii). Module
    `show` functions stay, and get tagged.
@@ -664,10 +568,11 @@ Language changes: `else return` (2 rules) and the tag-evaluation order (1
 sentence). The rest is runtime (the trace) and about 330 lines of std
 (`std/errors`).
 
-Success path: unchanged, except a compare and a not-taken branch at
-`return f()` / `return e` sites whose value is unknown (only when the trace
-is on). Error path: about 6 instructions per return, plus whatever the
-caller's formatting does.
+Success path: unchanged, except one test at each forwarding `return`
+(`return f()`, `return x, err`) whose error is not known statically, two
+at one that runs defers (`error-trace.md` §4). Error path: about 25–100
+instructions per trace operation, plus whatever the caller's formatting
+does.
 
 ### 8.1 Against the fixed constraints
 
@@ -680,13 +585,13 @@ caller's formatting does.
 | simplicity | 2 small language rules; one std module replaces per-module cause printing |
 | fast compiler | compile-time walks per detail instantiation, small |
 | traps end the program | unchanged; trace lines may be appended to trap reports |
-| C89 and native backends | the trace is a runtime call; no ABI change |
-| comptime | the interpreter keeps a ring; `errors.*` work at compile time |
+| C89 and native backends | trace ops are cold stubs (native) and cold functions (C); no ABI change |
+| comptime | compile-time evaluations always trace; `errors.*` work at compile time |
 | macros in std | the walker is a std macro, like `@derive.eq` |
-| rewritable from spec | trace records are specified and tested through `diag.trace` |
-| low-overhead profiling | an optional per-site error counter in the record function |
+| rewritable from spec | trace records are specified and tested through `errors.trace` |
+| low-overhead profiling | no success-path cost beyond the forwarding tests; per-site error counts dropped (`[later]`) |
 | debugger | `break error [CODE]`, `trace` |
-| decision 81 | per-task rings; copied at `wait`; `Cause`/`List` sendable |
+| decision 81 | per-task trace blocks; copied at `wait`; `Cause`/`List` sendable |
 
 **Tension**: decision 1's "no `try`" (Q5), and decision 78's "one detail per
 module" (softened to a preference, since `errors.show` removes the reason).
@@ -698,13 +603,21 @@ module" (softened to a preference, since `errors.show` removes the reason).
    tags on `fs.Detail`, `proc.Detail`, `str.Detail`, `cli`, `path`, `bin`,
    `hex`, `base64`, `utf16`, and `show` functions for `ast.ParseDetail` and
    `ast.Failure`. Best after CL11's aggregate formatting (fallback 3), or
-   with a minimal fallback until then.
+   with a minimal fallback until then. **Refined by the trace design**
+   (`~/.local/share/wlang-designs/errors/design-final.md` §8 and §11.1
+   items 10–13; read them before ER1): a tag on an alias is an error
+   (`decl.tag.alias`), so the formatters move into `std/core`
+   (`core.show_fs`, `core.show_proc`, tags on `core.FsDetail` and
+   `core.ProcDetail`; `ShownBy`/`shown_by` in core, re-exported);
+   `errors.depth` and `errors.show_level` replace `errors.levels`;
+   `log.failed(lg, lv, err, d, format, args)` with `%` placeholders writes
+   no trace; `errors.show` writes `no error` for `ok`; the walk allows one
+   `Cause` per level and does not follow pointers, slices or `any`;
+   `errors.is` requires `code != ok`.
 2. **ER2, `else return`**: landed (§7).
-3. **ER3, the trace**: §10.4 rewritten (drop `[later]` and the clearing
-   rule), rt ring per thread, then per task at T1, `diag.trace`,
-   `write_trace`, test-runner lines, interpreter ring, conformance tests.
-   Debugger D4 ("traps, contracts and memory") picks up `break error` and
-   `trace`.
+3. **ER3, the trace**: `docs/plans/error-trace.md` §6 (steps and tests)
+   and §7 (the gate). Debugger D4 ("traps, contracts and memory") picks up
+   `break error` and `trace`.
 4. Docs: design.md §5 bullets and a new decision entry; `std/STYLE.md`
    (tag every detail; `Cause` for new-code-with-cause; `List` vs
    `diag.Sink`); roadmap items ER1–ER3; `docs/std` regenerated.
@@ -715,16 +628,14 @@ Existing tests: nothing breaks. §10.4 was `[later]` with no tests, and
 ## 9. Decisions for the user
 
 1. **Terse form** (Q5): decided and landed (ER2, §7).
-2. **Trace builds** (Q1): record in every build (recommended,
-   `--error-trace=off` to opt out), or only in debug and test builds as
-   §10.4 says now?
-3. **Trace reset rule** (decided: dropped when handled, §3.1a): drop "a constant return clears the buffer" in
-   favour of keep-the-last-32 with origin markers and `diag.trace_reset`
-   (recommended), or Zig-style popping when an error is handled (more
-   precise, more rules)?
-4. **Trace observability**: normative and tested through `diag.trace`
-   (recommended: rewritable from spec), or "not observable behaviour" like
-   backtraces (more freedom for the optimiser)?
+2. **Trace builds** (Q1): decided: every build, `--error-trace=off` to opt
+   out.
+3. **Trace reset rule**: decided: records are dropped when their error is
+   handled (no reset function). The mechanism, and the five points it
+   raised (A′, B, C-1, D-b, E-b, decided 2027-01-01), are in
+   `error-trace.md`.
+4. **Trace observability**: decided: normative and tested, through
+   `errors.trace` (`error-trace.md`).
 5. **Tag evaluation order** (Q3): allow a type's tags to mention the type
    (recommended), or live with `any`-typed formatters?
 6. **`std/errors` as a new module** holding `Cause`, `List`, `is`, `find`,
@@ -747,33 +658,39 @@ arguments, and a kept first write error. The error design adds:
    would otherwise log. The convention is in `std/STYLE.md` §5 (landed
    with ER2); a later lint may
    flag a function that both logs an error and returns it.
-2. **One call to log an error** (ER1; the trace part in ER3):
+2. **Logging an error: two calls** (decided 2027-01-01, C-1):
+   `log.failed` (ER1) writes the message and causes; `log.trace` (ER3,
+   `error-trace.md` §3.3) writes the trace of the error being handled, in
+   a line that names that error. `log.failed` cannot attach the trace
+   itself, because it cannot know whether its `err` is the error being
+   handled.
 
    ```
-   log.failed(&lg, err, d, "loading {}", path)
+   log.failed(&lg, .err, err, d, "loading %", path)
+   log.trace(&lg, .debug)
 
-   2027-01-01T09:12:03Z err loading app.ini: cannot read the configuration: app.ini
+   2027-01-01T09:12:03Z error loading app.ini: cannot read the configuration: app.ini
      caused by: open app.ini: not found
-     trace: main.load cfg.w:30:9 <- main.read_conf cfg.w:14:5 <- std/rt/sys.open sys.w:88:13
+     trace of the error being handled (ConfigUnreadable): main.load cfg.w:30:9, while handling std/core.NotFound: std/fs.read_all std/fs/fs.w:201:9 <- std/fs.open <- std/core.Fs.open (origin)
    ```
 
    The message and causes come from `errors.show`, so logs and printed
    errors agree. Continuation lines are indented (one entry stays
-   recognisable); a one-line form joins the levels with `: `. The trace
-   line shows the records of the error being handled (all that the ring
-   holds, §3.1a), at or below a level the logger sets.
-3. **Structured loggers** (JSON, key=value) use `errors.levels(d)`, which
-   yields each level (code, formatted detail) from the same compile-time
-   walk as `errors.is`, with no allocation.
+   recognisable); a one-line form joins the levels with `: `.
+3. **Structured loggers** (JSON, key=value) use `errors.depth(d)` and
+   `errors.show_level(w, err, d, i)`, one level at a time from the same
+   compile-time walk as `errors.is`, with no allocation (W has no
+   generators, so this index-based shape replaces `errors.levels`).
 4. **Tasks and threads.** Each task has its own trace, so concurrent
    requests do not mix; within a task, a request's error is dropped from
    the trace once it is handled (logged and consumed), so the next request
-   starts empty with no reset call (§3.1a).
+   starts clean with no reset call (`error-trace.md`).
    The logger is an injected writer: per task, or shared on one OS thread;
    across shared-nothing threads lines go as sendable messages to a logging
    task. No new concurrency rule.
 5. **Nothing implicit.** No logging on return, no global logger, no hook on
-   every error (hidden effects). The only built-in observation is the
-   per-site error count under `@prof`.
+   every error (hidden effects). The trace is the only built-in
+   observation (per-site error counts under `@prof` are dropped, `[later]`
+   if wanted).
 6. An error while logging is the logger's kept write error (`log.status`);
    logging never recurses.
