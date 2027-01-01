@@ -40,7 +40,8 @@ Planning documents and what retires them:
 
 ## In progress
 
-- CL22 (entry 9 below), in its own worktree.
+- CL22 (entry 9 below) has done its value formatting (TD-S15) and waits
+  for the user's decision on TD-S17.
 - The compile-time functions redesign (spec §13.9, `check/generic.w`):
   in design; not yet scheduled here. TD-C25 waits for it.
 
