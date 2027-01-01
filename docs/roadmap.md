@@ -32,7 +32,8 @@ Planning documents and what retires them:
 
 ## In progress
 
-Nothing at the moment.
+- **CL6c: a faster check-all, and fewer redundant tests** (item 0 below,
+  started 2027-01-01).
 
 ## Next
 
@@ -70,6 +71,10 @@ Nothing at the moment.
 3. **CL7: spec hygiene; CL8: small compiler cleanups**
    (`docs/simplicity-audit-2.md` §11). CL7 also retires the
    `extract-examples` check.
+   CL8 also fixes a false E0504 for an `else` clause after a call
+   *statement* of a *generic* error function (`g(1) else { … }` with
+   `g :: fn(x: $T) -> Error`; `list.push(&l, x) else { … }` hits it; the
+   define and assign forms work), found by TU.
 4. **CL10: compiler internals** (`docs/simplicity-audit-2.md` §11): the C
    runtime shim read from a file, one intrinsic table.
 5. **CL11: std consistency and formatting** (`docs/simplicity-audit-2.md`
