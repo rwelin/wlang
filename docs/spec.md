@@ -3431,14 +3431,16 @@ parse :: fn(text: string) -> (int, Error(int)) {
     return count, ok
 }
 
-// Each step that fails passes its error up, with its detail wrapped in
-// the step's variant of LoadDetail (stmt.else.return_variant).
 pub load :: fn(sys: *System, path: string) -> (pairs: int, err: Error(LoadDetail)) {
-    data := fs.read_all(sys.fs, sys.alloc, path) else return .read
+    data, err, rd := fs.read_all(sys.fs, sys.alloc, path)
+    if err != ok { return _, err, .read(rd) }
     defer mem.free_slice(sys.alloc, data)
     text := ""
-    unsafe { text = str.view_bytes(data) else return .utf8 }
-    n := parse(text) else return .parse
+    ud := str.Detail.{}
+    unsafe { text, err, ud = str.view_bytes(data) }
+    if err != ok { return _, err, .utf8(ud) }
+    n, perr, line := parse(text)
+    if perr != ok { return _, perr, .parse(line) }
     return n, ok
 }
 
@@ -3467,7 +3469,7 @@ main :: fn(sys: *System) -> int {
 }
 ```
 
-Each layer keeps its callee's detail as a payload of its own detail type and passes the error code up unchanged (`else return .read` is `else err, d { return _, err, .read(d) }`), so `main` can still compare `err == fs.NotFound`. The error codes stay plain `Error` values; only the functions that fail in more than one way say how. With the files `good.ini` (`a=1`), `bad.ini` (`a=1`, `oops`) and no `missing.ini`, `config good.ini missing.ini bad.ini` prints `good.ini: 1 pairs` and reports `config missing.ini: open missing.ini: not found` and `config bad.ini: line 2: malformed key=value line`.
+Each layer keeps its callee's detail as a payload of its own detail type and passes the error code up unchanged, so `main` can still compare `err == fs.NotFound`. The error codes stay plain `Error` values; only the functions that fail in more than one way say how. With the files `good.ini` (`a=1`), `bad.ini` (`a=1`, `oops`) and no `missing.ini`, `config good.ini missing.ini bad.ini` prints `good.ini: 1 pairs` and reports `config missing.ini: open missing.ini: not found` and `config bad.ini: line 2: malformed key=value line`.
 
 ## 23. Instrumentation and profiling
 
