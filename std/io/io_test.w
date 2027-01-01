@@ -71,7 +71,7 @@ test "copy, discard, bytes_reader and list_writer" (sys: *System) {
     assert(err == ok && n == 36 && count == 36 && br.pos == 36)
     err = write_str(&w, "ab")
     assert(err == ok && count == 38)
-    l := list.init(u8, sys.alloc)
+    l: list.List(u8) = list.init(sys.alloc)
     defer list.release(&l)
     lw := list_writer(&l)
     br.pos = 30

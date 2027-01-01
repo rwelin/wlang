@@ -17,14 +17,16 @@ test "trap\tx" (sys: *System) {
 }
 test "leak" (sys: *System) {
     p := mk(sys.alloc)
-    q, e := mem.make(int, sys.alloc, 4)
+    q: []int
+    q, e := mem.make(sys.alloc, 4)
     _ = e
     _ = p
     _ = q
     _ = fmt.print(sys.stderr, "err\n")
 }
 test "leak1" (sys: *System) {
-    q, e := mem.make(int, sys.alloc, 4)
+    q: []int
+    q, e := mem.make(sys.alloc, 4)
     _ = e
     _ = q
 }

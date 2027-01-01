@@ -14,7 +14,7 @@ random seed (`init_seeded`).
 Errors: `OutOfMemory`.
 
 ```w
-ages := map.init(string, int, map.STRING, sys.alloc)
+ages: map.Map(string, int, map.STRING) = map.init(sys.alloc)
 defer map.release(&ages)
 err := map.put(&ages, "ada", 36)
 if err == ok { err = map.put(&ages, "alan", 41) }
@@ -46,7 +46,7 @@ hash_point :: fn(seed: u64, p: Point) -> u64 { return map.hash_int(map.hash_int(
 eq_point :: fn(a: Point, b: Point) -> bool { return a.x == b.x && a.y == b.y }
 POINT :: map.KeyOps(Point).{ hash = hash_point, eq = eq_point }
 
-m := map.init(Point, string, POINT, sys.alloc)
+m: map.Map(Point, string, POINT) = map.init(sys.alloc)
 defer map.release(&m)
 err := map.put(&m, Point.{ x = 1, y = 2 }, "here")
 assert(err == ok && map.has(&m, Point.{ x = 1, y = 2 }))
@@ -67,20 +67,22 @@ A map holds its allocator, so it has no zero value: make one with
 ## `init`
 
 ```w
-pub init :: fn($K: type, $V: type, $ops: KeyOps(K), a: *Allocator) -> Map(K, V, ops)
+pub init :: fn(a: *Allocator) -> Map($K, $V, $ops)
 ```
 
 Returns an empty map with seed 0 that allocates from a; it allocates
-nothing yet.
+nothing yet. K, V and ops come from the expected type (spec
+generic.infer.expected): `m: Map(string, int, STRING) = init(a)`.
 
 ## `init_seeded`
 
 ```w
-pub init_seeded :: fn($K: type, $V: type, $ops: KeyOps(K), a: *Allocator, seed: u64) -> Map(K, V, ops)
+pub init_seeded :: fn(a: *Allocator, seed: u64) -> Map($K, $V, $ops)
 ```
 
 Returns an empty map with the given seed that allocates from a; it
-allocates nothing yet.
+allocates nothing yet. K, V and ops come from the expected type, as for
+`init`.
 
 ## `release`
 
@@ -202,7 +204,7 @@ The pointer is stale (traps) once m grows or is released.
 Example:
 
 ```w
-counts := map.init(string, int, map.STRING, sys.alloc)
+counts: map.Map(string, int, map.STRING) = map.init(sys.alloc)
 defer map.release(&counts)
 words := [4]string.{ "a", "b", "a", "a" }
 for w in words {
@@ -275,7 +277,7 @@ m must not change while the iterator is used.
 Example:
 
 ```w
-m := map.init(int, int, map.INT, sys.alloc)
+m: map.Map(int, int, map.INT) = map.init(sys.alloc)
 defer map.release(&m)
 for i in 0..10 {
     err := map.put(&m, i, i * i)

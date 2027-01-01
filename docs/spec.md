@@ -708,7 +708,7 @@ v0 uses declaration-site rules only; no flow analysis.
 1. [decl.init.zeroable_var] A variable declared `x : T` (no initialiser) must have a zeroable `T` (E0330 at `T`).
 2. [decl.init.struct_fields] A composite literal of a struct type must give a value for every field whose type is not zeroable (E0472); omitted zeroable fields are zero. A struct literal `T.{}` with no elements denotes the zero value and requires `T` zeroable (E0473).
 3. [decl.init.array_all] An array literal must give all `N` elements, or none (`[N]T.{}`, zero value, requires `T` zeroable) (E0471, E0473).
-4. [decl.init.alloc] Allocation always takes an initial value or requires a zeroable element type (`mem.new(a, v)`, `mem.make(T, a, n)` requires `is_zeroable(T)`, `mem.make_fill(a, n, v)`).
+4. [decl.init.alloc] Allocation always takes an initial value or requires a zeroable element type (`mem.new(a, v)`, `mem.make(a, n)` requires `is_zeroable(T)`, `mem.make_fill(a, n, v)`).
 5. [decl.init.results] A function's results are produced only by `return` expressions; `_` provides a poison value on the error path (§9.4).
 
 [decl.init.guarantee] These rules guarantee that no value of a non-zeroable type is ever observed uninitialised. [later] Flow-sensitive definite assignment may relax rule 1.
@@ -1210,7 +1210,7 @@ lex :: import "front/lexer"
 
 ### 12.1 Compile-time parameters
 
-- [generic.param.explicit] `$T: type` is an explicit compile-time parameter, passed positionally like any argument: `mem.make(int, a, 10)`. `$N: int` (any permitted type) is an explicit compile-time value parameter.
+- [generic.param.explicit] `$T: type` is an explicit compile-time parameter, passed positionally like any argument: `list.List(int)`. `$N: int` (any permitted type) is an explicit compile-time value parameter.
 - [generic.param.ct_type] The type of a `$` value parameter must be `type` or a type whose values can be materialised (§13.3) (E0813 at the type).
 - [generic.param.type_needs_dollar] A parameter of type `type` need not be a `$` parameter: a non-`$` parameter of a compile-time-only type makes the function compile-time-only (`ct.only.fn`, §13.9) instead of generic. (E0424 is retired.)
 - [generic.param.inferred] `x: P` where the type `P` contains `$T` (e.g. `x: $T`, `xs: []$T`, `l: *List($T)`) — `T` is an **inferred** compile-time parameter: it is not passed; it is bound by matching the argument's type against `P`. Each `$T` occurrence in a parameter type declares `T` once; later parameters and the result types refer to it as `T`.
@@ -1980,7 +1980,7 @@ pub Closed            :: error "closed"
 // std/mem
 pub OutOfMemory :: core.OutOfMemory
 pub new        :: fn(a: *Allocator, v: $T) -> (*T, Error)
-pub make       :: fn($T: type, a: *Allocator, n: int) -> ([]T, Error)
+pub make       :: fn(a: *Allocator, n: int) -> ([]$T, Error)     // T from the expected type (generic.infer.expected_results)
                       requires n >= 0
                       requires is_zeroable(T)
 pub make_fill  :: fn(a: *Allocator, n: int, v: $T) -> ([]T, Error)  requires n >= 0
@@ -2310,7 +2310,7 @@ pub syscall      :: unsafe fn(n: int, a0: int, a1: int, a2: int, a3: int, a4: in
 ```
 pub Handle  :: fn($T: type) -> type                   // 8 bytes {index: u32, gen: u32}, internal fields
 pub Pool    :: fn($T: type) -> type                   // internal fields
-pub init    :: fn($T: type, a: *Allocator) -> Pool(T)
+pub init    :: fn(a: *Allocator) -> Pool($T)               // T from the expected type (generic.infer.expected)
 pub release :: fn(p: *Pool($T))
 pub add     :: fn(p: *Pool($T), v: T) -> (Handle(T), Error)
 pub valid   :: fn(p: *Pool($T), h: Handle(T)) -> bool                  // pure
@@ -2329,7 +2329,7 @@ pub bits    :: fn(h: Handle($T)) -> u64              // for hashing and serialis
 
 ```
 pub List      :: fn($T: type) -> type            // internal fields; zero value is not valid (holds the allocator)
-pub init      :: fn($T: type, a: *Allocator) -> List(T)          // empty; allocates nothing
+pub init      :: fn(a: *Allocator) -> List($T)                   // empty; allocates nothing; T from the expected type
 pub release   :: fn(l: *List($T))                                 // frees the storage; l becomes empty
 pub count     :: fn(l: *List($T)) -> int                          // pure
 pub items     :: fn(l: *List($T)) -> []T                          // the elements in order; stale once the list grows or is released
@@ -2355,8 +2355,8 @@ pub take      :: fn(l: *List($T)) -> []T                          // the element
 ```
 pub KeyOps      :: fn($K: type) -> type     // struct { pub hash: fn(seed: u64, k: K) -> u64; pub eq: fn(a: K, b: K) -> bool }
 pub Map         :: fn($K: type, $V: type, $ops: KeyOps(K)) -> type        // internal fields
-pub init        :: fn($K: type, $V: type, $ops: KeyOps(K), a: *Allocator) -> Map(K, V, ops)              // seed 0
-pub init_seeded :: fn($K: type, $V: type, $ops: KeyOps(K), a: *Allocator, seed: u64) -> Map(K, V, ops)
+pub init        :: fn(a: *Allocator) -> Map($K, $V, $ops)              // seed 0; K, V, ops from the expected type
+pub init_seeded :: fn(a: *Allocator, seed: u64) -> Map($K, $V, $ops)
 pub release     :: fn(m: *Map($K, $V, $ops))
 pub count       :: fn(m: *Map($K, $V, $ops)) -> int                      // pure
 pub put         :: fn(m: *Map($K, $V, $ops), k: K, v: V) -> Error         // insert or replace
@@ -2945,7 +2945,8 @@ pub init :: fn($T: type, a: *Allocator, capacity: int) -> (Stack(T), Error)
     requires capacity > 0
     requires is_zeroable(T)          // checked at compile time, per instantiation
 {
-    items, err := mem.make(T, a, capacity)
+    items: []T
+    items, err := mem.make(a, capacity)
     if err != ok { return _, err }
     return Stack(T).{ items = items, count = 0 }, ok
 }

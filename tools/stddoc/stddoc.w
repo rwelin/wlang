@@ -68,7 +68,7 @@ main :: fn(sys: *System) -> int {
     defer mem.arena_release(&ar)
     a := mem.arena_allocator(&ar)
     t := Tool.{ a = &a, fs = sys.fs, stderr = sys.stderr }
-    mods := list.init(Module, &a)
+    mods: list.List(Module) = list.init(&a)
     err := find_modules(&t, sys.args[1], "", &mods)
     if err == ok {
         for i in 0..list.count(&mods) {
@@ -116,7 +116,7 @@ find_modules :: fn(t: *Tool, root: string, rel: string, out: *list.List(Module))
         if lerr == fs.NotDirectory { continue }
         if lerr != ok { return lerr }
         if has_w_file(files) {
-            m := Module.{ path = sub, leaf = name, entries = list.init(Entry, t.a) }
+            m := Module.{ path = sub, leaf = name, entries = list.init(t.a) }
             err = list.push(out, m)
             if err != ok { return err }
         }
@@ -264,7 +264,7 @@ add_decl :: fn(t: *Tool, m: *Module, file: string, it: Item) -> Error {
         if err != ok { return err }
         problem(t, file, it.first + 1, msg)
     }
-    e := Entry.{ names = list.init(string, t.a), head = it.head, doc = it.doc, file = file, last = it.last }
+    e := Entry.{ names = list.init(t.a), head = it.head, doc = it.doc, file = file, last = it.last }
     err := list.push(&e.names, it.name)
     if err != ok { return err }
     return list.push(&m.entries, e)

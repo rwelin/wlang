@@ -4,7 +4,8 @@
 mem :: import "std/mem"
 P :: struct { p: *int }
 f :: fn(a: *Allocator) {
-    xs, err := mem.make(P, a, 3)
+    xs: []P
+    xs, err := mem.make(a, 3)
     _ = xs
     _ = err
 }

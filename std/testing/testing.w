@@ -145,7 +145,7 @@ MemHandle :: struct {
 //
 // Release it with `mem_files_release`.
 pub mem_files :: fn(a: *Allocator) -> MemFiles {
-    return MemFiles.{ a = a, entries = list.init(MemEntry, a), handles = list.init(MemHandle, a) }
+    return MemFiles.{ a = a, entries = list.init(a), handles = list.init(a) }
 }
 
 // Frees everything m allocated; m is then empty.
@@ -232,7 +232,7 @@ mf_check :: fn(m: *MemFiles, path: string) -> Error {
 mf_add :: fn(m: *MemFiles, path: string, dir: bool) -> int {
     p, err := str.clone(m.a, path)
     if err != ok { return -1 }
-    e := MemEntry.{ path = p, dir = dir, data = list.init(u8, m.a), mtime = m.now }
+    e := MemEntry.{ path = p, dir = dir, data = list.init(m.a), mtime = m.now }
     if list.push(&m.entries, e) != ok {
         str.free(m.a, p)
         return -1
@@ -345,7 +345,7 @@ mf_remove :: fn(data: any, path: string) -> Error(FsDetail) {
     str.free(m.a, e.path)
     e.path = ""
     list.release(&e.data)
-    e.data = list.init(u8, m.a)
+    e.data = list.init(m.a)
     return ok
 }
 
@@ -364,7 +364,7 @@ mf_list_dir :: fn(data: any, a: *Allocator, path: string) -> ([]string, Error(Fs
         }
         if !list.get(&m.entries, k).dir { return _, core.NotDirectory, d }
     }
-    names := list.init(string, a)
+    names: list.List(string) = list.init(a)
     for e in list.items(&m.entries) {
         if len(e.path) == 0 || mf_parent(e.path) != dir { continue }
         base := e.path[len(dir)..]
@@ -502,7 +502,7 @@ pub FakeProcess :: struct {
 //
 // Release it with `fake_process_release`.
 pub fake_process_state :: fn(files: *MemFiles, env: []string, ctx: any, program: FakeProgram) -> FakeProcess {
-    return FakeProcess.{ files = files, env = env, ctx = ctx, program = program, codes = list.init(int, files.a) }
+    return FakeProcess.{ files = files, env = env, ctx = ctx, program = program, codes = list.init(files.a) }
 }
 
 // Frees what p allocated.

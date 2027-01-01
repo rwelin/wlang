@@ -80,11 +80,13 @@ main :: fn(sys: *System) -> int {
     if err != ok { return 1 }
     defer release(&b)
     al := allocator(&b)
-    xs, e2 := mem.make(i32, &al, 10)
+    xs: []i32
+    xs, e2 := mem.make(&al, 10)
     if e2 != ok { return 1 }
     for i in 0..10 { xs[i] = cast(i32, i * 3) }
     _ = fmt.print(sys.stdout, "% % used %\n", xs[0], xs[9], b.used)
-    _, e3 := mem.make(u8, &al, 1000)
+    big: []u8
+    big, e3 := mem.make(&al, 1000)
     _ = fmt.print(sys.stdout, "%\n", e3)
     reset(&b)
     _ = fmt.print(sys.stdout, "%\n", xs[1])     // stale: traps

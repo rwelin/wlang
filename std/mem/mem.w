@@ -30,10 +30,12 @@ pub new :: fn(a: *Allocator, v: $T) -> (*T, Error) {
     }
 }
 
-// Returns a new slice of n zero values of T from a.
+// Returns a new slice of n zero values of T from a. T comes from the
+// expected type of the slice's position (spec
+// generic.infer.expected_results): `xs: []int` then `xs, err := make(a, n)`.
 //
 // Free it with `free_slice`. Errors: `OutOfMemory`.
-pub make :: fn($T: type, a: *Allocator, n: int) -> ([]T, Error)
+pub make :: fn(a: *Allocator, n: int) -> ([]$T, Error)
     requires n >= 0
     requires is_zeroable(T)
 {

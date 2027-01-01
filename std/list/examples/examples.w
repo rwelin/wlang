@@ -3,7 +3,7 @@ list :: import "std/list"
 mem  :: import "std/mem"
 
 test "example: list" (sys: *System) {
-    l := list.init(int, sys.alloc)
+    l: list.List(int) = list.init(sys.alloc)
     defer list.release(&l)
     for i in 0..10 {
         err := list.push(&l, i * i)
@@ -16,7 +16,7 @@ test "example: list" (sys: *System) {
 }
 
 test "example: list.take" (sys: *System) {
-    l := list.init(int, sys.alloc)
+    l: list.List(int) = list.init(sys.alloc)
     xs := [3]int.{ 1, 2, 3 }
     err := list.push_slice(&l, xs[..])
     assert(err == ok)

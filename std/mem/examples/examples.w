@@ -5,7 +5,8 @@ test "example: mem" (sys: *System) {
     p, err := mem.new(sys.alloc, 42)
     assert(err == ok && p.* == 42)
     mem.free(sys.alloc, p)
-    xs, err2 := mem.make(int, sys.alloc, 4)
+    xs: []int
+    xs, err2 := mem.make(sys.alloc, 4)
     assert(err2 == ok)
     defer mem.free_slice(sys.alloc, xs)
     assert(len(xs) == 4 && xs[3] == 0)

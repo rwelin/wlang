@@ -9,16 +9,16 @@ hello
 test "leak" ... FAIL
 leak: 2 allocations were not freed
   8 bytes allocated at output.w:7:13 in main.mk
-  32 bytes allocated at output.w:20:13 in test "leak"
+  32 bytes allocated at output.w:21:13 in test "leak"
 --- output
 err
 ---
 test "leak1" ... FAIL
 leak: 1 allocation was not freed
-  32 bytes allocated at output.w:27:13 in test "leak1"
+  32 bytes allocated at output.w:29:13 in test "leak1"
 test "req" ... FAIL
 trap: requires: precondition failed
-  at output.w:35:26 in main.g
+  at output.w:37:26 in main.g
   condition: x > 0
-  called from output.w:33:5
+  called from output.w:35:5
 1 passed, 4 failed

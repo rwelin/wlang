@@ -118,7 +118,8 @@ pub encode :: fn(a: *Allocator, enc: Encoding, src: $B) -> (string, Error)
 {
     n := encoded_len(enc, len(src))
     if n == 0 { return "", ok }
-    dst, err := mem.make(u8, a, n)
+    dst: []u8
+    dst, err := mem.make(a, n)
     if err != ok { return _, err }
     _ = encode_into(dst, enc, src)
     s := ""
@@ -206,7 +207,8 @@ pub decode :: fn(a: *Allocator, enc: Encoding, src: $B) -> ([]u8, Error(Detail))
         if err != ok { return _, err, d }
         return []u8.{}, ok
     }
-    dst, err := mem.make(u8, a, n)
+    dst: []u8
+    dst, err := mem.make(a, n)
     if err != ok { return _, err }
     k, e2, d := decode_into(dst, enc, src)
     if e2 != ok {

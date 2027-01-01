@@ -4,7 +4,8 @@
 fmt :: import "std/fmt"
 mem :: import "std/mem"
 main :: fn(sys: *System) -> int {
-    xs, err := mem.make(u8, sys.alloc, 4294967280)
+    xs: []u8
+    xs, err := mem.make(sys.alloc, 4294967280)
     _ = fmt.print(sys.stdout, "% %\n", len(xs), err)
     return 0
 }

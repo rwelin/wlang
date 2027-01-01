@@ -4,7 +4,7 @@ mem  :: import "std/mem"
 
 // Collects the lengths of the words of a line, in memory from a.
 word_lengths :: fn(a: *Allocator, line: string) -> (list.List(int), Error) {
-    lengths := list.init(int, a)
+    lengths: list.List(int) = list.init(a)
     n := 0
     for c in line {
         if c == ' ' {

@@ -21,7 +21,8 @@ test "average rounds down" {
 }
 
 test "forgot to free" (sys: *System) {
-    xs, err := mem.make(int, sys.alloc, 10)
+    xs: []int
+    xs, err := mem.make(sys.alloc, 10)
     assert(err == ok)
     _ = fmt.print(sys.stdout, "made % ints\n", len(xs))
     assert(average(xs) == 0)

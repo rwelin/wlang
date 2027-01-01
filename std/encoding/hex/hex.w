@@ -134,7 +134,8 @@ pub decode :: fn(a: *Allocator, src: $B) -> ([]u8, Error(Detail))
         if err != ok { return _, err, d }
         return []u8.{}, ok
     }
-    dst, err := mem.make(u8, a, n)
+    dst: []u8
+    dst, err := mem.make(a, n)
     if err != ok { return _, err }
     k, e2, d := decode_into(dst, src)
     if e2 != ok {

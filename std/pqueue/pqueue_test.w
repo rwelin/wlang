@@ -4,7 +4,7 @@ testing :: import "std/testing"
 less_int :: fn(a: int, b: int) -> bool { return a < b }
 
 test "values come out in order" (sys: *System) {
-    q := init(int, less_int, sys.alloc)
+    q: Queue(int, less_int) = init(sys.alloc)
     defer release(&q)
     s: u64 = 7
     for i in 0..300 {
@@ -29,7 +29,7 @@ test "values come out in order" (sys: *System) {
 test "push leaves the queue unchanged when it runs out of memory" (sys: *System) {
     f := testing.failing(sys.alloc, 1)
     a := testing.failing_allocator(&f)
-    q := init(int, less_int, &a)
+    q: Queue(int, less_int) = init(&a)
     for i in 0..4 {
         err := push(&q, 10 - i)
         assert(err == ok)

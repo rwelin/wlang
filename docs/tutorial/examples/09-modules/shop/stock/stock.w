@@ -14,7 +14,7 @@ pub Stock :: struct {
 }
 
 pub init :: fn(a: *Allocator) -> Stock {
-    return .{ items = list.init(Item, a) }
+    return .{ items = list.init(a) }
 }
 
 pub release :: fn(s: *Stock) {

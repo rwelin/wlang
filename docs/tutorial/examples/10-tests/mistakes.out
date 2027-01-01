@@ -8,7 +8,7 @@ trap: assert: check.eq(average(xs[..]), -2): -1 != -2
   in the expansion of @check.eq at mistakes.w:20:5
 test "forgot to free" ... FAIL
 leak: 1 allocation was not freed
-  80 bytes allocated at mistakes.w:24:16 in test "forgot to free"
+  80 bytes allocated at mistakes.w:25:16 in test "forgot to free"
 --- output
 made 10 ints
 ---
@@ -16,6 +16,6 @@ test "empty input" ... FAIL
 trap: requires: precondition failed
   at mistakes.w:6:14 in main.average
   condition: len(xs) > 0
-  called from mistakes.w:32:9
+  called from mistakes.w:33:9
 1 passed, 3 failed
 [exit status 1]

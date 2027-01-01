@@ -8,7 +8,7 @@ Node :: struct {
 }
 
 test "example: pool" (sys: *System) {
-    p := pool.init(Node, sys.alloc)
+    p: pool.Pool(Node) = pool.init(sys.alloc)
     defer pool.release(&p)
     head: ?pool.Handle(Node) = none
     for i in 0..3 {
@@ -26,7 +26,7 @@ test "example: pool" (sys: *System) {
 }
 
 test "example: pool.remove" (sys: *System) {
-    p := pool.init(string, sys.alloc)
+    p: pool.Pool(string) = pool.init(sys.alloc)
     defer pool.release(&p)
     h, err := pool.add(&p, "first")
     assert(err == ok && pool.get(&p, h).* == "first")

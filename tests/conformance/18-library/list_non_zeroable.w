@@ -5,7 +5,7 @@ list :: import "std/list"
 fmt :: import "std/fmt"
 S :: struct { a: *Allocator; n: int }
 main :: fn(sys: *System) -> int {
-    l := list.init(S, sys.alloc)
+    l: list.List(S) = list.init(sys.alloc)
     _ = list.push(&l, S.{ a = sys.alloc, n = 1 })
     _ = list.insert(&l, 0, S.{ a = sys.alloc, n = 2 })
     x := list.get(&l, 1)

@@ -62,8 +62,8 @@ pub Counter :: struct {
 pub counter :: fn(a: *Allocator) -> Counter {
     return .{
         alloc = a,
-        entries = list.init(Entry, a),
-        index = map.init(string, int, map.STRING, a),
+        entries = list.init(a),
+        index = map.init(a),
     }
 }
 
@@ -153,12 +153,14 @@ pub top :: fn(c: *Counter, a: *Allocator, n: int) -> (entries: []Entry, err: Err
     ensures  len(entries) <= n && sort.is_sorted(entries, before)
 {
     all := list.items(&c.entries)
-    sorted, err := mem.make(Entry, a, len(all))
+    sorted: []Entry
+    sorted, err := mem.make(a, len(all))
     if err != ok { return _, err }
     mem.copy(sorted, all)
     sort.sort(sorted, before)
     if len(sorted) <= n { return sorted, ok }
-    result, err2 := mem.make(Entry, a, n)
+    result: []Entry
+    result, err2 := mem.make(a, n)
     if err2 != ok {
         mem.free_slice(a, sorted)
         return _, err2

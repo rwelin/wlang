@@ -4,7 +4,7 @@ testing :: import "std/testing"
 test "int keys" (sys: *System) {
     tr := mem.tracking(sys.alloc)
     a := mem.tracking_allocator(&tr)
-    m := init(int, int, INT, &a)
+    m: Map(int, int, INT) = init(&a)
     for i in 0..1000 {
         err := put(&m, i * 7, i)
         assert(err == ok)
@@ -25,7 +25,7 @@ test "int keys" (sys: *System) {
 }
 
 test "string keys" (sys: *System) {
-    m := init(string, f64, STRING, sys.alloc)
+    m: Map(string, f64, STRING) = init(sys.alloc)
     defer release(&m)
     e1 := put(&m, "pi", 3.14)
     e2 := put(&m, "e", 2.72)
@@ -46,7 +46,7 @@ eq_point :: fn(a: Point, b: Point) -> bool { return a.x == b.x && a.y == b.y }
 POINT :: KeyOps(Point).{ hash = hash_point, eq = eq_point }
 
 test "a struct key, a seed, iteration, get_ptr, reserve and clear" (sys: *System) {
-    m := init_seeded(Point, int, POINT, sys.alloc, 12345)
+    m: Map(Point, int, POINT) = init_seeded(sys.alloc, 12345)
     defer release(&m)
     err := reserve(&m, 100)
     n := len(m.keys)
@@ -77,7 +77,7 @@ test "put leaves the map unchanged when it runs out of memory" (sys: *System) {
     for fail in 0..3 {
         f := testing.failing(sys.alloc, 3 + fail)
         a := testing.failing_allocator(&f)
-        m := init(int, int, INT, &a)
+        m: Map(int, int, INT) = init(&a)
         err := ok
         i := 0
         while err == ok {

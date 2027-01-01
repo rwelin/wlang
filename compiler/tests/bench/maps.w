@@ -2,7 +2,7 @@
 fmt :: import "std/fmt"
 map :: import "std/map"
 main :: fn(sys: *System) -> int {
-    m := map.init(int, int, map.INT, sys.alloc)
+    m: map.Map(int, int, map.INT) = map.init(sys.alloc)
     n := 200000
     for i in 0..n {
         if map.put(&m, i * 7, i) != ok { return 1 }

@@ -4,7 +4,7 @@ fmt  :: import "std/fmt"
 Monster :: struct { hp: int; target: ?pool.Handle(Monster) }
 
 main :: fn(sys: *System) -> int {
-    monsters := pool.init(Monster, sys.alloc)
+    monsters: pool.Pool(Monster) = pool.init(sys.alloc)
     defer pool.release(&monsters)
 
     orc, err := pool.add(&monsters, Monster.{ hp = 30 })

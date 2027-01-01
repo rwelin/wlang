@@ -14,7 +14,7 @@ main :: fn(sys: *System) -> int {
     assert(str.compare(s, "hello") > 0 && unwrap(str.find(s, "world")) == 7 && str.starts_with(s, "hell"))
     r, n := str.decode("é", 0)
     assert(r == 'é' && n == 2)
-    m := map.init(string, int, map.STRING, sys.alloc)
+    m: map.Map(string, int, map.STRING) = map.init(sys.alloc)
     err := map.put(&m, "k", 5)
     assert(err == ok && map.hash_int(0, 3) == map.hash_int(0, 3))
     _ = fmt.print(sys.stdout, "%\n", lookup(&m, "k"))

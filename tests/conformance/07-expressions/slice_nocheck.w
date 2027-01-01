@@ -5,7 +5,8 @@
 fmt :: import "std/fmt"
 mem :: import "std/mem"
 main :: fn(sys: *System) -> int {
-    xs, _ := mem.make(int, sys.alloc, 4)
+    xs: []int
+    xs, _ = mem.make(sys.alloc, 4)
     mem.free_slice(sys.alloc, xs)
     ys := xs[1..3]
     zs := ys[..1]

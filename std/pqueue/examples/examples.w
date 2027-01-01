@@ -5,7 +5,7 @@ pqueue :: import "std/pqueue"
 less :: fn(a: int, b: int) -> bool { return a < b }
 
 test "example: pqueue" (sys: *System) {
-    q := pqueue.init(int, less, sys.alloc)
+    q: pqueue.Queue(int, less) = pqueue.init(sys.alloc)
     defer pqueue.release(&q)
     xs := [5]int.{ 5, 1, 4, 2, 3 }
     for x in xs {

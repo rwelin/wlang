@@ -33,7 +33,8 @@ main :: fn(sys: *System) -> int {
     defer mem.free(sys.alloc, p)
 
     // A slice of 8 zeroed ints.
-    xs, err2 := mem.make(int, sys.alloc, 8)
+    xs: []int
+    xs, err2 := mem.make(sys.alloc, 8)
     if err2 != ok {
         return 1
     }
@@ -43,7 +44,7 @@ main :: fn(sys: *System) -> int {
     }
 
     // A growable array; it keeps its allocator, and release frees it.
-    squares := list.init(int, sys.alloc)
+    squares: list.List(int) = list.init(sys.alloc)
     defer list.release(&squares)
     for x in xs {
         if x % 2 == 0 {
@@ -68,9 +69,9 @@ p = (1, 2), xs[7] = 49
 
 - `mem.new(a, v)` allocates one value and initialises it with `v`; it
   returns a `*T`.
-- `mem.make(T, a, n)` allocates a zeroed slice of `n` elements; it
-  returns a `[]T`. (`int` is passed as an ordinary argument: types are
-  values, chapter 11.)
+- `mem.make(a, n)` allocates a zeroed slice of `n` elements; it
+  returns a `[]T`. `T` comes from the variable the slice is stored into,
+  so `xs: []int` is declared first (chapter 11).
 - Allocation can fail, so both return an `Error` (`mem.OutOfMemory`)
   that you must handle.
 - `mem.free` and `mem.free_slice` give the memory back.
@@ -229,7 +230,7 @@ mem  :: import "std/mem"
 
 // Collects the lengths of the words of a line, in memory from a.
 word_lengths :: fn(a: *Allocator, line: string) -> (list.List(int), Error) {
-    lengths := list.init(int, a)
+    lengths: list.List(int) = list.init(a)
     n := 0
     for c in line {
         if c == ' ' {

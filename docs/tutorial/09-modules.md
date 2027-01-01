@@ -36,7 +36,7 @@ pub Stock :: struct {
 }
 
 pub init :: fn(a: *Allocator) -> Stock {
-    return .{ items = list.init(Item, a) }
+    return .{ items = list.init(a) }
 }
 
 pub release :: fn(s: *Stock) {
@@ -201,7 +201,8 @@ modules too. The ones you have met so far:
 - the capabilities come first in a parameter list, then the allocator,
   then the inputs: `fs.read_all(f, a, path)`;
 - a constructor is named for its type (`str.builder`, `mem.arena`);
-  generic containers use `init(T, …)`; `release` tears down an object
+  generic containers use `init(a)`, which takes its type from the
+  variable it initialises; `release` tears down an object
   that keeps its allocator, `free(a, v)` frees a value that doesn't;
 - the errors are the common ones of `std/core` wherever they fit, and a
   module with an error detail has a `show` function.

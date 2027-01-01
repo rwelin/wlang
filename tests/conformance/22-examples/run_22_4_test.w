@@ -19,7 +19,8 @@ pub init :: fn($T: type, a: *Allocator, capacity: int) -> (Stack(T), Error)
     requires capacity > 0
     requires is_zeroable(T)          // checked at compile time, per instantiation
 {
-    items, err := mem.make(T, a, capacity)
+    items: []T
+    items, err := mem.make(a, capacity)
     if err != ok { return _, err }
     return Stack(T).{ items = items, count = 0 }, ok
 }

@@ -7,7 +7,7 @@ slice for `for` loops. T may be any type, zeroable or not.
 Errors: `OutOfMemory`.
 
 ```w
-l := list.init(int, sys.alloc)
+l: list.List(int) = list.init(sys.alloc)
 defer list.release(&l)
 for i in 0..10 {
     err := list.push(&l, i * i)
@@ -35,11 +35,12 @@ A list holds its allocator, so it has no zero value: make one with
 ## `init`
 
 ```w
-pub init :: fn($T: type, a: *Allocator) -> List(T)
+pub init :: fn(a: *Allocator) -> List($T)
 ```
 
 Returns an empty list of T that allocates from a; it allocates nothing
-yet.
+yet. T comes from the expected type (spec generic.infer.expected):
+`l: List(int) = init(a)`.
 
 ## `release`
 
@@ -198,7 +199,7 @@ Free the slice with `mem.free_slice` and l's allocator.
 Example:
 
 ```w
-l := list.init(int, sys.alloc)
+l: list.List(int) = list.init(sys.alloc)
 xs := [3]int.{ 1, 2, 3 }
 err := list.push_slice(&l, xs[..])
 assert(err == ok)

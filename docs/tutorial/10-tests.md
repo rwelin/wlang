@@ -114,7 +114,8 @@ test "average rounds down" {
 }
 
 test "forgot to free" (sys: *System) {
-    xs, err := mem.make(int, sys.alloc, 10)
+    xs: []int
+    xs, err := mem.make(sys.alloc, 10)
     assert(err == ok)
     _ = fmt.print(sys.stdout, "made % ints\n", len(xs))
     assert(average(xs) == 0)
@@ -138,7 +139,7 @@ trap: assert: check.eq(average(xs[..]), -2): -1 != -2
   in the expansion of @check.eq at mistakes.w:20:5
 test "forgot to free" ... FAIL
 leak: 1 allocation was not freed
-  80 bytes allocated at mistakes.w:24:16 in test "forgot to free"
+  80 bytes allocated at mistakes.w:25:16 in test "forgot to free"
 --- output
 made 10 ints
 ---
@@ -146,7 +147,7 @@ test "empty input" ... FAIL
 trap: requires: precondition failed
   at mistakes.w:6:14 in main.average
   condition: len(xs) > 0
-  called from mistakes.w:32:9
+  called from mistakes.w:33:9
 1 passed, 3 failed
 [exit status 1]
 ```
@@ -159,7 +160,7 @@ Four tests, three kinds of failure:
   code too.)
 - **A leak.** The test's `sys.alloc` records every allocation. When the
   test returns, anything still allocated fails it, and the report names
-  the size and the call that allocated it: the `mem.make` on line 24.
+  the size and the call that allocated it: the `mem.make` on line 25.
   The location is the innermost call outside `std`, which is the one you
   can do something about.
 - **A broken contract.** `average` requires a non-empty slice, and the

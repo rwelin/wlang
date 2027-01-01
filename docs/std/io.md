@@ -229,7 +229,7 @@ l must outlive the Writer. Errors: `OutOfMemory` (l is unchanged).
 Example:
 
 ```w
-l := list.init(u8, sys.alloc)
+l: list.List(u8) = list.init(sys.alloc)
 defer list.release(&l)
 w := io.list_writer(&l)
 err := io.write_str(&w, "abc")

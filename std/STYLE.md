@@ -21,7 +21,9 @@ No declaration shadows a universe name (`len`, `min`, `u64`): write
 Constructors, destructors and adapters:
 
 - The constructor of a non-generic type `T` is its lowercase name
-  (`str.builder`, `mem.arena`). Generic containers use `init(T, …)`.
+  (`str.builder`, `mem.arena`). Generic containers use `init(a)` and
+  take their type from the expected type (`l: list.List(int) =
+  list.init(a)`, spec `generic.infer.expected`).
 - `release(p)` tears down an object that stores its allocator or
   resources. A module with several such types names them
   `<type>_release` (`mem.arena_release`, `str.builder_release`).

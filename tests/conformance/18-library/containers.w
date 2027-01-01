@@ -39,11 +39,11 @@ main :: fn(sys: *System) -> int {
     tr := mem.tracking(sys.alloc)
     a := mem.tracking_allocator(&tr)
 
-    words := list.init(string, &a)
+    words: list.List(string) = list.init(&a)
     for w in [_]string.{ "pear", "fig", "apple", "fig", "kiwi", "pear", "fig" } {
         _ = list.push(&words, w)
     }
-    counts := map.init(string, int, map.STRING, &a)
+    counts: map.Map(string, int, map.STRING) = map.init(&a)
     for w in list.items(&words) {
         c := 0
         if n := map.get(&counts, w) { c = n }
@@ -53,7 +53,7 @@ main :: fn(sys: *System) -> int {
                   map.count(&counts), unwrap(map.get(&counts, "fig")), unwrap(map.get(&counts, "pear")),
                   map.has(&counts, "plum"))
 
-    p := pool.init(Tree, &a)
+    p: pool.Pool(Tree) = pool.init(&a)
     root: pool.Handle(Tree)
     for v in [_]int.{ 50, 30, 70, 20, 40, 60, 80, 35 } { root = insert(&p, root, v) }
     walk(sys, &p, root)

@@ -9,7 +9,8 @@ maybe_release :: fn(a: *Allocator, s: []int, i: int) {
     if i == 2 { release(a, s) }
 }
 main :: fn(sys: *System) -> int {
-    s, err := mem.make(int, sys.alloc, 4)
+    s: []int
+    s, err := mem.make(sys.alloc, 4)
     if err != ok { return 1 }
     t := 0
     for i in 0..4 {

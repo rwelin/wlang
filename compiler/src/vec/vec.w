@@ -64,7 +64,8 @@ pub make :: fn($T: type, a: *Allocator, n: int) -> []T
     requires n >= 0
     requires is_zeroable(T)
 {
-    s, err := mem.make(T, a, n)
+    s: []T
+    s, err := mem.make(a, n)
     if err != ok { panic("out of memory") }
     return s
 }

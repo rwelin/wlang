@@ -39,14 +39,16 @@ pub Map :: fn($K: type, $V: type, $ops: KeyOps(K)) -> type {
 }
 
 // Returns an empty map with seed 0 that allocates from a; it allocates
-// nothing yet.
-pub init :: fn($K: type, $V: type, $ops: KeyOps(K), a: *Allocator) -> Map(K, V, ops) {
+// nothing yet. K, V and ops come from the expected type (spec
+// generic.infer.expected): `m: Map(string, int, STRING) = init(a)`.
+pub init :: fn(a: *Allocator) -> Map($K, $V, $ops) {
     return Map(K, V, ops).{ alloc = a }
 }
 
 // Returns an empty map with the given seed that allocates from a; it
-// allocates nothing yet.
-pub init_seeded :: fn($K: type, $V: type, $ops: KeyOps(K), a: *Allocator, seed: u64) -> Map(K, V, ops) {
+// allocates nothing yet. K, V and ops come from the expected type, as for
+// `init`.
+pub init_seeded :: fn(a: *Allocator, seed: u64) -> Map($K, $V, $ops) {
     return Map(K, V, ops).{ alloc = a, seed = seed }
 }
 
@@ -125,7 +127,8 @@ rehash :: fn(m: *Map($K, $V, $ops), n: int, k: K, v: V) -> Error {
         mem.free_slice(m.alloc, keys)
         return e2
     }
-    used, e3 := mem.make(bool, m.alloc, n)
+    used: []bool
+    used, e3 := mem.make(m.alloc, n)
     if e3 != ok {
         mem.free_slice(m.alloc, keys)
         mem.free_slice(m.alloc, vals)

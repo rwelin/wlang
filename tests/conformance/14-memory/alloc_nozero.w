@@ -19,7 +19,8 @@ d_free :: unsafe fn(data: any, b: raw.Block) {
 main :: fn(sys: *System) -> int {
     d := Dirty.{ parent = sys.alloc }
     a := Allocator.{ data = to_any(&d), alloc = d_alloc, free = d_free }
-    xs, e1 := mem.make(int, &a, 4)
+    xs: []int
+    xs, e1 := mem.make(&a, 4)
     p, e2 := mem.new(&a, 5)
     ys, e3 := mem.make_fill(&a, 2, 7)
     _ = fmt.print(sys.stdout, "% % % % % % %\n", xs[0], xs[3], p.*, ys[0], ys[1], e1, e2 == e3)

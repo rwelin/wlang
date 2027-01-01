@@ -7,7 +7,7 @@ fmt :: import "std/fmt"
 map :: import "std/map"
 
 new_map :: fn(a: *Allocator) -> map.Map($K, $V, $ops) {
-    return map.init(K, V, ops, a)
+    return map.init(a)
 }
 zero :: fn() -> $T {
     x: T

@@ -28,7 +28,8 @@ main :: fn(sys: *System) -> int {
     c := Counts.{ parent = sys.alloc }
     plain := Allocator.{ data = to_any(&c), alloc = c_alloc, free = c_free }
     _ = fmt.print(w, "plain has resize: %\n", plain.resize != none)
-    s, err := mem.make(int, &plain, 2)
+    s: []int
+    s, err := mem.make(&plain, 2)
     if err != ok { return 1 }
     s[1] = 5
     sa := addr(s)
@@ -44,14 +45,16 @@ main :: fn(sys: *System) -> int {
     // the arena grows its last block in place
     ar := mem.arena(sys.alloc, 1024)
     aa := mem.arena_allocator(&ar)
-    x, err4 := mem.make(int, &aa, 2)
+    x: []int
+    x, err4 := mem.make(&aa, 2)
     if err4 != ok { return 1 }
     x[0] = 1
     xa := addr(x)
     y, err5 := mem.grow(&aa, x, 10, 2)
     if err5 != ok { return 1 }
     _ = fmt.print(w, "arena: % % % moved %\n", len(y), y[0], y[9], xa != addr(y))
-    _, err6 := mem.make(u8, &aa, 1)
+    one: []u8
+    one, err6 := mem.make(&aa, 1)
     if err6 != ok { return 1 }
     ya := addr(y)
     z, err7 := mem.grow(&aa, y, 11, 3)

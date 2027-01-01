@@ -1,7 +1,7 @@
 // The tests of std/list.
 
 test "push, pop, insert, remove" (sys: *System) {
-    l := init(int, sys.alloc)
+    l: List(int) = init(sys.alloc)
     defer release(&l)
     for i in 0..100 {
         err := push(&l, i * i)
@@ -22,7 +22,7 @@ test "push, pop, insert, remove" (sys: *System) {
 }
 
 test "a list of strings" (sys: *System) {
-    l := init(string, sys.alloc)
+    l: List(string) = init(sys.alloc)
     defer release(&l)
     e1 := push(&l, "a")
     e2 := push(&l, "b")
@@ -34,7 +34,7 @@ test "a list of strings" (sys: *System) {
 testing :: import "std/testing"
 
 test "reserve, push_slice, shrink, swap_remove and take" (sys: *System) {
-    l := init(int, sys.alloc)
+    l: List(int) = init(sys.alloc)
     err := reserve(&l, 10)
     assert(err == ok && len(l.buf) == 10 && count(&l) == 0)
     xs := [5]int.{ 1, 2, 3, 4, 5 }
@@ -60,7 +60,7 @@ test "push_slice leaves the list unchanged when it runs out of memory" (sys: *Sy
     while true {
         f := testing.failing(sys.alloc, n)
         a := testing.failing_allocator(&f)
-        l := init(int, &a)
+        l: List(int) = init(&a)
         err := push(&l, 0)
         if err == ok { err = push_slice(&l, xs[..]) }
         if err == ok {

@@ -2,7 +2,7 @@
 map :: import "std/map"
 
 test "example: map" (sys: *System) {
-    ages := map.init(string, int, map.STRING, sys.alloc)
+    ages: map.Map(string, int, map.STRING) = map.init(sys.alloc)
     defer map.release(&ages)
     err := map.put(&ages, "ada", 36)
     if err == ok { err = map.put(&ages, "alan", 41) }
@@ -20,14 +20,14 @@ eq_point :: fn(a: Point, b: Point) -> bool { return a.x == b.x && a.y == b.y }
 POINT :: map.KeyOps(Point).{ hash = hash_point, eq = eq_point }
 
 test "example: map.KeyOps" (sys: *System) {
-    m := map.init(Point, string, POINT, sys.alloc)
+    m: map.Map(Point, string, POINT) = map.init(sys.alloc)
     defer map.release(&m)
     err := map.put(&m, Point.{ x = 1, y = 2 }, "here")
     assert(err == ok && map.has(&m, Point.{ x = 1, y = 2 }))
 }
 
 test "example: map.iter" (sys: *System) {
-    m := map.init(int, int, map.INT, sys.alloc)
+    m: map.Map(int, int, map.INT) = map.init(sys.alloc)
     defer map.release(&m)
     for i in 0..10 {
         err := map.put(&m, i, i * i)
@@ -40,7 +40,7 @@ test "example: map.iter" (sys: *System) {
 }
 
 test "example: map.get_ptr" (sys: *System) {
-    counts := map.init(string, int, map.STRING, sys.alloc)
+    counts: map.Map(string, int, map.STRING) = map.init(sys.alloc)
     defer map.release(&counts)
     words := [4]string.{ "a", "b", "a", "a" }
     for w in words {

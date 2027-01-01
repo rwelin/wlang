@@ -25,7 +25,7 @@ ItemKind :: enum { other; pub_decl; test_decl }
 
 // Splits text into lines and records the state at the start of each.
 scan_lines :: fn(a: *Allocator, text: string) -> (list.List(Line), Error) {
-    lines := list.init(Line, a)
+    lines: list.List(Line) = list.init(a)
     n := len(text)
     depth := 0
     raw := false
@@ -166,7 +166,7 @@ comment_text :: fn(a: *Allocator, ls: []Line) -> (string, Error) {
 
 // The module-scope items of a file.
 scan_items :: fn(a: *Allocator, ls: []Line) -> (list.List(Item), Error) {
-    items := list.init(Item, a)
+    items: list.List(Item) = list.init(a)
     k := 0
     while k < len(ls) {
         if !starts_item(ls, k) {

@@ -15,7 +15,8 @@ main :: fn(sys: *System) -> int {
     defer mem.free(sys.alloc, p)
 
     // A slice of 8 zeroed ints.
-    xs, err2 := mem.make(int, sys.alloc, 8)
+    xs: []int
+    xs, err2 := mem.make(sys.alloc, 8)
     if err2 != ok {
         return 1
     }
@@ -25,7 +26,7 @@ main :: fn(sys: *System) -> int {
     }
 
     // A growable array; it keeps its allocator, and release frees it.
-    squares := list.init(int, sys.alloc)
+    squares: list.List(int) = list.init(sys.alloc)
     defer list.release(&squares)
     for x in xs {
         if x % 2 == 0 {

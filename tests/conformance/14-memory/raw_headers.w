@@ -4,7 +4,8 @@ fmt :: import "std/fmt"
 mem :: import "std/mem"
 raw :: import "std/raw"
 main :: fn(sys: *System) -> int {
-    xs, err := mem.make(i64, sys.alloc, 4)
+    xs: []i64
+    xs, err := mem.make(sys.alloc, 4)
     if err != ok { return 1 }
     unsafe {
         b := raw.slice_block(xs)

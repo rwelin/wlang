@@ -251,7 +251,7 @@ pub UiPlatform :: struct {
   - No function may shadow a universe name (`u64`, `len`, `min`): it would hide the builtin in its own module. So `random.bits64`, not `random.u64`.
 - Types: `PascalCase`. A module's main type may share the module's name only in PascalCase (`json.Value`, not `json.Json`).
 - Constructors, destructors and adapters:
-  - The constructor of a non-generic type `T` is the lowercase type name: `mem.arena`, `str.builder`, `bufio.input`, `random.gen`. Generic containers use `init(T, …)` (list, map, pool).
+  - The constructor of a non-generic type `T` is the lowercase type name: `mem.arena`, `str.builder`, `bufio.input`, `random.gen`. Generic containers use `init(a)` (list, map, pool, pqueue), with the type from the expected type (spec `generic.infer.expected`).
   - **`release(p)`** tears down an object that stores its allocator or resources (`list.release`, `mem.arena_release`). **`free(a, v)`** returns memory for a value the caller received and that does not store its allocator (`str.free`, `json.free`, `image.free`). A module with several owning types uses the `<type>_release` form.
   - A capability adapter is `<impl>_<capability>`: `mem.arena_allocator`, `bufio.input_reader`, `bufio.output_writer`, `net.stream_reader`, `random.gen_random`.
 - A function that writes into a caller buffer has the suffix `_into`, and returns the count. It comes with a pure sizing function: `base64.encode(a, src) -> (string, Error)`, `base64.encode_into(dst, src) -> int requires len(dst) >= encoded_len(len(src))`, `base64.encoded_len(n)`.

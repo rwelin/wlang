@@ -18,8 +18,9 @@ pub List :: fn($T: type) -> type {
 }
 
 // Returns an empty list of T that allocates from a; it allocates nothing
-// yet.
-pub init :: fn($T: type, a: *Allocator) -> List(T) {
+// yet. T comes from the expected type (spec generic.infer.expected):
+// `l: List(int) = init(a)`.
+pub init :: fn(a: *Allocator) -> List($T) {
     return List(T).{ alloc = a }
 }
 

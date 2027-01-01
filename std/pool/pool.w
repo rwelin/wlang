@@ -40,7 +40,9 @@ pub Pool :: fn($T: type) -> type {
 }
 
 // Returns an empty pool that allocates from a; it allocates nothing yet.
-pub init :: fn($T: type, a: *Allocator) -> Pool(T) {
+// T comes from the expected type (spec generic.infer.expected):
+// `p: Pool(Node) = init(a)`.
+pub init :: fn(a: *Allocator) -> Pool($T) {
     return Pool(T).{ alloc = a }
 }
 

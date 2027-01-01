@@ -37,7 +37,7 @@ pub derive :: fn($T: type, s: code, make: code, free: code, get: code, set: code
         if !is_zeroable(f.type) || f.name == "len" { return ast.absent(), NotAStruct, ast.Failure.{ note = f.name } }
         if st := ast.node(#quote(struct { pub $(f.name): []$(f.type) })).struct_type { fields = ast.concat(fields, st) }
         allocs = ast.concat(allocs, #quote {
-            v.$(f.name), err = mem.make($(f.type), a, n)
+            v.$(f.name), err = mem.make(a, n)
             if err != ok {
                 $(free)(a, v)
                 return _, err

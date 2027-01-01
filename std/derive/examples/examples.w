@@ -18,7 +18,7 @@ test "example: derive.hash" (sys: *System) {
     a := Point.{ x = 1, y = 2, name = "a" }
     assert(point_hash(0, a) == point_hash(0, Point.{ x = 1, y = 2, name = "a" }))
     // with eq, a map key
-    m := map.init(Point, int, POINT, sys.alloc)
+    m: map.Map(Point, int, POINT) = map.init(sys.alloc)
     defer map.release(&m)
     err := map.put(&m, a, 7)
     assert(err == ok && unwrap(map.get(&m, Point.{ x = 1, y = 2, name = "a" })) == 7)

@@ -2,7 +2,7 @@ mem  :: import "std/mem"
 list :: import "std/list"
 
 squares :: fn(a: *Allocator, n: int) -> (list.List(int), Error) {
-    l := list.init(int, a)
+    l: list.List(int) = list.init(a)
     for i in 0..n {
         err := list.push(&l, i * i)
         if err != ok { return _, err }

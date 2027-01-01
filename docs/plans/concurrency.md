@@ -646,7 +646,7 @@ ConnState :: struct { sock: net.Socket; phase: Phase; inbuf: [8192]u8; have: int
 Phase :: enum { reading; writing; closing }
 
 serve_poll :: fn(n: *Net, a: *Allocator, l: net.Socket, app: *App) -> Error {
-    conns := list.init(ConnState)
+    conns: list.List(ConnState) = list.init(a)
     items: [1024]net.PollItem
     while true {
         k := fill_poll_items(l, &conns, items[..])            // one per conn, read or write interest

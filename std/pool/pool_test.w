@@ -5,7 +5,7 @@ Node :: struct { value: int; next: Handle(Node) }
 test "add, get, remove, stale handles" (sys: *System) {
     tr := mem.tracking(sys.alloc)
     a := mem.tracking_allocator(&tr)
-    p := init(string, &a)
+    p: Pool(string) = init(&a)
     h1, e1 := add(&p, "one")
     h2, e2 := add(&p, "two")
     assert(e1 == ok && e2 == ok && count(&p) == 2)
@@ -27,7 +27,7 @@ test "add, get, remove, stale handles" (sys: *System) {
 }
 
 test "a linked list through handles" (sys: *System) {
-    p := init(Node, sys.alloc)
+    p: Pool(Node) = init(sys.alloc)
     defer release(&p)
     head: Handle(Node)
     for i in 0..10 {

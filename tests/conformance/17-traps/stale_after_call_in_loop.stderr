@@ -1,2 +1,2 @@
 trap: stale: reference expects generation G, heap header has generation G
-  at stale_after_call_in_loop.w:16:14 in main.main
+  at stale_after_call_in_loop.w:17:14 in main.main

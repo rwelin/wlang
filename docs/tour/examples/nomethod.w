@@ -1,7 +1,7 @@
 list :: import "std/list"
 
 main :: fn(sys: *System) -> int {
-    l := list.init(int, sys.alloc)
+    l: list.List(int) = list.init(sys.alloc)
     l.push(3)
     return 0
 }

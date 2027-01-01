@@ -29,7 +29,7 @@ NAME :: map.KeyOps(Name).{ hash = hash_name, eq = eq_name }
 
 main :: fn(sys: *System) -> int {
     for seed in 0..2 {
-        m := map.init_seeded(Name, int, NAME, sys.alloc, cast(u64, seed) * 0x9E3779B97F4A7C15)
+        m: map.Map(Name, int, NAME) = map.init_seeded(sys.alloc, cast(u64, seed) * 0x9E3779B97F4A7C15)
         _ = map.put(&m, Name.{ s = "Ada" }, 1)
         _ = map.put(&m, Name.{ s = "ADA" }, 2)
         _ = map.put(&m, Name.{ s = "alan" }, 3)

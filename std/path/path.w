@@ -78,7 +78,8 @@ pub ext :: fn(p: string) -> string {
 // `OutOfMemory`.
 pub clean :: fn(a: *Allocator, p: string) -> (string, Error) {
     if len(p) == 0 { return str.clone(a, ".") }
-    out, err := mem.make(u8, a, len(p))
+    out: []u8
+    out, err := mem.make(a, len(p))
     if err != ok { return _, err }
     w := clean_into(out, p)
     if w == 0 {

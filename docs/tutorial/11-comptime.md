@@ -81,7 +81,10 @@ trap: requires: precondition failed
 - A parameter written with `$` is a **compile-time parameter**. In
   `largest(xs: []$T)`, `$T` is bound by matching the argument's type
   against the pattern `[]$T`: for `ints[..]` it is `int`. A `$`
-  parameter can also be passed explicitly, as in `mem.make(int, a, n)`.
+  parameter can also be passed explicitly, as in `Stack(string, 2)`, or
+  sit in a result type and be bound from the type the result is stored
+  into: `mem.make(a, n)` returns `([]$T, Error)`, so `xs: []int` before
+  `xs, err := mem.make(a, n)` makes `T` `int`.
 - Each distinct set of compile-time arguments makes one **instantiation**,
   checked and compiled separately: here, `largest` for `int` and for
   `f64`.

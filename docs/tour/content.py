@@ -341,8 +341,10 @@ ex("vis_app/main.w", [("w1", ["check", "vis_app"])], "geo/geo.w as above"),
 
 section("generics", "Generics",
 """<p>A parameter written <code>$T</code> is a compile-time parameter. It can be passed explicitly
-(<code>mem.make(int, a, 10)</code>) or inferred by matching the argument's type against a pattern such as
-<code>[]$T</code>, <code>*List($T)</code> or <code>Pair($A, $B)</code>. Each distinct set of compile-time arguments gives one
+(<code>list.List(int)</code>), inferred by matching the argument's type against a pattern such as
+<code>[]$T</code>, <code>*List($T)</code> or <code>Pair($A, $B)</code>, or, in a result type, bound from the type the
+call's result is stored into (<code>l: list.List(int) = list.init(a)</code>; for several results, each position's type:
+<code>xs: []int</code> before <code>xs, err := mem.make(a, 10)</code>). Each distinct set of compile-time arguments gives one
 instantiation, which is cached and checked in full.</p>
 <p>A <strong>type function</strong> is a function that returns <code>type</code>. That is how generic types are written:
 <code>List(T)</code>, <code>Map(K, V, hash)</code>, <code>Handle(T)</code>.</p>""",

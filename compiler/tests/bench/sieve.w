@@ -5,7 +5,8 @@ main :: fn(sys: *System) -> int {
     n := 2000000
     total := 0
     for round in 0..5 {
-        flags, err := mem.make(bool, sys.alloc, n + 1)
+        flags: []bool
+        flags, err := mem.make(sys.alloc, n + 1)
         if err != ok { return 1 }
         count := 0
         for i in 2..n + 1 { flags[i] = true }

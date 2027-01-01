@@ -17,8 +17,10 @@ pub Queue :: fn($T: type, $less: fn(a: T, b: T) -> bool) -> type {
 }
 
 // Returns an empty queue that allocates from a; it allocates nothing yet.
-pub init :: fn($T: type, $less: fn(a: T, b: T) -> bool, a: *Allocator) -> Queue(T, less) {
-    return Queue(T, less).{ heap = list.init(T, a) }
+// T and less come from the expected type (spec generic.infer.expected):
+// `q: Queue(int, less) = init(a)`.
+pub init :: fn(a: *Allocator) -> Queue($T, $less) {
+    return Queue(T, less).{ heap = list.init(a) }
 }
 
 // Frees q's storage and leaves q empty; q may be used again.

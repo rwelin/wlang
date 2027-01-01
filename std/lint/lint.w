@@ -157,7 +157,8 @@ position :: fn(c: code) -> (string, int, int) { return "", 0, 0 }
 run_lint :: fn(l: Lint, m: int) -> code {
     a := heap()
     n := items(m)
-    xs, err := mem.make(code, a, n)
+    xs: []code
+    xs, err := mem.make(a, n)
     if err != ok { return ast.absent() }
     for i in 0..n { xs[i] = item(m, i) }
     v := View.{ path = path(m), items = xs }

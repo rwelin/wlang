@@ -1,7 +1,7 @@
 mem :: import "std/mem"
 
 make_buffer :: fn(a: *Allocator) -> ([]u8, Error) {
-    return mem.make(u8, a, 256)
+    return mem.make(a, 256)
 }
 
 test "buffer is zeroed" (sys: *System) {

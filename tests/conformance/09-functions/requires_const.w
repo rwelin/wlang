@@ -16,7 +16,8 @@ f1 :: fn(sys: *System) {
     _ = fmt.print(sys.stdout, "fine %\n", 1)
 }
 f2 :: fn(sys: *System) {
-    xs, err := mem.make(int, sys.alloc, -4)
+    xs: []int
+    xs, err := mem.make(sys.alloc, -4)
     _ = err
     _ = xs
 }

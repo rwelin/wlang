@@ -11,7 +11,7 @@ Errors: `OutOfMemory`.
 // The order of a min-queue of ints.
 less :: fn(a: int, b: int) -> bool { return a < b }
 
-q := pqueue.init(int, less, sys.alloc)
+q: pqueue.Queue(int, less) = pqueue.init(sys.alloc)
 defer pqueue.release(&q)
 xs := [5]int.{ 5, 1, 4, 2, 3 }
 for x in xs {
@@ -39,10 +39,12 @@ A queue holds its allocator, so it has no zero value: make one with
 ## `init`
 
 ```w
-pub init :: fn($T: type, $less: fn(a: T, b: T) -> bool, a: *Allocator) -> Queue(T, less)
+pub init :: fn(a: *Allocator) -> Queue($T, $less)
 ```
 
 Returns an empty queue that allocates from a; it allocates nothing yet.
+T and less come from the expected type (spec generic.infer.expected):
+`q: Queue(int, less) = init(a)`.
 
 ## `release`
 

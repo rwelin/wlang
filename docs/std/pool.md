@@ -15,7 +15,7 @@ Node :: struct {
     next:  ?pool.Handle(Node)
 }
 
-p := pool.init(Node, sys.alloc)
+p: pool.Pool(Node) = pool.init(sys.alloc)
 defer pool.release(&p)
 head: ?pool.Handle(Node) = none
 for i in 0..3 {
@@ -58,10 +58,12 @@ A pool holds its allocator, so it has no zero value: make one with
 ## `init`
 
 ```w
-pub init :: fn($T: type, a: *Allocator) -> Pool(T)
+pub init :: fn(a: *Allocator) -> Pool($T)
 ```
 
 Returns an empty pool that allocates from a; it allocates nothing yet.
+T comes from the expected type (spec generic.infer.expected):
+`p: Pool(Node) = init(a)`.
 
 ## `release`
 
@@ -126,7 +128,7 @@ Removes the value of h; every handle to it becomes invalid.
 Example:
 
 ```w
-p := pool.init(string, sys.alloc)
+p: pool.Pool(string) = pool.init(sys.alloc)
 defer pool.release(&p)
 h, err := pool.add(&p, "first")
 assert(err == ok && pool.get(&p, h).* == "first")

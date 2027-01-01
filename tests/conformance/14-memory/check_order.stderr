@@ -1,2 +1,2 @@
 trap: bounds: index 5 out of range for length 2
-  at check_order.w:8:12 in main.main
+  at check_order.w:9:12 in main.main

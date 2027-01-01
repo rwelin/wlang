@@ -102,7 +102,7 @@ n := 0
 while true {
     f := testing.failing(sys.alloc, n)
     a := testing.failing_allocator(&f)
-    l := list.init(int, &a)
+    l: list.List(int) = list.init(&a)
     err := ok
     for i in 0..20 {
         if err == ok { err = list.push(&l, i) }

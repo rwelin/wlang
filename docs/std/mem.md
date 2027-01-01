@@ -11,7 +11,8 @@ Errors: `OutOfMemory`.
 p, err := mem.new(sys.alloc, 42)
 assert(err == ok && p.* == 42)
 mem.free(sys.alloc, p)
-xs, err2 := mem.make(int, sys.alloc, 4)
+xs: []int
+xs, err2 := mem.make(sys.alloc, 4)
 assert(err2 == ok)
 defer mem.free_slice(sys.alloc, xs)
 assert(len(xs) == 4 && xs[3] == 0)
@@ -40,12 +41,14 @@ Free it with `free`. Errors: `OutOfMemory`.
 ## `make`
 
 ```w
-pub make :: fn($T: type, a: *Allocator, n: int) -> ([]T, Error)
+pub make :: fn(a: *Allocator, n: int) -> ([]$T, Error)
     requires n >= 0
     requires is_zeroable(T)
 ```
 
-Returns a new slice of n zero values of T from a.
+Returns a new slice of n zero values of T from a. T comes from the
+expected type of the slice's position (spec
+generic.infer.expected_results): `xs: []int` then `xs, err := make(a, n)`.
 
 Free it with `free_slice`. Errors: `OutOfMemory`.
 

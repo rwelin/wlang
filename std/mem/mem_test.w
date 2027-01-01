@@ -3,7 +3,8 @@
 test "make, grow and free through a tracking allocator" (sys: *System) {
     tr := tracking(sys.alloc)
     a := tracking_allocator(&tr)
-    xs, err := make(int, &a, 4)
+    xs: []int
+    xs, err := make(&a, 4)
     assert(err == ok && len(xs) == 4 && xs[3] == 0)
     assert(live_blocks(&tr) == 1 && live_bytes(&tr) >= 32)
     ys, e2 := grow(&a, xs, 6, 9)
@@ -32,14 +33,16 @@ test "arena" (sys: *System) {
 test "arena grows the last block in place" (sys: *System) {
     ar := arena(sys.alloc, 4096)
     a := arena_allocator(&ar)
-    s, err := make(u32, &a, 4)
+    s: []u32
+    s, err := make(&a, 4)
     assert(err == ok)
     for i in 0..4 { s[i] = cast(u32, i) }
     g, err2 := grow(&a, s, 100, 7)
     assert(err2 == ok && len(g) == 100 && g[3] == 3 && g[4] == 7 && g[99] == 7)
     unsafe { assert(raw.slice_block(g).addr == raw.slice_block(s).addr) }
     // no longer the last block: a copy
-    other, err3 := make(u8, &a, 1)
+    other: []u8
+    other, err3 := make(&a, 1)
     assert(err3 == ok && len(other) == 1)
     h, err4 := grow(&a, g, 200, 9)
     assert(err4 == ok && h[99] == 7 && h[100] == 9)
