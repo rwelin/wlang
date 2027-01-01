@@ -83,7 +83,7 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 | 29 | TD-C33 | the compiler re-implements std helpers (FNV-1a four times, …) | S | low | CL24 |
 | 30 | TD-S24, S25 | `testing.mem_files` paths; pub functions without users | S | low | CL24 |
 | 31 | TD-L20, L21 | stale std-plan rows; the closed `compiler/SPEC-GAPS.md` | S | none | CL12 |
-| 32 | TD-S17 | traps inside std have no user location | S–M | low | approved; CL22, waiting for the C-cost decision |
+| 32 | TD-S17 | traps inside std have no user location | S–M | low | approved; CL22; C cost decided (line only in C test builds) |
 | 33 | TD-L6 | the same thing described in several places | M | none | CL12 |
 | 34 | TD-L4 | §18 restates std | M | low | CL13 |
 | 35 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
@@ -560,7 +560,8 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   cost needs a user decision: keep `w_us` in every build (one store per
   user call), or give C builds the line only in test builds.
 - **Size:** S–M, about +60 lines. **Risk:** low. **Status:** approved;
-  scheduled, CL22, which waits for the C-cost decision.
+  scheduled, CL22. C cost decided (user, 2027-01-01): C builds give
+  the line only in test builds; native and the interpreter always.
   **Source:** audit 2 L9.
 
 ### TD-S21. A failed flush of `stdout` at exit is not reported

@@ -34,24 +34,23 @@ Planning documents and what retires them:
 | `docs/plans/concurrency.md` | sections as T1–T3 land; the file after T3 |
 | `docs/plans/errors.md` | sections as ER1–ER3 land; the file after ER3 |
 | `docs/plans/error-trace.md` | ER3 |
+| `docs/plans/ct-functions.md` | sections as ctfn M0–M4 land; the file after M4 |
 | `docs/tech-debt.md` | never: the living list (each CL milestone deletes its items) |
 | `docs/macros-decision.md` | M6; what stays true moves to design.md, the rest is already the spec (§24) |
 | `docs/std-plan.md` | its conventions (§2) are already `std/STYLE.md`; CL12 removes them here; the file after the last S milestone it plans |
 
 ## In progress
 
-- CL22 (entry 9 below) has done its value formatting (TD-S15) and waits
-  for the user's decision on TD-S17.
-- The compile-time functions redesign (spec §13.9, `check/generic.w`):
-  in design; not yet scheduled here. TD-C25 waits for it.
+- CL23 (entry 10 below), in its own worktree: done, being merged.
+- ctfn M0 (entry 10b) done in its own worktree; ctfn M1 in progress.
 
 ## Next
 
 9. **CL22: `called from` in std** (`docs/tech-debt.md`; approved
     2026-12-31, stopped in CL11 as compiler work): TD-S17 (a `called from`
-    line for traps inside std). **Waiting for the user's decision on its C
-    cost** (keep `w_us` in every C build, or give C builds the line only in
-    test builds).
+    line for traps inside std). C cost decided (user, 2027-01-01): C
+    builds give the line only in test builds, where `w_us` is already
+    kept; native and the interpreter always give it.
 10. **CL23: bugs, dead code and stale names** (`docs/tech-debt.md`;
     scheduled by AU5; moved up: it fixes bugs): TD-C26 (accept `main :: real_main`; decided),
     TD-C27 (unsupported flags are E0001), TD-S22 (`mem.Tracking`'s byte
@@ -62,6 +61,23 @@ Planning documents and what retires them:
     (the interpreter uses ir's zero helpers), TD-C34 (stale comments),
     TD-C35 (no rule ids in messages), TD-S23 (small std fixes), TD-L19
     (stale std names in the spec, tutorial, STYLE and READMEs).
+10b. **ctfn M0–M4: compile-time functions without colour**
+    (`docs/plans/ct-functions.md`, the final design; model AS, chosen by
+    the user as the best long-term design; its six decisions accepted
+    2027-01-01). A `type` parameter is a compile-time parameter with or
+    without `$`; a call with a constant type is specialised, a call with a
+    type held in a variable runs the generic's shared body. M0: the TD-C25
+    crash. M1: guards and reachability for today's `$T` generics (the D14
+    trap rule). M2a: the definition check of every generic, report-only;
+    **stop and ask the user** if a false positive cannot be removed by a
+    rule adjustment, or a timing target is missed. M2b: enable it. M3: the
+    model itself. M4: drop `$` on `type` parameters in std, the tutorial,
+    the compiler and the spec. About +1 950 lines; each milestone is judged
+    before the next starts.
+10c. **Type parameters inferred from function-type arguments** (user,
+    2027-01-01; after ctfn M3): with TD-C37 fixed first, so that
+    `#tag errors.shown_by(show)` replaces `errors.shown_by(Detail, show)`
+    in std and the docs.
 11. **ER3: the error trace** (`docs/plans/error-trace.md`, the final
     design): a stack of the last 32 error records per thread of execution
     (per task from T1), held by handlers and cut by new errors, so records
