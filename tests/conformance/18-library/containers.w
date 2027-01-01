@@ -1,4 +1,4 @@
-// rules: std.list.contracts std.pool.valid std.pool.get std.pool.handle std.map.keys std.map.hashes
+// rules: std.list.contracts std.pool.valid std.pool.get std.pool.handle std.map.keys std.map.hashes std.src.kept
 // kind: trap
 // std/list, std/map and std/pool from a program; leak counting with
 // mem.tracking; a stale handle is a requires violation at the get call.

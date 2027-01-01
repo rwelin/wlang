@@ -3,7 +3,7 @@
 //   w1 check [flags] <prog>      load, parse and check the program
 //   w1 run [flags] <prog> [args]  check, then run main in the interpreter (ir.md §7)
 //   w1 test [flags] <prog>       check, then run the root module's tests
-//   w1 build --target=c [-o OUT.c] [--test [--all] | --lib] <prog>
+//   w1 build --target=c [-o OUT.c] [--test [--all]] <prog>
 //                                the program as one C89 file (cgen, design.md §13.1)
 //   w1 dump-ir [--all] <prog>    the IR of the root module's functions (ir.md §6)
 //   w1 lex <file.w>              token dump (debugging)
@@ -42,6 +42,37 @@ takes_value :: fn(name: string) -> bool {
         name == "--cc" || name == "--lint" || name == "--at" || name == "--depth" || name == "--lint-trace"
 }
 
+// The name of flag argument a (before any `=`).
+flag_name :: fn(a: string) -> string {
+    for k in 0..len(a) {
+        if a[k] == '=' { return a[..k] }
+    }
+    return a
+}
+
+// Was flag `name` already given among the flags args[2 .. i]
+// (build.driver.usage: a flag may be given once)?
+repeated :: fn(args: []string, i: int, name: string) -> bool {
+    j := 2
+    while j < i {
+        n := flag_name(args[j])
+        if n == name { return true }
+        if n == args[j] && takes_value(n) { j += 1 }     // --name value
+        j += 1
+    }
+    return false
+}
+
+// May flag `name` be given to command cmd (build.driver.flags: a flag
+// marked with commands belongs to those; the others to every command)?
+flag_for :: fn(name: string, cmd: string) -> bool {
+    if cmd != "check" && cmd != "run" && cmd != "test" && cmd != "build" { return true }   // debugging commands
+    if name == "--lib" { return cmd == "check" }
+    if name == "--all" { return cmd == "test" || cmd == "build" }
+    if name == "--test" || name == "--target" || name == "-o" || name == "--cc" { return cmd == "build" }
+    return true
+}
+
 main :: fn(sys: *System) -> int {
     args := sys.args
     if len(args) < 2 {
@@ -52,6 +83,7 @@ main :: fn(sys: *System) -> int {
     i := 2
     while i < len(args) && starts_with(args[i], "-") {
         a := args[i]
+        at := i
         name := a
         value := ""
         has_value := false
@@ -73,6 +105,14 @@ main :: fn(sys: *System) -> int {
         }
         if !takes_value(name) && has_value {
             _ = fmt.print(sys.stderr, "w1: flag % takes no value\n", name)
+            return 2
+        }
+        if repeated(args, at, name) {
+            _ = fmt.print(sys.stderr, "w1: flag % is given twice\n", name)
+            return 2
+        }
+        if !flag_for(name, o.cmd) {
+            _ = fmt.print(sys.stderr, "w1: flag % does not apply to w1 %\n", name, o.cmd)
             return 2
         }
         if name == "--diag-format" {
@@ -157,7 +197,12 @@ main :: fn(sys: *System) -> int {
     }
     o.prog = args[i]
     o.args = args[i..]
-    if o.cmd == "build" && o.target == "" && !o.lib {
+    if o.cmd != "run" && i + 1 < len(args) {
+        // build.driver.flag_order: only `run` takes arguments after <prog>
+        _ = fmt.print(sys.stderr, "w1: unexpected argument '%' after %\n%", args[i + 1], o.prog, USAGE)
+        return 2
+    }
+    if o.cmd == "build" && o.target == "" {
         // build.driver.target_default: the C file, compiled by a C compiler
         o.target = "c"
         o.exe = true

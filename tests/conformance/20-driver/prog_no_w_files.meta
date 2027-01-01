@@ -1,0 +1,3 @@
+rules: build.driver.prog build.driver.usage
+kind: compile-error
+stderr: ignore

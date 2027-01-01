@@ -1,4 +1,4 @@
-// rules: code.ast.normative code.value.immutable
+// rules: code.ast.normative code.value.immutable std.src.supplied
 // kind: run
 // List operations (a list item stands for its items), children, equal
 // (names, not contexts or positions).

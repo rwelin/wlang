@@ -21,8 +21,7 @@ One directory per spec section, named by section number: `00-conformance`
 (§0), `02-lexical`, `03-syntax` (§3–4), `05-types`, `06-declarations`,
 `07-expressions` (§7.1–7.13), `08-statements`, `09-functions`,
 `10-errors`, `11-modules`, `12-generics`, `13-comptime`, `14-memory`
-(§14, including C interop and the `c` target), `15-concurrency`,
-`16-asserts`, `17-traps`, `18-library` (§18, entry point and `std`),
+(§14, including C interop and the `c` target), `16-asserts`, `17-traps`, `18-library` (§18, entry point and `std`),
 `19-tests`, `20-driver`, `21-later` ([later] features rejected with E0001),
 `22-examples` (the programs of §22; `22-examples/spec/` holds the
 verbatim copies extracted by `tools/extract_examples.sh`, which are not
@@ -67,7 +66,7 @@ are joined with spaces. Keys:
 | `rules:` | required; the rule identifiers (spec §0.3) the test covers, separated by spaces. Every one must exist in `docs/spec.md` (checked by `tools/coverage.sh`). Name a rule only if the test actually checks it. |
 | `kind:` | required; one of the kinds below |
 | `flags:` | driver flags placed before the program path |
-| `args:` | program arguments placed after the program path (`run`, `trap`, `instr`, `c-run`) |
+| `args:` | arguments placed after the program path: program arguments (`run`, `trap`, `instr`, `c-run`), or what the driver must reject after it (`compile-error`) |
 | `cmd:` | the driver command for `compile-error` (default `check`) and `instr` (default `run`) tests |
 | `stderr: ignore` | do not compare standard error (only for driver errors, whose text the spec leaves open) |
 | `example:` | the spec §22 example (`22-examples/spec/NAME`) this test runs; its body (after the header) must begin with that example verbatim (checked by `tools/extract_examples.sh --check`) |

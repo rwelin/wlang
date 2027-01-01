@@ -27,7 +27,7 @@ Contents: 0 Conventions and conformance · 1 Overview · 2 Lexical structure · 
   - The constructs recognised from the syntax alone — `parallel` statements (loops and task blocks), `#unchecked`, `#system` and `#export` — are reported before checking: if no file of the program has a lexical or syntax error but some file contains one of them, the implementation reports, for each such file, E0001 at the first of them in the file, and nothing else.
   - The others — `switch` on strings and C variadic `#foreign` declarations — can only be recognised by the checker. For them E0001 is an ordinary error of the unit containing the construct (`diag.report.per_unit`).
   - An unsupported driver flag (`--instrument=functions`, `--profile=sample`, `--profile-compiler`) is E0001 before the program is read.
-- [conf.impl.std] Conformance is defined together with the standard library sources shipped with this specification (`std/`): a conforming implementation compiles those sources as the `std` package, and source locations inside `std` in trap reports refer to them. The library's API and contracts are given in §18.
+- [conf.impl.std] Conformance is defined together with the standard library sources shipped with this specification (`std/`): a conforming implementation compiles those sources as the `std` package, and source locations inside `std` in trap reports refer to them. §18.0 says which functions' bodies the implementation supplies and which modules and declarations are its own. The library's API and contracts are given in §18.
 - [conf.impl.driver] A conforming implementation provides the driver commands and flags of §20.2 that conformance testing uses.
 - Informative parts: `design.md`, `ir.md`, every *Note:*, §22, the human-readable text of diagnostics, the timing and layout of profiling output beyond §23.6, and anything this document explicitly calls implementation-defined.
 
@@ -1786,6 +1786,31 @@ audit(is_sorted(xs))
 
 The library's sources (`std/`) are part of the conformance environment (`conf.impl.std`). This section gives the API — signatures and contracts — that programs, and conformance tests, may rely on; a function's documented behaviour is normative, its implementation is not. Functions not listed here are internal to their module even if `pub`. The library reference in `docs/std/`, generated from the doc comments of `std/` (`lex.comment.doc`), is informative: it documents these modules and the ones this section does not list.
 
+### 18.0 Library sources and the implementation
+
+What of `std/` an implementation compiles as shipped, what it supplies itself, and what it may replace:
+
+```
+std/                      compiled from the shipped sources (std.src.kept), except:
+  raw, ast, lint, prof    + the bodies of the functions of std.src.supplied
+  ast, lint               + internal declarations the implementation may replace (std.src.internal)
+  rt, rt/report           the reference compiler's runtime: not the library (std.src.runtime)
+```
+
+- [std.src.kept] Every module of `std/` except those of `std.src.runtime` is part of the library: an implementation compiles its shipped sources unchanged (`conf.impl.std`) apart from what `std.src.supplied` and `std.src.internal` allow. This includes library modules that are internal to `std` (`std/README.md`), such as `std/rt/flt` (exact float formatting and parsing, imported by `std/fmt` and `std/str`). A library module's behaviour is that of its sources where §18 says nothing else.
+- [std.src.supplied] The bodies of these functions are supplied by the implementation; in the sources each body is a placeholder that an implementation does not run (it returns a fixed value, does nothing, panics or calls itself). Their signatures and their `requires` and `ensures` clauses are as written, and their behaviour is the one the referenced sections give:
+
+  | Module | Functions |
+  |---|---|
+  | `std/raw` (§18.5) | every function |
+  | `std/ast` (§18.10, §24.3) | `node`, `make`, `valid`, `category`, `equal`, `children`, `count`, `at`, `list`, `push`, `concat`, `is_name`, `ident`, `fresh`, `value`, `source`, `format`, `with_pos`, `decl_of`, `doc`, `type_tag`, `field_tag`, `member_tag`, `variant_tag` |
+  | `std/lint` (§18.11) | `expansion`, `expr_type`, `denoted`, `callee`, `is_builtin_call`, `module_of`, `is_pure`, `tag` |
+  | `std/prof` (§18.12) | `now`, `record` |
+
+  The other `pub` functions of these modules (`ast.present`, `ast.text`, `ast.join`, `lint.target`, `lint.loc`, …) are W code on top of these and are compiled as shipped, except under `std.src.internal`.
+- [std.src.internal] The internal (non-`pub`) declarations of `std/ast` and `std/lint`, and the fields of `lint.View`, belong to the implementation: it may replace them, provided every `pub` declaration keeps the behaviour §18.10, §18.11 and §24 give it. This covers how an implementation runs a lint over a module (`lint.when`) and how `ast.text`, `ast.join`, `ast.parse_expr`, `ast.parse_list`, `lint.target` and `lint.loc` reach the compiler. *Note:* w1 supplies the bodies of the internal `ast.cat` and `ast.parse` and of the internal `std/lint` hooks `items`, `item`, `path`, `target_of`, `position`, `emit` and `heap`, and runs a lint by calling the internal `run_lint(l, m)` once per module (m is its module number) at compile time.
+- [std.src.runtime] `std/rt` and `std/rt/report` are not part of the library. They are the reference compiler's runtime: `std/rt` is the runtime of its compiled targets, built on its own intrinsics and C runtime (`compiler/rt`), and `std/rt/report` writes the text of trap reports, test results, leak reports and instrumentation output, which §17.2–17.3, §19 and §23.6 specify. An implementation may replace or omit them; programs and conformance tests do not import them. Code of the runtime is not part of the program (`mod.program`).
+
 ### 18.1 Entry point
 
 ```
@@ -2752,7 +2777,8 @@ test "divmod" {
 | `--audit=on\|off` | override the audit default |
 | `--ct-steps=N` | step limit of each compile-time evaluation (`limit.ct.steps`) |
 | `--lib` | (`check`) do not require `main` |
-| `--all` | (`test`) run the tests of every project module |
+| `--all` | (`test`, `build`) select the tests of every project module (`test.decl.selected`) |
+| `--test` | (`build`) build the program's selected tests instead of `main` (`build.driver.test`) |
 | `--target=c\|linux-aarch64\|linux-x86_64` | (`build`) target; every implementation supports `c`; `linux-aarch64` is optional (`mem.target.native_foreign`) [later: `linux-x86_64`] |
 | `-o PATH` | (`build`) output file |
 | `--instrument=off\|zones\|functions` | instrumentation (§23.4); default `off`; `functions` is [later] |
@@ -2765,7 +2791,12 @@ test "divmod" {
 | `--lint=on\|off\|deny` | (`check`, `build`, `run`, `test`) run lints (default `on`), run none, or make every lint diagnostic an error (§24.8) |
 
 - [build.driver.flag_order] Flags precede `<prog>`; everything after `<prog>` for `w run` is passed to the program. Flags may be given as `--name=value` or `--name value`.
-- [build.driver.usage] A command line the driver does not accept — an unknown command or flag, a flag that takes a value given none or an invalid one (`--audit=maybe`, `--ct-steps=x`), a value given to a flag that takes none (`--release=1`), a missing `<prog>` — is a **usage error**: the driver writes a message to standard error (no diagnostic code, not even in `--diag-format=codes`), does nothing else, and exits with status 2.
+- [build.driver.trailing] For `w check`, `w test` and `w build` nothing may follow `<prog>`: an argument after it, a flag included, is a usage error.
+- [build.driver.flag_command] A flag whose meaning above names commands in parentheses applies only to those; given to another command it is a usage error (`w check --target=c p.w`, `w run --lib p.w`). The other flags apply to every command.
+- [build.driver.flag_once] Each flag may be given at most once; a repeated flag is a usage error, even with the same value.
+- [build.driver.prog] `<prog>` must be a `.w` file that can be read or a directory that contains at least one `.w` file (`mod.dir.files`); any other path (missing, empty of `.w` files, another kind of file, unreadable) is a usage error. Errors in the modules it imports are diagnostics (E0319).
+- [build.driver.usage] A command line the driver does not accept — an unknown command or flag, a flag that takes a value given none or an invalid one (`--audit=maybe`, `--ct-steps=x`), a value given to a flag that takes none (`--release=1`), a missing `<prog>`, and the cases of `build.driver.trailing`, `build.driver.flag_command`, `build.driver.flag_once` and `build.driver.prog` — is a **usage error**: the driver writes a message to standard error (no diagnostic code, not even in `--diag-format=codes`), does nothing else, and exits with status 2.
+- [build.driver.test] `w build --test [--all] <prog>` checks the program as `w test` does (no `main` is needed, the selected tests are checked, `test.decl.selected`) and produces an executable, or with `--target=c` a C file, that runs the selected tests as `w test` does when executed with no arguments: it writes the output of `test.output.format` to standard output and exits with the status of `test.exit`.
 - [build.driver.target_default] `--target=c` is supported by every implementation: `w build` then writes the program as one C file (`ctarget.c89`, at the `-o` path; without `-o` at an implementation-defined path) and runs no other program. Without `--target`, `w build` produces an executable for the host if the implementation can (e.g. by running a C compiler on that C file); an implementation that cannot produce executables treats `w build` without `--target` as a usage error (`build.driver.usage`).
 - [build.driver.run_foreign] When `w run` executes the program in an interpreter, it may support calls to only an implementation-defined set of `#foreign` functions; calling any other `#foreign` function at run time traps with an implementation-defined kind (e.g. `unsupported`). The program is still accepted, and `w build` must build it.
 - [build.driver.stdout] For `w run`, the program's standard output and error are the driver's; compile diagnostics go to standard error before the program runs.

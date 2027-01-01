@@ -100,8 +100,9 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
     defer mem.arena_release(&ar)
     root, err := load.find_root(sys.fs, &ma, o.prog)
     if err != ok {
+        // build.driver.prog: not a .w file or a directory with one
         _ = fmt.print(sys.stderr, "w1: cannot load %: %\n", o.prog, error_message(err))
-        return 1
+        return 2
     }
     root.runtime = o.cmd == "build"
 
@@ -114,6 +115,8 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
         _ = fmt.print(sys.stderr, "w1: cannot read %: ", ld.file)
         _ = fs.show(sys.stderr, lerr, ld.fs)
         _ = io.write_str(sys.stderr, "\n")
+        // a file of the root module that cannot be read: build.driver.prog
+        if prog.files.n < root.files.n { return 2 }
         return 1
     }
     t1 := time.monotonic_ns(sys.clock)

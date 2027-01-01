@@ -6,8 +6,9 @@
 // are again `code`, and `make` builds one; quotes (`#quote`) are the usual
 // way to write code. Every function is pure and compile-time-only (spec
 // ct.only.fn): call it from macros, `#run` and other compile-time code.
-// The functions whose body only returns a placeholder are implemented by
-// the compiler on its code store; the others are W on top of them.
+// The compiler implements the functions listed in spec std.src.supplied
+// (and the internal `cat` and `parse`) on its code store; their bodies here
+// are placeholders. The others are W on top of them.
 //
 // Errors: `SyntaxError` from `parse_expr` and `parse_list`.
 fmt :: import "std/fmt"

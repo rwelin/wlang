@@ -65,6 +65,8 @@ ct.typeinfo.offset     retired (offset_of is std/meta.offset_of, std.meta.api)
 instr.zone.name        retired (#zone was removed; the name rules are instr.prof.zone)
 instr.count.name       retired (#count was removed; the name rules are instr.prof.count)
 ct.only.lowered        how compile-time-only functions are compiled is not observable: they are never executed at run time
+std.src.internal       a permission: an implementation may replace internal declarations; the pub behaviour they serve has its own tests
+std.src.runtime        a permission: the reference compiler's runtime modules are not the library; their outputs have their own tests (§17, §19, §23)
 E0404 type.opt.type: retired with §13.9
 E0530 instr.zone.name: retired with #zone (M7)
 E0531 instr.zone.name: retired with #zone (M7)
