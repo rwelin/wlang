@@ -9,6 +9,8 @@
 #                          change that leaves most generated C unchanged)
 #   make check-clean       forget which checks passed (the next check or
 #                          check-all runs every check again)
+#   make check-times       the checks that passed, longest first, with the
+#                          seconds each took (build/ok/NAME.time)
 #   make bootstrap         build/bin/w1: the compiler w1 from bootstrap/w1.c with
 #                          only a C compiler: cc -std=c89 -O2 ... -lm
 #   make bootstrap-check   the bootstrap chain: w1 built from bootstrap/w1.c
@@ -153,6 +155,10 @@ check-all:
 check-clean:
 	rm -rf $(OK)
 
+# the checks that passed, longest first, with the seconds each took
+check-times:
+	@cd $(OK) 2> /dev/null && for f in *.time; do printf '%6s s  %s\n' "$$(cat $$f)" "$${f%.time}"; done | sort -rn || true
+
 # (the checks as prerequisites, so that make does not report each one that
 # is up to date)
 check-run: $(addprefix $(OK)/,$(CHECK_OK))
@@ -180,7 +186,7 @@ compiler/build/w1: w1-bin
 	@:
 endif
 
-.PHONY: check check-all check-clean check-run check-all-run w1-bin
+.PHONY: check check-all check-clean check-times check-run check-all-run w1-bin
 
 # ---- the checks ---------------------------------------------------------
 
@@ -188,9 +194,10 @@ $(OK):
 	mkdir -p $@
 
 # A check's recipe begins with $(BEGIN) and ends with $(END): the stamp gets
-# the time the check started, so a file changed while it ran is newer.
-BEGIN = @rm -f $@ && touch $@.start
-END   = @mv -f $@.start $@
+# the time the check started, so a file changed while it ran is newer, and
+# NAME.time the seconds it took (wall clock; make check-times lists them).
+BEGIN = @rm -f $@ $@.time && date +%s > $@.start
+END   = @echo $$(($$(date +%s) - $$(cat $@.start))) > $@.time && mv -f $@.start $@
 
 # the spec and the suite
 $(OK)/rule-ids: Makefile $(SPEC) tools/rule_ids.sh | $(OK)
