@@ -41,7 +41,6 @@ Planning documents and what retires them:
 
 ## In progress
 
-- CL23 (entry 10 below), in its own worktree: done, being merged.
 - ctfn M0 (entry 10b) done in its own worktree; ctfn M1 in progress.
 
 ## Next
@@ -51,16 +50,6 @@ Planning documents and what retires them:
     line for traps inside std). C cost decided (user, 2027-01-01): C
     builds give the line only in test builds, where `w_us` is already
     kept; native and the interpreter always give it.
-10. **CL23: bugs, dead code and stale names** (`docs/tech-debt.md`;
-    scheduled by AU5; moved up: it fixes bugs): TD-C26 (accept `main :: real_main`; decided),
-    TD-C27 (unsupported flags are E0001), TD-S22 (`mem.Tracking`'s byte
-    count), TD-S21 (a failed `stdout` flush at exit, as gnulib's
-    `close_stdout`: a line on stderr and status 1 when `main` returned 0;
-    `entry.main.exit_flush` and a `/dev/full` test per backend), TD-C28
-    (dead fields and functions), TD-C29 (one core-type lookup), TD-C30
-    (the interpreter uses ir's zero helpers), TD-C34 (stale comments),
-    TD-C35 (no rule ids in messages), TD-S23 (small std fixes), TD-L19
-    (stale std names in the spec, tutorial, STYLE and READMEs).
 10b. **ctfn M0–M4: compile-time functions without colour**
     (`docs/plans/ct-functions.md`, the final design; model AS, chosen by
     the user as the best long-term design; its six decisions accepted
