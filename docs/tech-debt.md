@@ -698,14 +698,7 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   programs importing `std/mem` or `std/ast`). Expected (`bootstrap-fresh`
   guards it), but a foot-gun: agents test with the wrong binary.
 - **Fix.** A note in compiler/README, or a `w1 --version` stamp check in
-  the tools that pick a w1. AU5: the user hit E0319 on `std/core` and
-  "undefined name `System`" from `build/bin/w1` while the driver's own
-  "cannot find the standard library" check (`driver/driver.w:112`,
-  `fs.exists` of `std/core`) passed; not reproduced with the same binary
-  (runs from the checkout and from `~/project/wlang` both work). If it
-  recurs, compare `driver.w:112`'s lookup with `load.find_module`'s
-  (`load/load.w:306–325`): the fix may be one lookup for both, naming the
-  std directory it used in the message.
+  the tools that pick a w1.
 - **Size:** S. **Risk:** none. **Status:** scheduled, CL18. **Source:**
   audit 3 B3.
 
