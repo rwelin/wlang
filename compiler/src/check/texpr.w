@@ -18,6 +18,7 @@ type_expr :: fn(c: *Checker, n: u32) -> u32 {
         // a type value of compile-time-only code (ct.only.body)
         if o.val == V_DEFER { return T_UNKNOWN }
         if known(o.val) && c.vals.items[o.val].kind == .type_ { return cast(u32, c.vals.items[o.val].bits) }
+        if c.ibody && fold_needed(c, n) { return T_ERR }
         err_at(c, 486, n, "a type in a type position must be known at compile time")
         return T_ERR
     }

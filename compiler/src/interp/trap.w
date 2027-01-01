@@ -110,13 +110,20 @@ pub raise :: fn(it: *Interp, k: u32) -> bool {
     if len(loc) > 0 {
         cond := ir.site_cond(it.m, s, it.prog.files.items[s.file].src.bytes, a)
         defer vec.free_slice(a, cond)
+        // the caller of a failed precondition; a trap statement's report
+        // has its own (has_fmt) and may show another function's name
         caller := ""
-        if s.kind == .requires_ && it.frames.n > 0 {
+        if s.kind == .requires_ && !s.has_fmt && it.frames.n > 0 {
             caller = site_text(it, call_site(it, it.frames.n - 1))
         } else if !it.ct && it.m.funcs.items[cast(int, s.func)].flags & ir.IRF_STD != 0 {
             caller = site_text(it, user_call(it))
         }
-        report.location(&w, loc, it.m.funcs.items[cast(int, s.func)].name, bstr(cond), caller)
+        fname := it.m.funcs.items[cast(int, s.func)].name
+        if s.name.len > 0 { fname = bstr(ir.data_bytes(it.m, s.name.off, s.name.len)) }
+        cs := bstr(cond)
+        if len(it.qcond) > 0 { cs = it.qcond }
+        it.qcond = ""
+        report.location(&w, loc, fname, cs, caller)
         if s.notes.len > 0 { report.put(&w, bstr(ir.data_bytes(it.m, s.notes.off, s.notes.len))) }
         free_text(it, caller)
         free_text(it, loc)

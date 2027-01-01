@@ -202,6 +202,14 @@ pub Inst :: struct {
     pub site_tok: u32
     pub parent: int         // the instantiation being checked there (-1: none)
     pub prog:   bool        // needed outside instantiations in a file of the program (not the runtime's)
+    fail:   u8              // ct.trap.fail: 1 invalid, 2 doomed (0: neither)
+    step:   int             //   the step of the fixed point at which it failed (invalid: 0)
+    witness: u32            //   doomed: its witness (in Checker.traps)
+    quiet:  bool            //   an evaluation reported it
+    sigtrap: Captured       // invalid: the trap of its signature or type-function evaluation
+    incomplete: bool        // a query of its body needs an incomplete type (ct.typeinfo.known): retried
+    retried: bool           //   its check is the retry: it reports E0907
+    bad_clause: u32         // req_bad: the violated clause (its expression node, in the generic's file)
 }
 
 // Instantiation `to` is needed in the signature or body of instantiation
@@ -215,7 +223,7 @@ pub InstUse :: struct {
 // A mark on a statement of a function body, for lowering (the statement
 // node's entry of Checker.markhead, per instantiation): the rest of the
 // block is statically unreachable (trap 0), or the statement is a trap
-// statement (trap: its index + 1 in Checker.traps).
+// statement (trap: its index in Checker.traps).
 pub Mark :: struct {
     pub inst: u32           // the instantiation (0: none)
     pub trap: u32
@@ -254,6 +262,9 @@ pub CtQuery :: struct {
     pub efile: int          // foreign, whole: the location of the call
     pub eoff:  int
     pub report: []u8        // trap, steps: the trap report (valid until the next query)
+    pub ekind: ir.SiteKind  // trap: the kind of the trap's site, its function and condition
+    pub efunc: string
+    pub econd: string
     // for observers of evaluations (ct.Events)
     pub round: int          // 0, then 1, 2, ... when it runs again after need
     pub at_file: int        // the evaluation's position: an invocation, a #run, a constant, a call
@@ -312,6 +323,7 @@ ConstCall :: struct {
     fn_:   int
     args:  u32          // start in `cargs` (one value per parameter; 0: unknown)
     nvar:  int          // number of listed variadic arguments (-1: spread / not variadic)
+    trap:  u32          // a dependent call of an instantiation: its trap (ct.trap.dep; 0: none)
 }
 
 // The value of a tag (decl.tag.value) of type ty's declaration (which 0)
@@ -334,6 +346,7 @@ Unit :: struct {
     soft:  bool     // every error recorded so far leaves the checking intact (soft_code)
     nerr:  int      // the errors reported
     node:  u32      // a declaration's, body's or invocation's node (0: not recorded), for exp_notes
+    void:  bool     // an instantiation's check that is retried: its records do not count
 }
 
 // ---- per-file annotations ---------------------------------------------------
@@ -377,6 +390,12 @@ FnCtx :: struct {
     in_old:     bool
     module:     int
     sdead:      bool    // the statements that follow are statically unreachable (stmt.reach.static)
+    cond:       int     // > 0: a site here does not must execute (ct.must.exec)
+    exited:     bool    //   a statement before it may leave (return, break, continue, else return)
+    ord:        int     // the statement ordinal (ct.trap.fail's order key)
+    tstmt:      u32     // the statement, or excluded operand, whose own evaluation is checked
+    tpend:      u32     //   the trap that makes it a trap statement (ct.trap.stmt; 0: none)
+    unf:        u32     //   its last unfolded fold (0: none)
 }
 
 pub Checker :: struct {
@@ -451,6 +470,11 @@ pub Checker :: struct {
     ibody: bool                 // checking the body of an instantiation (generic.body.reach)
     marks: vec.Vec(Mark)        // statement marks (skipped code, trap statements); 0 unused
     markhead: []vec.Vec(u32)    // per file, per node: its first mark (0: none)
+    traps: vec.Vec(TrapRec)     // the dependent traps of instantiations (trap.w); 0 unused
+    bcalls: vec.Vec(BCall)      // the boundary calls of instantiations
+    capture: int                // > 0: a trapping evaluation is captured into cap, not reported
+    retry:  vec.Vec(int)        // the instantiations whose check met an incomplete type (ct.typeinfo.known)
+    cap: Captured
     // nested contexts (see enter)
     loc_floor: int
     blk_floor: int
@@ -546,6 +570,7 @@ run :: fn(c: *Checker) {
     c.cur_inst = -1
     vec.push(&c.insts, a, Inst.{ gen = -1, fn_ = -1 })
     vec.push(&c.marks, a, Mark.{})
+    vec.push(&c.traps, a, TrapRec.{})
     c.markhead = vec.make(vec.Vec(u32), a, p.files.n)
     c.orig_nodes = vec.make(u32, a, p.files.n)
     c.fexps = vec.make(vec.Vec(u32), a, p.files.n)
@@ -587,6 +612,8 @@ run :: fn(c: *Checker) {
     purity(c)
     const_calls(c)
     k = run_jobs(c, k)
+    k = retry_insts(c, k)
+    doomed(c)
     check_main(c)
     ct_only_fixpoint(c)
     clear_generic_ranges(c)
@@ -1203,12 +1230,13 @@ Saved :: struct {
     gsig:   int
     dead:   int
     ibody:  bool
+    capture: int
 }
 
 save :: fn(c: *Checker) -> Saved {
     return Saved.{ file = c.file, unit = c.unit, fc = c.fc, nlocals = c.locals.n, nblocks = c.blocks.n, nloops = c.loops.n,
         loc_floor = c.loc_floor, blk_floor = c.blk_floor, loop_floor = c.loop_floor, encl = c.encl, inst = c.cur_inst,
-        gsig = c.gen_sig, dead = c.dead, ibody = c.ibody }
+        gsig = c.gen_sig, dead = c.dead, ibody = c.ibody, capture = c.capture }
 }
 
 restore :: fn(c: *Checker, s: Saved) {
@@ -1226,6 +1254,7 @@ restore :: fn(c: *Checker, s: Saved) {
     c.gen_sig = s.gsig
     c.dead = s.dead
     c.ibody = s.ibody
+    c.capture = s.capture
 }
 
 // Saves the context and starts a fresh one in file f, unit u, module m (no
@@ -1243,6 +1272,7 @@ enter :: fn(c: *Checker, f: int, u: int, m: int) -> Saved {
     c.gen_sig = 0
     c.dead = 0
     c.ibody = false
+    c.capture = 0
     return sv
 }
 
@@ -1867,6 +1897,7 @@ check_body :: fn(c: *Checker, fi: int) {
         // a function nested in an instantiation: in its annotation set
         did = inst_enter(c, f.ictx)
         c.cur_inst = cast(int, f.ictx)
+        c.ibody = true              // the instantiation's code (ct.dep.param)
         g := c.insts.items[f.ictx].gen
         if c.fns.items[g].flags & F_LOCALGEN != 0 { c.encl = g }
     }

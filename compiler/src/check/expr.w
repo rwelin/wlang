@@ -542,14 +542,24 @@ leaf_lit :: fn(c: *Checker, n: u32) -> u32 {
 
 // ---- folding ------------------------------------------------------------------------------
 
-// Reports a folding trap at node n; returns 0.
-trap_at :: fn(c: *Checker, n: u32, tr: Trap) -> u32 {
+// Reports a folding trap at node n (ct.known.fold), unless it is a
+// dependent trap of an instantiation (ct.trap.dep): then the fold is left
+// unfolded, a run-time operation with constant operands, and false is
+// returned (the expression is not comptime-known).
+trap_at :: fn(c: *Checker, n: u32, tr: Trap) -> bool {
     msg := "the comptime-known expression traps (overflow, division or shift)"
     if tr == .bounds { msg = "the comptime-known expression traps (bounds)" }
     if tr == .cast { msg = "the comptime-known expression traps (cast)" }
     if tr == .other { msg = "the comptime-known expression traps" }
+    if dep_trap(c, .fold, n, trap_code(tr), msg) { return false }
     err_at(c, trap_code(tr), n, msg)
-    return 0
+    return true
+}
+
+// Was the fold of node n (current file) left unfolded (trap_at)?
+unfolded :: fn(c: *Checker, n: u32) -> bool {
+    u := c.fc.unf
+    return u != 0 && c.traps.items[cast(int, u)].node == n && c.traps.items[cast(int, u)].file == c.file
 }
 
 // Folds `-v` (v of type t) for the expression n with operator token op.
@@ -563,7 +573,10 @@ fold_neg :: fn(c: *Checker, n: u32, op: u32, t: u32, v: u32) -> u32 {
         return 0
     }
     r, tr := int_binop(k, .minus, 0, x.bits)
-    if tr != .none_ { return trap_at(c, n, tr) }
+    if tr != .none_ {
+        _ = trap_at(c, n, tr)
+        return 0
+    }
     return int_val(c, t, r)
 }
 
@@ -594,11 +607,17 @@ fold_binary :: fn(c: *Checker, n: u32, op: Tok, t: u32, tb: u32, a: u32, b: u32)
     ik := int_kind(c, t)
     if op == .shl || op == .shr || op == .shl_assign || op == .shr_assign {
         r, tr := int_shift(ik, op == .shl || op == .shl_assign, x.bits, int_kind(c, tb), y.bits)
-        if tr != .none_ { return trap_at(c, n, tr) }
+        if tr != .none_ {
+        _ = trap_at(c, n, tr)
+        return 0
+    }
         return int_val(c, t, r)
     }
     r, tr := int_binop(ik, op, x.bits, y.bits)
-    if tr != .none_ { return trap_at(c, n, tr) }
+    if tr != .none_ {
+        _ = trap_at(c, n, tr)
+        return 0
+    }
     return int_val(c, t, r)
 }
 
@@ -702,6 +721,7 @@ ct_value :: fn(c: *Checker, o: Opnd, n: u32, what: string) -> (u32, bool) {
         c.a_val[n] = v
         return v, true
     }
+    if c.ibody && fold_needed(c, n) { return 0, false }   // a trap statement (ct.trap.dep)
     err_at(c, 486, n, what)
     return 0, false
 }
@@ -843,7 +863,7 @@ unary :: fn(c: *Checker, n: u32, nd: ast.Node, expected: u32) -> Opnd {
         v := o.val
         if known(v) {
             v = fold_neg(c, n, nd.tok, o.ty, v)
-            if v == 0 { return err_opnd() }
+            if v == 0 && !unfolded(c, n) { return err_opnd() }
         }
         return value_opnd(o.ty, v)
     case .bang:
@@ -919,7 +939,23 @@ binary :: fn(c: *Checker, n: u32, nd: ast.Node, expected: u32) -> Opnd {
     if op == .andand || op == .oror {
         x := rvalue(c, expr(c, nd.a, T_BOOL), nd.a)
         if x.mode == .err { return x }
+        if c.ibody {
+            // stmt.reach.static: a comptime-known left operand that decides
+            // makes the right one statically unreachable; so does one without
+            // a value only because of an unfolded dependent fold (ct.trap.dep)
+            if known(x.val) && (c.vals.items[x.val].bits != 0) == (op == .oror) {
+                skip_reads(c, nd.a, nd.b)
+                return value_opnd(x.ty, x.val)
+            }
+            if x.val == 0 && fold_needed(c, nd.a) {
+                skip_reads(c, nd.a, nd.b)
+                return value_opnd(x.ty, 0)
+            }
+        }
+        // the right operand is an excluded operand (stmt.eval.own)
+        sv := excl_begin(c, nd.b)
         y := rvalue(c, expr(c, nd.b, T_BOOL), nd.b)
+        if excl_end(c, nd.b, sv) { return value_opnd(T_BOOL, 0) }   // it traps (ct.trap.stmt)
         if y.mode == .err { return y }
         if absorbing(c, x.ty) || absorbing(c, y.ty) { return value_opnd(T_BOOL, 0) }
         if bkind(c, x.ty) != .boolean || bkind(c, y.ty) != .boolean {
@@ -994,7 +1030,7 @@ binary :: fn(c: *Checker, n: u32, nd: ast.Node, expected: u32) -> Opnd {
             return err_opnd()
         }
         v := fold_binary(c, n, op, x.ty, y.ty, x.val, y.val)
-        if v == 0 && known(x.val) && known(y.val) { return err_opnd() }
+        if v == 0 && known(x.val) && known(y.val) && !unfolded(c, n) { return err_opnd() }
         return value_opnd(x.ty, v)
     }
     if (bkind(c, x.ty) == .rawptr || bkind(c, y.ty) == .rawptr) && op != .eq && op != .ne && c.fc.unsafe_lvl == 0 {
@@ -1043,7 +1079,7 @@ binary :: fn(c: *Checker, n: u32, nd: ast.Node, expected: u32) -> Opnd {
         return err_opnd()
     }
     v := fold_binary(c, n, op, t, t, x.val, y.val)
-    if v == 0 && known(x.val) && known(y.val) { return err_opnd() }
+    if v == 0 && known(x.val) && known(y.val) && !unfolded(c, n) { return err_opnd() }
     return value_opnd(t, v)
 }
 
@@ -1303,8 +1339,8 @@ index :: fn(c: *Checker, n: u32, nd: ast.Node) -> Opnd {
         iv := c.vals.items[i.val].bits
         neg := types.is_signed(&c.tt, i.ty) && bitcast(i64, iv) < 0
         if neg || iv >= cast(u64, length) {
-            _ = trap_at(c, n, .bounds)
-            return err_opnd()
+            if trap_at(c, n, .bounds) { return err_opnd() }
+            return r
         }
         if known(b.val) {
             if k == .string {
@@ -1390,14 +1426,14 @@ slice_expr :: fn(c: *Checker, n: u32, nd: ast.Node) -> Opnd {
         if nd.c != 0 && known(hi.val) && !types.is_signed(&c.tt, hi.ty) && h < 0 { h = length + 1 }
         if lk && hk {
             if l < 0 || l > h || h > length {
-                _ = trap_at(c, n, .bounds)
-                return err_opnd()
+                if trap_at(c, n, .bounds) { return err_opnd() }
+                return value_opnd(rt, 0)
             }
             if known(b.val) && rt == T_STRING {
                 s := val_str(c, b.val)
                 if (l < length && s[cast(int, l)] & 0xC0 == 0x80) || (h < length && s[cast(int, h)] & 0xC0 == 0x80) {
-                    _ = trap_at(c, n, .bounds)
-                    return err_opnd()
+                    if trap_at(c, n, .bounds) { return err_opnd() }
+                    return value_opnd(rt, 0)
                 }
                 return value_opnd(T_STRING, str_val_bytes(c, s[cast(int, l)..cast(int, h)]))
             }
@@ -1405,11 +1441,11 @@ slice_expr :: fn(c: *Checker, n: u32, nd: ast.Node) -> Opnd {
                 return value_opnd(rt, retype(c, str_val_bytes(c, val_str(c, b.val)[cast(int, l)..cast(int, h)]), rt))
             }
         } else if lk && (l < 0 || l > length) {
-            _ = trap_at(c, n, .bounds)
-            return err_opnd()
+            if trap_at(c, n, .bounds) { return err_opnd() }
+            return value_opnd(rt, 0)
         } else if hk && (h < 0 || h > length) {
-            _ = trap_at(c, n, .bounds)
-            return err_opnd()
+            if trap_at(c, n, .bounds) { return err_opnd() }
+            return value_opnd(rt, 0)
         }
     }
     return value_opnd(rt, 0)

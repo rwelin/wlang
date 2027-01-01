@@ -916,18 +916,29 @@ cond_ :: fn(l: *Lowerer, n: u32, tb: u32, fb: u32) {
         mid := new_block(l)
         cond(l, nd.a, mid, fb)
         set_block(l, mid)
-        cond(l, nd.b, tb, fb)
+        right(l, nd.b, tb, fb)
         return
     }
     if nd.kind == .binary && nd.op == .oror {
         mid := new_block(l)
         cond(l, nd.a, tb, mid)
         set_block(l, mid)
-        cond(l, nd.b, tb, fb)
+        right(l, nd.b, tb, fb)
         return
     }
     c := expr(l, n)
     br(l, c, tb, fb)
+}
+
+// The right operand n of && or ||: an excluded operand that may be a trap
+// statement of its own (ct.trap.stmt).
+right :: fn(l: *Lowerer, n: u32, tb: u32, fb: u32) {
+    m, t := stmt_mark(l, n)
+    if m && t != 0 {
+        trap_stmt(l, n, t)
+        return
+    }
+    cond(l, n, tb, fb)
 }
 
 // ---- calls ----------------------------------------------------------------------------------------------------

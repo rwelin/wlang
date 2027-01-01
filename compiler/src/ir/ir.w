@@ -149,6 +149,7 @@ pub Site :: struct {
     pub fmt_len:  u32
     pub has_fmt:  bool
     pub notes:    Span      // in spliced code: where it came from (trap.report.expansion; data)
+    pub name:     Span      // the function's display name to report instead (trap statements; data)
 }
 
 // Relocation kinds of blobs.

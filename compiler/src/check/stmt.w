@@ -10,6 +10,9 @@ fn_body :: fn(c: *Checker, fi: int) {
     outer_ct := c.ct_ctx
     c.ct_ctx = 0                // a body is run-time code (or compile-time-only code, c.fc.ct)
     c.fc = FnCtx.{ fn_ = fi, ty = f.ty, locals = c.locals.n, loops = c.loops.n, module = c.module }
+    // a function literal in an instantiation's code is not executed by it
+    // (ct.must.exec)
+    if c.ibody && f.flags & F_INST == 0 { c.fc.cond = 1 }
     c.n_bodies += 1
     rty := f.ty
     if f.flags & F_INST != 0 { rty = f.rty }
@@ -142,6 +145,20 @@ stmts :: fn(c: *Checker, l: u32) -> bool {
 }
 
 stmt :: fn(c: *Checker, s: u32) -> bool {
+    sv := stmt_begin(c, s)
+    term := stmt_(c, s)
+    term = stmt_end(c, s, sv, term)
+    // ct.must.exec: after a statement that terminates, or contains return,
+    // break, continue or else return, no site must execute
+    nd := node(c, s)
+    if term || nd.kind == .return_stmt || nd.kind == .break_stmt || nd.kind == .continue_stmt ||
+        nd.kind == .or_else && nd.flags & ast.RETURN != 0 {
+        c.fc.exited = true
+    }
+    return term
+}
+
+stmt_ :: fn(c: *Checker, s: u32) -> bool {
     nd := node(c, s)
     switch nd.kind {
     case .const_decl:
@@ -192,7 +209,9 @@ stmt :: fn(c: *Checker, s: u32) -> bool {
         return false
     case .defer_stmt:
         c.fc.defers += 1
+        c.fc.cond += 1
         _ = stmt(c, nd.a)
+        c.fc.cond -= 1
         c.fc.defers -= 1
         c.fc.sdead = false
         return false
@@ -203,7 +222,10 @@ stmt :: fn(c: *Checker, s: u32) -> bool {
         c.fc.unsafe_lvl -= 1
         return t
     case .assert_stmt:
+        // an audit statement does not must execute
+        if nd.flags & ast.AUDIT != 0 { c.fc.cond += 1 }
         assert_stmt(c, nd)
+        if nd.flags & ast.AUDIT != 0 { c.fc.cond -= 1 }
         return false
     else:
         // parallel, #unchecked, #insert: [later], rejected before checking
@@ -557,9 +579,12 @@ else_values :: fn(c: *Checker, v: u32, nl: int, exp: []u32, first_left: u32, oe:
         c.a_sym[n] = b
         _ = declare_local(c, b)
     }
+    c.fc.cond += 1
     if !check_block(c, on.b) && !ends_in_jump(c, on.b) {
         err(c, 527, on.tok, "the else block must leave: end it with return, break, continue or a call of panic")
     }
+    c.fc.cond -= 1
+    c.fc.sdead = false
     pop_block(c)
     c.scratch.n = saved
     if !ok_ { c.scratch.n = start }
@@ -749,16 +774,30 @@ if_stmt :: fn(c: *Checker, nd: ast.Node) -> bool {
         c.fc.sdead = sd
         return t1
     }
+    if unfolded_in(c, nd.a) != 0 && c.ibody {
+        // the condition has no value only because of an unfolded dependent
+        // fold: the `if` is a trap statement and its branches are
+        // statically unreachable (ct.trap.dep)
+        _ = fold_needed(c, nd.a)
+        skip_reads(c, nd.a, if_last(nd))
+        pop_block(c)
+        return false
+    }
+    c.fc.cond += 1
     t1 := check_block(c, nd.b)
     pop_block(c)
     c.fc.sdead = false
-    if nd.c == 0 { return false }
+    if nd.c == 0 {
+        c.fc.cond -= 1
+        return false
+    }
     t2 := false
     if node(c, nd.c).kind == .if_stmt {
         t2 = if_stmt(c, node(c, nd.c))
     } else {
         t2 = check_block(c, nd.c)
     }
+    c.fc.cond -= 1
     c.fc.sdead = false
     return t1 && t2
 }
@@ -789,14 +828,19 @@ loop_stmt :: fn(c: *Checker, s: u32, nd: ast.Node, label: u32, label_tok: u32) -
     infinite := nd.kind == .while_stmt && is_true_lit(c, nd.a)
     li := c.loops.n
     vec.push(&c.loops, c.a, Loop.{ label = label, label_tok = label_tok, node = s, infinite = infinite, defer_lvl = c.fc.defers })
+    // every loop body counts as conditional (ct.must.exec)
     if nd.kind == .while_stmt {
         condition(c, nd.a)
+        c.fc.cond += 1
         _ = check_block(c, nd.b)
+        c.fc.cond -= 1
         pop_block(c)
     } else {
         push_block(c)
         for_head(c, nd.a)
+        c.fc.cond += 1
         _ = check_block(c, nd.b)
+        c.fc.cond -= 1
         pop_block(c)
     }
     broken := c.loops.items[li].broken
@@ -1011,7 +1055,11 @@ return_stmt :: fn(c: *Checker, nd: ast.Node) {
             return
         }
         d := fn_detail(c, ft)
-        if d != 0 { _ = expr_to(c, dv, d) }
+        if d != 0 {
+            sv := excl_begin(c, dv)         // an excluded operand (err.detail.eval)
+            _ = expr_to(c, dv, d)
+            _ = excl_end(c, dv, sv)
+        }
     }
 }
 
@@ -1043,7 +1091,12 @@ assert_stmt :: fn(c: *Checker, nd: ast.Node) {
     if o.mode != .err && !absorbing(c, o.ty) && o.ty != T_BOOL {
         err_at(c, 609, nd.a, msg_type(c, "the assert condition must be a bool, not", o.ty, ""))
     } else if o.mode != .err && nd.b != 0 {
+        // the message arguments are excluded operands (stmt.eval.own)
+        x: u32 = 0
+        if ast.list_len(c.t, nd.c) > 0 { x = ast.list_at(c.t, nd.c, 0) }
+        sv := excl_begin(c, x)
         _ = format_args(c, nd.b, nd.c, 0)
+        _ = excl_end(c, x, sv)
     }
     c.fc.pure_mode -= 1
 }
@@ -1070,6 +1123,13 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
             t = T_ERR
         }
     }
+    if c.ibody && o.val == 0 && fold_needed(c, nd.a) {
+        // the operand has no value only because of an unfolded dependent
+        // fold: a trap statement, whose clauses are statically unreachable
+        nc := ast.list_len(c.t, nd.b)
+        if nc > 0 { skip_reads(c, nd.a, ast.list_at(c.t, nd.b, nc - 1)) }
+        return false
+    }
     if t == T_ERR || absorbing(c, t) {
         // check the clause bodies only (an unknown operand type is assumed
         // to be covered, for the terminating-statement analysis)
@@ -1079,7 +1139,9 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
             if absorbing(c, t) && node(c, cl).flags & ast.ELSE == 0 {
                 for v in ast.list_items(c.t, node(c, cl).a) { unknown_case(c, v) }
             }
+            c.fc.cond += 1
             if !stmts(c, node(c, cl).b) { all = false }
+            c.fc.cond -= 1
             c.fc.sdead = false
             pop_block(c)
         }
@@ -1149,7 +1211,9 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
             prev = cl
             continue
         }
+        c.fc.cond += 1
         if !stmts(c, cn.b) { all_term = false }
+        c.fc.cond -= 1
         c.fc.sdead = false
         pop_block(c)
         prev = cl
@@ -1443,6 +1507,12 @@ skip_reads :: fn(c: *Checker, lo: u32, hi: u32) {
         }
         k += 1
     }
+}
+
+// The last node of the subtree of if statement nd (its children come first).
+if_last :: fn(nd: ast.Node) -> u32 {
+    if nd.c != 0 { return nd.c }
+    return nd.b
 }
 
 // Block b (a node after node lo) is statically unreachable: in an

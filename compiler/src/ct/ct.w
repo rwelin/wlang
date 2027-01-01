@@ -142,10 +142,20 @@ eval :: fn(x: *Ct, c: *check.Checker, q: *check.CtQuery) -> check.CtStatus {
         interp.reset(it)
         return .failed
     }
-    // the location of the trap, for E0904 / E0905
+    // the location of the trap, for E0904 / E0905 and trap statements
+    // (trap.report.eval)
     site := m.sites.items[cast(int, it.trap_site)]
     q.efile = site.file
     q.eoff = site.off
+    q.ekind = site.kind
+    q.efunc = m.funcs.items[cast(int, site.func)].name
+    q.econd = ""
+    if site.file >= 0 {
+        cb := ir.site_cond(m, site, c.prog.files.items[site.file].src.bytes, x.a)
+        cs, e4 := str.from_bytes(x.a, cb)
+        if e4 == ok { q.econd = cs }
+        vec.free_slice(x.a, cb)
+    }
     need := it.need
     interp.reset(it)
     if need != 0 && cast(int, need) < m.funcs.n {

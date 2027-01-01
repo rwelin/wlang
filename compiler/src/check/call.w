@@ -789,8 +789,8 @@ builtin_call :: fn(c: *Checker, n: u32, nd: ast.Node, id: u32, expected: u32) ->
         if known(v) {
             x := c.vals.items[v]
             if x.kind == .opt_none {
-                _ = trap_at(c, n, .other)
-                return err_opnd()
+                if trap_at(c, n, .other) { return err_opnd() }
+                return value_opnd(elem_of(c, o.ty), 0)
             }
             v = x.a
         }
@@ -843,8 +843,8 @@ builtin_call :: fn(c: *Checker, n: u32, nd: ast.Node, id: u32, expected: u32) ->
             } else if bitcast(i64, x.bits) < 0 {
                 r, tr := int_binop(k, .minus, 0, x.bits)
                 if tr != .none_ {
-                    _ = trap_at(c, n, tr)
-                    return err_opnd()
+                    if trap_at(c, n, tr) { return err_opnd() }
+                    return value_opnd(o.ty, 0)
                 }
                 v = int_val(c, o.ty, r)
             }
@@ -1059,6 +1059,7 @@ info_ready :: fn(c: *Checker, n: u32, b: B, t: u32, i: i64) -> bool {
     ty := types.get(&c.tt, t).*
     k := ty.kind
     if (k == .struct_t || k == .enum_t || k == .union_t || k == .distinct_t) && ty.flags & types.F_DEFINED == 0 {
+        if incomplete_retry(c) { return false }
         err(c, 907, first_tok(c, n), "the type's definition is not complete: it depends on this evaluation")
         return false
     }
@@ -1071,6 +1072,7 @@ info_ready :: fn(c: *Checker, n: u32, b: B, t: u32, i: i64) -> bool {
             culprit: u32 = 0
             st := types.layout(&c.tt, t, &culprit)
             if st == .incomplete || st == .cycle {
+                if incomplete_retry(c) { return false }
                 err(c, 907, first_tok(c, n), "the type's layout is not complete: it depends on this evaluation")
                 return false
             }
@@ -1088,9 +1090,39 @@ info_ready :: fn(c: *Checker, n: u32, b: B, t: u32, i: i64) -> bool {
         return true
     }
     if i < 0 || i >= cast(i64, count) {
+        // the builtin's requirement (trap.report.query)
+        req := "0 <= i && i < N"
+        if count < 0 {
+            switch b {
+            case .field_info: req = "type_info(T).record != none"
+            case .member_info: req = "type_info(T).enumeration != none"
+            case .variant_info: req = "type_info(T).tagged != none"
+            else: req = "type_info(T).function != none"
+            }
+        }
+        if query_trap(c, n, req) { return false }
         _ = trap_at(c, n, .other)
         return false
     }
+    return true
+}
+
+// A query of an incomplete type in an instantiation: it is not folded, and
+// the instantiation is checked again later (ct.typeinfo.known); true if so.
+incomplete_retry :: fn(c: *Checker) -> bool {
+    if !c.ibody || c.cur_inst <= 0 || c.insts.items[c.cur_inst].retried { return false }
+    c.insts.items[c.cur_inst].incomplete = true
+    return true
+}
+
+// A failing type-builtin query n whose requirement is req: a dependent
+// trap of an instantiation (true), which makes its statement a trap
+// statement with the report of trap.report.query.
+query_trap :: fn(c: *Checker, n: u32, req: string) -> bool {
+    if !c.ibody || c.cur_inst <= 0 || c.dead > 0 || !dep(c, n) { return false }
+    i := new_trap(c, .query, n, 444, "the comptime-known expression traps")
+    c.traps.items[cast(int, i)].rep = TrapReport.{ kind = .requires_, msg = "precondition failed", file = c.file,
+        off = tok_pos(c, first_tok(c, n)), cond = req }
     return true
 }
 
@@ -1233,8 +1265,8 @@ cast_op :: fn(c: *Checker, n: u32, nd: ast.Node, t: u32, o: Opnd, a: u32) -> Opn
         if tf { return value_opnd(t, float_val(c, t, f)) }
         // float -> integer: truncate; NaN or out of range traps
         if f != f {
-            _ = trap_at(c, n, .cast)
-            return err_opnd()
+            if trap_at(c, n, .cast) { return err_opnd() }
+            return value_opnd(t, 0)
         }
         ik := tk
         if types.is_signed_kind(ik) {
@@ -1242,8 +1274,8 @@ cast_op :: fn(c: *Checker, n: u32, nd: ast.Node, t: u32, o: Opnd, a: u32) -> Opn
             lim := 1.0
             for i in 0..w - 1 { lim *= 2.0 }
             if f >= lim || f <= -lim - 1.0 {
-                _ = trap_at(c, n, .cast)
-                return err_opnd()
+                if trap_at(c, n, .cast) { return err_opnd() }
+                return value_opnd(t, 0)
             }
             return value_opnd(t, int_val(c, t, bitcast(u64, cast(i64, f))))
         }
@@ -1251,8 +1283,8 @@ cast_op :: fn(c: *Checker, n: u32, nd: ast.Node, t: u32, o: Opnd, a: u32) -> Opn
         lim := 1.0
         for i in 0..w { lim *= 2.0 }
         if f >= lim || f <= -1.0 {
-            _ = trap_at(c, n, .cast)
-            return err_opnd()
+            if trap_at(c, n, .cast) { return err_opnd() }
+            return value_opnd(t, 0)
         }
         return value_opnd(t, int_val(c, t, cast(u64, f)))
     }
@@ -1267,12 +1299,12 @@ cast_op :: fn(c: *Checker, n: u32, nd: ast.Node, t: u32, o: Opnd, a: u32) -> Opn
     dk := int_kind(c, t)
     if neg && !types.is_signed_kind(dk) || !fits(dk, x.bits) && !(neg && fits(dk, x.bits)) ||
        !neg && types.is_signed_kind(dk) && bitcast(i64, x.bits) < 0 {
-        _ = trap_at(c, n, .cast)
-        return err_opnd()
+        if trap_at(c, n, .cast) { return err_opnd() }
+        return value_opnd(t, 0)
     }
     if !neg && !types.is_signed_kind(dk) && !fits(dk, x.bits) {
-        _ = trap_at(c, n, .cast)
-        return err_opnd()
+        if trap_at(c, n, .cast) { return err_opnd() }
+        return value_opnd(t, 0)
     }
     if tk == .enum_t {
         et := types.base(&c.tt, t)
@@ -1281,13 +1313,13 @@ cast_op :: fn(c: *Checker, n: u32, nd: ast.Node, t: u32, o: Opnd, a: u32) -> Opn
             if types.member(&c.tt, et, i).value == x.bits { found = true }
         }
         if !found {
-            _ = trap_at(c, n, .cast)
-            return err_opnd()
+            if trap_at(c, n, .cast) { return err_opnd() }
+            return value_opnd(t, 0)
         }
     }
     if tk == .rune && (x.bits > 0x10FFFF || x.bits >= 0xD800 && x.bits <= 0xDFFF) {
-        _ = trap_at(c, n, .cast)
-        return err_opnd()
+        if trap_at(c, n, .cast) { return err_opnd() }
+        return value_opnd(t, 0)
     }
     return value_opnd(t, int_val(c, t, x.bits))
 }
@@ -1372,6 +1404,7 @@ format_args :: fn(c: *Checker, msg: u32, args: u32, from: int) -> bool {
 // values of its arguments, for evaluation after all bodies are checked
 // (const_calls).
 const_call_record :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int) {
+    if c.dead > 0 { return }        // fn.requires.const_args: statically reachable calls only
     f := c.fns.items[fi]
     if f.flags & F_FOREIGN != 0 || f.node == 0 { return }
     fl := &c.prog.files.items[f.file]
@@ -1403,8 +1436,10 @@ const_call_record :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int) {
         }
         vec.push(&c.cargs, c.a, v)
     }
+    tr: u32 = 0
+    if c.ibody && c.cur_inst > 0 && dep(c, n) { tr = new_trap(c, .constarg, n, 608, "") }
     vec.push(&c.ccalls, c.a, ConstCall.{ unit = c.unit, file = c.file, tok = first_tok(c, n), fn_ = fi,
-        args = cast(u32, start), nvar = nvar })
+        args = cast(u32, start), nvar = nvar, trap = tr })
 }
 
 // fn.requires.const_args: evaluates the requires clauses of the recorded
@@ -1439,7 +1474,12 @@ const_calls :: fn(c: *Checker) {
             }
         }
         if did { inst_leave(c, f.ictx) }
-        if bad {
+        if bad && r.trap != 0 {
+            // a dependent trap: the callee's check traps at run time, and the
+            // call may doom its instantiation (ct.trap.fail)
+            c.traps.items[cast(int, r.trap)].active = true
+            c.traps.items[cast(int, r.trap)].msg = msg
+        } else if bad && !c.units.items[r.unit].void {
             set_file(c, r.file)
             err(c, 608, r.tok, msg)
         }

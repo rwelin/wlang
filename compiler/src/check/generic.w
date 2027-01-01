@@ -612,6 +612,15 @@ dollar_arg :: fn(c: *Checker, g: *GenCtx, pn: ast.Node, arg: u32) -> bool {
                     gen_bind(c, g, i, o.val)
                     return true
                 }
+                if c.ibody && fold_needed(c, arg) { return false }
+                if needs_ct(c, arg) {
+                    // it refers to no run-time local: evaluated at compile
+                    // time (generic.arg.eval)
+                    v, okv := type_arg_eval(c, arg)
+                    if !okv { return false }
+                    gen_bind(c, g, i, v)
+                    return true
+                }
                 err_at(c, 486, arg, "an argument for a $ parameter must be known at compile time")
                 return false
             }
@@ -647,6 +656,34 @@ dollar_arg :: fn(c: *Checker, g: *GenCtx, pn: ast.Node, arg: u32) -> bool {
     return true
 }
 
+// The compile-time evaluation of the type argument arg (generic.arg.eval):
+// (the type value, true), or false after an error. A trap is E0486 at the
+// argument, unless it is a dependent trap of an instantiation (ct.trap.dep).
+type_arg_eval :: fn(c: *Checker, arg: u32) -> (u32, bool) {
+    if c.ibody && c.cur_inst > 0 && c.dead == 0 && dep(c, arg) {
+        v, okv := ct_eval_expr(c, arg, T_TYPE, first_tok(c, arg))
+        if okv { c.a_val[arg] = v }
+        return v, okv
+    }
+    c.capture += 1
+    c.cap.set = false
+    v, okv := ct_eval_expr(c, arg, T_TYPE, first_tok(c, arg))
+    c.capture -= 1
+    if c.cap.set {
+        c.cap.set = false
+        b := str.builder(c.ma)
+        _ = str.append(&b, "an argument for a $ parameter must be known at compile time, and evaluating it traps:\n  ")
+        r := c.cap.rep
+        _ = str.append(&b, ir.report_kind(r.kind))
+        _ = str.append(&b, ": ")
+        _ = str.append(&b, r.msg)
+        err_at(c, 486, arg, str.finish(&b))
+        return 0, false
+    }
+    if okv { c.a_val[arg] = v }
+    return v, okv
+}
+
 // ---- instantiation ---------------------------------------------------------------------------
 
 // The instantiation of generic fi for the bindings of g (created on first
@@ -669,11 +706,12 @@ instantiate :: fn(c: *Checker, fi: int, g: *GenCtx, n: u32) -> u32 {
                 err(c, 812, first_tok(c, n), "the instantiation is needed while its own signature is evaluated")
                 return 0
             }
-            if inn.state == IS_BAD { return 0 }
-            if inn.req_bad {
-                err(c, 607, first_tok(c, n), "the compile-time arguments violate a requires clause of the generic")
+            if inn.state == IS_BAD && !inn.sigtrap.set { return 0 }
+            if inn.req_bad || inn.state == IS_BAD {
+                invalid_call(c, ii, n)
                 return 0
             }
+            inst_call(c, ii, n)
             return ii
         }
         ii = inn.next
@@ -702,13 +740,38 @@ instantiate :: fn(c: *Checker, fi: int, g: *GenCtx, n: u32) -> u32 {
     c.fns.items[fi].insts = ii
     c.fns.items[nf].inst = ii
     c.fns.items[nf].ictx = ii
-    // the signature and the compile-time requires clauses, in the generic context
+    // the signature and the compile-time requires clauses, in the generic
+    // context; a trapping evaluation there makes the instantiation invalid,
+    // and the calls report it (ct.trap.fail)
+    // (generic.inst.order: the clauses before the result types)
     sv := gen_enter(c, g)
     c.cur_inst = cast(int, ii)
-    ty, rty := inst_signature(c, fi)
-    req := true
-    if ty != T_ERR { req = ct_requires(c, fi) }
+    ib := c.ibody
+    c.ibody = false
+    c.capture += 1
+    c.cap.set = false
+    req := ct_requires(c, fi)
+    ty: u32 = T_ERR
+    rty: u32 = T_ERR
+    if req && !c.cap.set { ty, rty = inst_signature(c, fi) }
+    c.capture -= 1
+    c.ibody = ib
     gen_leave(c, g, sv)
+    if c.cap.set {
+        c.insts.items[ii].sigtrap = c.cap
+        c.cap.set = false
+        c.insts.items[ii].state = IS_BAD
+        c.insts.items[ii].fail = 1
+        invalid_call(c, ii, n)
+        return 0
+    }
+    if !req {
+        c.insts.items[ii].state = IS_READY
+        c.insts.items[ii].req_bad = true
+        c.insts.items[ii].fail = 1
+        invalid_call(c, ii, n)
+        return 0
+    }
     if ty == T_ERR {
         c.insts.items[ii].state = IS_BAD
         return 0
@@ -716,20 +779,88 @@ instantiate :: fn(c: *Checker, fi: int, g: *GenCtx, n: u32) -> u32 {
     c.fns.items[nf].ty = ty
     c.fns.items[nf].rty = rty
     c.insts.items[ii].state = IS_READY
-    if !req {
-        c.insts.items[ii].req_bad = true
-        err(c, 607, first_tok(c, n), "the compile-time arguments violate a requires clause of the generic")
-        return 0
-    }
     if gf.flags & F_TYPEFN != 0 {
-        if !run_typefn(c, ii, n) {
+        c.capture += 1
+        c.cap.set = false
+        ib2 := c.ibody
+        c.ibody = false
+        okt := run_typefn(c, ii, n)
+        c.ibody = ib2
+        c.capture -= 1
+        if c.cap.set {
+            c.insts.items[ii].sigtrap = c.cap
+            c.cap.set = false
+            c.insts.items[ii].fail = 1
+            c.insts.items[ii].state = IS_BAD
+            invalid_call(c, ii, n)
+            return 0
+        }
+        if !okt {
             c.insts.items[ii].state = IS_BAD
             return 0
         }
+        inst_call(c, ii, n)
         return ii
     }
     queue_body(c, nf)
+    inst_call(c, ii, n)
     return ii
+}
+
+// A call n (current file) of invalid instantiation ii: in the code of an
+// instantiation, and depending on its compile-time parameters, a trap
+// statement (ct.trap.dep); otherwise the error at the call (ct.trap.fail):
+// E0607 for a violated clause, E0901 for a trapping evaluation.
+invalid_call :: fn(c: *Checker, ii: u32, n: u32) {
+    inn := c.insts.items[ii]
+    if c.ibody && c.cur_inst > 0 && c.dead == 0 && dep(c, n) {
+        i := new_trap(c, .invalid, n, 607, "the compile-time arguments violate a requires clause of the generic")
+        r := &c.traps.items[cast(int, i)]
+        r.callee = ii
+        if inn.sigtrap.set {
+            r.code = 901
+            r.msg = inn.sigtrap.text
+            r.rep = called_from_stmt(c, inn.sigtrap.rep, first_tok(c, c.fc.tstmt))
+        } else {
+            r.rep = clause_report(c, ii, n)
+        }
+        return
+    }
+    if inn.sigtrap.set {
+        err(c, 901, first_tok(c, n), inn.sigtrap.text)
+        return
+    }
+    err(c, 607, first_tok(c, n), "the compile-time arguments violate a requires clause of the generic")
+}
+
+// A call n (current file) of valid instantiation ii: a boundary call, or a
+// dependent call that may turn out doomed (ct.trap.fail).
+inst_call :: fn(c: *Checker, ii: u32, n: u32) {
+    if c.dead > 0 || c.insts.items[ii].fn_ < 0 || c.cur_inst > 0 && !c.ibody { return }
+    if c.ibody && c.cur_inst > 0 && dep(c, n) {
+        i := new_trap(c, .call, n, 0, "")
+        c.traps.items[cast(int, i)].callee = ii
+        return
+    }
+    if c.gen_sig > 0 { return }
+    vec.push(&c.bcalls, c.a, BCall.{ inst = ii, unit = c.unit, file = c.file, tok = first_tok(c, n), evald = c.ct_ctx > 0 })
+}
+
+// trap.report.clause for the call n of instantiation ii, whose clause
+// bad_clause is violated.
+clause_report :: fn(c: *Checker, ii: u32, n: u32) -> TrapReport {
+    inn := c.insts.items[ii]
+    gf := c.fns.items[inn.gen]
+    k := inn.bad_clause
+    fl := &c.prog.files.items[gf.file]
+    ft := ast.first_token(&fl.parsed.tree, k)
+    b := str.builder(c.ma)
+    _ = str.append(&b, "  called from ")
+    write_pos(c, c.file, first_tok(c, n), &b)
+    _ = str.append(&b, "\n")
+    return TrapReport.{ kind = .requires_, msg = "precondition failed", file = gf.file,
+        off = cast(int, fl.lexed.toks.items[ft].pos), func = fn_display(c, inn.fn_), cond = expr_text(c, gf.file, ft),
+        notes = str.finish(&b) }
 }
 
 // Records where instantiation ii is needed (every use, not only the first:
@@ -810,7 +941,10 @@ ct_requires :: fn(c: *Checker, fi: int) -> bool {
         if o.mode == .err || absorbing(c, o.ty) || o.ty != T_BOOL { continue }
         v, okv := ct_value(c, o, kn.a, "a compile-time requires clause must be known at compile time")
         if !okv || v <= V_DEFER { continue }
-        if c.vals.items[v].bits == 0 { return false }
+        if c.vals.items[v].bits == 0 {
+            c.insts.items[c.cur_inst].bad_clause = kn.a
+            return false
+        }
     }
     return true
 }
@@ -901,7 +1035,38 @@ check_inst_body :: fn(c: *Checker, fi: int) {
     fn_body(c, fi)
     if did { inst_leave(c, ii) }
     c.fns.items[fi].flags &= ~F_BUSY
+    if c.insts.items[ii].incomplete {
+        // a query met an incomplete type: this check does not count, and
+        // the instantiation is checked again once the types are complete
+        // (ct.typeinfo.known)
+        c.units.items[c.unit].void = true
+        c.fns.items[fi].flags &= ~F_DONE
+        c.insts.items[ii].incomplete = false
+        c.insts.items[ii].retried = true
+        drop_marks(c, ii)
+        vec.push(&c.retry, c.a, fi)
+    }
     restore(c, sv)
+}
+
+// The instantiations to check again (ct.typeinfo.known), then the jobs
+// they queue; returns the next job.
+retry_insts :: fn(c: *Checker, k0: int) -> int {
+    k := k0
+    i := 0
+    while i < c.retry.n {
+        check_body(c, c.retry.items[i])
+        k = run_jobs(c, k)
+        i += 1
+    }
+    return k
+}
+
+// The marks of instantiation ii no longer count (a retry refills them).
+drop_marks :: fn(c: *Checker, ii: u32) {
+    for i in 1..c.marks.n {
+        if c.marks.items[i].inst == ii { c.marks.items[i].inst = 0xFFFFFFFF }
+    }
 }
 
 // The binding of name in instantiation ii (0: none).

@@ -100,6 +100,24 @@ ct_scan :: fn(c: *Checker, n: u32) -> int {
 // token of the compile-time expression, ct.trap.error).
 ct_eval_expr :: fn(c: *Checker, n: u32, t: u32, at: u32) -> (u32, bool) {
     q := CtQuery.{ kind = .expr, file = c.file, node = n, ty = t }
+    if c.ibody && c.cur_inst > 0 && c.dead == 0 && dep(c, n) {
+        // a dependent trap of the instantiation (ct.trap.dep): the
+        // statement is a trap statement with the evaluation's report
+        c.capture += 1
+        c.cap.set = false
+        v, okv := ct_run(c, &q, at, false)
+        c.capture -= 1
+        if !okv && c.cap.set {
+            c.cap.set = false
+            i := new_trap(c, .eval, n, 901, c.cap.text)
+            r := &c.traps.items[cast(int, i)]
+            r.ctop = true
+            r.ord = ord_key(c, r.tok)
+            r.rep = called_from_stmt(c, c.cap.rep, first_tok(c, c.fc.tstmt))
+            stmt_trap(c, i)
+        }
+        return v, okv
+    }
     return ct_run(c, &q, at, false)
 }
 
@@ -149,10 +167,22 @@ ct_run :: fn(c: *Checker, q: *CtQuery, at: u32, clause: bool) -> (u32, bool) {
             rounds += 1
             check_body(c, f)
             if c.evals.items[fr].failed { return 0, false }
-            if c.fns.items[f].flags & F_DONE == 0 { return 0, false }
+            if c.fns.items[f].flags & F_DONE == 0 {
+                // an instantiation whose check met an incomplete type
+                // (ct.typeinfo.known): this evaluation needed it
+                fl2 := c.fns.items[f].flags
+                if fl2 & F_INST != 0 && c.insts.items[c.fns.items[f].inst].retried && !clause {
+                    err(c, 907, at, "the type's definition is not complete: it depends on this evaluation")
+                }
+                return 0, false
+            }
             continue
         case .trap:
-            if !clause { err(c, 901, at, ct_msg(c, "compile-time trap: ", q.report)) }
+            if c.capture > 0 && !clause {
+                capture_trap(c, q)
+            } else if !clause {
+                err(c, 901, at, ct_msg(c, "compile-time trap: ", q.report))
+            }
         case .steps:
             if !clause { err(c, 902, at, ct_msg(c, "the compile-time step limit was exceeded (--ct-steps):\n", q.report)) }
         case .whole:

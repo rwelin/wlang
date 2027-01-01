@@ -646,6 +646,7 @@ pub site_text :: fn(p: *Prog, i: int) -> SiteText {
     str.free(a, l)
     fu := m.funcs.items[cast(int, st.func)]
     r.func = text(p, fu.name)
+    if st.name.len > 0 { r.func = st.name }
     r.std = fu.flags & ir.IRF_STD != 0
     r.notes = st.notes
     t := ir.site_cond(m, st, f.src.bytes, a)

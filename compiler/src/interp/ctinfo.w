@@ -44,8 +44,8 @@ type_query :: unsafe fn(it: *Interp, k: ir.Intrin, x: XIns, fp: rawptr) -> bool 
         n := 0
         if kd == .func && k == .param_info { n = types.nparams(tt, t) }
         if kd == .func && k == .result_info { n = types.nresults(tt, t) }
-        if kd != .func { return query_trap(it, x, "the type is not a function type") }
-        if i < 0 || i >= cast(i64, n) { return query_trap(it, x, "the index is out of range") }
+        if kd != .func { return req_trap(it, x, "type_info(T).function != none") }
+        if i < 0 || i >= cast(i64, n) { return req_trap(it, x, "0 <= i && i < N") }
         if k == .param_info { w64(fp, r, cast(u64, types.param(tt, t, cast(int, i)))) } else { w64(fp, r, cast(u64, types.result(tt, t, cast(int, i)))) }
         return true
     else:
@@ -56,23 +56,23 @@ type_query :: unsafe fn(it: *Interp, k: ir.Intrin, x: XIns, fp: rawptr) -> bool 
     case .type_info:
         write_info(it, d, rt, t)
     case .field_info:
-        if kd != .struct_t { return query_trap(it, x, "the type is not a struct type") }
-        if i < 0 || i >= cast(i64, ty.count) { return query_trap(it, x, "the index is out of range") }
+        if kd != .struct_t { return req_trap(it, x, "type_info(T).record != none") }
+        if i < 0 || i >= cast(i64, ty.count) { return req_trap(it, x, "0 <= i && i < N") }
         f := types.field(tt, t, cast(int, i)).*
         put_name(it, d, rt, 0, f.name)
         put_field(it, d, rt, 1, cast(u64, f.ty))
         put_field(it, d, rt, 2, cast(u64, f.off))
         put_field(it, d, rt, 3, b2u(f.is_pub))
     case .member_info:
-        if kd != .enum_t { return query_trap(it, x, "the type is not an enum type") }
-        if i < 0 || i >= cast(i64, ty.count) { return query_trap(it, x, "the index is out of range") }
+        if kd != .enum_t { return req_trap(it, x, "type_info(T).enumeration != none") }
+        if i < 0 || i >= cast(i64, ty.count) { return req_trap(it, x, "0 <= i && i < N") }
         mb := types.member(tt, t, cast(int, i)).*
         put_name(it, d, rt, 0, mb.name)
         put_field(it, d, rt, 1, mb.value)
     else:
         // variant_info
-        if kd != .union_t { return query_trap(it, x, "the type is not a union type") }
-        if i < 0 || i >= cast(i64, ty.count) { return query_trap(it, x, "the index is out of range") }
+        if kd != .union_t { return req_trap(it, x, "type_info(T).tagged != none") }
+        if i < 0 || i >= cast(i64, ty.count) { return req_trap(it, x, "0 <= i && i < N") }
         v := types.variant(tt, t, cast(int, i)).*
         put_name(it, d, rt, 0, v.name)
         put_field(it, d, rt, 1, b2u(v.ty != 0))
@@ -87,6 +87,13 @@ query_trap :: fn(it: *Interp, x: XIns, what: string) -> bool {
     w := rep_kind(it, "requires")
     report.put(&w, what)
     return raise(it, x.e)
+}
+
+// A query whose requirement req fails: the report of a static one
+// (trap.report.query.computed).
+req_trap :: fn(it: *Interp, x: XIns, req: string) -> bool {
+    it.qcond = req
+    return query_trap(it, x, "precondition failed")
 }
 
 // TypeInfo (union type ut) of type t at d (zeroed).

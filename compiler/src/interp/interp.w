@@ -110,6 +110,7 @@ pub PFn :: struct {
 pub Status :: enum u8 { ok; trap; unsupported; step_limit }
 
 pub Interp :: struct {
+    qcond: string           // the condition line of the next report, if not the site's (ctinfo.req_trap)
     pub a:     *Allocator
     pub m:     *ir.Module
     pub tt:    *types.Table

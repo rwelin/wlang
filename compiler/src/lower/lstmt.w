@@ -74,7 +74,12 @@ stmt_mark :: fn(l: *Lowerer, s: u32) -> (bool, u32) {
 stmt :: fn(l: *Lowerer, s: u32) {
     sv := l.cnode
     l.cnode = s
-    stmt_(l, s)
+    m, trap := stmt_mark(l, s)
+    if m && trap != 0 {
+        trap_stmt(l, s, trap)       // a trap statement (ct.trap.stmt)
+    } else {
+        stmt_(l, s)
+    }
     l.cnode = sv
 }
 
@@ -670,9 +675,15 @@ return_stmt :: fn(l: *Lowerer, nd: ast.Node) {
         br(l, isnt, bd, bj)
         set_block(l, bd)
         d := ldetail(l, l.ftype)
-        dv := expr_to(l, list_at(l, nd.a, l.nres), d)
-        if has_slot(l, l.ftype) { emit(l, Ins.{ op = .dstore, ty = d, a = dv }) }
-        jmp(l, bj)
+        dn := list_at(l, nd.a, l.nres)
+        dm, dt := stmt_mark(l, dn)
+        if dm && dt != 0 {
+            trap_stmt(l, dn, dt)            // a trapping excluded operand (ct.trap.stmt)
+        } else {
+            dv := expr_to(l, dn, d)
+            if has_slot(l, l.ftype) { emit(l, Ins.{ op = .dstore, ty = d, a = dv }) }
+            jmp(l, bj)
+        }
         set_block(l, bj)
     }
     for i in 0..l.nres { assign_reg(l, l.res.items[i], vals[i]) }
@@ -843,9 +854,184 @@ assert_stmt :: fn(l: *Lowerer, nd: ast.Node) {
     set_block(l, fail)
     regs: vec.Vec(u32)
     defer vec.free(&regs, l.a)
+    if list_len(l, nd.c) > 0 {
+        mm, mt := stmt_mark(l, list_at(l, nd.c, 0))
+        if mm && mt != 0 {
+            // a trapping message argument (an excluded operand, ct.trap.stmt)
+            r := check.trap_rec(l.c, mt)
+            for x in list_items(l, nd.c) {
+                if contains(l, x, r.node) {
+                    trap_stmt(l, x, mt)
+                    break
+                }
+                vec.push(&regs, l.a, expr(l, x))
+            }
+            set_block(l, okb)
+            return
+        }
+    }
     for x in list_items(l, nd.c) { vec.push(&regs, l.a, expr(l, x)) }
     s := cond_site(l, kind, nd.tok, nd.a)
     set_fmt(l, s, lex.string_value(l.lx, nd.b))
     emit(l, Ins.{ op = .trap, a = ir.list(l.m, vec.view(&regs)), site = s })
     set_block(l, okb)
+}
+
+// ---- trap statements (ct.trap.stmt) -------------------------------------------------------
+
+// Trap statement s (or excluded operand s) with the checker's trap ti:
+// what source order evaluates before the trapping operation, then the
+// trap (ir.md §5).
+trap_stmt :: fn(l: *Lowerer, s: u32, ti: u32) {
+    r := check.trap_rec(l.c, ti)
+    if !r.ctop { _ = prefix_stmt(l, s, r.node) }
+    if l.reach { trap_at(l, r) }
+    if l.reach { emit(l, Ins.{ op = .unreachable }) }
+}
+
+// The parts of statement (or excluded operand) s evaluated before node t.
+prefix_stmt :: fn(l: *Lowerer, s: u32, t: u32) -> bool {
+    nd := node(l, s)
+    switch nd.kind {
+    case .expr_stmt: return prefix(l, nd.a, t)
+    case .var_decl: return prefix(l, nd.b, t)
+    case .define: return prefix_list(l, nd.b, t)
+    case .assign:
+        // the left places, without their checks (expr.order.checks), then the values
+        for p in list_items(l, nd.a) {
+            if contains(l, p, t) { return prefix(l, p, t) }
+            if !is_blank(l, p) { _ = place(l, p) }
+        }
+        return prefix_list(l, nd.b, t)
+    case .op_assign:
+        // `p op= e` loads p first
+        if contains(l, nd.a, t) { return prefix(l, nd.a, t) }
+        _ = expr(l, nd.a)
+        return prefix(l, nd.b, t)
+    case .or_else: return prefix_stmt(l, nd.a, t)
+    case .return_stmt: return prefix_list(l, nd.a, t)
+    case .if_stmt, .while_stmt, .assert_stmt:
+        cn := node(l, nd.a)
+        if cn.kind == .cond_bind { return prefix(l, cn.a, t) }
+        return prefix(l, nd.a, t)
+    case .switch_stmt: return prefix(l, nd.a, t)
+    case .for_stmt:
+        h := node(l, nd.a)
+        if prefix(l, h.b, t) { return true }
+        return prefix(l, h.c, t)
+    else:
+        // an excluded operand, or a statement whose trap is a compile-time operand
+        if contains(l, s, t) { return prefix(l, s, t) }
+        return false
+    }
+}
+
+prefix_list :: fn(l: *Lowerer, li: u32, t: u32) -> bool {
+    for x in list_items(l, li) {
+        if prefix(l, x, t) { return true }
+    }
+    return false
+}
+
+// Lowers, in evaluation order, the parts of expression n that are
+// evaluated before node t; true if t is in n (then nothing after it is
+// lowered).  Without t, n is lowered for its effects.
+prefix :: fn(l: *Lowerer, n: u32, t: u32) -> bool {
+    if n == 0 { return false }
+    if n == t { return true }
+    if !contains(l, n, t) {
+        effects(l, n)
+        return false
+    }
+    nd := node(l, n)
+    if nd.kind == .insert || nd.kind == .macro_call { return prefix(l, check.expansion(l.c, l.file, n, l.inst), t) }
+    sh := ast.SHAPES[cast(int, nd.kind)]
+    vals := [3]u32.{ nd.a, nd.b, nd.c }
+    for i in 0..3 {
+        switch sh[i + 1] {
+        case 'n':
+            if prefix(l, vals[i], t) { return true }
+        case 'l':
+            if prefix_list(l, vals[i], t) { return true }
+        else:
+        }
+    }
+    return true
+}
+
+// Lowers expression n for its effects, where it has any.
+effects :: fn(l: *Lowerer, n: u32) {
+    if n == 0 || known(l.a_val[n]) { return }
+    t := l.a_ty[n]
+    nd := node(l, n)
+    if nd.kind == .fn_expr || nd.kind == .quote || nd.kind == .ident { return }
+    if t != 0 && !types.is_absorbing(l.tt, t) && t != types.T_TYPE && !check.ct_only_type(l.c, t) {
+        if nd.kind == .call { _ = call(l, n) } else { _ = expr(l, n) }
+        return
+    }
+    sh := ast.SHAPES[cast(int, nd.kind)]
+    vals := [3]u32.{ nd.a, nd.b, nd.c }
+    for i in 0..3 {
+        switch sh[i + 1] {
+        case 'n': effects(l, vals[i])
+        case 'l':
+            for x in list_items(l, vals[i]) { effects(l, x) }
+        else:
+        }
+    }
+}
+
+// Is node x in the subtree of node n (the current file)?
+contains :: fn(l: *Lowerer, n: u32, x: u32) -> bool {
+    if n == 0 || x > n && node(l, n).kind != .insert && node(l, n).kind != .macro_call { return false }
+    if n == x { return true }
+    nd := node(l, n)
+    if nd.kind == .insert || nd.kind == .macro_call {
+        e := check.expansion(l.c, l.file, n, l.inst)
+        return e != 0 && contains(l, e, x)
+    }
+    sh := ast.SHAPES[cast(int, nd.kind)]
+    vals := [3]u32.{ nd.a, nd.b, nd.c }
+    for i in 0..3 {
+        switch sh[i + 1] {
+        case 'n':
+            if contains(l, vals[i], x) { return true }
+        case 'l':
+            for y in list_items(l, vals[i]) {
+                if contains(l, y, x) { return true }
+            }
+        else:
+        }
+    }
+    return false
+}
+
+// The trapping operation of trap r: an unfolded fold traps by itself; a
+// call of an invalid instantiation evaluates its arguments first; then the
+// trap with the report fixed at check time (trap.report.*).
+trap_at :: fn(l: *Lowerer, r: check.TrapRec) {
+    if r.kind == .fold {
+        effects(l, r.node)
+        return
+    }
+    if r.kind == .invalid {
+        nd := node(l, r.node)
+        if nd.kind == .call {
+            for x in list_items(l, nd.b) { effects(l, x) }
+        }
+    }
+    p := r.rep
+    st := ir.Site.{ kind = p.kind, file = p.file, off = p.off, func = l.f }
+    if p.file < 0 { st.file = l.file; st.off = tok_pos(l, r.tok) }
+    if len(p.cond) > 0 {
+        off := ir.data_string(l.m, p.cond)
+        st.cond = cast(int, off)
+        st.cond_end = cast(int, off) + len(p.cond)
+        st.cond_data = true
+    }
+    if len(p.notes) > 0 { st.notes = ir.Span.{ off = ir.data_string(l.m, p.notes), len = cast(u32, len(p.notes)) } }
+    if len(p.func) > 0 { st.name = ir.Span.{ off = ir.data_string(l.m, p.func), len = cast(u32, len(p.func)) } }
+    s := ir.add_site(l.m, st)
+    set_fmt(l, s, p.msg)
+    emit(l, Ins.{ op = .trap, a = ir.list(l.m, []u32.{}), site = s })
 }
