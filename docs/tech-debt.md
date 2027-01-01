@@ -52,7 +52,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 | TD-C1 | one `finish_call` in the checker; fixes the false E0504 | S–M | low | CL8 | 1 |
 | TD-C2 | compiler-provided generics typed by ordinary inference | M | low–med | CL10 | 2 |
 | TD-C3 | seven hand-written sorts in the compiler → `std/sort` | S | low | CL15 | 3 |
-| TD-L7 | remove `#insert` | S–M | low | needs decision | 4 |
+| TD-L7 | remove `#insert` | S–M | low | CL17 | 4 |
 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 | 5 |
 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 | 6 |
 | TD-C4 | duplicated printers from MX | S | none | CL15 | 7 |
@@ -70,7 +70,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 | TD-S2, S5, S6, S10 | std written as if it could not import | S | low | CL11 (S2, S10), CL16 (S5, S6) | 19 |
 | TD-C14 | dead functions | S | none | CL15 | 20 |
 | TD-L5 | stale documentation (design.md, READMEs, native-aarch64.md) | S | none | CL8 | 21 (with audit 2 D1) |
-| TD-L8, L12, L13, S8, S9 | decisions and naming | — | — | needs decision | 22 |
+| TD-L8, L12, L13, S8, S9 | decisions and naming (decided 2027-01-01) | — | — | CL17, CL11 | 22 |
 | TD-S7 | `fmt.Out` as the one first-error mechanism | S | low | CL11 | 22 |
 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 | — |
 | TD-B4 | coverage.sh fails when a [later] rule has tests | S | none | CL7 | — |
@@ -92,7 +92,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 | — |
 | TD-C18, S16, B5, B6 | small leftovers | S | low | CL21 | — |
 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled | — |
-| TD-L14, L15, L16, L17 | optional language changes | S–M | medium | needs decision | — |
+| TD-L14, L15, L16, L17 | optional language changes | S–M | medium | L14 CL17; L15 declined; L16, L17 later | — |
 
 ## C: compiler
 
@@ -564,7 +564,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 - **Problem.** A mismatch silently reads the wrong handles.
 - **Fix.** Put the `Fs` in `Child`, set by `spawn`.
 - **Size:** S. **Risk:** medium (spec `core.proc.*`, a visible API
-  change). **Status:** needs decision. **Source:** audit 3 S8.
+  change). **Status:** approved 2027-01-01 (user), CL11. **Source:** audit 3 S8.
 
 ### TD-S9. Naming of the testing fakes and adapters
 
@@ -577,7 +577,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   capability (`testing.fs(&m)`, `testing.clock(&c)`, …); rename
   `io.discard`.
 - **Size:** S, about 65 call sites, mechanical. **Risk:** low (visible
-  names). **Status:** needs decision (the naming scheme). **Source:**
+  names). **Status:** approved 2027-01-01 (user), CL11. **Source:**
   audit 3 S9; audit 2 T3.
 
 ### TD-S10. Small copies in std
@@ -883,7 +883,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   Error(D))` covers it: `#insert ast.parse_list("…")` is
   `@ast.parse_list("…")`. Remove it; `ast.VERSION` becomes 4.
 - **Size:** S–M, about −25 spec and −60 impl lines. **Risk:** low;
-  visible: syntax. **Status:** needs decision. **Source:** audit 3 L1.
+  visible: syntax. **Status:** approved 2027-01-01 (user), CL17. **Source:** audit 3 L1.
 
 ### TD-L8. `assert`/`audit` as builtins, like `panic`
 
@@ -892,8 +892,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   `code.ast.format` special case. `requires audit` keeps `audit`
   contextual.
 - **Size:** S–M. **Risk:** medium (the parse of `requires audit`);
-  visible: `assert` becomes shadowable. **Status:** needs decision.
-  **Source:** audit 3 L2.
+  visible: `assert` becomes shadowable. **Status:** approved 2027-01-01 (user), CL17. **Source:** audit 3 L2.
 
 ### TD-L9. Drop `static_count` and `static_at`
 
@@ -906,8 +905,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   too.)
 - **Fix.** Remove them from the spec, the checker and lowering.
 - **Size:** S, about −40 impl and −8 spec lines. **Risk:** none.
-  **Status:** needs decision (it removes a spec feature, though only
-  three tests use it); CL17 if approved. **Source:** audit 3 L3.
+  **Status:** approved 2027-01-01 (user), CL17. **Source:** audit 3 L3.
 
 ### TD-L10. Define `#run e` as an unnamed constant
 
@@ -936,9 +934,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   fix the E05xx heading. Merging codes is a normative change with test
   relabelling; decision 65 did not adopt the first audit's D6 ("low
   value"), so it needs the user again.
-- **Size:** S, about −10 spec lines. **Risk:** low. **Status:** the rule
-  and the heading scheduled, CL17; the code merges need decision.
-  **Source:** audit 3 L5/L6; first audit D6.
+- **Size:** S, about −10 spec lines. **Risk:** low. **Status:** the rule and the heading scheduled, CL17; the code merges declined (user, 2027-01-01: the specific codes stay). **Source:** audit 3 L5/L6; first audit D6.
 
 ### TD-L12. §15 "task blocks" clash with decision 81's tasks
 
@@ -948,7 +944,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 - **Fix.** At least rename them "parallel blocks"; decide whether
   §15.1–15.4 move to a plans document. Do it before T2 adds spec §15
   "Tasks".
-- **Size:** S. **Risk:** low. **Status:** needs decision. **Source:**
+- **Size:** S. **Risk:** low. **Status:** approved 2027-01-01 (user): rename §15.4 "parallel blocks", keep it [later]; CL17. **Source:**
   audit 3 L7.
 
 ### TD-L13. `#` vs `@`, and `#unchecked`
@@ -960,8 +956,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   `#export` are fine as boundary constructs.)
 - **Fix.** State the rule in `lex.directive.known`; decide whether to
   delete `#unchecked`.
-- **Size:** S. **Risk:** low. **Status:** needs decision (`#unchecked`;
-  the sentence needs none). **Source:** audit 3 L9.
+- **Size:** S. **Risk:** low. **Status:** approved 2027-01-01 (user): delete `#unchecked`, state the rule; CL17. **Source:** audit 3 L9.
 
 ### TD-L14. Two E0001 paths
 
@@ -977,7 +972,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   of these constructs.
 - **Size:** S, about −40 lines. **Risk:** low; visible: which E0001 lines
   a file with several [later] constructs reports; about 8 `21-later` tests
-  relabelled. **Status:** needs decision (optional, low). **Source:**
+  relabelled. **Status:** approved 2027-01-01 (user), CL17, after TD-L12 and TD-L13. **Source:**
   audit 2 L8.
 
 ### TD-L15. `*_checked` to `std/math`
@@ -989,8 +984,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   D4: they take the expected type and fold at compile time); audit 2
   raised it again.
 - **Size:** S–M, about −60 checker and lowering lines. **Risk:** medium
-  (the trap location moves to a `requires`). **Status:** needs decision
-  (optional). **Source:** audit 2 L6; first audit D4.
+  (the trap location moves to a `requires`). **Status:** declined 2027-01-01 (user): they stay builtins; remove this item at the next survey. **Source:** audit 2 L6; first audit D4.
 
 ### TD-L16. The future of `bytes`
 
@@ -1003,8 +997,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 - **Fix.** After S3 and S4 (the decoders), either make binary inputs
   `bytes` with a safe `[]u8 → bytes` view, or drop `bytes` and use
   `[]u8`/`string` (`is_bytes` over two types). The renames are TD-S13.
-- **Size:** M. **Risk:** visible either way. **Status:** needs decision,
-  after S4. **Source:** audit 2 L7.
+- **Size:** M. **Risk:** visible either way. **Status:** needs decision, after S4 (user, 2027-01-01). **Source:** audit 2 L7.
 
 ### TD-L17. One ordering principle for a unit's first error
 
@@ -1017,9 +1010,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   primary location in source order, ties by code", or "post-order with
   these exceptions").
 - **Size:** M, with test relabelling. **Risk:** medium; visible: the
-  reported error in some multi-error units. **Status:** needs decision
-  (decision 65: to be investigated and proposed; revisit at the next
-  ordering gap). **Source:** first audit D7.
+  reported error in some multi-error units. **Status:** needs decision, when the next ordering gap appears (user, 2027-01-01). **Source:** first audit D7.
 
 ## Considered and kept
 

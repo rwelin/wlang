@@ -98,7 +98,8 @@ Planning documents and what retires them:
    inference), TD-C10 (one host hook for lint and code queries), TD-S3
    (delete `raw.init_header`).
 6. **CL11: std consistency and formatting** (`docs/tech-debt.md` TD-S2,
-   TD-S7, TD-S10–TD-S15, TD-S17), plus the approved std ergonomics (user
+   TD-S7, TD-S8 (`Fs` stored in `Child`), TD-S9 (the testing fakes'
+   naming scheme), TD-S10–TD-S15, TD-S17), plus the approved std ergonomics (user
    decisions 2026-12-31):
    - one value-formatting rule (enum member names, `f32` at its own
      precision), extended to the contents of optionals, arrays, structs and
@@ -147,10 +148,14 @@ Planning documents and what retires them:
     expression evaluated at compile time in the root module (the machinery
     DX also needs). `#lint` and `lint.deny` work as today; a tag on an
     intended `else` exempts it from both lints.
-12. **CL17: spec simplifications** (`docs/tech-debt.md`): TD-L9 (drop
-    `static_count`/`static_at`), TD-L10 (`#run e` as an unnamed
-    constant), TD-L11's rule part (one materialisability rule, the E05xx
-    heading).
+12. **CL17: spec simplifications** (`docs/tech-debt.md`; user decisions
+    2027-01-01): TD-L7 (remove `#insert`; coordinate `ast.VERSION` with
+    ER2), TD-L8 (`assert`/`audit` as builtins), TD-L9 (drop
+    `static_count`/`static_at`), TD-L10 (`#run e` as an unnamed constant),
+    TD-L11's rule part (one materialisability rule, the E05xx heading;
+    the codes stay), TD-L12 (§15.4 renamed "parallel blocks", still
+    [later]), TD-L13 (delete `#unchecked`; state the `#`/`@` rule), TD-L14
+    (one E0001 path, after L12 and L13).
 13. **Debugger D1, then D3, then D2** (`docs/plans/debugger.md`): the
     debugger core and command line on the interpreter; compile-time and
     macro stepping (`break @m`, `#run`, step into macro bodies); values,
@@ -180,8 +185,8 @@ Planning documents and what retires them:
 21. **T1: tasks in the runtime** (`docs/plans/concurrency.md` §12.3 steps
     1–3; design.md decision 81): stacks and frame regions per task, the
     switch on native, the interpreter's call stack per task, the C shim's
-    switch; per-task limits with their own spec minimums. Before T2
-    specifies tasks, the user decides TD-L12 (§15's task blocks).
+    switch; per-task limits with their own spec minimums. TD-L12 (§15.4
+    renamed "parallel blocks") lands in CL17, before T2 specifies tasks.
 22. **CL21: small leftovers** (`docs/tech-debt.md`): TD-C18 (the
     interpreter's `#foreign` table), TD-B5 (IR goldens), TD-B6 (the check
     lists, if CL6c left them), TD-S16 (`str.Builder` on `list.List(u8)`).
@@ -201,11 +206,9 @@ milestone from `docs/tech-debt.md` (TD-C15, the `Checker` side channels,
 stays opportunistic).
 
 **Tech debt waiting for a user decision** (`docs/tech-debt.md`, status
-"needs decision"): TD-L7 (remove `#insert`), TD-L8 (`assert`/`audit` as
-builtins), TD-L11's code merges, TD-L12 (§15 task blocks), TD-L13
-(`#unchecked`), TD-S8 (`proc.run`'s `Fs`), TD-S9 (names of the testing
-fakes), and the optional TD-L14, TD-L15, TD-L16, TD-L17. Once decided, an
-item joins a CL group.
+"needs decision"): TD-L16 (the future of `bytes`, after S4) and TD-L17
+(one ordering principle, when the next ordering gap appears). The user
+decided the others on 2027-01-01. Once decided, an item joins a CL group.
 
 ## Later goals (not yet planned in detail)
 
