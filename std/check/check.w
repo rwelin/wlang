@@ -91,17 +91,43 @@ pub contains :: fn(xs: code, x: code) -> code {
     }
 }
 
+// Checks that the optional x is none: `@check.is_none(find(xs, 9))`.
+// (`none` is a keyword, so the macro cannot be named `check.none`.)
+pub is_none :: fn(x: code) -> code {
+    return #quote {
+        opt := $(x)
+        if v := opt { assert(opt == none, "check.is_none(%): has value %", $(ast.text(x)), v) }
+    }
+}
+
+// Checks that the optional x has a value: `@check.is_some(env(p, "HOME"))`.
+pub is_some :: fn(x: code) -> code {
+    return #quote {
+        opt := $(x)
+        assert(opt != none, "check.is_some(%): is none", $(ast.text(x)))
+    }
+}
+
 // A row of `@check.table` is not a literal `.{…}` without a type and
 // without element names.
 pub NotARow :: error "a row of check.table must be a literal .{…}"
 
 // Calls f once per row: `@check.table(f, .{a1, b1}, .{a2, b2})` is
 // `f(a1, b1); f(a2, b2)`, each call located at its row, so a check that
-// fails inside f is reported there.
+// fails inside f is reported there. When f is a call, its arguments come
+// before every row's: `@check.table(expect(sys.alloc), .{4, "IV"})` is
+// `expect(sys.alloc, 4, "IV")` (so a function value that a call returns
+// cannot be the f of a table).
 //
 // Errors: `NotARow` at a row that is not a literal `.{…}` (without a
 // type and without element names).
 pub table :: fn(f: code, rows: ..code) -> (code, Error(ast.Failure)) {
+    callee := f
+    fixture := ast.list()
+    if c := ast.node(f).call {
+        callee = c.callee
+        fixture = c.args
+    }
     calls := ast.list()
     for row in rows {
         if lit := ast.node(row).composite {
@@ -111,7 +137,7 @@ pub table :: fn(f: code, rows: ..code) -> (code, Error(ast.Failure)) {
                     return ast.absent(), NotARow, ast.Failure.{ at = row, note = "expected .{…} without element names" }
                 }
             }
-            call := ast.with_pos(#quote($(f)($(..lit.elems))), row)
+            call := ast.with_pos(#quote($(callee)($(..ast.concat(fixture, lit.elems)))), row)
             calls = ast.concat(calls, #quote { $(call) })
         } else {
             return ast.absent(), NotARow, ast.Failure.{ at = row, note = "expected .{…}" }

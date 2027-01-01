@@ -51,12 +51,12 @@ expect :: fn(a: *Allocator, n: int, want: string) {
 }
 
 test "subtractive forms" (sys: *System) {
-    @check.table(expect,
-        .{ sys.alloc, 4, "IV" },
-        .{ sys.alloc, 9, "IX" },
-        .{ sys.alloc, 14, "XIV" },
-        .{ sys.alloc, 1994, "MCMXCIV" },
-        .{ sys.alloc, 3999, "MMMCMXCIX" })
+    @check.table(expect(sys.alloc),
+        .{ 4, "IV" },
+        .{ 9, "IX" },
+        .{ 14, "XIV" },
+        .{ 1994, "MCMXCIV" },
+        .{ 3999, "MMMCMXCIX" })
 }
 
 // Every allocation roman makes fails once: each failure must free what
@@ -107,13 +107,15 @@ test "roman survives running out of memory" ... ok
 only show its condition. `std/check` has **macros** (chapter 13) that
 read the source of their operands, so a failure shows the expression
 *and* its values: `@check.eq(a, b)`, `@check.ne`, `@check.near` for
-floats and `@check.contains` for slices. `@check.table(f, rows…)`
-calls `f` once per row, and a failure inside `f` is reported at the
-row's line, so you can see which row it was. The rows look like
-composite literals without a type, but they are not values: they are
-code that `check.table` turns into the calls `expect(sys.alloc, 4,
-"IV")` and so on, which is why a macro can do it and a function
-couldn't.
+floats, `@check.contains` for slices, and `@check.is_none(x)` and
+`@check.is_some(x)` for optionals. `@check.table(f, rows…)` calls `f`
+once per row, and a failure inside `f` is reported at the row's line,
+so you can see which row it was. When `f` is a call, as
+`expect(sys.alloc)` here, its arguments come first in every row's call.
+The rows look like composite literals without a type, but they are not
+values: they are code that `check.table` turns into the calls
+`expect(sys.alloc, 4, "IV")` and so on, which is why a macro can do it
+and a function couldn't.
 
 Test blocks are like Go's `TestXxx` functions, named by a string and
 without a `*testing.T`. A failed check is a trap, so a test stops at its

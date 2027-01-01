@@ -1,21 +1,33 @@
 test "eq" ... FAIL
 trap: assert: check.eq(sq(3), 10): 9 != 10
-  at check_fail.w:9:5 in test "eq"
+  at check_fail.w:14:5 in test "eq"
   condition: left == right
 test "ne" ... FAIL
 trap: assert: check.ne(1 + 1, 2): both are 2
-  at check_fail.w:12:5 in test "ne"
+  at check_fail.w:17:5 in test "ne"
   condition: left != right
 test "near" ... FAIL
 trap: assert: check.near(1.0, 1.5, 0.25): 1.0 and 1.5 differ by more than 0.25
-  at check_fail.w:15:5 in test "near"
+  at check_fail.w:20:5 in test "near"
   condition: diff <= tolerance
 test "contains" ... FAIL
 trap: assert: check.contains(xs, 5): 5 not found
-  at check_fail.w:19:5 in test "contains"
+  at check_fail.w:24:5 in test "contains"
   condition: found
 test "table" ... FAIL
 trap: assert: check.eq(sq(a), b): 9 != 8
   at check_fail.w:7:30 in main.pair
   condition: left == right
-0 passed, 5 failed
+test "table with a fixture" ... FAIL
+trap: assert: check.eq(k * a, b): 6 != 7
+  at check_fail.w:8:40 in main.scaled
+  condition: left == right
+test "is_none" ... FAIL
+trap: assert: check.is_none(first(xs[..])): has value 4
+  at check_fail.w:38:5 in test "is_none"
+  condition: opt == none
+test "is_some" ... FAIL
+trap: assert: check.is_some(first([]int.{})): is none
+  at check_fail.w:41:5 in test "is_some"
+  condition: opt != none
+0 passed, 8 failed

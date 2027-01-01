@@ -40,12 +40,12 @@ expect :: fn(a: *Allocator, n: int, want: string) {
 }
 
 test "subtractive forms" (sys: *System) {
-    @check.table(expect,
-        .{ sys.alloc, 4, "IV" },
-        .{ sys.alloc, 9, "IX" },
-        .{ sys.alloc, 14, "XIV" },
-        .{ sys.alloc, 1994, "MCMXCIV" },
-        .{ sys.alloc, 3999, "MMMCMXCIX" })
+    @check.table(expect(sys.alloc),
+        .{ 4, "IV" },
+        .{ 9, "IX" },
+        .{ 14, "XIV" },
+        .{ 1994, "MCMXCIV" },
+        .{ 3999, "MMMCMXCIX" })
 }
 
 // Every allocation roman makes fails once: each failure must free what

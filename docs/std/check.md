@@ -9,7 +9,7 @@ operands' types must be formattable by `fmt`.
 
 Errors: `NotARow` (a failure of `@check.table`).
 
-Declarations: [`eq`](#eq) · [`ne`](#ne) · [`near`](#near) · [`contains`](#contains) · [`NotARow`](#notarow) · [`table`](#table)
+Declarations: [`eq`](#eq) · [`ne`](#ne) · [`near`](#near) · [`contains`](#contains) · [`is_none`](#is_none) · [`is_some`](#is_some) · [`NotARow`](#notarow) · [`table`](#table)
 
 ## `eq`
 
@@ -66,6 +66,41 @@ names := [3]string.{ "a", "main", "b" }
 @check.contains(names, "main")
 ```
 
+## `is_none`
+
+```w
+pub is_none :: fn(x: code) -> code
+```
+
+Checks that the optional x is none: `@check.is_none(find(xs, 9))`.
+(`none` is a keyword, so the macro cannot be named `check.none`.)
+
+Example:
+
+```w
+first :: fn(xs: []int) -> ?int {
+    if len(xs) == 0 { return none }
+    return xs[0]
+}
+
+@check.is_none(first([]int.{}))
+```
+
+## `is_some`
+
+```w
+pub is_some :: fn(x: code) -> code
+```
+
+Checks that the optional x has a value: `@check.is_some(env(p, "HOME"))`.
+
+Example:
+
+```w
+xs := [1]int.{ 7 }
+@check.is_some(first(xs[..]))
+```
+
 ## `NotARow`
 
 ```w
@@ -83,7 +118,10 @@ pub table :: fn(f: code, rows: ..code) -> (code, Error(ast.Failure))
 
 Calls f once per row: `@check.table(f, .{a1, b1}, .{a2, b2})` is
 `f(a1, b1); f(a2, b2)`, each call located at its row, so a check that
-fails inside f is reported there.
+fails inside f is reported there. When f is a call, its arguments come
+before every row's: `@check.table(expect(sys.alloc), .{4, "IV"})` is
+`expect(sys.alloc, 4, "IV")` (so a function value that a call returns
+cannot be the f of a table).
 
 Errors: `NotARow` at a row that is not a literal `.{…}` (without a
 type and without element names).
@@ -92,9 +130,14 @@ Example:
 
 ```w
 pair :: fn(x: int, want: int) { @check.eq(sq(x), want) }
+scaled :: fn(k: int, x: int, want: int) { @check.eq(k * x, want) }
 
 @check.table(pair,
     .{ 2, 4 },
     .{ -3, 9 })
+// a call as f: scaled(10, 2, 20) and scaled(10, -3, -30)
+@check.table(scaled(10),
+    .{ 2, 20 },
+    .{ -3, -30 })
 ```
 

@@ -17,9 +17,28 @@ test "example: check.contains" {
 }
 
 pair :: fn(x: int, want: int) { @check.eq(sq(x), want) }
+scaled :: fn(k: int, x: int, want: int) { @check.eq(k * x, want) }
 
 test "example: check.table" {
     @check.table(pair,
         .{ 2, 4 },
         .{ -3, 9 })
+    // a call as f: scaled(10, 2, 20) and scaled(10, -3, -30)
+    @check.table(scaled(10),
+        .{ 2, 20 },
+        .{ -3, -30 })
+}
+
+first :: fn(xs: []int) -> ?int {
+    if len(xs) == 0 { return none }
+    return xs[0]
+}
+
+test "example: check.is_none" {
+    @check.is_none(first([]int.{}))
+}
+
+test "example: check.is_some" {
+    xs := [1]int.{ 7 }
+    @check.is_some(first(xs[..]))
 }
