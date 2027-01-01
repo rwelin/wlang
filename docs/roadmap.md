@@ -95,7 +95,8 @@ Planning documents and what retires them:
    `inner: Error` convention, `errors.is`, `errors.find`, `errors.levels`,
    `errors.List(D)`; `log.failed`; std's detail types tagged.
 8. **ER3: the error trace** (`docs/plans/errors.md` §3.1, §10): a ring of
-   the last 32 error returns per task (per thread until T1), never cleared,
+   the last 32 error returns per task (per thread until T1), dropped when
+   their error is handled (§3.1a),
    with origin markers, in every build (`--error-trace=off`); `errors.trace`
    and its printing; test reports, `log.failed` and `task.wait` carry it;
    contents normative and tested (spec §10.4 rewritten). Before D4, which

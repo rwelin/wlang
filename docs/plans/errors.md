@@ -2,7 +2,9 @@
 > §8 and these answers to the decisions of §9:
 > 1. `else return` and `else return .v`;
 > 2. the error trace in every build, with `--error-trace=off`;
-> 3. the last 32 records, never cleared, with origin markers;
+> 3. the last 32 records, with origin markers, **dropped when their error
+>    is handled** (amended 2027-01-01, §3.1a; replaces "never cleared" and
+>    the trace reset);
 > 4. trace contents (sites, codes, order) normative and tested, the printed
 >    form not;
 > 5. a type's tags may mention the type (typed formatters);
@@ -210,14 +212,16 @@ testable.
   of §7) records `(site, e)` when `e != ok`. The site's kind is *origin*
   if the error operand is a declared error constant (`return _, NotFound`),
   otherwise *propagate*.
-- **No clearing.** The ring is the last 32 records of the task. (The
-  current rule clears at each constant return, which erases the cause the
-  moment a layer maps `NotFound` to `ConfigUnreadable`, the Q4 case.)
+- **Dropped when handled** (§3.1a). The ring holds the records of errors
+  still on their way up, at most 32. (The current rule clears at each
+  constant return, which erases the cause the moment a layer maps
+  `NotFound` to `ConfigUnreadable`, the Q4 case; wrapping does not handle
+  the old error, so its records stay.)
 - `diag.trace(buf: []diag.TraceEntry) -> []diag.TraceEntry` copies the
   ring, oldest first; `diag.TraceEntry :: struct { pub loc: Loc; pub
   function: string; pub code: Error; pub origin: bool }`.
-  `diag.write_trace(w)` prints it. `diag.trace_reset()` empties it (a server
-  loop can reset per request).
+  `diag.write_trace(w)` prints it. There is no reset function: handling
+  an error drops its records.
 - Printing groups the entries into segments, each starting at an origin,
   newest first:
 
@@ -283,6 +287,43 @@ cost above, I recommend **every build, with `--error-trace=off`** for the
 rare hot loop that uses errors as control flow. Otherwise the terse form of
 Q5 records nothing in release builds, which is where a user most needs to
 know where a production error came from.
+
+### 3.1a Amendment (approved 2027-01-01): records dropped when handled
+
+"Never cleared" plus a manual reset is a foot gun: a server loop that
+forgets the reset, or resets in the wrong place, prints earlier requests'
+errors as the cause of this one, and errors used as control flow (`End` in
+a read loop, a retry that succeeds) fill the 32 slots and evict the records
+that matter. Both fail silently, in production logs. Instead the ring holds
+only errors **still on their way up**:
+
+- Each record also stores the stack pointer of the frame that made it.
+- An error is **handled** when a frame that received it finishes without
+  passing an error on: an `else` block left by `break`, `continue`, falling
+  through or a successful `return`; or any successful return. Then every
+  record made at that frame or below it is dropped.
+- Wrapping is not handling: an `else` block that returns a new error keeps
+  the old records, which print under "while handling". (Zig's
+  pop-on-handle loses exactly this case.)
+
+```
+  loop ─ handle(A) ─ load ─ read ─ open        NotFound (origin) recorded
+                     load returns ConfigUnreadable (new, keeps NotFound)
+         handle returns it; loop: else err, d { log.failed(...); continue }
+         └─ handled at loop's frame: all of A's records dropped
+  loop ─ handle(B) ...                          B starts with an empty ring
+```
+
+Cost: a successful return, in a function that calls error functions,
+compares its stack pointer with the newest record's (one load, a compare, a
+branch not taken); dropping happens only when there is something to drop.
+Consuming an error in an `else` block is on the error path. Functions that
+call no error function pay nothing.
+
+Limit: an error stored in a value or sent elsewhere and returned much later
+loses its records once something in between returns successfully; its code
+and detail survive. `task.wait` copies a child's records explicitly, so
+only hand-rolled storing is affected, and the reference says so.
 
 ### 3.2 Option 1B: an origin location in the detail, by hand
 
@@ -704,7 +745,7 @@ recommended: it makes the block optional only in some positions.
    many:  errors.List(D) over the caller's buffer of errors.Cause(D)
 ```
 
-1. **Q1**: the error-return trace of §3.1 (no clearing, per task, site
+1. **Q1**: the error-return trace of §3.1 (dropped when handled, per task, site
    kinds, `diag.trace`, copied across `task.wait`), in every build by
    default.
 2. **Q3**: `std/errors.show(w, err, d)` with `#tag errors.shown_by(f)` on
@@ -783,7 +824,7 @@ Existing tests: nothing breaks. §10.4 was `[later]` with no tests, and
 2. **Trace builds** (Q1): record in every build (recommended,
    `--error-trace=off` to opt out), or only in debug and test builds as
    §10.4 says now?
-3. **Trace reset rule**: drop "a constant return clears the buffer" in
+3. **Trace reset rule** (decided: dropped when handled, §3.1a): drop "a constant return clears the buffer" in
    favour of keep-the-last-32 with origin markers and `diag.trace_reset`
    (recommended), or Zig-style popping when an error is handled (more
    precise, more rules)?
@@ -824,13 +865,15 @@ arguments, and a kept first write error. The error design adds:
    The message and causes come from `errors.show`, so logs and printed
    errors agree. Continuation lines are indented (one entry stays
    recognisable); a one-line form joins the levels with `: `. The trace
-   line shows only the newest segment, at or below a level the logger
-   sets.
+   line shows the records of the error being handled (all that the ring
+   holds, §3.1a), at or below a level the logger sets.
 3. **Structured loggers** (JSON, key=value) use `errors.levels(d)`, which
    yields each level (code, formatted detail) from the same compile-time
    walk as `errors.is`, with no allocation.
 4. **Tasks and threads.** Each task has its own trace, so concurrent
-   requests do not mix; a request loop calls the trace reset per request.
+   requests do not mix; within a task, a request's error is dropped from
+   the trace once it is handled (logged and consumed), so the next request
+   starts empty with no reset call (§3.1a).
    The logger is an injected writer: per task, or shared on one OS thread;
    across shared-nothing threads lines go as sendable messages to a logging
    task. No new concurrency rule.
