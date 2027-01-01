@@ -19,7 +19,7 @@ res_type :: fn(g: *Gen, f: u32, i: int) -> u32 {
 // Writes the C declarator of IR function f (without ';' or body).
 proto :: fn(g: *Gen, f: u32) {
     fu := g.m.funcs.items[cast(int, f)]
-    if !g.o.lib { s(g, "static ") }
+    s(g, "static ")
     // (the runtime's entry points are emitted whether the program uses them
     // or not; its traps do not return)
     if rt_trap(g, f) { s(g, "W_RT W_NORET W_COLD ") } else if rt_entry(g, f) { s(g, "W_RT ") }

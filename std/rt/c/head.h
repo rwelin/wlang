@@ -2,8 +2,7 @@
  *
  * Strict C89.  The runtime is W code (std/rt), compiled with the program;
  * this prelude and the platform shim (part 2, std/rt/c/body.c) are the
- * C around it.  Configuration macro (defined by the generated file before
- * this part): W_LIB (no entry point).  User options: W_EMULATE_I64
+ * C around it.  User options: W_EMULATE_I64
  * (64-bit integers as two 32-bit halves), W_NATIVE_I64 (force a native
  * 64-bit type), W_NO_POSIX (C89 fallbacks instead of the POSIX hooks).
  *

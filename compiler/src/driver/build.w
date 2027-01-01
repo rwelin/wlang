@@ -22,7 +22,7 @@ build :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options) -
         defer vec.free_slice(a, body)
         if herr != ok || berr != ok { return 1 }
         co := cgen.Options.{ audits = audits(o), instrument = instrumented(o), trace_out = o.trace_out,
-            summary_out = o.summary_out, tests = o.test_build, lib = o.lib && !o.test_build,
+            summary_out = o.summary_out, tests = o.test_build,
             head = head, body = body }
         r := cgen.generate(prog, c, &co, a)
         msg = r.msg

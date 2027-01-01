@@ -263,19 +263,6 @@ init :: fn(a: uint, b: uint) -> *State {
     return st
 }
 
-// The library interface of the c target (`w build --lib`): the shim's
-// w_lib_init, w_lib_system(argc, argv) and w_lib_flush.
-lib_init :: fn() { _ = init(0, 0) }
-
-lib_system :: fn(argc: int, argv: uint) -> *System {
-    st := state()
-    st.argc = argc
-    st.argv = argv
-    return make_system(st, false)
-}
-
-lib_flush :: fn() { flush_out(state()) }
-
 // Normal exit: flush stdout, write instrumentation output.
 finish :: fn(st: *State) {
     flush_out(st)

@@ -52,7 +52,7 @@ w1 build [--cc=CC] -o OUT [--release] [flags] <dir|file.w>
                                                        an executable: OUT.c, then CC (else $CC, else cc)
 w1 expand [--at [PATH:]L:C] [--depth N] [flags] <dir|file.w>
                                                        check (--lib), then each macro expansion
-w1 build --target=c [-o OUT.c] [--test [--all] | --lib] [flags] <dir|file.w>
+w1 build --target=c [-o OUT.c] [--test [--all]] [flags] <dir|file.w>
                                                        the program as one strict-C89 file
 w1 build --target=linux-aarch64 [-o OUT] [--test [--all]] [flags] <dir|file.w>
                                                        a static aarch64 Linux executable
@@ -115,16 +115,13 @@ C compiler (the `System` cannot start processes), so `--target=c` only
 writes the C (default `NAME.c`); compile it with `cc -std=c89
 [-pedantic-errors] -o prog OUT.c -lm`. `--test` builds the test runner
 (tests of the root module, `--all`: of every project module) instead of
-`main`; `--lib` emits the root module's functions with external linkage
-and no `main` (`w_lib_init`, `w_lib_system`, `w_lib_flush` for a C host).
-`build` takes the flags of `check` and the instrumentation flags, which are
+`main`. `build` takes the flags of `check` and the instrumentation flags, which are
 baked into the program. `--target=linux-aarch64`
 ([docs/native-aarch64.md](../docs/native-aarch64.md)) writes a static ELF
 executable (default name: the program's name) with w1's own code
 generator, encoder and ELF writer and the runtime in W (`std/rt`); the
 file is executable (`OpenMode.write_executable`, `core.fs.executable`). `#foreign` is
-rejected on this target (`mem.target.native_foreign`); `--lib` is not
-supported.
+rejected on this target (`mem.target.native_foreign`).
 
 `w1 --help` (or `--help` among a command's flags) prints the command list
 to stdout and exits 0; a command line w1 does not accept prints a message
@@ -442,11 +439,10 @@ text is `std/rt/report`);
 
 ### The C target
 
-`cgen` translates the IR module (every function reachable from `main`, the
-tests, or the `--lib` root module's functions, and from the runtime entry
+`cgen` translates the IR module (every function reachable from `main` or
+the tests, and from the runtime entry
 points the program uses, lowered on demand, as on the native target:
-docs/native-aarch64.md §4) into one C file: the
-configuration macro `W_LIB`, the prelude (`std/rt/c/head.h`), the types, the
+docs/native-aarch64.md §4) into one C file: the prelude (`std/rt/c/head.h`), the types, the
 static data, the site table, prototypes, blobs and globals,
 `w_init_consts` (which also fills the program info table `w_info`, the
 `INFO_*` fields of `backend.w` that the runtime reads), the functions, the

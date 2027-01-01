@@ -219,7 +219,7 @@ pub generate :: fn(prog: *load.Program, c: *check.Checker, o: *Options, a: *Allo
     defer backend.release(&p)
     g := Gen.{ a = a, m = p.m, tt = &c.tt, c = c, p = &p, o = o.*}
     defer release(&g)
-    msg := backend.roots(&p, o.tests, false)
+    msg := backend.roots(&p, o.tests)
     if msg != "" { return Result.{ msg = msg } }
     msg = backend.close(&p, FOREIGN_MSG)
     if msg != "" { return Result.{ msg = msg } }

@@ -103,10 +103,9 @@ pub root :: fn(p: *Prog, f: u32) {
     vec.push(&p.funcs, p.a, f)
 }
 
-// The program's roots: the tests (tests), every function of the root
-// module (lib) or main, and the runtime's entry points for the build
-// (`runtime`); "" or why the program cannot be built.
-pub roots :: fn(p: *Prog, tests: bool, lib: bool) -> string {
+// The program's roots: the tests (tests) or main, and the runtime's entry
+// points for the build (`runtime`); "" or why the program cannot be built.
+pub roots :: fn(p: *Prog, tests: bool) -> string {
     c := p.c
     if tests {
         for i in 0..c.tests.n {
@@ -114,28 +113,18 @@ pub roots :: fn(p: *Prog, tests: bool, lib: bool) -> string {
             vec.push(&p.tests, p.a, t)
             root(p, t)
         }
-    } else if lib {
-        for fi in 0..c.fns.n {
-            f := c.fns.items[fi]
-            if f.module != 0 { continue }
-            if f.flags & (check.F_GENERIC | check.F_FOREIGN) != 0 || f.flags & check.F_DONE == 0 { continue }
-            if check.ct_only(c, fi) { continue }
-            root(p, lower.func_of(p.lw, fi))
-        }
     } else {
         p.main_f = lower.main_func(p.lw)
         if p.main_f == 0 { return "the program has no main function" }
         root(p, p.main_f)
     }
-    return runtime(p, tests, lib)
+    return runtime(p, tests)
 }
 
 // ---- the runtime ---------------------------------------------------------------------------
 
 // The runtime's entry points (std/rt): `start` (`start_tests` in a test
-// build), the library interface of the c target (lib_*: w_lib_init,
-// w_lib_system, w_lib_flush of the shim) and the functions generated code
-// calls (docs/native-aarch64.md §5).
+// build) and the functions generated code calls (docs/native-aarch64.md §5).
 pub RT_START        : int : 0
 pub RT_TRAP         : int : 1
 pub RT_TRAP_REQ     : int : 2
@@ -169,17 +158,14 @@ pub RT_UTF8_DECODE  : int : 29
 pub RT_PROF_NOW     : int : 30
 pub RT_PROF_RECORD  : int : 31
 pub RT_STATIC_KEY   : int : 32
-pub RT_LIB_INIT     : int : 33
-pub RT_LIB_SYSTEM   : int : 34
-pub RT_LIB_FLUSH    : int : 35
-pub N_RT            : int : 36
+pub N_RT            : int : 33
 
-pub RT_NAMES :: [36]string.{
+pub RT_NAMES :: [33]string.{
     "start", "trap", "trap_requires", "trap_bounds", "trap_slice", "trap_strb", "trap_stale", "trap_shift",
     "trap_cast", "trap_fcast", "trap_any", "trap_msg", "trap_stack", "trap_unreachable", "poison_fn",
     "mb_text", "mb_str", "mb_int", "mb_uint", "mb_float", "mb_bool", "mb_rune", "mb_error",
     "frame_enter", "frame_exit", "streq", "rt_type_name", "rt_error_name", "rt_error_message", "utf8_decode",
-    "prof_now", "prof_record", "key_of", "lib_init", "lib_system", "lib_flush",
+    "prof_now", "prof_record", "key_of",
 }
 
 // The program info table the runtime reads (`info()` in std/rt): 8-byte
@@ -215,12 +201,12 @@ pub INFO_KEYS      : int : 26
 pub INFO_NKEYS     : int : 27
 pub N_INFO         : int : 28
 
-// Finds the runtime's entry points and makes the build's entry roots: the
-// library interface with lib, else start (start_tests with tests), and the
+// Finds the runtime's entry points and makes the build's entry roots: start
+// (start_tests with tests) and the
 // traps nearly every function may call (trap, trap_stale, trap_stack).
 // The other entry points are roots when the code calls them (scan,
 // rt_calls); "" or why the program cannot be built.
-runtime :: fn(p: *Prog, tests: bool, lib: bool) -> string {
+runtime :: fn(p: *Prog, tests: bool) -> string {
     c := p.c
     if p.rtm < 0 { return "the runtime module std/rt is missing" }
     for fi in 0..c.fns.n {
@@ -242,11 +228,7 @@ runtime :: fn(p: *Prog, tests: bool, lib: bool) -> string {
             return str.finish(&b)
         }
     }
-    if lib {
-        for k in RT_LIB_INIT..N_RT { root(p, p.rt[k]) }
-    } else {
-        root(p, p.rt[RT_START])
-    }
+    root(p, p.rt[RT_START])
     root(p, p.rt[RT_TRAP])
     root(p, p.rt[RT_TRAP_STALE])
     root(p, p.rt[RT_TRAP_STACK])

@@ -787,21 +787,9 @@ static void w_init(void) {
     w_init_consts();
 }
 
-#if W_LIB
-/* --lib: the program's functions are external; a C host calls w_lib_init
-   once and passes w_lib_system() as the System of W functions, and calls
-   w_lib_flush before it writes to stdout itself. */
-void w_lib_init(void);
-w_ref w_lib_system(int argc, char **argv);
-void w_lib_flush(void);
-void w_lib_init(void) { w_init(); wr_lib_init(); }
-w_ref w_lib_system(int argc, char **argv) { return wr_lib_system(W_IS(argc), W_P2U((w_rawptr)argv)); }
-void w_lib_flush(void) { wr_lib_flush(); }
-#else
 int main(int argc, char **argv) {
     w_init();
     wr_start(W_IU((w_u32)argc), W_P2U((w_rawptr)argv));
     return 0;
 }
-#endif
 /* ---- end of the shim ---- */
