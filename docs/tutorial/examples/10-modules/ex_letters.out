@@ -1,0 +1,5 @@
+$ w1 run ex_letters.w
+i 4
+m 1
+p 2
+s 4

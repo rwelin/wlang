@@ -1,0 +1,5 @@
+$ w1 run ex_args.w a b c
+3 arguments
+$ w1 run ex_args.w
+no arguments
+[exit status 1]

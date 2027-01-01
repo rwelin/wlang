@@ -1,0 +1,4 @@
+$ w1 run ex_bool.w
+true: false
+yes: expected true or false
+false: true

@@ -1,0 +1,4 @@
+$ w1 run ex_too_large.w
+42: 42
+4x2: byte 1: not a decimal digit
+300: number too large (at most 255)

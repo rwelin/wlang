@@ -1,0 +1,6 @@
+$ w1 run --instrument=zones --profile-summary=- ex_profile.w
+25 primes below 100
+count divisions 235
+count primes 25
+zone count_primes 1
+zone is_prime 98

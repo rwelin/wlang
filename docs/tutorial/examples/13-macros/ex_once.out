@@ -1,0 +1,4 @@
+$ w1 run ex_once.w
+1 squared is 1
+2 squared is 4
+next ran 2 times

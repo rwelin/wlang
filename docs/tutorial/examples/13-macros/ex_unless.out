@@ -1,0 +1,3 @@
+$ w1 run ex_unless.w
+1 is odd
+3 is odd

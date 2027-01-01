@@ -1,0 +1,4 @@
+$ w1 test ex_table.w
+test "numbers" ... ok
+test "not numbers" ... ok
+2 passed, 0 failed

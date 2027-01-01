@@ -1,0 +1,5 @@
+$ w1 run ex_div.w
+number 8
+operator /
+number 4
+the numbers add up to 12

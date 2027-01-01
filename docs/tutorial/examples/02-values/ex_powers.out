@@ -1,0 +1,2 @@
+$ w1 run ex_powers.w
+3^20 = 3486784401 is the largest power of 3 in a u32
