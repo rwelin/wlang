@@ -31,7 +31,7 @@ history; everything they found that is still open is here).
   - **L**: language, spec and documentation (`docs/`, READMEs).
 
   Give a new item the next number of its area. Highest ids used so far:
-  C18, S17, B6, L17.
+  C19, S17, B6, L17.
 - **Fields.** Each item gives its area (the letter), **where** (locations,
   as of `main` 2027-01-01; compiler paths are relative to
   `compiler/src`; line numbers drift, names do not), the
@@ -88,6 +88,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 | — |
 | TD-C18, S16, B5, B6 | small leftovers | S | low | CL21 | — |
 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled | — |
+| TD-C19 | runtime-only instantiations found by their first site | S | low | unscheduled | — |
 | TD-L14, L15, L16, L17 | optional language changes | S–M | medium | L14 CL17; L15 declined; L16, L17 later | — |
 
 ## C: compiler
@@ -392,6 +393,20 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 - **Size:** S. **Risk:** low (`build.driver.run_foreign`). **Status:**
   scheduled, CL21. **Source:** first audit (appendix), still open at
   audit 2.
+
+### TD-C19. Runtime-only instantiations are recognised by their first site
+
+- **Where:** `lower/lower.w` `inst_in_runtime` (used by `number_types`).
+- **Problem.** Type ids number the program's types before the runtime's
+  (spec `mod.program`, SG). An instantiation counts as the runtime's when
+  the outermost instantiation of its chain was first needed in a file of
+  `std/rt`. One that the runtime needs first and the program needs later
+  would be counted as the runtime's, and a type only its body passes to
+  `to_any` would get a different id on the compiled targets. The runtime's
+  files are checked after the program's, so no case is known.
+- **Fix.** Record, per instantiation, whether any program site needs it
+  (or number the types reached from the program's call graph).
+- **Size:** S. **Risk:** low. **Status:** unscheduled. **Source:** SG.
 
 ## S: runtime and std
 
