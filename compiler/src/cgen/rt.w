@@ -42,12 +42,13 @@ RT_HEAD :: `/* ---- W C target, part 1: prelude (compiler/rt/head.h) -----------
 #define W_RT __attribute__((unused))
 #define W_LIKELY(x) __builtin_expect(!!(x), 1)
 #define W_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#pragma GCC diagnostic ignored "-Wunused-variable"
+#pragma GCC diagnostic ignored "-Wunused-but-set-variable"
+#pragma GCC diagnostic ignored "-Wnonnull"
 #if !defined(__clang__)
 #pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
-#pragma GCC diagnostic ignored "-Wunused-but-set-variable"
-#pragma GCC diagnostic ignored "-Wunused-variable"
-#endif
 #pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
+#endif
 #else
 #define W_NORET
 #define W_COLD
