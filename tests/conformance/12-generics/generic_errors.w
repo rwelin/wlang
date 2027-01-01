@@ -1,9 +1,9 @@
-// rules: generic.req.inst fn.requires.ct_params generic.body.per_inst generic.inst.depth limit.inst.depth generic.infer.mismatch expr.call.args diag.format.order
+// rules: generic.req.inst fn.requires.ct_params generic.body.per_inst generic.body.reach stmt.reach.static generic.infer.mismatch expr.call.args diag.format.order
 // kind: compile-error
 // cmd: run
 // Errors of generic code: requires on compile-time parameters at the call
 // site, failed inference, errors in a body with the instantiation chain,
-// unbounded instantiation.
+// and a recursion that statically unreachable code ends.
 Grid :: fn($W: int, $H: int) -> type
     requires W > 0 && H > 0
 {

@@ -51,9 +51,22 @@ run_deferred :: fn(l: *Lowerer, d: Deferred) {
 stmts :: fn(l: *Lowerer, li: u32) {
     for s in list_items(l, li) {
         if !l.reach { return }
+        marked, trap := stmt_mark(l, s)
+        if marked && trap == 0 {
+            // the rest of the block is statically unreachable (stmt.reach.static)
+            emit(l, Ins.{ op = .unreachable })
+            return
+        }
         l.stmt_tok = first_tok(l, s)
         stmt(l, s)
     }
+}
+
+// The checker's mark of statement s (check.Mark): (marked, trap).
+stmt_mark :: fn(l: *Lowerer, s: u32) -> (bool, u32) {
+    ii: u32 = 0
+    if l.inst > 0 { ii = cast(u32, l.inst) }
+    return check.mark_at(l.c, l.file, s, ii)
 }
 
 // ---- statements ------------------------------------------------------------------------------------
@@ -408,9 +421,22 @@ condition :: fn(l: *Lowerer, n: u32, tb: u32, fb: u32) {
 if_stmt :: fn(l: *Lowerer, nd: ast.Node) {
     // stmt.if.static: with a comptime-known condition only the selected
     // branch is part of the program
-    cv := l.a_val[nd.a]
-    if node(l, nd.a).kind != .cond_bind && known(cv) {
-        if l.c.vals.items[cv].bits != 0 {
+    sel := check.static_sel(l.c, l.a_val, nd.a, node(l, nd.a))
+    if sel != 0 {
+        if sel == 1 {
+            cn := node(l, nd.a)
+            if cn.kind == .cond_bind && l.c.syms.items[cast(int, l.a_sym[nd.a])].kind != .const_ {
+                // the binding of a comptime-known `v := e`, as a variable
+                ot := l.a_ty[cn.a]
+                pv := opt_payload(l, expr(l, cn.a), ot)
+                if !is_temp(l, pv) {
+                    d := new_reg(l, reg_ty(l, pv))
+                    mov(l, d, pv)
+                    pv = d
+                }
+                mark_var(l, pv)
+                l.symreg.items[cast(int, l.a_sym[nd.a])] = pv
+            }
             lower_block(l, nd.b)
         } else if nd.c != 0 {
             en := node(l, nd.c)
@@ -693,6 +719,22 @@ switch_stmt :: fn(l: *Lowerer, nd: ast.Node) {
     nc := list_len(l, nd.b)
     blocks := vec.make(u32, l.a, nc)
     defer vec.free_slice(l.a, blocks)
+    // stmt.switch.static: a comptime-known operand selects one clause
+    ov := l.a_val[nd.a]
+    static := known(ov) && k != .any && nc > 0 && node(l, list_at(l, nd.b, nc - 1)).flags & ast.ELSE != 0
+    if known(ov) && k != .any && nc > 0 && !static {
+        static = true
+        for ci in 0..nc {
+            if node(l, list_at(l, nd.b, ci)).flags & ast.ELSE != 0 { static = false }
+        }
+    }
+    obits: u64 = 0
+    if static {
+        xv := l.c.vals.items[ov]
+        obits = xv.bits
+        if xv.kind == .err_ { obits = err_of(l, xv.bits) }
+    }
+    sel := -1
     for ci in 0..nc {
         cl := list_at(l, nd.b, ci)
         cn := node(l, cl)
@@ -725,7 +767,20 @@ switch_stmt :: fn(l: *Lowerer, nd: ast.Node) {
             }
             vec.push(&pairs, l.a, ir.add_const(l.m, bits))
             vec.push(&pairs, l.a, bk)
+            if static && sel < 0 && bits == obits { sel = ci }
         }
+    }
+    if static {
+        if sel < 0 {
+            for ci in 0..nc {
+                if node(l, list_at(l, nd.b, ci)).flags & ast.ELSE != 0 { sel = ci }
+            }
+        }
+        jmp(l, blocks[sel])
+        lower_clause(l, nd, list_at(l, nd.b, sel), x, k, ub, blocks[sel])
+        if l.reach { jmp(l, join) }
+        set_block(l, join)
+        return
     }
     if deflt == 0 {
         deflt = new_block(l)
@@ -733,36 +788,41 @@ switch_stmt :: fn(l: *Lowerer, nd: ast.Node) {
     }
     emit(l, Ins.{ op = .switch_, ty = keyt, a = key, b = ir.list(l.m, vec.view(&pairs)), c = deflt })
     for ci in 0..nc {
-        cl := list_at(l, nd.b, ci)
-        cn := node(l, cl)
-        set_block(l, blocks[ci])
-        push_scope(l)
-        if cn.flags & ast.ELSE == 0 && list_len(l, cn.a) == 1 {
-            v := list_at(l, cn.a, 0)
-            bs := l.a_sym[v]
-            if node(l, v).kind == .call && bs != 0 {
-                bt := l.c.syms.items[bs].ty
-                pv: u32 = 0
-                if k == .union_t {
-                    pv = extract(l, x, ir.union_payload_off(l.tt, ub), bt)
-                } else {
-                    ref := extract(l, x, 0, ptr_to(l, bt))
-                    pv = load_place(l, Place.{ kind = P_MEM, reg = ref, ty = bt, tok = first_tok(l, nd.a) })
-                }
-                if !is_temp(l, pv) {
-                    d := new_reg(l, bt)
-                    mov(l, d, pv)
-                    pv = d
-                }
-                mark_var(l, pv)
-                l.symreg.items[cast(int, bs)] = pv
-            }
-        }
-        stmts(l, cn.b)
-        pop_scope(l)
+        lower_clause(l, nd, list_at(l, nd.b, ci), x, k, ub, blocks[ci])
         if l.reach { jmp(l, join) }
     }
     set_block(l, join)
+}
+
+// Lowers clause cl of switch nd (operand x, of base kind k and base type
+// ub) in block bk.
+lower_clause :: fn(l: *Lowerer, nd: ast.Node, cl: u32, x: u32, k: types.Kind, ub: u32, bk: u32) {
+    cn := node(l, cl)
+    set_block(l, bk)
+    push_scope(l)
+    if cn.flags & ast.ELSE == 0 && list_len(l, cn.a) == 1 {
+        v := list_at(l, cn.a, 0)
+        bs := l.a_sym[v]
+        if node(l, v).kind == .call && bs != 0 && l.c.syms.items[cast(int, bs)].kind != .const_ {
+            bt := l.c.syms.items[bs].ty
+            pv: u32 = 0
+            if k == .union_t {
+                pv = extract(l, x, ir.union_payload_off(l.tt, ub), bt)
+            } else {
+                ref := extract(l, x, 0, ptr_to(l, bt))
+                pv = load_place(l, Place.{ kind = P_MEM, reg = ref, ty = bt, tok = first_tok(l, nd.a) })
+            }
+            if !is_temp(l, pv) {
+                d := new_reg(l, bt)
+                mov(l, d, pv)
+                pv = d
+            }
+            mark_var(l, pv)
+            l.symreg.items[cast(int, bs)] = pv
+        }
+    }
+    stmts(l, cn.b)
+    pop_scope(l)
 }
 
 // ---- assert ----------------------------------------------------------------------------

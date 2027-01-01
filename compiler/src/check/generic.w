@@ -897,6 +897,7 @@ check_inst_body :: fn(c: *Checker, fi: int) {
             flags = S_LOCAL })
         vec.push(&c.locals, c.a, Local.{ name = nm, sym = s })
     }
+    c.ibody = true
     fn_body(c, fi)
     if did { inst_leave(c, ii) }
     c.fns.items[fi].flags &= ~F_BUSY
@@ -1080,3 +1081,100 @@ inst_chain :: fn(c: *Checker, msg: string) -> string {
 // checking)?  Such functions are lowered only into the compile-time
 // module (ct.only.lowered).
 pub ct_only :: fn(c: *Checker, fi: int) -> bool { return c.fns.items[fi].flags & F_CTONLY != 0 }
+
+// ---- dependence on compile-time parameters (ct.dep.param) --------------------------------------
+
+// Does expression n of the current file, in the code of the instantiation
+// being checked, depend on its compile-time parameters?  Parameters and
+// results depend on the names their types mention, locals on their
+// declarations (a local without a declaration to read counts as
+// dependent).
+dep :: fn(c: *Checker, n: u32) -> bool {
+    if !c.ibody || c.cur_inst <= 0 { return false }
+    return dep_node(c, n, 0)
+}
+
+dep_node :: fn(c: *Checker, n: u32, depth: int) -> bool {
+    if n == 0 { return false }
+    if depth > 64 { return true }
+    nd := node(c, n)
+    switch nd.kind {
+    case .ident: return dep_sym(c, c.a_sym[n], nd.tok, depth)
+    case .fn_expr, .quote: return false
+    case .insert, .macro_call:
+        e := expansion(c, c.file, n, cur_inst(c))
+        if e == 0 { return true }
+        return dep_node(c, e, depth + 1)
+    else:
+    }
+    sh := ast.SHAPES[cast(int, nd.kind)]
+    vals := [3]u32.{ nd.a, nd.b, nd.c }
+    for i in 0..3 {
+        switch sh[i + 1] {
+        case 'n':
+            if dep_node(c, vals[i], depth + 1) { return true }
+        case 'l':
+            for x in ast.list_items(c.t, vals[i]) {
+                if dep_node(c, x, depth + 1) { return true }
+            }
+        else:
+        }
+    }
+    return false
+}
+
+// Does a name denoting symbol s (0: unresolved; named at token tok) depend
+// on the compile-time parameters?
+dep_sym :: fn(c: *Checker, s: u32, tok: u32, depth: int) -> bool {
+    if s == 0 { return is_inst_name(c, tok_name(c, tok)) }
+    sy := c.syms.items[s]
+    if sy.flags & S_LOCAL == 0 || sy.file != c.file { return false }
+    if sy.node == 0 { return sy.kind == .const_ }                  // an inferred name
+    d := node(c, sy.node)
+    switch sy.kind {
+    case .const_:
+        if d.kind == .param { return true }                          // a $ parameter
+        if d.kind == .const_decl { return dep_node(c, d.a, depth + 1) || dep_node(c, d.b, depth + 1) }
+        if d.kind == .cond_bind { return dep_node(c, d.a, depth + 1) }
+        return true
+    case .param, .result_:
+        if d.kind == .param || d.kind == .result { return mentions_inst_names(c, d.a) }
+        return mentions_inst_names(c, sy.node)
+    case .var_:
+        if d.kind == .var_decl { return dep_node(c, d.a, depth + 1) || dep_node(c, d.b, depth + 1) }
+        return true
+    case .binding:
+        if d.kind == .cond_bind { return dep_node(c, d.a, depth + 1) }
+        if d.kind == .for_head { return dep_node(c, d.b, depth + 1) || dep_node(c, d.c, depth + 1) }
+        return true
+    else:
+        return false
+    }
+}
+
+// Is name a generic name of the instantiation being checked?
+is_inst_name :: fn(c: *Checker, name: u32) -> bool {
+    return inst_binding(c, cast(u32, c.cur_inst), name) != 0
+}
+
+// Does (type) expression n mention a generic name of the instantiation?
+mentions_inst_names :: fn(c: *Checker, n: u32) -> bool {
+    if n == 0 { return false }
+    nd := node(c, n)
+    if nd.kind == .ident { return is_inst_name(c, tok_name(c, nd.tok)) }
+    if nd.kind == .dollar { return true }
+    sh := ast.SHAPES[cast(int, nd.kind)]
+    vals := [3]u32.{ nd.a, nd.b, nd.c }
+    for i in 0..3 {
+        switch sh[i + 1] {
+        case 'n':
+            if mentions_inst_names(c, vals[i]) { return true }
+        case 'l':
+            for x in ast.list_items(c.t, vals[i]) {
+                if mentions_inst_names(c, x) { return true }
+            }
+        else:
+        }
+    }
+    return false
+}

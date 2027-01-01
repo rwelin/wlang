@@ -254,7 +254,8 @@ sym_opnd :: fn(c: *Checker, s: u32, t: u32, read: bool) -> Opnd {
     if sy.flags & S_ERR != 0 {
         // the use is silent, so the enclosing body is erroneous without an
         // error in its own unit: keep compile-time execution from lowering it
-        if c.fc.fn_ >= 0 { c.fns.items[c.fc.fn_].flags |= F_ERRUSE }
+        // (in statically unreachable code, which is not lowered, it is not)
+        if c.fc.fn_ >= 0 && c.dead == 0 { c.fns.items[c.fc.fn_].flags |= F_ERRUSE }
         return err_opnd()
     }
     switch sy.kind {

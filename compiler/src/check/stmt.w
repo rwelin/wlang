@@ -114,7 +114,30 @@ check_block :: fn(c: *Checker, b: u32) -> bool {
 
 stmts :: fn(c: *Checker, l: u32) -> bool {
     term := false
-    for s in ast.list_items(c.t, l) { term = stmt(c, s) }
+    dead := false
+    prev: u32 = 0
+    for s in ast.list_items(c.t, l) {
+        if !dead && c.fc.sdead {
+            // the rest of the block is statically unreachable (stmt.reach.static)
+            dead = true
+            add_mark(c, s, 0)
+            if c.ibody {
+                skip_reads(c, prev, ast.list_at(c.t, l, ast.list_len(c.t, l) - 1))
+                break
+            }
+            c.dead += 1
+            c.fc.sdead = false
+        }
+        term = stmt(c, s)
+        prev = s
+    }
+    if dead {
+        if !c.ibody { c.dead -= 1 }
+        c.fc.sdead = true
+        // its end cannot be reached: no E0513 from the skipped code of an
+        // instantiation
+        if c.ibody { return true }
+    }
     return term
 }
 
@@ -171,6 +194,7 @@ stmt :: fn(c: *Checker, s: u32) -> bool {
         c.fc.defers += 1
         _ = stmt(c, nd.a)
         c.fc.defers -= 1
+        c.fc.sdead = false
         return false
     case .unsafe_block:
         c.fc.unsafe_lvl += 1
@@ -680,6 +704,11 @@ condition :: fn(c: *Checker, n: u32) {
         s := new_sym(c, Sym.{ kind = .binding, state = 2, name = tok_name(c, nd.tok), file = c.file, node = n,
             tok = nd.tok, ty = t, module = c.module, flags = S_LOCAL })
         if t == T_ERR { c.syms.items[s].flags |= S_ERR }
+        if known(o.val) && c.vals.items[o.val].kind == .opt_some && dep(c, nd.a) {
+            // a constant binding (stmt.if.static)
+            c.syms.items[s].kind = .const_
+            c.syms.items[s].val = c.vals.items[o.val].a
+        }
         c.a_sym[n] = s
         _ = declare_local(c, s)
         return
@@ -692,8 +721,37 @@ condition :: fn(c: *Checker, n: u32) {
 
 if_stmt :: fn(c: *Checker, nd: ast.Node) -> bool {
     condition(c, nd.a)
+    sel := static_branch(c, nd.a)
+    if sel != 0 {
+        // stmt.if.static: the other branch is statically unreachable, and so
+        // is what follows if the selected branch cannot complete normally
+        t1 := false
+        if sel == 1 {
+            t1 = check_block(c, nd.b)
+            c.fc.sdead = c.fc.sdead || t1 || ends_in_jump(c, nd.b)
+        } else {
+            dead_block(c, nd.a, nd.b)
+        }
+        pop_block(c)
+        if nd.c == 0 { return false }
+        if sel == 2 {
+            t2 := false
+            if node(c, nd.c).kind == .if_stmt {
+                t2 = if_stmt(c, node(c, nd.c))
+            } else {
+                t2 = check_block(c, nd.c)
+                c.fc.sdead = c.fc.sdead || t2 || ends_in_jump(c, nd.c)
+            }
+            return t2
+        }
+        sd := c.fc.sdead
+        dead_block(c, nd.b, nd.c)
+        c.fc.sdead = sd
+        return t1
+    }
     t1 := check_block(c, nd.b)
     pop_block(c)
+    c.fc.sdead = false
     if nd.c == 0 { return false }
     t2 := false
     if node(c, nd.c).kind == .if_stmt {
@@ -701,6 +759,7 @@ if_stmt :: fn(c: *Checker, nd: ast.Node) -> bool {
     } else {
         t2 = check_block(c, nd.c)
     }
+    c.fc.sdead = false
     return t1 && t2
 }
 
@@ -742,6 +801,7 @@ loop_stmt :: fn(c: *Checker, s: u32, nd: ast.Node, label: u32, label_tok: u32) -
     }
     broken := c.loops.items[li].broken
     c.loops.n = li
+    c.fc.sdead = false
     return infinite && !broken
 }
 
@@ -1020,6 +1080,7 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
                 for v in ast.list_items(c.t, node(c, cl).a) { unknown_case(c, v) }
             }
             if !stmts(c, node(c, cl).b) { all = false }
+            c.fc.sdead = false
             pop_block(c)
         }
         return all && t != T_ERR
@@ -1031,6 +1092,18 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
     has_else := false
     all_term := true
     bad := false
+    // stmt.switch.static: with a comptime-known operand only the selected
+    // clause is part of the program (an else clause only as the last one)
+    static := known(o.val) && k != .any
+    nc := ast.list_len(c.t, nd.b)
+    if static && nc > 0 && node(c, ast.list_at(c.t, nd.b, nc - 1)).flags & ast.ELSE == 0 {
+        for i in 0..nc - 1 {
+            if node(c, ast.list_at(c.t, nd.b, i)).flags & ast.ELSE != 0 { static = false }
+        }
+    }
+    matched := false
+    sdead := false
+    prev := nd.a
     for cl in ast.list_items(c.t, nd.b) {
         cn := node(c, cl)
         push_block(c)
@@ -1051,10 +1124,38 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
             }
             if !ok_ { bad = true }
         }
+        if static && !bad {
+            sel := false
+            if cn.flags & ast.ELSE != 0 {
+                sel = !matched
+            } else {
+                sel = clause_selects(c, cn, k, bt, o.val)
+            }
+            if sel && !matched {
+                matched = true
+                if k == .union_t && cn.flags & ast.ELSE == 0 && dep(c, nd.a) { const_payload(c, cn, o.val) }
+                ts := stmts(c, cn.b)
+                if !ts { all_term = false }
+                sdead = c.fc.sdead || ts || clause_jumps(c, cn.b)
+            } else if c.ibody {
+                skip_reads(c, prev, cl)
+            } else {
+                c.dead += 1
+                if !stmts(c, cn.b) { all_term = false }
+                c.dead -= 1
+            }
+            c.fc.sdead = false
+            pop_block(c)
+            prev = cl
+            continue
+        }
         if !stmts(c, cn.b) { all_term = false }
+        c.fc.sdead = false
         pop_block(c)
+        prev = cl
     }
     if bad { return false }
+    c.fc.sdead = static && matched && sdead
     exhaustive := has_else
     if !has_else {
         switch k {
@@ -1069,6 +1170,43 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
         }
     }
     return all_term
+}
+
+// Does non-else clause cn select the comptime-known operand value v (of
+// base kind k, base type bt; its case values are checked)?
+clause_selects :: fn(c: *Checker, cn: ast.Node, k: types.Kind, bt: u32, v: u32) -> bool {
+    x := c.vals.items[v]
+    for item in ast.list_items(c.t, cn.a) {
+        if k == .union_t {
+            it := item
+            if node(c, it).kind == .call { it = node(c, it).a }
+            nt := variant_tok(c, it)
+            if nt != 0 && x.kind == .union_ && cast(u64, types.find_variant(&c.tt, bt, tok_name(c, nt))) == x.bits { return true }
+            continue
+        }
+        cv := c.a_val[item]
+        if known(cv) && c.vals.items[cv].bits == x.bits && c.vals.items[cv].kind == x.kind { return true }
+    }
+    return false
+}
+
+// The binding of the selected union clause cn of an operand that depends
+// on a compile-time parameter is a constant: its payload (stmt.switch.static).
+const_payload :: fn(c: *Checker, cn: ast.Node, v: u32) {
+    if ast.list_len(c.t, cn.a) != 1 { return }
+    item := ast.list_at(c.t, cn.a, 0)
+    s := c.a_sym[item]
+    if node(c, item).kind != .call || s == 0 || c.vals.items[v].a == 0 { return }
+    c.syms.items[s].kind = .const_
+    c.syms.items[s].val = c.vals.items[v].a
+}
+
+// Does the statement list l end in break or continue?
+clause_jumps :: fn(c: *Checker, l: u32) -> bool {
+    n := ast.list_len(c.t, l)
+    if n == 0 { return false }
+    k := node(c, ast.list_at(c.t, l, n - 1)).kind
+    return k == .break_stmt || k == .continue_stmt
 }
 
 // The E0516 message: up to three missing members, variants or values.
@@ -1243,4 +1381,101 @@ any_case :: fn(c: *Checker, cn: ast.Node, seen: *vec.Vec(u64)) -> bool {
         }
     }
     return true
+}
+
+// ---- static reachability (stmt.reach.static) --------------------------------------------
+
+// The instantiation whose code is being checked (0: none).
+mark_inst :: fn(c: *Checker) -> u32 {
+    if c.cur_inst > 0 { return cast(u32, c.cur_inst) }
+    return 0
+}
+
+// Marks statement s of the current file for lowering (trap: see Mark);
+// a retry of the same instantiation finds its mark again.
+add_mark :: fn(c: *Checker, s: u32, trap: u32) {
+    h := &c.markhead[c.file]
+    while h.n <= cast(int, s) { vec.push(h, c.a, 0) }
+    ii := mark_inst(c)
+    m := h.items[cast(int, s)]
+    while m != 0 {
+        if c.marks.items[cast(int, m)].inst == ii {
+            c.marks.items[cast(int, m)].trap = trap
+            return
+        }
+        m = c.marks.items[cast(int, m)].next
+    }
+    vec.push(&c.marks, c.a, Mark.{ inst = ii, trap = trap, next = h.items[cast(int, s)] })
+    h.items[cast(int, s)] = cast(u32, c.marks.n - 1)
+}
+
+// The mark of statement s of file f in instantiation ii: (marked, trap).
+pub mark_at :: fn(c: *Checker, f: int, s: u32, ii: u32) -> (bool, u32) {
+    h := &c.markhead[f]
+    if cast(int, s) >= h.n { return false, 0 }
+    m := h.items[cast(int, s)]
+    while m != 0 {
+        mk := c.marks.items[cast(int, m)]
+        if mk.inst == ii { return true, mk.trap }
+        m = mk.next
+    }
+    return false, 0
+}
+
+// The nodes lo + 1 ..= hi (a subtree or a run of sibling subtrees, which
+// the parser numbers consecutively) are not checked: their mentions of the
+// Error variables in scope count as reads (stmt.error.unread_var).
+skip_reads :: fn(c: *Checker, lo: u32, hi: u32) {
+    k := lo + 1
+    while k <= hi {
+        nd := node(c, k)
+        if nd.kind == .ident {
+            nm := tok_name(c, nd.tok)
+            i := c.locals.n - 1
+            while i >= c.fc.locals {
+                if c.locals.items[i].name == nm {
+                    s := c.locals.items[i].sym
+                    if c.syms.items[s].kind == .var_ { c.syms.items[s].flags |= S_READ }
+                    break
+                }
+                i -= 1
+            }
+        }
+        k += 1
+    }
+}
+
+// Block b (a node after node lo) is statically unreachable: in an
+// instantiation it is not checked; elsewhere it is checked without
+// reporting traps (c.dead).
+dead_block :: fn(c: *Checker, lo: u32, b: u32) {
+    if c.ibody {
+        skip_reads(c, lo, b)
+        return
+    }
+    c.dead += 1
+    if node(c, b).kind == .if_stmt { _ = if_stmt(c, node(c, b)) } else { _ = check_block(c, b) }
+    c.dead -= 1
+    c.fc.sdead = false
+}
+
+// The branch a comptime-known condition n of an if selects (stmt.if.static,
+// and for `v := e` whether e holds a value): 1 the first, 2 the other, 0
+// when it is not comptime-known.
+static_branch :: fn(c: *Checker, n: u32) -> int { return static_sel(c, c.a_val, n, node(c, n)) }
+
+// static_branch for condition n (node nd), with the annotations a_val.
+pub static_sel :: fn(c: *Checker, a_val: []u32, n: u32, nd: ast.Node) -> int {
+    v := a_val[n]
+    if nd.kind == .cond_bind { v = a_val[nd.a] }
+    if !known(v) { return 0 }
+    x := c.vals.items[v]
+    if nd.kind == .cond_bind {
+        if x.kind == .opt_some { return 1 }
+        if x.kind == .opt_none { return 2 }
+        return 0
+    }
+    if x.kind != .int_ { return 0 }
+    if x.bits != 0 { return 1 }
+    return 2
 }

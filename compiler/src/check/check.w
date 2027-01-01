@@ -212,6 +212,16 @@ pub InstUse :: struct {
     pub to:   u32
 }
 
+// A mark on a statement of a function body, for lowering (the statement
+// node's entry of Checker.markhead, per instantiation): the rest of the
+// block is statically unreachable (trap 0), or the statement is a trap
+// statement (trap: its index + 1 in Checker.traps).
+pub Mark :: struct {
+    pub inst: u32           // the instantiation (0: none)
+    pub trap: u32
+    pub next: u32
+}
+
 IS_SIG   : u8 : 1      // the signature is being evaluated (generic.inst.cycle)
 IS_READY : u8 : 2
 IS_BAD   : u8 : 3      // the signature has an error (reported once)
@@ -366,6 +376,7 @@ FnCtx :: struct {
     in_ensures: bool
     in_old:     bool
     module:     int
+    sdead:      bool    // the statements that follow are statically unreachable (stmt.reach.static)
 }
 
 pub Checker :: struct {
@@ -436,6 +447,10 @@ pub Checker :: struct {
     exp_res: []u32              //   (per result; 0: none)
     fit_override: u32           // enum member values: report E0416 at this token instead of E0440
     ct_ctx: int                 // > 0 while checking an expression evaluated at compile time
+    dead: int                   // > 0 in statically unreachable code of a non-generic body (stmt.reach.static)
+    ibody: bool                 // checking the body of an instantiation (generic.body.reach)
+    marks: vec.Vec(Mark)        // statement marks (skipped code, trap statements); 0 unused
+    markhead: []vec.Vec(u32)    // per file, per node: its first mark (0: none)
     // nested contexts (see enter)
     loc_floor: int
     blk_floor: int
@@ -530,6 +545,8 @@ run :: fn(c: *Checker) {
     c.encl = -1
     c.cur_inst = -1
     vec.push(&c.insts, a, Inst.{ gen = -1, fn_ = -1 })
+    vec.push(&c.marks, a, Mark.{})
+    c.markhead = vec.make(vec.Vec(u32), a, p.files.n)
     c.orig_nodes = vec.make(u32, a, p.files.n)
     c.fexps = vec.make(vec.Vec(u32), a, p.files.n)
     c.litems_m = -1
@@ -687,6 +704,7 @@ name_str :: fn(c: *Checker, id: u32) -> string { return intern.name(c.names, id)
 // Records error `code` at token t of the current file, unless the current
 // unit already has one (diag.report.per_unit).
 err :: fn(c: *Checker, code: int, t: u32, msg: string) {
+    if c.dead > 0 && dead_silent(code) { return }
     u := &c.units.items[c.unit]
     // after errors that cannot cascade (soft_code), the unit's later errors
     // are reported too, up to MAX_UNIT_ERRORS (diag.report.soft)
@@ -701,6 +719,16 @@ err :: fn(c: *Checker, code: int, t: u32, msg: string) {
 }
 
 MAX_UNIT_ERRORS :: 10
+
+// stmt.reach.static: in statically unreachable code of a non-generic body
+// a trapping fold or evaluation and a violated clause are not reported
+// (the construct absorbs without further errors).
+dead_silent :: fn(code: int) -> bool {
+    switch code {
+    case 441, 442, 443, 444, 607, 608, 901: return true
+    else: return false
+    }
+}
 
 // Is an error with this code one after which the unit's checking is
 // unaffected: every name declared and every type known? (The list is
@@ -1173,12 +1201,14 @@ Saved :: struct {
     encl:   int
     inst:   int
     gsig:   int
+    dead:   int
+    ibody:  bool
 }
 
 save :: fn(c: *Checker) -> Saved {
     return Saved.{ file = c.file, unit = c.unit, fc = c.fc, nlocals = c.locals.n, nblocks = c.blocks.n, nloops = c.loops.n,
         loc_floor = c.loc_floor, blk_floor = c.blk_floor, loop_floor = c.loop_floor, encl = c.encl, inst = c.cur_inst,
-        gsig = c.gen_sig }
+        gsig = c.gen_sig, dead = c.dead, ibody = c.ibody }
 }
 
 restore :: fn(c: *Checker, s: Saved) {
@@ -1194,6 +1224,8 @@ restore :: fn(c: *Checker, s: Saved) {
     c.encl = s.encl
     c.cur_inst = s.inst
     c.gen_sig = s.gsig
+    c.dead = s.dead
+    c.ibody = s.ibody
 }
 
 // Saves the context and starts a fresh one in file f, unit u, module m (no
@@ -1209,6 +1241,8 @@ enter :: fn(c: *Checker, f: int, u: int, m: int) -> Saved {
     c.encl = -1
     c.cur_inst = -1
     c.gen_sig = 0
+    c.dead = 0
+    c.ibody = false
     return sv
 }
 
@@ -2000,7 +2034,7 @@ pub sig_ct_only :: fn(c: *Checker, ft: u32) -> bool {
 // with a compile-time-only signature) at token tok, unless in a
 // compile-time position.
 ct_use :: fn(c: *Checker, to: int, tok: u32) {
-    if c.ct_ctx > 0 { return }
+    if c.ct_ctx > 0 || c.dead > 0 { return }       // (statically unreachable code does not count)
     from := c.fc.fn_
     if c.fc.in_test { from = FROM_TEST }
     if from < 0 && from != FROM_TEST { return }
