@@ -382,7 +382,10 @@ layouts are the target layout of spec §14.2 (`ir.class`, `opt_niche`,
 `lexpr.w` expressions, places, calls, builtins; `lstmt.w` statements).
 It reads the checker's per-file `ty`/`sym`/`val` annotations of checked,
 error-free code; a construct it cannot lower is a w1 bug and panics
-(`lower: internal error`).
+(`lower: internal error`). For compile-time execution, `lower.lower`
+refuses a function whose unit has an error, and one that uses an erroneous
+declaration of another unit (`F_ERRUSE`, set by `sym_opnd`): such a use is
+silent in the checker but leaves the body unannotated.
 - Which functions exist: every checker function with `F_DONE`, except
   generics (`F_GENERIC`: only their instances have IR), `#foreign`
   declarations and compile-time-only functions (`check.ct_only`: type

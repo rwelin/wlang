@@ -52,7 +52,6 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 
 | # | id | item | size | risk | status |
 |---|---|---|---|---|---|
-| 1 | TD-C25 | a local constant holding a `type` crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
 | 2 | TD-L7 | remove `#insert` | S–M | low | CL17 |
 | 3 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 |
 | 4 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
@@ -254,23 +253,6 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   final values and the checker returns them as given (about −6 lines).
 - **Size:** S, about −45 lines. **Risk:** low (the `20-driver` tests).
   **Status:** scheduled, CL20. **Source:** AU4.
-
-### TD-C25. A local constant whose evaluation holds a `type` crashes the lowerer
-
-- **What:** `lower: internal error (expr)` at `lower/lexpr.w:350` for this program. The same constant at module scope (`N :: run_b()`) correctly gives E0485.
-
-  ```
-  b :: fn(t: type) -> int { return 1 }
-  run_b :: fn() -> int { u := int; return b(u) }
-  a :: fn() -> int {
-      K :: run_b()
-      return K
-  }
-  N :: a()
-  main :: fn(sys: *System) -> int { return N - 1 }
-  ```
-- **Fix:** check a block-scope constant's initialiser for compile-time-only calls like a module-scope one (E0485), so it never reaches lowering; add the program as a conformance test. It may be subsumed by the compile-time functions redesign (`t: type` parameters), so fix it there or first, whichever lands sooner.
-- **Size:** S. **Risk:** low. **Status:** bug; unscheduled (with the compile-time functions milestone; still reproduces at AU5). **Source:** review of the compile-time functions design, round 2 (2027-01-01).
 
 ### TD-C31. The error id 0 (`ok`, "no error") is special-cased four times
 

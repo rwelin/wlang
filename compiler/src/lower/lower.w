@@ -776,15 +776,15 @@ tok_end :: fn(l: *Lowerer, t: u32) -> int { return lex.token_end(l.c.prog.files.
 // ---- lowering a function ----------------------------------------------------------------------
 
 // Lowers IR function f if it is not lowered yet; false if it cannot be
-// (a #foreign function, or a function whose body is not checked or has
-// errors).
+// (a #foreign function, or a function whose body is not checked, has
+// errors or uses an erroneous declaration).
 pub lower :: fn(l: *Lowerer, f: u32) -> bool {
     fu := l.m.funcs.items[cast(int, f)]
     if fu.flags & ir.IRF_LOWERED != 0 { return true }
     if fu.flags & (ir.IRF_FOREIGN | ir.IRF_BUSY) != 0 || f == 0 { return false }
     if fu.cfn >= 0 {
         cf := l.c.fns.items[fu.cfn]
-        if cf.flags & check.F_DONE == 0 || l.c.units.items[cf.unit].err { return false }
+        if cf.flags & (check.F_DONE | check.F_ERRUSE) != check.F_DONE || l.c.units.items[cf.unit].err { return false }
     }
     l.m.funcs.items[cast(int, f)].flags |= ir.IRF_BUSY
     ii: u32 = 0

@@ -251,7 +251,12 @@ sym_opnd :: fn(c: *Checker, s: u32, t: u32, read: bool) -> Opnd {
         }
     }
     sy := c.syms.items[s]
-    if sy.flags & S_ERR != 0 { return err_opnd() }
+    if sy.flags & S_ERR != 0 {
+        // the use is silent, so the enclosing body is erroneous without an
+        // error in its own unit: keep compile-time execution from lowering it
+        if c.fc.fn_ >= 0 { c.fns.items[c.fc.fn_].flags |= F_ERRUSE }
+        return err_opnd()
+    }
     switch sy.kind {
     case .const_:
         if sy.flags & S_GENERIC != 0 { return Opnd.{ mode = .generic, ty = T_UNKNOWN, x = sy.aux, sym = s } }

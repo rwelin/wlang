@@ -150,6 +150,8 @@ pub F_BUSY      : u16 : 1024    // body being checked
 pub F_LOCALGEN  : u16 : 2048    // a block-scope generic (generic.local.scope)
 pub F_CTSIG     : u16 : 4096    // a type function, or its signature is compile-time-only (ct.only.fn)
 pub F_CTONLY    : u16 : 8192    // compile-time-only (ct.only.fn; set by the fixpoint after all bodies)
+pub F_ERRUSE    : u16 : 16384   // the body uses an erroneous declaration (its error is reported in
+                                // another unit): never lowered, like a body with errors
 
 pub Func :: struct {
     pub sym:    u32         // the constant naming it (0: an anonymous literal)
