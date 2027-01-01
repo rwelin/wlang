@@ -906,8 +906,8 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   too.)
 - **Fix.** Remove them from the spec, the checker and lowering.
 - **Size:** S, about −40 impl and −8 spec lines. **Risk:** none.
-  **Status:** scheduled, CL17 (audit 3 rates it internal, needing no
-  decision: nothing uses it). **Source:** audit 3 L3.
+  **Status:** needs decision (it removes a spec feature, though only
+  three tests use it); CL17 if approved. **Source:** audit 3 L3.
 
 ### TD-L10. Define `#run e` as an unnamed constant
 

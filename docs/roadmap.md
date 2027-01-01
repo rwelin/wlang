@@ -70,18 +70,7 @@ Planning documents and what retires them:
    driver behaviour, test-runner and leak details, tested resource-limit
    minimums, a paragraph on the bootstrap. Requirement (user): the spec and
    the conformance suite must be enough to rewrite the compiler.
-2. **ER2: `else return`** (`docs/plans/errors.md` §7.2; user decisions
-   2027-01-01): `x := f() else return` forwards the error and detail, and
-   `else return .v` wraps the detail in variant `v`; the tutorial (ch. 7 and
-   "Why not exceptions?"), the tour, spec §8.12 and §22.12, design.md
-   decision 1 amended; the "log once, where the error is handled"
-   convention in `std/STYLE.md` (§10). Independent of the rest.
-3. **AU4: tech-debt survey** (the fourth audit; read-only; after CL6c, SG
-   and ER2). The whole tree against `docs/tech-debt.md`: verify the open
-   items, drop those that no longer hold, add new findings, re-rank, and
-   schedule the next CL groups here. It writes no report of its own. Each survey
-   places the next one three milestones later (AU5, …).
-4. **CL7: spec hygiene; CL8: small compiler cleanups and the call-path
+2. **CL7: spec hygiene; CL8: small compiler cleanups and the call-path
    fix** (`docs/tech-debt.md`).
    - CL7: TD-L1 (the last stale [later] tags), TD-L2 (§22 out of the
      spec; retires the `extract-examples` check), TD-L3 (retired
@@ -92,6 +81,17 @@ Planning documents and what retires them:
      `g :: fn(x: $T) -> Error`; `list.push(&l, x) else { … }` hits it; the
      define and assign forms work), found by TU. Then TD-C6 (`ast/dump.w`
      over `ast.SHAPES`), TD-C7 (`sbytes`), TD-L5 (stale docs).
+3. **ER2: `else return`** (`docs/plans/errors.md` §7.2; user decisions
+   2027-01-01): `x := f() else return` forwards the error and detail, and
+   `else return .v` wraps the detail in variant `v`; the tutorial (ch. 7 and
+   "Why not exceptions?"), the tour, spec §8.12 and §22.12, design.md
+   decision 1 amended; the "log once, where the error is handled"
+   convention in `std/STYLE.md` (§10). Independent of the rest.
+4. **AU4: tech-debt survey** (the fourth audit; read-only; after CL6c, SG
+   and ER2). The whole tree against `docs/tech-debt.md`: verify the open
+   items, drop those that no longer hold, add new findings, re-rank, and
+   schedule the next CL groups here. It writes no report of its own. Each survey
+   places the next one three milestones later (AU5, …).
 5. **CL10: compiler internals** (`docs/tech-debt.md`): TD-C8 (the C
    runtime shim read from a file), TD-C9 (one intrinsic table), then the
    items built on it: TD-C2 (compiler-provided generics typed by ordinary
