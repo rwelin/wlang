@@ -1,4 +1,4 @@
-# 12. Macros: code as data
+# 13. Macros: code as data
 
 A **macro** in W is an ordinary function that takes code and returns
 code, run by the compiler. There is no separate macro language: you
@@ -8,7 +8,7 @@ an `@` at the place it happens.
 
 ## Quotes and invocations
 
-<!-- example: 12-macros/basics.w -->
+<!-- example: 13-macros/basics.w -->
 ```w
 ast :: import "std/ast"
 fmt :: import "std/fmt"
@@ -52,7 +52,7 @@ main :: fn(sys: *System) -> int {
 }
 ```
 
-<!-- output: 12-macros/basics.out -->
+<!-- output: 13-macros/basics.out -->
 ```console
 $ w1 run basics.w
 x * 7 = 42
@@ -83,7 +83,7 @@ can't capture your variables by accident, and you can't break a macro
 by naming a variable the way it names one.
 
 Notice what a macro can do that a function can't: `@show` sees the
-expression, not only its value. `std/check` (chapter 10) is built on
+expression, not only its value. `std/check` (chapter 11) is built on
 exactly that.
 
 A macro's argument is code, and code that is spliced twice runs twice:
@@ -96,7 +96,7 @@ An invocation at module scope returns **declarations**. That is how W
 generates code from a type, which other languages do with derive
 attributes or code generators:
 
-<!-- example: 12-macros/derive.w -->
+<!-- example: 13-macros/derive.w -->
 ```w
 ast   :: import "std/ast"
 enums :: import "std/enums"
@@ -142,7 +142,7 @@ main :: fn(sys: *System) -> int {
 }
 ```
 
-<!-- output: 12-macros/derive.out -->
+<!-- output: 13-macros/derive.out -->
 ```console
 $ w1 run derive.w
 main.Score player=Ada points=42 won=true
@@ -156,7 +156,7 @@ spades
   `std/flags` and `std/soa` all work this way, and declare exactly the
   names you write at the invocation, so a reader can find them.
 - `printer` is our own. It loops over the fields of `T` with
-  `type_info` and `field_info`, exactly as in chapter 11, and builds one
+  `type_info` and `field_info`, exactly as in chapter 12, and builds one
   statement per field. `v.$(f.name)` is a field selection whose name is
   computed. The generated function is an ordinary declaration: checked
   like hand-written code, and callable from anywhere in the module.
@@ -171,7 +171,7 @@ A **lint** is a W function that reads the *checked* program and reports
 problems. It runs at compile time, after the program has checked
 without errors, and its reports are warnings unless you ask for errors:
 
-<!-- example: 12-macros/lint.w -->
+<!-- example: 13-macros/lint.w -->
 ```w
 ast  :: import "std/ast"
 diag :: import "std/diag"
@@ -212,7 +212,7 @@ main :: fn(sys: *System) -> int {
 }
 ```
 
-<!-- output: 12-macros/lint.out -->
+<!-- output: 13-macros/lint.out -->
 ```console
 $ w1 run lint.w
 lint.w:29:1: warning[main.NotPure]: logged_area is not pure
@@ -252,7 +252,7 @@ because that is the place in your program that you can change. The
 notes under the source line say which part of the macro wrote the code,
 and through which invocations it got there:
 
-<!-- example: 12-macros/wrong.w -->
+<!-- example: 13-macros/wrong.w -->
 ```w
 fmt :: import "std/fmt"
 
@@ -272,7 +272,7 @@ main :: fn(sys: *System) -> int {
 }
 ```
 
-<!-- output: 12-macros/wrong.out -->
+<!-- output: 13-macros/wrong.out -->
 ```console
 $ w1 check wrong.w
 wrong.w:10:9: error[E0301]: undefined name 'sys' (written in a quote of module main, so it resolves in the code the quote wrote and in that module, not at the invocation; pass the name as an argument, or make it with ast.ident)
@@ -311,7 +311,7 @@ report the second mistake, `"result: " + 42`, in the same way. `w1
 expand` shows what each invocation turns into, without running the
 program:
 
-<!-- example: 12-macros/right.w -->
+<!-- example: 13-macros/right.w -->
 ```w
 fmt :: import "std/fmt"
 
@@ -327,7 +327,7 @@ main :: fn(sys: *System) -> int {
 }
 ```
 
-<!-- output: 12-macros/right.out -->
+<!-- output: 13-macros/right.out -->
 ```console
 $ w1 expand right.w
 @report at right.w:10:9:
@@ -350,4 +350,4 @@ More tools for macros and lints:
 - A trap at run time in code a macro wrote ends with the same `in the
   expansion of` lines.
 
-Next: [13. Building programs and profiling](13-building.md).
+Next: [14. Building programs and profiling](14-building.md).

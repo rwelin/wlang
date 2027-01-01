@@ -316,6 +316,6 @@ mean: 82
 refer to `main`'s variables: W has **no closures**, so a function value
 is always just the address of code. It never allocates and never keeps
 anything alive. When a callback needs context, it gets it as an
-argument, as you will see with capabilities in chapter 8.
+argument, as you will see with capabilities in chapter 9.
 
 Next: [4. Structs, enums and unions](04-data.md).

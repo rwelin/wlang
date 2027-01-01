@@ -1,4 +1,4 @@
-# 13. Building programs and profiling
+# 14. Building programs and profiling
 
 So far every program ran in w1's interpreter, which starts instantly
 and is the quickest way to try things. For a program you want to ship,
@@ -8,7 +8,7 @@ behave the same way, down to the bytes of their trap reports.
 
 ## One program, three ways to run it
 
-<!-- example: 13-building/primes.w -->
+<!-- example: 14-building/primes.w -->
 ```w
 fmt :: import "std/fmt"
 
@@ -41,7 +41,7 @@ main :: fn(sys: *System) -> int {
 }
 ```
 
-<!-- output: 13-building/primes.out -->
+<!-- output: 14-building/primes.out -->
 ```console
 $ w1 run primes.w
 4 primes below 10
@@ -80,7 +80,7 @@ Without `--target`, `w1 build -o primes primes.w` does both steps for
 you: it writes `primes.c`, runs the C compiler on it (the one `--cc=`
 names, else `$CC`, else `cc`), and removes the C file. w1 starts the C
 compiler through its own `System`'s `Process` capability, the same
-`proc.spawn` a W program uses (chapter 8).
+`proc.spawn` a W program uses (chapter 9).
 
 **The native target.** On aarch64 Linux, w1 writes an executable
 directly, with no assembler, linker or C library:
@@ -133,7 +133,7 @@ measured: `@prof.zone("name") { … }` times a block,
 `@prof.zoned("name", fn(…) { … })` times every call of a function, and
 `@prof.count("name", n)` adds `n` (or 1) to a counter:
 
-<!-- example: 13-building/profile.w -->
+<!-- example: 14-building/profile.w -->
 ```w
 fmt :: import "std/fmt"
 prof :: import "std/prof"
@@ -172,7 +172,7 @@ marked program is exactly as fast as an unmarked one. With
 the runtime. Recording is not an observable effect, so `is_prime` is
 still pure and could be called from a contract.
 
-<!-- output: 13-building/profile.out -->
+<!-- output: 14-building/profile.out -->
 ```console
 $ w1 run profile.w
 25 primes below 100
@@ -198,4 +198,4 @@ built without `--instrument=zones` contains no instrumentation code at
 all. If the program traps, the zones that are open are closed at the
 trap and both outputs are still written.
 
-Next: [14. Project: a word-frequency tool](14-project.md).
+Next: [15. Project: a word-frequency tool](15-project.md).

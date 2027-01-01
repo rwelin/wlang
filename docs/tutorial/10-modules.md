@@ -1,4 +1,4 @@
-# 9. Modules and the standard library
+# 10. Modules and the standard library
 
 Programs grow beyond one file. W's unit of organisation is the
 **module**: a directory of `.w` files that share one namespace. This
@@ -18,7 +18,7 @@ shop/
     stock.w       the module "stock"
 ```
 
-<!-- example: 09-modules/shop/stock/stock.w -->
+<!-- example: 10-modules/shop/stock/stock.w -->
 ```w
 // The stock of a shop: how many of each item are left.
 
@@ -75,7 +75,7 @@ pub count :: fn(s: *Stock, name: string) -> int {
 }
 ```
 
-<!-- example: 09-modules/shop/main.w -->
+<!-- example: 10-modules/shop/main.w -->
 ```w
 fmt   :: import "std/fmt"
 stock :: import "stock"
@@ -96,7 +96,7 @@ main :: fn(sys: *System) -> int {
 }
 ```
 
-<!-- output: 09-modules/shop.out -->
+<!-- output: 10-modules/shop.out -->
 ```console
 $ w1 run shop
 take 3 apples: no error
@@ -127,7 +127,7 @@ is internal, so only `stock` can change it; `Stock`'s only field is
 internal, so `Stock` is opaque. Here is a program that tries to get
 around that:
 
-<!-- example: 09-modules/peek.w -->
+<!-- example: 10-modules/peek.w -->
 ```w
 stock :: import "shop/stock"
 
@@ -144,7 +144,7 @@ main :: fn(sys: *System) -> int {
 }
 ```
 
-<!-- output: 09-modules/peek.out -->
+<!-- output: 10-modules/peek.out -->
 ```console
 $ w1 check peek.w
 peek.w:4:12: error[E0315]: outside its module, a struct with internal fields has only the empty literal
@@ -189,8 +189,8 @@ modules you will use first:
 | `std/unicode` | properties of code points: `is_letter`, `to_lower` |
 | `std/path`, `std/hash` | slash-separated paths; hashes and checksums |
 | `std/time`, `std/proc` | the clock and the environment |
-| `std/check`, `std/testing` | test assertions that show their operands; a failing allocator and a faulty reader (chapter 10) |
-| `std/meta`, `std/ast`, `std/lint` | types and code as data (chapters 11 and 12) |
+| `std/check`, `std/testing` | test assertions that show their operands; a failing allocator and a faulty reader (chapter 11) |
+| `std/meta`, `std/ast`, `std/lint` | types and code as data (chapters 12 and 13) |
 
 Each module follows the conventions of
 [std/STYLE.md](../../std/STYLE.md), which are worth adopting in your own
@@ -210,4 +210,4 @@ modules too. The ones you have met so far:
 Each page in `docs/std` gives the signatures with their contracts, so
 the reference also tells you what a function requires of you.
 
-Next: [10. Tests](10-tests.md).
+Next: [11. Tests](11-tests.md).

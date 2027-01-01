@@ -1,4 +1,4 @@
-# 11. Generics and compile-time execution
+# 12. Generics and compile-time execution
 
 In W, types are values that the compiler computes with, and any
 function can run while the program compiles. Generics are built from
@@ -8,7 +8,7 @@ ordinary `requires` clause evaluated by the compiler.
 
 ## Generic functions and types
 
-<!-- example: 11-comptime/generic.w -->
+<!-- example: 12-comptime/generic.w -->
 ```w
 fmt :: import "std/fmt"
 
@@ -65,7 +65,7 @@ main :: fn(sys: *System) -> int {
 }
 ```
 
-<!-- output: 11-comptime/generic.out -->
+<!-- output: 12-comptime/generic.out -->
 ```console
 $ w1 run generic.w
 41 0.5
@@ -103,7 +103,7 @@ compile-time parameter, so it is a **constraint**: the compiler checks
 it once per instantiation, and a violation is a compile error at the
 call:
 
-<!-- example: 11-comptime/constraint.w -->
+<!-- example: 12-comptime/constraint.w -->
 ```w
 largest :: fn(xs: []$T) -> T
     requires len(xs) > 0
@@ -123,7 +123,7 @@ main :: fn(sys: *System) -> int {
 }
 ```
 
-<!-- output: 11-comptime/constraint.out -->
+<!-- output: 12-comptime/constraint.out -->
 ```console
 $ w1 check constraint.w
 constraint.w:14:10: error[E0607]: the compile-time arguments violate a requires clause of the generic
@@ -143,7 +143,7 @@ expression, every `$` argument and every `#run e`. It runs real W, with
 loops, recursion, arrays and generics, and checks it as thoroughly as
 at run time:
 
-<!-- example: 11-comptime/comptime.w -->
+<!-- example: 12-comptime/comptime.w -->
 ```w
 fmt :: import "std/fmt"
 
@@ -188,7 +188,7 @@ main :: fn(sys: *System) -> int {
 }
 ```
 
-<!-- output: 11-comptime/comptime.out -->
+<!-- output: 12-comptime/comptime.out -->
 ```console
 $ w1 run comptime.w
 25 primes below 100; 97 is prime: true
@@ -208,7 +208,7 @@ point into the compiler's memory.
 Because compile-time code is checked, a bug in it is a compile error,
 with the compile-time call stack:
 
-<!-- example: 11-comptime/cttrap.w -->
+<!-- example: 12-comptime/cttrap.w -->
 ```w
 table :: fn(n: int) -> [8]int {
     t : [8]int
@@ -225,7 +225,7 @@ main :: fn(sys: *System) -> int {
 }
 ```
 
-<!-- output: 11-comptime/cttrap.out -->
+<!-- output: 12-comptime/cttrap.out -->
 ```console
 $ w1 check cttrap.w
 cttrap.w:9:12: error[E0901]: compile-time trap: bounds: index 8 out of range for length 8
@@ -243,7 +243,7 @@ of type (`.integer`, `.float`, `.record`, `.pointer`, …), and
 `field_info(T, i)` describes the `i`th field of a struct: its name, type
 and offset.
 
-<!-- example: 11-comptime/fields.w -->
+<!-- example: 12-comptime/fields.w -->
 ```w
 fmt  :: import "std/fmt"
 meta :: import "std/meta"
@@ -287,7 +287,7 @@ main :: fn(sys: *System) -> int {
 }
 ```
 
-<!-- output: 11-comptime/fields.out -->
+<!-- output: 12-comptime/fields.out -->
 ```console
 $ w1 run fields.w
 24 bytes, 10 of them padding
@@ -312,4 +312,4 @@ bytes.
 Asking questions about types is half of metaprogramming. The other
 half is generating code from the answers, which is the next chapter.
 
-Next: [12. Macros: code as data](12-macros.md).
+Next: [13. Macros: code as data](13-macros.md).

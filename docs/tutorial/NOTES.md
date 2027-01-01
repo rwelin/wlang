@@ -5,7 +5,7 @@ for whoever owns the spec, the compiler or std.
 
 ## Usability observations (not bugs)
 
-1. **A trap inside std has no user call site.** In chapter 14, a use
+1. **A trap inside std has no user call site.** In chapter 15, a use
    after free in user code (a freed string passed to `map.put`) was
    reported only as
 
@@ -23,6 +23,6 @@ for whoever owns the spec, the compiler or std.
 2. **`fmt.print` prints an enum value as `<main.Suit>`**, not as its
    member name (`fmt` formats types it does not know as the type name,
    as specified). Printing an enum is common enough that a beginner
-   will hit this in the first hour; chapter 12 works around it with
+   will hit this in the first hour; chapter 13 works around it with
    `@enums.to_string`. A `fmt` rule for enums (member name via
    `type_info`) might be worth considering.

@@ -69,7 +69,7 @@ skipping an empty input
 ```
 
 - `pub Empty :: error "empty number"` declares a new, distinct error.
-  `pub` makes it visible to other modules (chapter 9), so they can test
+  `pub` makes it visible to other modules (chapter 10), so they can test
   for it.
 - On failure, `return _, Empty` returns the **placeholder** `_` for the
   other results: they have no meaningful value, and the caller must not
@@ -472,4 +472,4 @@ cost is a written `else err { return _, err }` at each call. W accepts
 it, because explicit failure handling is the part of a program you most
 need to see.
 
-Next: [8. Capabilities](08-capabilities.md).
+Next: [9. Capabilities](09-capabilities.md).

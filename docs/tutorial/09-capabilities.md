@@ -1,4 +1,4 @@
-# 8. Capabilities
+# 9. Capabilities
 
 Chapter 1 said that `main` receives everything the program may do in
 `sys`. This chapter uses those capabilities for real work: files,
@@ -7,7 +7,7 @@ them explicitly: you can test code that does I/O without doing any.
 
 ## A word counter
 
-<!-- example: 08-capabilities/wc.w -->
+<!-- example: 09-capabilities/wc.w -->
 ```w
 fmt :: import "std/fmt"
 fs  :: import "std/fs"
@@ -87,7 +87,7 @@ main :: fn(sys: *System) -> int {
 
 The file `sonnet.txt` sits next to the program:
 
-<!-- output: 08-capabilities/wc.out -->
+<!-- output: 09-capabilities/wc.out -->
 ```console
 $ printf 'one two\nthree\n' | w1 run wc.w
 2 3 14 -
@@ -121,7 +121,7 @@ path, which `fs.show` prints.
 (`time.monotonic_ns`, `time.wall_ns`). The environment is reached
 through `sys.process`:
 
-<!-- example: 08-capabilities/env.w -->
+<!-- example: 09-capabilities/env.w -->
 ```w
 fmt  :: import "std/fmt"
 proc :: import "std/proc"
@@ -139,7 +139,7 @@ main :: fn(sys: *System) -> int {
 }
 ```
 
-<!-- output: 08-capabilities/env.out -->
+<!-- output: 09-capabilities/env.out -->
 ```console
 $ GREETING=hej w1 run env.w
 hej, world
@@ -154,7 +154,7 @@ collects what it writes to its standard output (at most a limit you
 give, here 4096 bytes), and waits for it to end. A path without a `/`
 is looked up in `PATH`:
 
-<!-- example: 08-capabilities/run.w -->
+<!-- example: 09-capabilities/run.w -->
 ```w
 fmt  :: import "std/fmt"
 mem  :: import "std/mem"
@@ -177,7 +177,7 @@ main :: fn(sys: *System) -> int {
 }
 ```
 
-<!-- output: 08-capabilities/run.out -->
+<!-- output: 09-capabilities/run.out -->
 ```console
 $ w1 run run.w
 uname says Linux (exit 0)
@@ -219,7 +219,7 @@ Because a capability is just a struct, a test can build its own. Here is
 a function that uses the file system, tested against a fake one with a
 single file:
 
-<!-- example: 08-capabilities/fakefs.w -->
+<!-- example: 09-capabilities/fakefs.w -->
 ```w
 fs  :: import "std/fs"
 mem :: import "std/mem"
@@ -291,7 +291,7 @@ test "a missing file is NotFound, with the path" (sys: *System) {
 }
 ```
 
-<!-- output: 08-capabilities/fakefs.out -->
+<!-- output: 09-capabilities/fakefs.out -->
 ```console
 $ w1 test fakefs.w
 test "counts the lines of a file" ... ok
@@ -307,7 +307,7 @@ test "a missing file is NotFound, with the path" ... ok
   `proc.unsupported`), so a fake keeps working when a member is added to
   a capability later.
 - `test "name" (sys: *System) { … }` declares a test, and `w1 test` runs
-  them; chapter 10 is about tests. The test's `sys.alloc` checks that
+  them; chapter 11 is about tests. The test's `sys.alloc` checks that
   everything allocated is freed.
 - `count_lines` is real code, unchanged. The tests run without touching
   the disk, can produce any error they like, and are deterministic.
@@ -322,4 +322,4 @@ the clock. There, the only way to know what a function touches is to
 read it and everything it calls; a test has to replace global state or
 use the real disk. In W, the signature tells you, and the caller decides.
 
-Next: [9. Modules and the standard library](09-modules.md).
+Next: [10. Modules and the standard library](10-modules.md).

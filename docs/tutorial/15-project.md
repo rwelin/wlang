@@ -1,4 +1,4 @@
-# 14. Project: a word-frequency tool
+# 15. Project: a word-frequency tool
 
 This chapter builds a complete program, `wf`, which prints the most
 frequent words of some text files or of its standard input. It uses
@@ -20,7 +20,7 @@ wf/
 The chapter's directory has a poem by Edward Lear, and a file that is
 not UTF-8:
 
-<!-- output: 14-project/wf.out -->
+<!-- output: 15-project/wf.out -->
 ```console
 $ w1 run wf -n 5 lear.txt
    5 a
@@ -55,7 +55,7 @@ test "add survives running out of memory" ... ok
 
 ## The `words` module
 
-<!-- example: 14-project/wf/words/words.w -->
+<!-- example: 15-project/wf/words/words.w -->
 ```w
 // Words of a text, and how often each occurs.
 
@@ -278,7 +278,7 @@ ordering on every call, and documents it for every reader.
 
 ## The tests
 
-<!-- example: 14-project/wf/words/words_test.w -->
+<!-- example: 15-project/wf/words/words_test.w -->
 ```w
 check   :: import "std/check"
 testing :: import "std/testing"
@@ -365,7 +365,7 @@ pieces and can fail at a chosen offset.)
 
 ## The command
 
-<!-- example: 14-project/wf/main.w -->
+<!-- example: 15-project/wf/main.w -->
 ```w
 // wf: prints the most frequent words of its input.
 //

@@ -303,7 +303,7 @@ that is the simple rule that makes "no null" hold everywhere. Struct
 literals must give every field that has no zero value.
 
 Two more things structs don't have: `==` (compare the fields you mean,
-or derive an equality function with `std/derive`, chapter 12), and
+or derive an equality function with `std/derive`, chapter 13), and
 methods. You write `area(s)`, never `s.area()`, so a call is always a
 single name lookup.
 

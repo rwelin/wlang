@@ -20,18 +20,18 @@ repository's compiler really prints, errors and trap reports included.
    references to locals, arenas
 7. [Errors](07-errors.md): `Error` values, error details, wrapping and
    forwarding
-8. [Capabilities](08-capabilities.md): files, standard input, the
+8. [Capabilities](09-capabilities.md): files, standard input, the
    environment, testing with fakes
-9. [Modules and the standard library](09-modules.md): directory
+9. [Modules and the standard library](10-modules.md): directory
    programs, `pub` and opaque types, the std conventions
-10. [Tests](10-tests.md): `test` blocks, `@check`, the leak checker
-11. [Generics and compile-time execution](11-comptime.md): `$T`, type
+10. [Tests](11-tests.md): `test` blocks, `@check`, the leak checker
+11. [Generics and compile-time execution](12-comptime.md): `$T`, type
     functions, constraints, `#run`, `type_info`
-12. [Macros: code as data](12-macros.md): quotes, `@m`, hygiene,
+12. [Macros: code as data](13-macros.md): quotes, `@m`, hygiene,
     module-scope macros, lints
-13. [Building programs and profiling](13-building.md): the C and native
+13. [Building programs and profiling](14-building.md): the C and native
     targets, build modes, instrumentation
-14. [Project: a word-frequency tool](14-project.md): a complete program
+14. [Project: a word-frequency tool](15-project.md): a complete program
     that uses most of the above
 
 The chapters build on each other, but each one can be read alone once
@@ -77,6 +77,6 @@ the command lines are input) and the blocks in the Markdown, so that
 `git diff` shows what changed. To add an example, write the `.w` file
 and a `.out` file with its command lines, add the two markers with empty
 code blocks to the chapter, and run `--update`. Only interpreter
-commands belong in transcripts, to keep the check fast; chapter 13
+commands belong in transcripts, to keep the check fast; chapter 14
 shows builds with the C and native targets in blocks that are not
 checked.

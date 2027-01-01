@@ -71,7 +71,7 @@ p = (1, 2), xs[7] = 49
   returns a `*T`.
 - `mem.make(a, n)` allocates a zeroed slice of `n` elements; it
   returns a `[]T`. `T` comes from the variable the slice is stored into,
-  so `xs: []int` is declared first (chapter 11).
+  so `xs: []int` is declared first (chapter 12).
 - Allocation can fail, so both return an `Error` (`mem.OutOfMemory`)
   that you must handle.
 - `mem.free` and `mem.free_slice` give the memory back.
@@ -289,7 +289,7 @@ The standard library's allocating functions are all written to be
 correct when `free` does nothing, so they work in an arena.
 
 `mem.tracking(parent)` is another allocator you can wrap around any
-other: it counts live blocks and bytes. The tests of chapter 10 use the
+other: it counts live blocks and bytes. The tests of chapter 11 use the
 same idea to find leaks.
 
 For linked data structures such as graphs, `std/pool` stores values in

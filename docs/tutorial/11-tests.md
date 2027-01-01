@@ -1,13 +1,13 @@
-# 10. Tests
+# 11. Tests
 
 Tests are part of the language: a `test` block sits next to the code it
 tests, `w1 test` runs it, and the test runner checks for memory leaks
 on the way. You have seen tests once already, against a fake file
-system in chapter 8; this chapter looks at them properly.
+system in chapter 9; this chapter looks at them properly.
 
 ## Writing tests
 
-<!-- example: 10-tests/roman.w -->
+<!-- example: 11-tests/roman.w -->
 ```w
 check :: import "std/check"
 str   :: import "std/str"
@@ -59,7 +59,7 @@ test "subtractive forms" (sys: *System) {
 }
 ```
 
-<!-- output: 10-tests/roman.out -->
+<!-- output: 11-tests/roman.out -->
 ```console
 $ w1 test roman.w
 test "single numerals" ... ok
@@ -80,7 +80,7 @@ test "subtractive forms" ... ok
   data.
 
 `assert` is enough to write a test, but when an assert fails it can
-only show its condition. `std/check` has **macros** (chapter 12) that
+only show its condition. `std/check` has **macros** (chapter 13) that
 read the source of their operands, so a failure shows the expression
 *and* its values: `@check.eq(a, b)`, `@check.ne`, `@check.near` for
 floats and `@check.contains` for slices. `@check.table(f, rows…)`
@@ -89,7 +89,7 @@ row's line, so you can see which row it was.
 
 ## When tests fail
 
-<!-- example: 10-tests/mistakes.w -->
+<!-- example: 11-tests/mistakes.w -->
 ```w
 check :: import "std/check"
 fmt   :: import "std/fmt"
@@ -127,7 +127,7 @@ test "empty input" {
 }
 ```
 
-<!-- output: 10-tests/mistakes.out -->
+<!-- output: 11-tests/mistakes.out -->
 ```console
 $ w1 test mistakes.w
 test "average of three" ... ok
@@ -173,7 +173,7 @@ can print as much as it likes while you debug it.
 
 The test `System` has the real `fs`, `clock` and `process`; its
 `stdout` and `stderr` are captured, and `args` is empty. Tests that
-must not touch the disk take a fake, as in chapter 8. Tests run in debug
+must not touch the disk take a fake, as in chapter 9. Tests run in debug
 mode, so `audit` checks are on.
 
 ## Testing the error paths
@@ -186,7 +186,7 @@ an operation with n = 0, 1, 2, … until it succeeds, and check after
 each failure that nothing leaked and nothing is half-changed. And
 `testing.faulty_reader` hands out its data in small pieces and can
 fail at a chosen offset, which tests every consumer of a stream against
-short reads and I/O errors. Chapter 14 has an out-of-memory sweep.
+short reads and I/O errors. Chapter 15 has an out-of-memory sweep.
 
 ## Where to put tests
 
@@ -203,4 +203,4 @@ on every call a test makes, so a test of the outer function also
 tests every contract of the functions it calls: write the contract
 once, and every test checks it.
 
-Next: [11. Generics and compile-time execution](11-comptime.md).
+Next: [12. Generics and compile-time execution](12-comptime.md).

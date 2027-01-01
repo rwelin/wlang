@@ -28,10 +28,10 @@ The commands you will use most:
 |---|---|
 | `w1 run prog.w [args…]` | check the program, then run it in w1's interpreter |
 | `w1 check prog.w` | only check it: parse, resolve names, check types and contracts |
-| `w1 test prog.w` | run the program's `test` blocks (chapter 10) |
-| `w1 build -o prog prog.w` | compile it to an executable with the C compiler (chapter 13) |
+| `w1 test prog.w` | run the program's `test` blocks (chapter 11) |
+| `w1 build -o prog prog.w` | compile it to an executable with the C compiler (chapter 14) |
 
-A program is a single `.w` file or a directory of them (chapter 9).
+A program is a single `.w` file or a directory of them (chapter 10).
 
 ## Hello, world
 
@@ -94,7 +94,7 @@ A function can only do what its parameters let it do. A function that
 takes an `*io.Writer` can write to that writer and do nothing else: it
 can't open a file, allocate, or read the clock. You can tell from a
 signature what a function might touch, and a test can hand a function a
-fake writer or a fake file system (chapter 8). This is the design
+fake writer or a fake file system (chapter 9). This is the design
 decision that shapes W's standard library most: **no std function takes
 the whole `*System`**; each takes the capabilities it needs.
 
