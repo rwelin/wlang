@@ -149,7 +149,8 @@ CHECK_OK = w1-test-native w1-conformance w1-test-c-smoke \
            w1-unit std-os-interp std-os-c std-os-native boot-fixpoint
 
 # the first step of check and check-all, while compiler/build/w1 is built
-FIRST = cc-cache-prune w1-bin
+# (and build/ok: a check waiting for it would start late)
+FIRST = cc-cache-prune w1-bin $(OK)
 
 check:
 	$(PAR) $(FIRST)

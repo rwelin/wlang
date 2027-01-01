@@ -1993,11 +1993,16 @@ subslice :: fn(g: *Gen, x: ir.Ins) {
     ind(g)
     reg(g, d)
     s(g, ".addr = ")
-    op(g, a)
-    s(g, ".addr")
     if off != "" {
-        s(g, " + ")
+        // (an empty slice may have a null address: W_PADD)
+        s(g, "W_PADD(")
+        op(g, a)
+        s(g, ".addr, ")
         s(g, off)
+        s(g, ")")
+    } else {
+        op(g, a)
+        s(g, ".addr")
     }
     s(g, "; ")
     if d != a {

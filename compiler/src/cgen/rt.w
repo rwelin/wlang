@@ -308,6 +308,9 @@ typedef char w_check_ptr[sizeof(void *) == 8 && sizeof(w_ref) == 16 && sizeof(w_
 #define W_CHKGEN(k, r) do { w_u32 w_g_; memcpy(&w_g_, (r).addr - (r).hoff, 4); \
     if (W_UNLIKELY(w_g_ != (r).gen)) wr_trap_stale((k), W_P2U((r).addr - (r).hoff), (r).gen); } while (0)
 #define W_RETIRED 0xFFFFFFFFU
+/* p + n for the address of a slice or string, which is a null pointer when
+ * it is empty: null + 0 is undefined in C (n has no side effects) */
+#define W_PADD(p, n) ((n) != 0 ? (p) + (n) : (p))
 
 /* the shim's globals the generated code uses (part 2) */
 extern w_rawptr w_tp;           /* the thread pointer: the runtime's state (std/rt tp) */
