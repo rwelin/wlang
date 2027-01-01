@@ -308,6 +308,14 @@ pub get_u32 :: fn(it: *Interp, addr: u64) -> u32 {
     return cast(u32, b[0]) | cast(u32, b[1]) << 8 | cast(u32, b[2]) << 16 | cast(u32, b[3]) << 24
 }
 
+pub get_u64 :: fn(it: *Interp, addr: u64) -> u64 {
+    b, ok := view(it, addr, 8)
+    if !ok { return 0 }
+    x: u64 = 0
+    for i in 0..8 { x |= cast(u64, b[i]) << cast(u64, 8 * i) }
+    return x
+}
+
 pub put_u32 :: fn(it: *Interp, addr: u64, v: u32) {
     b, ok := view(it, addr, 4)
     if !ok { return }
