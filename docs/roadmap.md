@@ -105,7 +105,7 @@ Planning documents and what retires them:
 12. **M5: macro tooling; M6: w1's own sources use macros** (after CL9;
     scope in design.md §16.1; `docs/macros-decision.md`).
 13. **T1: tasks in the runtime** (`docs/plans/concurrency.md` §12.3 steps
-    1–3; design.md decision 80): stacks and frame regions per task, the
+    1–3; design.md decision 81): stacks and frame regions per task, the
     switch on native, the interpreter's call stack per task, the C shim's
     switch; per-task limits with their own spec minimums.
 14. **T2: `std/task`** (step 4): executor and event loop, timers, groups,

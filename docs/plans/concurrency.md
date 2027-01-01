@@ -8,7 +8,7 @@
 > asserts"); the C target's stack switch in the runtime shim; run-to-
 > completion plus `@task.atomic` now, `Versioned`/`Locked` later, no STM;
 > smaller per-task limits; S7's HTTP server built on tasks from the start.
-> The rationale is design.md decision 80. Milestones: `docs/roadmap.md`
+> The rationale is design.md decision 81. Milestones: `docs/roadmap.md`
 > (T1–T3). API names in the sketches are provisional.
 > **Retire:** each milestone moves what it implements into the spec (§15
 > Tasks and Threads), the std reference and the tutorial, and deletes the
