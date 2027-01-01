@@ -219,7 +219,9 @@ operators, selectors, indexing), `call.w` (calls, builtins, composite
 literals, casts, format strings, constant-argument requires), `stmt.w`
 (function bodies, statements, contracts, switch), `generic.w`
 (inference, instantiation, type functions, instantiation names),
-`ctexec.w` (what is executed, the evaluation loop, E09xx), `macro.w`
+`trap.w` (dependent traps of instantiations, trap statements, the doomed
+fixed point and its reports), `ctexec.w` (what is executed, the
+evaluation loop, E09xx), `macro.w`
 (invocations, expansion, hygiene, tags), `lint.w` (`#lint`, lint runs and
 the view's queries), `supplied.w` (the std functions whose bodies the
 compiler supplies).
@@ -321,6 +323,20 @@ Errors in an instance body get the instantiation chain in human output
 (`in main.b(i64), instantiated at a.w:1:30`). Local generics record the
 enclosing block's names; any reference to one of them from inside the
 generic is E0811.
+
+**Reachability and dependent traps** (`check/stmt.w`, `check/trap.w`).
+An instance body is checked with `c.ibody`: a static `if`/`switch` checks
+only the selected branch, and the rest of a block after a branch that
+cannot complete is skipped (`skip_reads` counts its E0502 reads by a
+name scan of the node range). Skips and trap statements are *marks*, per
+file and node, keyed by the instance (`add_mark`, `mark_at`); the lowerer
+reads them in `stmt` and at the excluded operands. A failing fold, query,
+evaluation or call whose expression depends on the instance's
+compile-time parameters (`dep`, in `generic.w`) becomes a `TrapRec`
+instead of an error; after checking, `doomed` computes the failing
+instances and reports each root witness once at its first boundary call
+(`BCall`). Dead code of non-generic bodies is checked with `c.dead > 0`,
+where `err` drops trap codes (`dead_silent`).
 
 **Compile-time execution** (`check/ctexec.w`, `src/ct/`). `check` cannot
 import `lower`, so it calls `Options.ct: ?CtHooks` with a `CtQuery` (an
