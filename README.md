@@ -66,6 +66,7 @@ executable directly (see `docs/native-aarch64.md`).
 make check             the quick check, after an everyday change
 make check-all         everything, before committing a change to a compiler, std or the suite
 make check-clean       forget which checks passed (the next run repeats all of them)
+make check-times       the checks that passed, longest first, with their times
 ```
 
 The header of the top-level [Makefile](Makefile) is the one description
@@ -93,9 +94,9 @@ w1 is developed from the committed bootstrap:
                                                              writes it again, byte for byte
 ```
 
-`make bootstrap-check` builds `bootstrap/w1.c` with native and emulated
-64-bit integers and with ASan + UBSan, and each build must translate
-`compiler/src` back into the same file; `self-native` (in `check-all`)
+`make bootstrap-check` checks that `build/bin/w1` translates
+`compiler/src` back into `bootstrap/w1.c`, and so must `bootstrap/w1.c`
+built with emulated 64-bit integers and with ASan + UBSan; `self-native` (in `check-all`)
 builds w1 with the native code generator, which must write the same C.
 A new language feature is implemented in w1 first, `bootstrap/w1.c` is
 regenerated, and only then may `compiler/src` or std use it.

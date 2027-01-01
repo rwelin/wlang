@@ -2,7 +2,6 @@
 # (tests/conformance/run.sh XFAIL: CONFIG TEST REASON). The configurations:
 # interp (make conformance), c, c-emul, c-asan (make test-c, test-c-emul,
 # test-c-asan) and native (make test-native).
-c-asan  17-traps/stack_overflow.w     ASan's own stack bookkeeping warns on the deep C stack the probe allows (ctarget.stack: C stack exhaustion need not be detected)
 native  03-syntax/foreign_type_ctx.w  calls #foreign functions: not supported on linux-aarch64 (mem.target.native_foreign)
 native  14-memory/foreign_call.w      calls #foreign functions: not supported on linux-aarch64 (mem.target.native_foreign)
 native  22-examples/run_22_10.w       calls #foreign functions: not supported on linux-aarch64 (mem.target.native_foreign)

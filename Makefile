@@ -12,14 +12,17 @@
 #   make check-times       the checks that passed, longest first, with the
 #                          seconds each took (build/ok/NAME.time)
 #   make bootstrap         build/bin/w1: the compiler w1 from bootstrap/w1.c with
-#                          only a C compiler: cc -std=c89 -O2 ... -lm
+#                          only a C compiler: cc -std=c89 -pedantic-errors
+#                          -Wall -Wextra -Werror -O2 ... -lm
 #   make bootstrap-check   the bootstrap chain: w1 built from bootstrap/w1.c
-#                          (BOOT_VARIANTS: native 64-bit integers; emulated
-#                          ones without POSIX, a C89-only host; both -O2
-#                          -std=c89 -pedantic-errors -Wall -Wextra -Werror)
 #                          translates compiler/src back into bootstrap/w1.c
-#                          byte for byte; so does w1 built with ASan + UBSan
-#                          (boot-asan: w1's own code under the sanitizers)
+#                          byte for byte: build/bin/w1 (boot-fixpoint: its
+#                          translation is compiler/build/w1.c), w1 with
+#                          emulated 64-bit integers and no POSIX, a C89-only
+#                          host (boot-c89only, -O2), and w1 built with ASan +
+#                          UBSan (boot-asan: w1's own code under the
+#                          sanitizers; clang if installed); all -std=c89
+#                          -pedantic-errors -Wall -Wextra -Werror
 #   make bootstrap-fresh   bootstrap/w1.c is what compiler/src and std give
 #                          (regenerated with compiler/build/w1)
 #   make bootstrap-update  regenerate bootstrap/w1.c (fixpoint from BOOT_W1,
@@ -55,7 +58,8 @@
 #                      compiler/tests/c_smoke.txt as C compiled with gcc -O0
 #                      -Wall -Wextra -Werror
 #   w1-unit            w1's unit tests on its interpreter
-#   w1-parse-all, w1-check-valid, w1-check-self, w1-golden, bootstrap-fresh
+#   w1-parse-all, w1-check-valid, w1-check-self, w1-golden, bootstrap-fresh,
+#   boot-fixpoint
 #   std-test-interp    the std tests on w1's interpreter (the C and native
 #                      targets run them in test-c* and test-native)
 #   std-docs-fresh, rule-ids (tools/rule_ids.sh), coverage
@@ -66,11 +70,14 @@
 # check-all (CHECK_ALL_OK): everything check does, and
 #   w1-test-c          the C target (compiler test-c): as w1-test-native, the
 #                      tests as C compiled with gcc -O2 -Wall -Wextra -Werror
-#   w1-test-c-emul     the C target with -DW_EMULATE_I64 -DW_NO_POSIX
-#   w1-test-c-asan     the C target with ASan + UBSan
+#   w1-test-c-emul     the C target with -DW_EMULATE_I64 -DW_NO_POSIX, the
+#                      programs with 64-bit arithmetic or system calls
+#                      (compiler/tests/c_select.sh; the others only compile)
+#   w1-test-c-asan     the C target with ASan + UBSan (clang if installed),
+#                      the programs with memory or arithmetic
 #   w1-self-native     w1 built natively builds itself, writes the same C
 #                      (a second, independent code generator agrees)
-#   boot-native-O2, boot-c89only, boot-asan   bootstrap-check
+#   boot-c89only, boot-asan   bootstrap-check
 #   extract-examples   spec section 22 matches the tests
 #   tour-check         the tour's commands exit as expected
 #
@@ -92,21 +99,30 @@
 #
 # A check that fails leaves no stamp.
 #
-# The checks run in parallel: CHECK_JOBS make jobs (default: the number of
-# processors), and the conformance runners on the C and native targets
-# build JOBS programs at a time each (default: 2 for check, whose native
-# suite outlasts the other checks; 1 for check-all, which keeps the
-# processors busy with several suites at once). The two multiply:
-# keep CHECK_JOBS x JOBS near the number of processors, as more jobs only
-# make them compete. The output of each
-# check is printed as one block when it finishes. The C compiler runs on
-# the C the tests generate go through tools/cc_cached.sh with the cache
-# build/cc-cache (W_CCACHE= disables it), so an unchanged test program is
-# not compiled again.
+# The checks run in parallel, CHECK_JOBS jobs in all (default: the number
+# of processors), in one pool: make's job slots. The suites of the C and
+# native targets build up to JOBS programs at a time each (default 4), and
+# each build waits for a slot (tools/slot.sh), so a suite that is left
+# alone at the end gets every slot:
+#
+#   slots   [asan builds.......................................]
+#   (4)     [emul builds...........] [asan builds..............]
+#           [boot-asan.....][c builds.........] [asan builds...]
+#           [conformance][boot-c89only][std-os-c][...] [asan...]
+#
+# The output of each check is printed as one block when it finishes. The
+# C compiler runs on the C the tests generate go through tools/cc_cached.sh
+# with the cache build/cc-cache (W_CCACHE= disables it), so an unchanged
+# test program is not compiled again.
 
 NPROC     := $(shell getconf _NPROCESSORS_ONLN 2> /dev/null || echo 4)
 CHECK_JOBS ?= $(NPROC)
+JOBS      ?= 4
 export JOBS
+# the C compiler of the ASan + UBSan builds: clang if installed (faster
+# under the sanitizers), else CC
+ASAN_CC   := $(shell command -v clang > /dev/null 2>&1 && echo clang || echo $(CC))
+export ASAN_CC
 W_CCACHE  ?= $(CURDIR)/build/cc-cache
 export W_CCACHE
 OK         = build/ok
@@ -130,26 +146,27 @@ MAKE_W1     = $(MAKE) -C compiler
 CHECK_OK = w1-test-native w1-conformance w1-test-c-smoke \
            w1-parse-all w1-check-valid w1-check-self w1-golden bootstrap-fresh \
            std-test-interp std-docs-fresh rule-ids coverage tutorial-check \
-           w1-unit std-os-interp std-os-c std-os-native
+           w1-unit std-os-interp std-os-c std-os-native boot-fixpoint
 
 # the first step of check and check-all, while compiler/build/w1 is built
 FIRST = cc-cache-prune w1-bin
 
 check:
 	$(PAR) $(FIRST)
-	$(PAR) CHECK_PHASE=run JOBS=$(or $(JOBS),2) check-run
+	$(PAR) CHECK_PHASE=run check-run
 	@echo "check: all quick checks passed (make check-all runs everything)"
 
 # ---- everything ---------------------------------------------------------
 
-# (longest first) and CHECK_OK
+# (longest first) and CHECK_OK but the C smoke test (test-c runs every
+# program it runs)
 CHECK_ALL_ONLY = w1-test-c-asan w1-test-c-emul boot-asan boot-c89only \
-                 boot-native-O2 w1-test-c w1-self-native tour-check extract-examples
-CHECK_ALL_OK = $(CHECK_ALL_ONLY) $(CHECK_OK)
+                 w1-test-c w1-self-native tour-check extract-examples
+CHECK_ALL_OK = $(CHECK_ALL_ONLY) $(filter-out w1-test-c-smoke,$(CHECK_OK))
 
 check-all:
 	$(PAR) $(FIRST)
-	$(PAR) CHECK_PHASE=run JOBS=$(or $(JOBS),1) check-all-run
+	$(PAR) CHECK_PHASE=run check-all-run
 	@echo "check-all: all checks passed"
 
 check-clean:
@@ -157,7 +174,7 @@ check-clean:
 
 # the checks that passed, longest first, with the seconds each took
 check-times:
-	@cd $(OK) 2> /dev/null && for f in *.time; do printf '%6s s  %s\n' "$$(cat $$f)" "$${f%.time}"; done | sort -rn || true
+	@for f in $(OK)/*.time; do [ -f "$$f" ] && printf '%6s s  %s\n' "$$(cat $$f)" "$$(basename $$f .time)"; done | sort -rn
 
 # (the checks as prerequisites, so that make does not report each one that
 # is up to date)
@@ -226,7 +243,7 @@ $(addprefix $(OK)/w1-,$(W1_CHECKS)): $(W1_IN) compiler/build/w1 | $(OK)
 DOC_DEPS := $(wildcard tools/stddoc/*.w docs/std/*.md)
 $(OK)/std-test-interp: $(W1_IN) compiler/build/w1 | $(OK)
 	$(BEGIN)
-	sh tools/std_test.sh compiler/build/w1 interp build/std-test
+	JOBS=1 sh tools/std_test.sh compiler/build/w1 interp build/std-test
 	$(END)
 # std on the real runtime (tests/std): every program on the three targets
 $(OK)/std-os-interp $(OK)/std-os-c $(OK)/std-os-native: $(W1_IN) compiler/build/w1 | $(OK)
@@ -261,7 +278,7 @@ tour-check: w1-bin
 	$(MAKE) CHECK_PHASE=run $(OK)/tour-check
 
 std-test: w1-bin
-	sh tools/std_test.sh compiler/build/w1 interp build/std-test
+	JOBS=1 sh tools/std_test.sh compiler/build/w1 interp build/std-test
 	CC="sh $(CURDIR)/tools/cc_cached.sh $(CC)" sh tools/std_test.sh compiler/build/w1 c build/std-test "-O2 -Wall -Wextra -Werror"
 	sh tools/std_test.sh compiler/build/w1 native build/std-test
 std-docs: w1-bin
@@ -276,12 +293,11 @@ std-docs-fresh: w1-bin
 CC         ?= cc
 BOOT_W1    ?= build/bin/w1
 BOOT_WARN   = -std=c89 -pedantic-errors -Wall -Wextra -Werror
-BOOT_JOBS  ?= 3
+BOOT_JOBS  ?= 2
 # the configurations of bootstrap-check, CFLAGS per name: native 64-bit
 # integers, a C89-only host (emulated 64-bit integers, no POSIX), and
 # ASan + UBSan (w1 may exit without freeing: no leak check)
-BOOT_VARIANTS = native-O2 c89only asan
-BOOT_CFLAGS_native-O2 = -O2 -DW_NATIVE_I64
+BOOT_VARIANTS = c89only asan
 BOOT_CFLAGS_c89only   = -O2 -DW_EMULATE_I64 -DW_NO_POSIX
 BOOT_CFLAGS_asan      = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
                         -fno-omit-frame-pointer -DW_NATIVE_I64
@@ -293,11 +309,12 @@ bootstrap: build/bin/w1
 
 build/bin/w1: bootstrap/w1.c
 	@mkdir -p build/bin
-	sh tools/cc_cached.sh $(CC) -std=c89 -O2 -o $@ bootstrap/w1.c -lm
+	sh tools/cc_cached.sh $(CC) $(BOOT_WARN) -O2 -o $@ bootstrap/w1.c -lm
 
+BOOT_CC_asan = $(ASAN_CC)
 build/boot/w1-%: bootstrap/w1.c
 	@mkdir -p build/boot
-	$(CC) $(BOOT_WARN) $(BOOT_CFLAGS_$*) -o $@.tmp bootstrap/w1.c -lm
+	$(or $(BOOT_CC_$*),$(CC)) $(BOOT_WARN) $(BOOT_CFLAGS_$*) -o $@.tmp bootstrap/w1.c -lm
 	mv -f $@.tmp $@
 
 # (not intermediate files: kept after the check)
@@ -308,6 +325,15 @@ $(OK)/boot-%: build/boot/w1-% $(BOOT_GEN_IN) | $(OK)
 	ASAN_OPTIONS=detect_leaks=0 sh bootstrap/gen.sh build/boot/w1-$* build/boot/out-$*.c
 	cmp build/boot/out-$*.c bootstrap/w1.c || $(STALE)
 	@echo "bootstrap-check: w1 built with $(BOOT_CFLAGS_$*) reproduces bootstrap/w1.c"
+	$(END)
+
+# bootstrap/w1.c is a fixpoint of build/bin/w1 (compiled from it): the C
+# that build/bin/w1 wrote for compiler/src, compiler/build/w1.c, is
+# bootstrap/w1.c without its header comment (bootstrap/gen.sh)
+$(OK)/boot-fixpoint: compiler/build/w1 $(BOOT_GEN_IN) | $(OK)
+	$(BEGIN)
+	sed '1,/^ \*\/$$/d' bootstrap/w1.c | cmp - compiler/build/w1.c || $(STALE)
+	@echo "boot-fixpoint: build/bin/w1 reproduces bootstrap/w1.c"
 	$(END)
 
 # bootstrap/w1.c is not stale: compiler/build/w1 (built from the current
@@ -322,7 +348,7 @@ bootstrap-check-%: $(OK)/boot-%
 
 bootstrap-check:
 	$(MAKE) w1-bin
-	$(MAKE) -j$(BOOT_JOBS) --output-sync=target CHECK_PHASE=run $(addprefix $(OK)/boot-,$(BOOT_VARIANTS)) $(OK)/bootstrap-fresh
+	$(MAKE) -j$(BOOT_JOBS) --output-sync=target CHECK_PHASE=run $(addprefix $(OK)/boot-,$(BOOT_VARIANTS) fixpoint) $(OK)/bootstrap-fresh
 	@echo "bootstrap-check: ok (bootstrap/w1.c is a fixpoint in every configuration)"
 
 bootstrap-fresh:

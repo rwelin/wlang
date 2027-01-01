@@ -32,8 +32,14 @@
 #                     std modules of tests/c_smoke.txt, at -O0 -Wall -Wextra
 #                     -Werror (no unit tests)
 #   make test-c-emul  the same, generated C compiled with -DW_EMULATE_I64 -DW_NO_POSIX
-#                     (the configuration of a C89-only host)
-#   make test-c-asan  the same, generated C compiled with ASan + UBSan
+#                     (the configuration of a C89-only host), only the
+#                     programs with 64-bit arithmetic or system calls
+#                     (tests/c_select.sh; the others with -fsyntax-only),
+#                     no unit tests (the top-level boot-c89only runs w1
+#                     so built)
+#   make test-c-asan  the same, generated C compiled with ASan + UBSan by
+#                     ASAN_CC (clang if installed, else CC), only the
+#                     programs with memory or arithmetic (tests/c_select.sh)
 #   make test-native  the native target (w1 build --target=linux-aarch64, on an
 #                     aarch64 Linux host): the conformance tests that run a
 #                     program with W_BACKEND=native, the std tests and the
@@ -57,7 +63,8 @@
 #                     built by gcc -O2; native build time of w1 vs gcc -O2
 #
 # Variables: CC (default gcc), CFLAGS (default -O2), W1BOOT (the compiler
-# that builds build/w1).
+# that builds build/w1), ASAN_CC (the C compiler of test-c-asan), JOBS
+# (programs built at a time by each backend suite, default 4).
 
 ROOT    := ..
 W1BOOT  ?= $(ROOT)/build/bin/w1
@@ -72,7 +79,9 @@ STDSRC  := $(shell find $(ROOT)/std -name '*.w' | sort)
 # W_CCACHE is set empty
 W_CCACHE ?= $(abspath $(ROOT)/build/cc-cache)
 export W_CCACHE
-CCW = $(if $(W_CCACHE),sh $(abspath $(ROOT)/tools/cc_cached.sh) $(CC),$(CC))
+ccw = $(if $(W_CCACHE),sh $(abspath $(ROOT)/tools/cc_cached.sh) $(1),$(1))
+CCW = $(call ccw,$(CC))
+ASAN_CC ?= $(shell command -v clang > /dev/null 2>&1 && echo clang || echo $(CC))
 
 all: build/w1
 
@@ -126,13 +135,13 @@ test-c-emul: build/w1
 	CC="$(CCW)" sh tests/backend_tests.sh build/w1 build/c-emul c c-emul "-O2 -DW_EMULATE_I64 -DW_NO_POSIX $(CWARN)"
 
 test-c-asan: build/w1
-	CC="$(CCW)" sh tests/backend_tests.sh build/w1 build/c-asan c c-asan "$(CSAN) $(CWARN)"
+	CC="$(call ccw,$(ASAN_CC))" sh tests/backend_tests.sh build/w1 build/c-asan c c-asan "$(CSAN) $(CWARN)"
 
 test-native: build/w1
 	sh tests/backend_tests.sh build/w1 build/native native
 
 self-native: build/w1
-	sh tests/self_native.sh build/w1 build
+	W_CC="$(CCW)" sh tests/self_native.sh build/w1 build
 
 # The generated C is not committed (build/ only).  It is compiled with
 # SELF_CFLAGS (default -O1: self checks that stage2 reproduces itself; the

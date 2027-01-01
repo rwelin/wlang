@@ -13,9 +13,39 @@
 # c: the generated C is compiled with $CC -std=c89 -pedantic-errors
 # <cflags> -lm; <config> (c, c-emul or c-asan) selects the known failures
 # of compiler/known-failures.txt, and c-asan the sanitizer environment.
-# native: only on an aarch64 Linux host (elsewhere it reports a skip); it
-# also checks the rejection of #foreign (mem.target.native_foreign).
+# c-emul and c-asan compile and run only the programs that exercise what
+# they check (tests/c_select.sh); c-emul compiles the others with
+# -fsyntax-only and has no unit tests (boot-c89only runs the whole
+# compiler so built). native: only on an aarch64 Linux host (elsewhere it
+# reports a skip); it also checks the rejection of #foreign
+# (mem.target.native_foreign).
+#
+# The builds share make's job slots (tools/slot.sh): the suite lends its
+# own slot while it runs, and builds up to JOBS (default 4) programs at a
+# time, each under a slot, the unit tests (its longest build) first:
+#
+#   backend_tests.sh   lends its slot ...................... takes it back
+#     unit tests       [build, in the background] ........ run
+#     run.sh                [build][build][build] ... runs
+#     std_test.sh                                 [module][module] ...
+#
+# Under make -j4 every build waits for one of the 4 slots, which the other
+# checks share: no more than 4 jobs run at once, and a suite that is left
+# alone at the end gets all 4.
 set -u
+# (internal) backend_tests.sh --build W1 TARGET FLAGS DIR OUT ARGS...:
+# `w1 build` of a test program for the target (in DIR) into the
+# executable OUT
+if [ "${1:-}" = --build ]; then
+    W1=$2; TARGET=$3; FLAGS=$4; dir=$5; out=$6; shift 6
+    if [ "$TARGET" = c ]; then
+        (cd "$dir" && "$W1" build --target=c -o "$out.c" "$@") &&
+            ${CC:-gcc} -std=c89 -pedantic-errors $FLAGS -o "$out" "$out.c" -lm
+    else
+        (cd "$dir" && "$W1" build --target=linux-aarch64 -o "$out" "$@")
+    fi
+    exit
+fi
 W1=$1; WORK=$2; TARGET=$3; CONFIG=${4:-$TARGET}; FLAGS=${5:-}; LIST=${6:-}
 mkdir -p "$WORK"; WORK=$(cd "$WORK" && pwd)
 case $W1 in /*) ;; *) W1=$(pwd)/$W1 ;; esac
@@ -34,19 +64,25 @@ if [ "$TARGET" = c ] && grep -n 'wf_' "$HERE/rt/head.h" "$HERE/rt/body.c"; then
     echo "FAIL: the C runtime uses the prefix wf_ reserved for W functions"; exit 1
 fi
 
-# build DIR OUT ARGS...: `w1 build` of a test program for the target (in
-# DIR) into the executable OUT
-build() {
-    dir=$1; out=$2; shift 2
-    if [ "$TARGET" = c ]; then
-        (cd "$dir" && "$W1" build --target=c -o "$out.c" "$@") &&
-            $CC -std=c89 -pedantic-errors $FLAGS -o "$out" "$out.c" -lm
-    else
-        (cd "$dir" && "$W1" build --target=linux-aarch64 -o "$out" "$@")
-    fi
-}
+SLOT="sh $HERE/../tools/slot.sh"
+$SLOT --lend
+trap '$SLOT --return' EXIT
+W_JOB=$SLOT; JOBS=${JOBS:-4}; export W_JOB JOBS CC
+case $CONFIG in
+c-emul) W_CSELECT="sh $HERE/tests/c_select.sh $CONFIG"; W_CSYNTAX=1; export W_CSELECT W_CSYNTAX ;;
+c-asan) W_CSELECT="sh $HERE/tests/c_select.sh $CONFIG"; export W_CSELECT ;;
+esac
 
 status=0
+# the compiler's unit tests (not with a list, nor on c-emul): built first,
+# in the background
+UNIT=
+if [ -z "$LIST" ] && [ "$CONFIG" != c-emul ]; then
+    UNIT=1
+    rm -f "$WORK/unit"
+    $SLOT sh "$0" --build "$W1" "$TARGET" "$FLAGS" "$HERE/src" "$WORK/unit" --test --all . > "$WORK/unit.out" 2>&1 &
+    unit_pid=$!
+fi
 # the list: conformance tests (as run.sh filters) and std modules, each of
 # which must exist
 TESTS=; MODS=
@@ -63,14 +99,13 @@ fi
 W_BACKEND=$TARGET W_CONFIG=$CONFIG W_CC=$CC W_CFLAGS="$FLAGS" XFAIL=$HERE/known-failures.txt JOBS=${JOBS:-4} \
     sh "$HERE/../tests/conformance/run.sh" "$W1" $TESTS || status=1
 
-CC=$CC sh "$HERE/../tools/std_test.sh" "$W1" "$TARGET" "$WORK/std" "$FLAGS" $MODS || status=1
-# the compiler's unit tests (not with a list)
-if [ -n "$LIST" ]; then
+sh "$HERE/../tools/std_test.sh" "$W1" "$TARGET" "$WORK/std" "$FLAGS" $MODS || status=1
+if [ -z "$UNIT" ]; then
     :
-elif build "$HERE/src" "$WORK/unit" --test --all . && (cd "$HERE/src" && "$WORK/unit") > "$WORK/unit.out" 2>&1; then
-    echo "compiler unit tests ($TARGET target): $(tail -1 "$WORK/unit.out")"
+elif wait $unit_pid && (cd "$HERE/src" && "$WORK/unit") > "$WORK/unit.out" 2>&1; then
+    echo "compiler unit tests ($CONFIG): $(tail -1 "$WORK/unit.out")"
 else
-    echo "FAIL compiler unit tests ($TARGET target)"; tail -20 "$WORK/unit.out" 2>/dev/null; status=1
+    echo "FAIL compiler unit tests ($CONFIG)"; tail -20 "$WORK/unit.out" 2>/dev/null; status=1
 fi
 
 # mem.target.native_foreign: a clear message, status 1, no output file

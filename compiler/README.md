@@ -501,12 +501,14 @@ the work.)
   `ls` through `system()`, clocks use `clock()`/`time()`). The binary finds
   `std` through `--std`, `$W_STD`, or `../../std` from its own directory
   (`build/bin/w1` in this tree).
-- **Fixpoint.** `make bootstrap-check` compiles `bootstrap/w1.c` three
-  ways (`-O2 -DW_NATIVE_I64`; `-O2 -DW_EMULATE_I64 -DW_NO_POSIX` as on a
-  C89-only host; ASan + UBSan at `-O1`), always with `-std=c89
-  -pedantic-errors -Wall -Wextra -Werror`, lets each binary regenerate the
-  file from the sources and compares byte for byte. Part of the top-level
-  `check-all`.
+- **Fixpoint.** `bootstrap/w1.c` is compiled three ways, always with
+  `-std=c89 -pedantic-errors -Wall -Wextra -Werror`, and each binary
+  regenerates the file from the sources byte for byte: `build/bin/w1` at
+  `-O2` (the check `boot-fixpoint`: the C it writes for `src`,
+  `build/w1.c`, is `bootstrap/w1.c` without its header comment; part of
+  `make check`), and in `make bootstrap-check` (part of the top-level
+  `check-all`) `-O2 -DW_EMULATE_I64 -DW_NO_POSIX` as on a C89-only host
+  and ASan + UBSan at `-O1` (with clang if it is installed).
 - **Updating.** `make bootstrap-update` starts from `build/bin/w1`
   (`BOOT_W1=` another w1), compiles the sources, builds the result and
   repeats until the generated file stops changing (one round normally, two
@@ -529,13 +531,14 @@ only when its inputs changed, and the header of the top-level
 [Makefile](../Makefile) lists which run where. The C the tests generate is
 compiled through `../tools/cc_cached.sh` (cache `../build/cc-cache`;
 `W_CCACHE=` turns it off); `JOBS=N` (default 4) is the number of parallel
-builds of the conformance runs on the C and native targets.
+builds of each suite on the C and native targets, conformance tests and
+std modules. Under `make -jN` they wait for make's job slots
+(`../tools/slot.sh`), so the checks run at most N jobs in all.
 
 The known conformance failures of every configuration are in
 [known-failures.txt](known-failures.txt) (`tests/conformance/run.sh`
-`XFAIL`): `17-traps/stack_overflow` under ASan (it warns about the deep C
-stack the probe allows; `ctarget.stack`), and the three `#foreign`
-programs on the native target.
+`XFAIL`): the three `#foreign` programs on the native target and the
+programs that need POSIX on `c-emul`.
 
 - **Conformance**: `make conformance` runs the whole suite
   (`tests/conformance/run.sh build/w1`) on w1's interpreter; `c-run` tests
@@ -546,7 +549,17 @@ programs on the native target.
   `w1 build --target=c` and compiled with `gcc -std=c89 -pedantic-errors
   -Wall -Wextra -Werror` plus `-O2`, `-O2 -DW_EMULATE_I64
   -DW_NO_POSIX`, or `-O1 -g -fsanitize=address,undefined`), the std tests
-  and the compiler's unit tests as C programs. `make test-c-smoke`, the
+  and the compiler's unit tests as C programs. `test-c-emul` and
+  `test-c-asan` build only the programs that exercise what they check
+  ([tests/c_select.sh](tests/c_select.sh): 64-bit arithmetic and the C89
+  system fallbacks; memory and the arithmetic UBSan checks), judged by
+  their rule ids and by the macros of the generated C in the program's own
+  functions; `test-c-emul` compiles the others with `-fsyntax-only` (no
+  raw C operator on an emulated integer) and leaves the unit tests to
+  `boot-c89only`; `test-c-asan` skips `17-traps/stack_overflow` (ASan's
+  own stack bookkeeping warns on the deep C stack the probe allows,
+  `ctarget.stack`) and uses clang when it is installed (faster under the
+  sanitizers; `ASAN_CC`). `make test-c-smoke`, the
   quick check's, runs only the few tests and std modules of
   [tests/c_smoke.txt](tests/c_smoke.txt), at `-O0`. The check and
   compile-error tests do not depend on the backend and run only in
