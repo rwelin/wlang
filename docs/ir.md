@@ -253,8 +253,11 @@ with the callee's slot:
   runs (the backend zeroes it), and after the call it holds what the
   callee stored, or zero.
 - `fwd` (`IRI_DFWD`): forwarding (`return f(...)`, spec
-  `err.detail.forward`): the callee gets this invocation's own slot, so
-  its detail reaches this function's caller directly.
+  `err.detail.forward`, and `x := f(...) else return` with identical
+  detail types, `stmt.else.return`): the callee gets this invocation's
+  own slot, so its detail reaches this function's caller directly. (A
+  callee stores its slot only when it returns an error, so after a
+  successful call the slot still holds zero.)
 
 Without either flag the callee has no slot and its detail stores do
 nothing. Inside a function, `dstore a` (no result) stores a — a value of
