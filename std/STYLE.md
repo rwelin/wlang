@@ -301,6 +301,9 @@ they have no reference page. `std/rt/flt` is an internal library module
   `std/core`: it is not part of `System`.
 - `std/raw` and `std/meta` are compiler-facing: `raw` is intrinsics,
   `meta` is compile-time-only, and neither follows §3's allocation rules.
+- A function whose body the compiler supplies (in `raw`, `ast`, `lint`,
+  `prof`, `rt`) carries `#tag raw.supplied` and a placeholder body (spec
+  `std.src.supplied`), and is listed in `compiler/src/check/supplied.w`.
 - The modules of spec §18 record no instrumentation zones (none has an
   operation large enough to need one).
 - Allocators have no `unsupported`: an allocator that always fails is

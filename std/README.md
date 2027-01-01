@@ -57,7 +57,7 @@ compiles it as shipped (`std.src.kept`).
 Capabilities are provided by two runtimes: w1's interpreter host
 (`compiler/src/interp/host.w`, over w1's own `System`) and `std/rt`, the
 runtime of both compiled targets, which reaches the OS through raw system
-calls natively and through the small C shim `compiler/rt/body.c` on the
+calls natively and through the small C shim `std/rt/c/body.c` on the
 C target (`std/rt/os.w` selects). The `std/raw`
 functions are compiler intrinsics; `raw.syscall` exists only on the native
 target, for OS layers that select it with
