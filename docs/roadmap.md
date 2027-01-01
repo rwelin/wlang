@@ -36,6 +36,10 @@ Planning documents and what retires them:
 - **MX: macro fixes and diagnosability, with debugger D0** (item 1 of
   "Next" below, started 2026-12-31).
 
+- **CL9: delete stage0, inference for several results, one [later] tag**
+  (item 5 below, started 2027-01-01).
+- **TU: tutorial fixes** (item 4 below, started 2027-01-01).
+
 ## Next
 
 1. **MX: macro fixes and diagnosability, with debugger D0.** The 16
