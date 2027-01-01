@@ -2140,8 +2140,20 @@ format_arg :: fn(g: *Gen, r: u32) {
             op_u64(g, r)
         }
         s(g, ");\n")
+    case .opt, .array, .slice, .struct_t, .union_t:
+        // written from the value table (std/rt/value)
+        s(g, "    ")
+        tmp := lvbegin(g, r)
+        rtcall(g, backend.RT_MB_VALUE)
+        s(g, "W_P2U((w_rawptr)&")
+        lvop(g, r, tmp)
+        s(g, "), ")
+        u(g, cast(u64, backend.trap_node(g.p, t)))
+        s(g, ");")
+        if tmp { s(g, " }") }
+        s(g, "\n")
     else:
-        if ir.class(tt, t) == .int_ {
+        if types.is_integer(tt, t) {
             if isgn(g, t) {
                 s(g, "    ")
                 rtcall(g, backend.RT_MB_INT)
@@ -2567,6 +2579,23 @@ intrinsic :: fn(g: *Gen, x: ir.Ins) {
             s(g, "))")
         }
         s(g, ";\n")
+    case .value_words, .value_names:
+        if !needed(g, d) { return }
+        ind(g)
+        reg(g, d)
+        s(g, " = ")
+        if k == .value_words {
+            rtcall(g, backend.RT_VALUE_WORDS)
+            u(g, cast(u64, g.p.vw_off))
+            s(g, ", ")
+            u(g, cast(u64, g.p.vw_n))
+        } else {
+            rtcall(g, backend.RT_VALUE_NAMES)
+            u(g, cast(u64, g.p.vn_off))
+            s(g, ", ")
+            u(g, cast(u64, g.p.vn_len))
+        }
+        s(g, ");\n")
     case .type_name, .static_key:
         if !needed(g, d) { return }
         ind(g)

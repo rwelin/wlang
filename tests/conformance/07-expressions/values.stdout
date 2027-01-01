@@ -11,4 +11,4 @@ true 0.30000000447034836
 x
 no
 true false
-<main.Circle> add
+.{r = 5, label = "five"} add

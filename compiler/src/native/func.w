@@ -1995,8 +1995,13 @@ format_arg :: fn(g: *Gen, r: u32) {
         emit(g, mov(1, 0, p))
         if isgn(g, t) { call_rt(g, backend.RT_MB_INT) } else { call_rt(g, backend.RT_MB_UINT) }
         for w in vec.view(&dones) { g.code.items[w] = patch_branch(g.code.items[w], cast(i64, pos(g) - w)) }
+    case .opt, .array, .slice, .struct_t, .union_t:
+        // written from the value table (std/rt/value)
+        addr_into(g, 0, SP, slot(g, r))
+        mov_imm(g, 1, cast(u64, backend.trap_node(g.p, t)))
+        call_rt(g, backend.RT_MB_VALUE)
     else:
-        if ir.class(tt, t) == .int_ {
+        if types.is_integer(tt, t) {
             gload(g, r, 0)
             if isgn(g, t) { call_rt(g, backend.RT_MB_INT) } else { call_rt(g, backend.RT_MB_UINT) }
         } else {
@@ -2286,6 +2291,21 @@ intrinsic :: fn(g: *Gen, x: ir.Ins) {
     case .type_name, .error_name, .error_message, .static_key:
         gload(g, arg_(g, x, 0), 0)
         if k == .type_name { call_rt(g, backend.RT_TYPE_NAME) } else if k == .error_name { call_rt(g, backend.RT_ERROR_NAME) } else if k == .error_message { call_rt(g, backend.RT_ERROR_MSG) } else { call_rt(g, backend.RT_STATIC_KEY) }
+        if d != 0 {
+            ds := slot(g, d)
+            lsp(g, false, 0, 1, SP, ds)
+            ls(g, STRX, 2, SP, ds + 16)
+        }
+    case .value_words, .value_names:
+        if k == .value_words {
+            mov_imm(g, 0, cast(u64, g.p.vw_off))
+            mov_imm(g, 1, cast(u64, g.p.vw_n))
+            call_rt(g, backend.RT_VALUE_WORDS)
+        } else {
+            mov_imm(g, 0, cast(u64, g.p.vn_off))
+            mov_imm(g, 1, cast(u64, g.p.vn_len))
+            call_rt(g, backend.RT_VALUE_NAMES)
+        }
         if d != 0 {
             ds := slot(g, d)
             lsp(g, false, 0, 1, SP, ds)

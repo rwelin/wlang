@@ -796,11 +796,26 @@ pub lower :: fn(l: *Lowerer, f: u32) -> bool {
     saved := l.inst
     l.inst = cast(int, ii)
     lower_func(l, f)
+    if fu.cfn >= 0 && l.c.fns.items[fu.cfn].intrin == .value_fmt { lazy_funcs(l, f) }
     l.inst = saved
     if did { check.inst_leave(l.c, ii) }
     l.m.funcs.items[cast(int, f)].flags &= ~ir.IRF_BUSY
     l.m.funcs.items[cast(int, f)].flags |= ir.IRF_LOWERED
     return true
+}
+
+// std/rt/value.formatter returns its module's `write`, which the code
+// generators emit only if the program can write a value the value table
+// describes (backend.close): its function values are IRI_LAZY.
+lazy_funcs :: fn(l: *Lowerer, f: u32) {
+    m := l.m
+    fu := m.funcs.items[cast(int, f)]
+    for k in 0..fu.nblocks {
+        bl := m.blocks.items[fu.block0 + k]
+        for j in bl.first..bl.first + bl.n {
+            if m.ins.items[j].op == .func { m.ins.items[j].flags |= ir.IRI_LAZY }
+        }
+    }
 }
 
 // ---- compile-time thunks (ir.md §8) ------------------------------------------------------------

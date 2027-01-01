@@ -36,6 +36,7 @@ load   :: import "load"
 source :: import "source"
 intern :: import "intern"
 report :: import "std/rt/report"
+value  :: import "std/rt/value"
 syn    :: import "syn"
 
 // Segments.
@@ -152,6 +153,11 @@ pub Interp :: struct {
     pub store: ?*syn.Store      // ct: the checker's code values (code.w)
     pub host_ct: ?Host          // ct: the checker's operations on code values (code.w)
     trapped: bool
+    // the value table of std/rt/value (ir/values.w), built for the first
+    // vals_n type ids
+    vals_n: int
+    vwords: ir.Span
+    vnames: ir.Span
     // host
     host:   HostState
     // instrumentation

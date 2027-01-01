@@ -163,7 +163,8 @@ spades
 
 - `@enums.to_string(Suit, suit_name)` is a standard macro: it declares
   a function named by its second argument that returns the name of an
-  enum member. `std/enums`, `std/derive` (equality and hashing),
+  enum member (`fmt.print` writes the name by itself; the function gives
+  it to you as a `string`). `std/enums`, `std/derive` (equality and hashing),
   `std/flags` and `std/soa` all work this way, and declare exactly the
   names you write at the invocation, so a reader can find them.
 - `printer` is our own. It loops over the fields of `T` with

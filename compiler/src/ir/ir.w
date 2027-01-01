@@ -81,6 +81,13 @@ pub IRI_DFWD   : u8 : 2    // the callee gets this invocation's detail slot
 // Ins.flags of the intrinsics block_of and utf8_decode (ir.clean): the
 // generation check is dominated by an earlier one, so it is omitted.
 pub IRI_CHECKED : u8 : 4
+// Ins.flags of func: the function is emitted only if the program can
+// write a value the value table describes (backend.close); else the
+// instruction becomes zero (std/rt/value.formatter).
+pub IRI_LAZY : u8 : 8
+// Ins.flags of mkany: an argument of a ..any parameter (fn.variadic.any),
+// the values the value table is for (backend.writes_values).
+pub IRI_VARG : u8 : 16
 
 pub Block :: struct {
     pub first: int
@@ -180,6 +187,9 @@ pub Intrin :: enum u8 {
     type_name; error_name; error_message; utf8_decode
     // static registries and instrumentation (spec §13.11, §23.9; §4.8)
     static_key; prof_now; prof_record
+    // the table of value formatting (std/rt/value; §4.7); value_fmt marks
+    // std/rt/value.formatter, an ordinary function whose func is IRI_LAZY
+    value_words; value_names; value_fmt
     // compile time only: the type builtins on a type value that is not
     // comptime-known (spec ct.typeinfo.known; the result type is the
     // destination register's)
@@ -192,11 +202,11 @@ pub Intrin :: enum u8 {
     code
 }
 
-pub INTRIN_NAMES :: [41]string.{
+pub INTRIN_NAMES :: [44]string.{
     "", "offset", "diff", "load", "store", "copy", "fill", "header_gen", "header_flags",
     "header_size", "bump_gen", "make_ptr", "make_slice", "make_string", "block_of", "slice_block",
     "string_block", "type_name", "error_name", "error_message", "utf8_decode",
-    "static_key", "prof_now", "prof_record",
+    "static_key", "prof_now", "prof_record", "value_words", "value_names", "value_fmt",
     "type_size", "type_align", "type_zeroable", "type_info", "field_info", "member_info", "variant_info",
     "param_info", "result_info",
     "syscall", "tp", "set_tp", "fp", "ctx_save", "ctx_restore", "info", "code",

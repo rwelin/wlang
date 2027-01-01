@@ -612,7 +612,8 @@ pub splice :: fn(s: *Store, h: u32, f: int, at: u32, callee: u32) -> Spliced {
     out := Spliced.{}
     if h == 0 { return out }
     dst := tree(s, f)
-    e := s.ents.items[flat(s, h)]
+    fh := flat(s, h)    // may grow s.ents: read it after the call
+    e := s.ents.items[fh]
     // the file's arrays do not move while the result is copied, and the
     // arrays they had stay valid: the checker may iterate over a view of
     // one of the file's lists while it splices (lists never change)
@@ -667,7 +668,8 @@ keep_reserve :: fn(v: *vec.Vec($T), a: *Allocator, need: int, grave: *vec.Vec([]
 // The number of nodes of code h (limit.macro.nodes), at most limit + 1.
 pub size :: fn(s: *Store, h: u32, limit: int) -> int {
     if h == 0 { return 0 }
-    e := s.ents.items[flat(s, h)]
+    fh := flat(s, h)    // may grow s.ents: read it after the call
+    e := s.ents.items[fh]
     tr := tree(s, e.tree)
     if e.list { return size_list(tr, e.idx, limit) }
     return size_node(tr, e.idx, limit)

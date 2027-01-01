@@ -47,7 +47,7 @@ Value over cost and risk, as ranked by AU5 (2027-01-01, after CL7, CL10,
 CL11 and CL15); the next survey re-ranks. Bugs first, then the cheap
 removals and the duplicates with the most lines behind them. The last rows
 are the large or optional items. ER1 (`std/errors`, `log.failed`) and CL22
-(TD-S15, TD-S17) were in progress when AU5 ran; the compile-time functions
+(one value-formatting rule, done since, and TD-S17) were in progress when AU5 ran; the compile-time functions
 redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 
 | # | id | item | size | risk | status |
@@ -83,17 +83,16 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 | 29 | TD-C33 | the compiler re-implements std helpers (FNV-1a four times, …) | S | low | CL24 |
 | 30 | TD-S24, S25 | `testing.mem_files` paths; pub functions without users | S | low | CL24 |
 | 31 | TD-L20, L21 | stale std-plan rows; the closed `compiler/SPEC-GAPS.md` | S | none | CL12 |
-| 32 | TD-S15 | one value-formatting rule (enum names, aggregates) | M | low | approved; CL22 (in progress) |
-| 33 | TD-S17 | traps inside std have no user location | S–M | low | approved; CL22 (in progress; C cost to decide) |
-| 34 | TD-L6 | the same thing described in several places | M | none | CL12 |
-| 35 | TD-L4 | §18 restates std | M | low | CL13 |
-| 36 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
-| 37 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
-| 38 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
-| 39 | TD-S26 | the macro modules' error declarations | S | low | CL24 (approved) |
-| 40 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
-| 41 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
-| 42 | TD-C37 | a compile-time evaluation in a generic's signature is stale in later instantiations (bug) | S–M | medium | with the compile-time functions milestone |
+| 32 | TD-S17 | traps inside std have no user location | S–M | low | approved; CL22, waiting for the C-cost decision |
+| 33 | TD-L6 | the same thing described in several places | M | none | CL12 |
+| 34 | TD-L4 | §18 restates std | M | low | CL13 |
+| 35 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
+| 36 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
+| 37 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
+| 38 | TD-S26 | the macro modules' error declarations | S | low | CL24 (approved) |
+| 39 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
+| 40 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
+| 41 | TD-C37 | a compile-time evaluation in a generic's signature is stale in later instantiations (bug) | S–M | medium | with the compile-time functions milestone |
 
 ## C: compiler
 
@@ -105,7 +104,7 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   |---|---|---|
   | `check/check.w:126 BUILTIN_NAMES` [38] | `enum B` | `@enums.to_string` |
   | `ir/ir.w:43 OP_NAMES` [68] | `enum Op` (`switch_`, `cast_` need a name tag) | same + tag |
-  | `ir/ir.w INTRIN_NAMES` [41] (the IR dump) | `enum Intrin` | same |
+  | `ir/ir.w INTRIN_NAMES` [44] (the IR dump) | `enum Intrin` | same |
   | `backend/backend.w:163 RT_NAMES` [33] + the `RT_*` int constants (`Prog.rt` is still `[36]u32`, `backend.w:39`) | nothing (ints) | make it an enum first |
   | `backend/backend.w:173` `INFO_*` (28 ints, one "unused" hole) | `std/rt` reads the same offsets | an enum shared by both |
   | `syn.V` + `ROLES` [71] (`syn/syn.w:567`) | std/ast `Node`'s variant order | TD-C13 |
@@ -392,7 +391,8 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   `types/types.w:213–216`); two string quoters with different escapes
   (`ir/dump.w:92 quoted`, `syn/text.w:557 write_quoted`); `driver/run.w:3
   sources` repeats the loop of `driver.w:187 write_diags`.
-- **Fix.** Use std, or the one compiler copy (`intern.hash_bytes`). Check
+- **Fix.** Use std, or the one compiler copy (`intern.hash_bytes`); the
+  quoters can use `std/rt/value`'s `write_quoted` (`fmt.quoted`'s escapes). Check
   `path.join`'s cleaning against `load.join` first: display paths are in
   the goldens.
 - **Size:** S, about −40 lines. **Risk:** low (medium for the path
@@ -525,42 +525,6 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 - **Size:** S, about −25 lines. **Risk:** low (a spec rule added).
   **Status:** scheduled, CL16. **Source:** audit 3 S6.
 
-### TD-S15. Two rules for formatting a value
-
-- **Where:** `trap.format.values` (§17, assert and panic messages) formats
-  an enum by member name; `std.fmt.write_any` formats it as `<main.Suit>`,
-  and every optional, array, slice, struct and union as `<type name>`.
-  (CL11 made `write_any` format an `f32` at its own width.)
-- **Fix (approved, user 2026-12-31).** One rule: `write_any` follows
-  `trap.format.values` for every type it covers and adds the wrappers and
-  `<type name>` for the rest; extended to optionals, arrays, structs and
-  unions (the ergonomics proposal's item 5: `none` or the value, `[1, 2]`,
-  `.{x = 1, y = 2}`, `.v(payload)`, recursively; pointers, `any` and
-  function values stay `<*main.P>`), with `E0612` retired for those types
-  in `assert` messages and `@check.*`.
-- **Found in CL11 (stopped there).** Both halves need a run-time type
-  descriptor per type id that reaches `any` (kind; enum member values and
-  names; field names, offsets and type ids; element type id and length;
-  variant names and payload ids), emitted by both code generators and
-  read by the interpreter, with a builtin to query it. Enum names alone
-  (`any_member_name(a) -> ?string`, the entry's first estimate of +40
-  compiler lines) are one column of that table; doing them first and the
-  table later would design it twice. The ergonomics proposal's estimate
-  for the whole is about +200 compiler lines (the table in the shared
-  back end, `cgen`, `native`, the interpreter, a builtin through check,
-  lower and the IR) and +80 in `std/fmt`, plus spec rules (Appendix A, a
-  new builtin; §17 and §18 one rule) — M, and all of it in
-  `compiler/src` (the back ends, `interp`, `check/call.w`), beside CL15.
-  Scheduled as CL22. `errors.show`'s fallback form (ER1,
-  `std.errors.show`) writes structs, unions, optionals and arrays itself,
-  in the same form, so that it can leave out causes and fields it cannot
-  read; it uses `fmt` for the other values, so CL22 changes only how it
-  writes enums there.
-- **Size:** M, about +200 compiler and +80 std lines; one spec rule
-  instead of two. **Risk:** low; `.out` goldens and tutorial transcripts
-  change. **Status:** approved; CL22, in progress at AU5.
-  **Source:** audit 2 L2.
-
 ### TD-S16. `str.Builder`'s growth code duplicates `list.List(u8)`
 
 - **Where:** `std/str/str.w:246–266` (`reserve`, `append_raw`; the
@@ -596,7 +560,7 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   cost needs a user decision: keep `w_us` in every build (one store per
   user call), or give C builds the line only in test builds.
 - **Size:** S–M, about +60 lines. **Risk:** low. **Status:** approved;
-  needs the C-cost decision; CL22, in progress at AU5.
+  scheduled, CL22, which waits for the C-cost decision.
   **Source:** audit 2 L9.
 
 ### TD-S21. A failed flush of `stdout` at exit is not reported

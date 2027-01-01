@@ -197,39 +197,4 @@ write_pad :: fn(w: *Writer, p: *Wrapped) -> Error {
     return ok
 }
 
-// The escape of the byte c in a string literal, "x" for \xHH, or "".
-escape :: fn(c: u8) -> string {
-    if c == '\n' { return "\\n" }
-    if c == '\r' { return "\\r" }
-    if c == '\t' { return "\\t" }
-    if c == 0 { return "\\0" }
-    if c == '\\' { return "\\\\" }
-    if c == '"' { return "\\\"" }
-    if c < 0x20 || c == 0x7F { return "x" }
-    return ""
-}
-
-write_quoted :: fn(w: *Writer, q: *Wrapped) -> Error {
-    err := io.write_str(w, "\"")
-    start := 0
-    s := q.s
-    for i in 0..len(s) {
-        if err != ok { return err }
-        c := s[i]
-        esc := escape(c)
-        if len(esc) == 0 { continue }
-        err = io.write_str(w, s[start..i])
-        if err == ok {
-            if esc == "x" {
-                hx := [4]u8.{ '\\', 'x', DIGITS[cast(int, c >> 4)], DIGITS[cast(int, c & 15)] }
-                err = io.write(w, hx[..])
-            } else {
-                err = io.write_str(w, esc)
-            }
-        }
-        start = i + 1
-    }
-    if err == ok { err = io.write_str(w, s[start..]) }
-    if err == ok { err = io.write_str(w, "\"") }
-    return err
-}
+write_quoted :: fn(w: *Writer, q: *Wrapped) -> Error { return value.write_quoted(w, q.s, '"') }

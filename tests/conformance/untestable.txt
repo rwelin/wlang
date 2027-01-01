@@ -39,6 +39,7 @@ ffi.memory.c           the #foreign functions available to tests (abs, strlen, m
 trap.report.backtrace  the backtrace is optional and not observable; the runner removes it (README, Normalisation)
 trap.report.expansion  the lines are optional and not observable; the runner removes them (README, Normalisation)
 std.map.order          the key order is unspecified
+std.fmt.to_any         a permission: which of the two forms is written is implementation-defined
 instr.buffer.runtime   the buffer is unreachable by construction; there is nothing a program can do to observe it
 instr.ordering         timestamps and the attribution of work near zone boundaries are not observable
 instr.flag.build       states what the executable does not contain; not observable behaviour

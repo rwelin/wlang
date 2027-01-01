@@ -1,0 +1,11 @@
+enum: spades b
+optional: none 5 verbatim
+array: [1, 2, 3] slice: [2, 3] empty: []
+struct: .{x = 1, y = -2} .{kids = []}
+union: .circle(2.5) .empty .named("a b")
+nested: .{name = "say \"hi\"\n", suit = .hearts, c = '\'', tag = none, size = 0.1}
+strings: ["a, b", ""]
+distinct: 7 <main.Handle>
+opaque: <*main.P> <fn(*std/core.System) -> i64> main.NotFound
+any: .{x = 1, y = -2}
+deep: .{kids = [.{kids = [.{kids = [.{kids = [.{kids = [.{kids = [.{kids = [.{kids = [.{kids = [.{kids = [.{kids = [.{kids = [.{kids = [.{kids = [.{kids = [.{kids = [.{kids = ...}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}

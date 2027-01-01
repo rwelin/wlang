@@ -46,12 +46,11 @@ Planning documents and what retires them:
 
 ## Next
 
-9. **CL22: values in `fmt` and `called from` in std** (`docs/tech-debt.md`;
-    approved 2026-12-31, stopped in CL11 as compiler work):
-    TD-S15 (one value-formatting rule, with enum member names and the
-    contents of optionals, arrays, structs and unions, through a run-time
-    type descriptor table in every back end), TD-S17 (a `called from` line
-    for traps inside std; first the user's decision on its C cost).
+9. **CL22: `called from` in std** (`docs/tech-debt.md`; approved
+    2026-12-31, stopped in CL11 as compiler work): TD-S17 (a `called from`
+    line for traps inside std). **Waiting for the user's decision on its C
+    cost** (keep `w_us` in every C build, or give C builds the line only in
+    test builds).
 10. **CL23: bugs, dead code and stale names** (`docs/tech-debt.md`;
     scheduled by AU5; moved up: it fixes bugs): TD-C26 (accept `main :: real_main`; decided),
     TD-C27 (unsupported flags are E0001), TD-S22 (`mem.Tracking`'s byte

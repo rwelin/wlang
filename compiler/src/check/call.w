@@ -1357,10 +1357,9 @@ format_args :: fn(c: *Checker, msg: u32, args: u32, from: int) -> bool {
         o := val_arg(c, a, 0)
         if o.mode == .err { return false }
         if absorbing(c, o.ty) { continue }
-        switch bkind(c, o.ty) {
-        case .i8, .i16, .i32, .i64, .u8, .u16, .u32, .u64, .f32, .f64, .boolean, .rune, .string, .enum_t, .error_val:
-        else:
-            err_at(c, 612, a, msg_type(c, "a value of type", o.ty, " cannot be formatted"))
+        // every run-time value can be written (trap.format.values)
+        if ct_only_type(c, o.ty) {
+            err_at(c, 612, a, msg_type(c, "a value of type", o.ty, " cannot be formatted (it exists only at compile time)"))
             return false
         }
     }

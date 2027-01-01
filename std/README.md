@@ -49,7 +49,9 @@ instrumentation outputs) is shared by w1's interpreter and `rt`. Both are
 w1's own, not the library (spec §18.0, `std.src.runtime`). `rt/flt` (exact
 float formatting and parsing), used by `fmt`, `str`, `rt/report` and the
 compiler itself, is an internal library module: every implementation
-compiles it as shipped (`std.src.kept`).
+compiles it as shipped (`std.src.kept`). So is `rt/value` (writing a
+value of any type, used by `fmt` and `rt`), whose internals an
+implementation may replace (`std.src.internal`).
 
 ## How it runs
 

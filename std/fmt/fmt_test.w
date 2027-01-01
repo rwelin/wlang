@@ -58,3 +58,19 @@ test "custom and sprint" (sys: *System) {
     is(sys.alloc, "p = (1, -2)", "p = %", custom(to_any(&p), write_point))
     is(sys.alloc, "%100", "%%%", 100)
 }
+
+Suit :: enum { hearts; spades }
+Shape :: union { circle: f64; empty }
+Hand :: struct { name: string; suit: Suit; c: rune; cards: []int; shape: Shape; size: f32; best: ?Point }
+
+test "values" (sys: *System) {
+    a := sys.alloc
+    none_p: ?Point = none
+    is(a, "spades .{x = 1, y = -2} none .circle(0.5) .empty", "% % % % %",
+        Suit.spades, Point.{ x = 1, y = -2 }, none_p, Shape.circle(0.5), Shape.empty)
+    xs := [3]int.{ 1, 2, 3 }
+    h := Hand.{ name = "a \"b\"", suit = .hearts, c = '\n', cards = xs[1..], shape = .empty, size = 0.1, best = Point.{} }
+    is(a, ".{name = \"a \\\"b\\\"\", suit = .hearts, c = '\\n', cards = [2, 3], shape = .empty, size = 0.1, best = .{x = 0, y = 0}}", "%", h)
+    is(a, "[1, 2, 3] [] <*[3]i64>", "% % %", xs, xs[0..0], &xs)
+    is(a, "[   spades]", "[%]", pad(9, Suit.spades))
+}

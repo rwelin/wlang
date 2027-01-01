@@ -54,7 +54,7 @@ Constructors, destructors and adapters:
   `OutOfMemory`, which every allocating function returns, is the
   exception: it is `mem.OutOfMemory` everywhere.
 - Imports point downwards: the modules of spec §18 import only each
-  other (and `rt/flt`), pure modules never import capability modules,
+  other (and `rt/flt`, `rt/value`), pure modules never import capability modules,
   and std has no import cycles. A module's `_test.w` files are not
   counted: they may import any module, even one that imports the module
   under test (`io_test.w` imports `testing`, which imports `io`).
@@ -301,8 +301,8 @@ one (`docs/std`). Every module may use every feature w1 implements
 `std/rt` and `std/rt/report` are w1's runtime (spec `std.src.runtime`):
 `std/rt` of both compiled targets (C and native), `std/rt/report` of
 those and of w1's interpreter. These rules do not apply to them, and
-they have no reference page. `std/rt/flt` is an internal library module
-(`std.src.kept`).
+they have no reference page. `std/rt/flt` and `std/rt/value` are internal
+library modules (`std.src.kept`).
 
 ## Exceptions in today's std
 

@@ -1,0 +1,2 @@
+trap: panic: got .{x = 3, label = "three"} and none
+  at panic_values.w:7:5 in main.main

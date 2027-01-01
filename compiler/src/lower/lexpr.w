@@ -1026,7 +1026,8 @@ call_m :: fn(l: *Lowerer, n: u32, mode: int) -> u32 {
     if direct >= 0 {
         cf := l.c.fns.items[direct]
         switch cf.intrin {
-        case .none_:
+        // std/rt/value.formatter: an ordinary call (lower, IRI_LAZY)
+        case .none_, .value_fmt:
         case .prof_now, .prof_record: return prof_call(l, n, nd, ct, cf.intrin == .prof_now)
         // raw.syscall: a call that traps except on the linux targets (std.raw.syscall)
         case .syscall: if l.platform && l.c.opt.target == "linux-aarch64" { return raw_call(l, n, nd, .syscall) }
@@ -1130,7 +1131,7 @@ any_arg :: fn(l: *Lowerer, arg: u32) -> u32 {
     p := kframe(l, ptr_to(l, t), bo)
     emit(l, Ins.{ op = .store, ty = t, a = p, b = 0, c = v })
     d := new_reg(l, T_ANY)
-    emit(l, Ins.{ op = .mkany, ty = T_ANY, dst = d, a = p, b = tid_of(l, t) })
+    emit(l, Ins.{ op = .mkany, flags = ir.IRI_VARG, ty = T_ANY, dst = d, a = p, b = tid_of(l, t) })
     return d
 }
 
@@ -1156,6 +1157,11 @@ raw_call :: fn(l: *Lowerer, n: u32, nd: ast.Node, k: ir.Intrin) -> u32 {
     defer vec.free(&regs, l.a)
     na := list_len(l, nd.b)
     for i in first..na { vec.push(&regs, l.a, expr(l, list_at(l, nd.b, i))) }
+    if k == .block_of && l.a_ty[list_at(l, nd.b, 0)] == T_ANY {
+        // std/rt/value.block: the block of the reference in an any
+        targ = types.T_U8
+        regs.items[0] = extract(l, regs.items[0], 0, ptr_to(l, targ))
+    }
     args := ir.list(l.m, vec.view(&regs))
     rl: u32 = 0
     rt := l.a_ty[n]

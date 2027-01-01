@@ -386,15 +386,134 @@ format_arg :: unsafe fn(it: *Interp, w: *core.Writer, fp: rawptr, off: u32, t: u
             }
         }
         report.put_num(w, x, is_signed_k(k))
+    case .opt, .array, .slice, .struct_t, .union_t:
+        write_value(it, w, at(fp, off), t, false, 0)
     else:
-        if ir.class(tt, t) == .int_ {
+        if types.is_integer(tt, t) {
             report.put_num(w, r64(fp, off), is_signed_k(vk(it, t)))
         } else {
-            tn := type_text(it, t)
-            report.put(w, "<")
-            report.put(w, tn)
-            report.put(w, ">")
-            str.free(it.a, tn)
+            put_type(it, w, t)
         }
     }
+}
+
+// "<" the name of t ">".
+put_type :: fn(it: *Interp, w: *core.Writer, t: u32) {
+    tn := type_text(it, t)
+    report.put(w, "<")
+    report.put(w, tn)
+    report.put(w, ">")
+    str.free(it.a, tn)
+}
+
+// Writes the value of type t at host address p as std/rt/value writes
+// it from its table (the compiled targets): the same rule over the
+// interpreter's memory. nested: a part of an aggregate.
+write_value :: unsafe fn(it: *Interp, w: *core.Writer, p: rawptr, t: u32, nested: bool, depth: int) {
+    tt := it.tt
+    bt := types.base(tt, t)
+    kd := types.kind(tt, bt)
+    if depth > value.MAX_DEPTH && kd != .enum_t && ir.described(kd) {
+        report.put(w, "...")
+        return
+    }
+    switch kd {
+    case .i8, .i16, .i32, .i64, .u8, .u16, .u32, .u64:
+        report.put_num(w, load_int(p, tt, bt), types.is_signed(tt, bt))
+    case .f64: _ = value.write_float(w, raw.load(f64, p), 64)
+    case .f32: _ = value.write_float(w, cast(f64, raw.load(f32, p)), 32)
+    case .boolean: report.put_bool(w, raw.load(u8, p) != 0)
+    case .rune:
+        r := raw.load(rune, p)
+        if nested { _ = value.write_rune_quoted(w, r) } else { _ = value.write_rune(w, r) }
+    case .string:
+        b, ok := view(it, raw.load(u64, p), raw.load(u64, raw.offset(p, 16)))
+        if !ok { return }
+        if nested { _ = value.write_quoted(w, bstr(b), '"') } else { report.put_bytes(w, b) }
+    case .error_val:
+        e := raw.load(u32, p)
+        if e == 0 {
+            report.put(w, "ok")
+        } else if cast(int, e) < it.m.err_name.n {
+            sp := it.m.err_name.items[cast(int, e)]
+            report.put_bytes(w, ir.data_bytes(it.m, sp.off, sp.len))
+        }
+    case .enum_t:
+        x := load_int(p, tt, bt)
+        for i in 0..types.count(tt, bt) {
+            mb := types.member(tt, bt, i)
+            if ir.norm_bits(tt, bt, mb.value) == x {
+                if nested { report.put(w, ".") }
+                report.put(w, intern.name(it.names, mb.name))
+                return
+            }
+        }
+        report.put_num(w, x, ir.int_signed(tt, bt))
+    case .opt:
+        e := types.get(tt, bt).elem
+        there := false
+        switch ir.opt_niche(tt, bt) {
+        case 0: there = raw.load(u8, raw.offset(p, cast(int, ir.size(tt, e)))) != 0
+        case 1: there = raw.load(u64, p) != 0
+        else: there = raw.load(u64, raw.offset(p, 16)) != 0xFFFF_FFFF_FFFF_FFFF
+        }
+        if there { write_value(it, w, p, e, nested, depth + 1) } else { report.put(w, "none") }
+    case .array:
+        ty := types.get(tt, bt)
+        write_elems(it, w, p, cast(int, ty.len), ty.elem, depth)
+    case .slice:
+        e := types.get(tt, bt).elem
+        n := raw.load(u64, raw.offset(p, 16))
+        b, ok := view(it, raw.load(u64, p), n * cast(u64, ir.size(tt, e)))
+        if !ok || n == 0 {
+            report.put(w, "[]")
+            return
+        }
+        write_elems(it, w, raw.slice_block(b).addr, cast(int, n), e, depth)
+    case .struct_t:
+        report.put(w, ".{")
+        for i in 0..types.count(tt, bt) {
+            fd := types.field(tt, bt, i).*
+            if i > 0 { report.put(w, ", ") }
+            report.put(w, intern.name(it.names, fd.name))
+            report.put(w, " = ")
+            write_value(it, w, raw.offset(p, cast(int, fd.off)), fd.ty, true, depth + 1)
+        }
+        report.put(w, "}")
+    case .union_t:
+        tag := cast(int, raw.load(u8, p))
+        if ir.union_tag_size(tt, bt) == 2 { tag = cast(int, raw.load(u16, p)) }
+        vr := types.variant(tt, bt, tag).*
+        report.put(w, ".")
+        report.put(w, intern.name(it.names, vr.name))
+        if vr.ty == 0 { return }
+        report.put(w, "(")
+        write_value(it, w, raw.offset(p, cast(int, ir.union_payload_off(tt, bt))), vr.ty, true, depth + 1)
+        report.put(w, ")")
+    else:
+        put_type(it, w, t)
+    }
+}
+
+// "[" the n elements of type e at p "]".
+write_elems :: unsafe fn(it: *Interp, w: *core.Writer, p: rawptr, n: int, e: u32, depth: int) {
+    es := cast(int, ir.size(it.tt, e))
+    report.put(w, "[")
+    for i in 0..n {
+        if i > 0 { report.put(w, ", ") }
+        write_value(it, w, raw.offset(p, i * es), e, true, depth + 1)
+    }
+    report.put(w, "]")
+}
+
+// The integer (or enum) of type t at p, zero- or sign-extended to 64 bits.
+load_int :: unsafe fn(p: rawptr, tt: *types.Table, t: u32) -> u64 {
+    x: u64 = 0
+    switch ir.int_bits(tt, t) {
+    case 8: x = cast(u64, raw.load(u8, p))
+    case 16: x = cast(u64, raw.load(u16, p))
+    case 32: x = cast(u64, raw.load(u32, p))
+    else: x = raw.load(u64, p)
+    }
+    return ir.norm_bits(tt, t, x)
 }

@@ -52,7 +52,8 @@ join :: fn(p: *Printer, x: string) {
 // Writes the canonical text of code h to b.
 pub write_format :: fn(s: *Store, h: u32, b: *str.Builder) {
     if h == 0 { return }
-    e := s.ents.items[flat(s, h)]
+    fh := flat(s, h)    // may grow s.ents: read it after the call
+    e := s.ents.items[fh]
     p := Printer.{ a = s.a, names = s.names, tt = s.tt, tr = tree(s, e.tree), b = b }
     if e.list {
         n := ast.list_len(p.tr.t, e.idx)
@@ -667,7 +668,8 @@ max_list :: fn(tr: Tr, l: u32, m: u32) -> u32 {
 // ast.source(h): the program text of a view, or none.
 pub source :: fn(s: *Store, h: u32) -> ?string {
     if h == 0 { return none }
-    e := s.ents.items[flat(s, h)]
+    fh := flat(s, h)    // may grow s.ents: read it after the call
+    e := s.ents.items[fh]
     if e.tree < 0 { return none }
     tr := tree(s, e.tree)
     n := e.idx

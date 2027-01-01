@@ -31,7 +31,7 @@ runtime, W code compiled with every native program).
 | `std/rt/test.w` | test runner (`--test`) |
 | `std/rt/instr.w` | instrumentation output (§23) |
 | `std/rt/buf.w` | byte buffers (with a static header: viewed as slices, written through a `Writer`) |
-| `std/rt/flt`, `std/rt/report` (modules of their own) | exact float formatting (used by the compiler and `std/fmt` too); the text of every report (used by the interpreter too) |
+| `std/rt/flt`, `std/rt/value`, `std/rt/report` (modules of their own) | exact float formatting (used by the compiler and `std/fmt` too); writing a value from the value table (`trap.format.values`, used by `std/fmt` too); the text of every report (used by the interpreter too) |
 
 ## 1. Building
 
@@ -224,13 +224,14 @@ calling convention). Generated code calls these functions directly
 | `trap_stale(site, header, gen)` | generation checks (stale, poison) |
 | `trap_shift(site, n, signed, type text, len)`, `trap_cast(site, v, signed, why, type text, len)`, `trap_fcast(site, v: f64, bits, nan, type text, len)` | shift and conversion checks |
 | `trap_any(site, have, want)` | `from_any` type check |
-| `mb_text`, `mb_str`, `mb_int`, `mb_uint`, `mb_float`, `mb_bool`, `mb_rune`, `mb_error`, then `trap_msg(site)` | formatted `assert`/`panic` messages (`trap.format.values`) |
+| `mb_text`, `mb_str`, `mb_int`, `mb_uint`, `mb_float`, `mb_bool`, `mb_rune`, `mb_error`, `mb_value(addr, node)`, then `trap_msg(site)` | formatted `assert`/`panic` messages (`trap.format.values`; `mb_value` walks an aggregate argument's node of the value table) |
 | `trap_stack(site)`, `trap_unreachable(site)`, `poison_fn()` | stack overflow, `unreachable`, poison function values |
 | `frame_enter(n) -> (base, gen, hoff)`, `frame_exit()` | boxed locals (§14.6) |
 | `streq(a, b, n) -> bool` | string `==` after both generation checks |
 | `rt_type_name(tid)`, `rt_error_name(id)`, `rt_error_message(id)` -> string | the `type_name`/`error_name`/`error_message` intrinsics |
 | `utf8_decode(addr, len, i) -> (rune, size)` | the `utf8_decode` intrinsic |
 | `prof_now()`, `prof_record(kind, id, at, amount)`, `static_key(id)` | instrumentation and static ids (ir.md §4.8) |
+| `value_words(off, n) -> []u32`, `value_names(off, n) -> string` | the value table in the static data (ir.md §4.7) |
 
 Every check is an inline compare and a conditional branch to a **trap
 stub** placed after the function body; the stub loads the trap's

@@ -243,6 +243,24 @@ mb_rune :: fn(r: rune) { report.put_rune(&state().msgw, cast(u32, r)) }
 
 mb_error :: fn(e: u32) { report.put(&state().msgw, rt_error_name(e)) }
 
+// An optional, array, slice, struct or union at p, described by node k
+// of the value table.
+mb_value :: fn(p: uint, k: u32) {
+    unsafe { _ = value.write_node(&state().msgw, cast(rawptr, p), k) }
+}
+
+// The value table (std/rt/value.words and names) at offset off of the
+// static data: n words, n bytes of names.
+value_words :: fn(off: u32, n: u32) -> []u32 {
+    st := state()
+    unsafe {
+        b := raw.Block.{ addr = cast(rawptr, st.text + cast(uint, off)), header = cast(rawptr, st.static_h), size = cast(int, n) * 4 }
+        return raw.make_slice(u32, b, cast(int, n))
+    }
+}
+
+value_names :: fn(off: u32, n: u32) -> string { return text(state(), cast(u64, off), cast(u64, n)) }
+
 // ---- intrinsic helpers --------------------------------------------------------------------
 
 // Byte equality of n > 0 bytes (both generation-checked by the caller).

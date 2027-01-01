@@ -44,6 +44,15 @@ pub Prog :: struct {
     smap:   vec.Vec(u32)        // IR site -> table index (0: not yet)
     pub slist: vec.Vec(u32)     // table index -> IR site (0 unused)
     pub cl: ir.Cleaner          // ir.clean's scratch, and the definitions and reads of the registers
+    // the value table (ir/values.w), when the program can write a value
+    // it describes: its words and names in the static data
+    pub vals:  ir.Values
+    pub vw_off: u32
+    pub vw_n:   u32
+    pub vn_off: u32
+    pub vn_len: u32
+    lazy:   vec.Vec(u32)        // the IRI_LAZY functions referred to (std/rt/value.write)
+    vtrap:  vec.Vec(u32)        // the types of the aggregates of trap messages
 }
 
 // The program part of a target for the checked program: an IR module and
@@ -54,7 +63,7 @@ pub init :: fn(prog: *load.Program, c: *check.Checker, audits: bool, instrument:
     lw, e2 := mem.new(a, lower.init(c, m, audits, instrument, a))
     if e2 != ok { panic("out of memory") }
     lw.platform = true
-    p := Prog.{ a = a, prog = prog, c = c, tt = &c.tt, m = m, lw = lw, rtm = -1 }
+    p := Prog.{ a = a, prog = prog, c = c, tt = &c.tt, m = m, lw = lw, rtm = -1, vals = ir.values_init(a, &c.tt, c.names, 0) }
     for i in 0..prog.modules.n {
         if prog.modules.items[i].path == "std/rt" { p.rtm = i }
     }
@@ -71,6 +80,9 @@ pub release :: fn(p: *Prog) {
     vec.free(&p.scc, a)
     vec.free(&p.smap, a)
     vec.free(&p.slist, a)
+    vec.free(&p.lazy, a)
+    vec.free(&p.vtrap, a)
+    ir.values_release(&p.vals)
     ir.cleaner_release(&p.cl, a)
     lower.release(p.lw)
     mem.free(a, p.lw)
@@ -158,14 +170,17 @@ pub RT_UTF8_DECODE  : int : 29
 pub RT_PROF_NOW     : int : 30
 pub RT_PROF_RECORD  : int : 31
 pub RT_STATIC_KEY   : int : 32
-pub N_RT            : int : 33
+pub RT_VALUE_WORDS  : int : 33
+pub RT_VALUE_NAMES  : int : 34
+pub RT_MB_VALUE     : int : 35
+pub N_RT            : int : 36
 
-pub RT_NAMES :: [33]string.{
+pub RT_NAMES :: [36]string.{
     "start", "trap", "trap_requires", "trap_bounds", "trap_slice", "trap_strb", "trap_stale", "trap_shift",
     "trap_cast", "trap_fcast", "trap_any", "trap_msg", "trap_stack", "trap_unreachable", "poison_fn",
     "mb_text", "mb_str", "mb_int", "mb_uint", "mb_float", "mb_bool", "mb_rune", "mb_error",
     "frame_enter", "frame_exit", "streq", "rt_type_name", "rt_error_name", "rt_error_message", "utf8_decode",
-    "prof_now", "prof_record", "key_of",
+    "prof_now", "prof_record", "key_of", "value_words", "value_names", "mb_value",
 }
 
 // The program info table the runtime reads (`info()` in std/rt): 8-byte
@@ -265,7 +280,12 @@ rt_calls :: fn(p: *Prog, f: u32, x: ir.Ins) {
             if k != RT_MB_FLOAT { need(p, k) }
         }
         for i in 0..ir.list_len(m, x.a) {
-            if ir.class(tt, ir.reg_type(m, f, ir.list_at(m, x.a, i))) == .float_ { need(p, RT_MB_FLOAT) }
+            t := ir.reg_type(m, f, ir.list_at(m, x.a, i))
+            if ir.class(tt, t) == .float_ { need(p, RT_MB_FLOAT) }
+            if trap_value(p, t) {
+                need(p, RT_MB_VALUE)
+                vec.push(&p.vtrap, p.a, t)
+            }
         }
     case .shl, .shr: need(p, RT_TRAP_SHIFT)
     case .cast_:
@@ -288,6 +308,8 @@ rt_calls :: fn(p: *Prog, f: u32, x: ir.Ins) {
         case .static_key: need(p, RT_STATIC_KEY)
         case .prof_now: need(p, RT_PROF_NOW)
         case .prof_record: need(p, RT_PROF_RECORD)
+        case .value_words: need(p, RT_VALUE_WORDS)
+        case .value_names: need(p, RT_VALUE_NAMES)
         else:
         }
     else:
@@ -305,16 +327,103 @@ pub in_runtime :: fn(p: *Prog, f: u32) -> bool {
 // a #foreign function fails with message `foreign` unless it is "".
 pub close :: fn(p: *Prog, foreign: string) -> string {
     k := 0
-    while k < p.funcs.n {
-        f := p.funcs.items[k]
-        k += 1
-        if !lower.lower(p.lw, f) { return "a reachable function could not be lowered" }
-        ir.clean(&p.cl, p.m, f)
-        if !scan(p, f) && foreign != "" { return foreign }
+    lazy := false
+    while true {
+        while k < p.funcs.n {
+            f := p.funcs.items[k]
+            k += 1
+            if !lower.lower(p.lw, f) { return "a reachable function could not be lowered" }
+            ir.clean(&p.cl, p.m, f)
+            if !scan(p, f) && foreign != "" { return foreign }
+        }
+        if lazy || p.lazy.n == 0 || !flag(p, p.rt[RT_MB_VALUE], PF_QUEUED) && !writes_values(p) { break }
+        // the program can write a value the table describes: std/rt/value.write
+        lazy = true
+        for f in vec.view(&p.lazy) { taken(p, f) }
     }
+    not_lazy(p)
+    if flag(p, p.rt[RT_VALUE_WORDS], PF_QUEUED) || flag(p, p.rt[RT_VALUE_NAMES], PF_QUEUED) { value_table(p) }
     analyse(p)
     return ""
 }
+
+// ---- the value table (std/rt/value, ir/values.w) ---------------------------------------------
+
+// Is t, the type of an argument of a trap message, written from the value
+// table (by mb_value)?
+trap_value :: fn(p: *Prog, t: u32) -> bool {
+    k := types.kind(p.tt, types.base(p.tt, t))
+    return k != .enum_t && ir.described(k)
+}
+
+// Does code outside the runtime pass a value whose type the value table
+// describes to a ..any parameter?  Only then are the functions that
+// write from the table emitted (the `to_any` of a capability's data
+// alone does not need them: trap.format.to_any).
+writes_values :: fn(p: *Prog) -> bool {
+    m := p.m
+    for f in vec.view(&p.funcs) {
+        if in_runtime(p, f) { continue }
+        fu := m.funcs.items[cast(int, f)]
+        for k in 0..fu.nblocks {
+            bl := m.blocks.items[fu.block0 + k]
+            for j in bl.first..bl.first + bl.n {
+                x := m.ins.items[j]
+                if x.op == .mkany && x.flags & ir.IRI_VARG != 0 && ir.value_needed(p.tt, m.tid_type.items[cast(int, x.b)]) {
+                    return true
+                }
+            }
+        }
+    }
+    return false
+}
+
+// An IRI_LAZY function that is not emitted: its function value is zero
+// (std/rt/value.formatter is none).
+not_lazy :: fn(p: *Prog) {
+    m := p.m
+    for f in vec.view(&p.funcs) {
+        fu := m.funcs.items[cast(int, f)]
+        for k in 0..fu.nblocks {
+            bl := m.blocks.items[fu.block0 + k]
+            for j in bl.first..bl.first + bl.n {
+                x := &m.ins.items[j]
+                if x.op == .func && x.flags & ir.IRI_LAZY != 0 && !flag(p, x.a, PF_QUEUED) {
+                    x.op = .zero
+                    x.a = 0
+                }
+            }
+        }
+    }
+}
+
+// Builds the value table: the types of the anys made outside the runtime
+// and of the aggregates of trap messages.
+value_table :: fn(p: *Prog) {
+    m := p.m
+    ir.values_release(&p.vals)
+    p.vals = ir.values_init(p.a, p.tt, p.c.names, m.tname.n)
+    for f in vec.view(&p.funcs) {
+        if in_runtime(p, f) { continue }
+        fu := m.funcs.items[cast(int, f)]
+        for k in 0..fu.nblocks {
+            bl := m.blocks.items[fu.block0 + k]
+            for j in bl.first..bl.first + bl.n {
+                x := m.ins.items[j]
+                if x.op == .mkany { ir.value_root(&p.vals, x.b, m.tid_type.items[cast(int, x.b)]) }
+            }
+        }
+    }
+    for t in vec.view(&p.vtrap) { _ = ir.value_node(&p.vals, t) }
+    p.vw_off = ir.data_words(m, vec.view(&p.vals.words))
+    p.vw_n = cast(u32, p.vals.words.n)
+    p.vn_off = ir.data_str(m, vec.view(&p.vals.names))
+    p.vn_len = cast(u32, p.vals.names.n)
+}
+
+// The node of the value table that describes t, an aggregate of a trap
+// message (rt_calls made it).
+pub trap_node :: fn(p: *Prog, t: u32) -> u32 { return ir.value_node(&p.vals, t) }
 
 // Is IR function f #foreign?
 is_foreign :: fn(p: *Prog, f: u32) -> bool {
@@ -347,7 +456,7 @@ scan :: fn(p: *Prog, f: u32) -> bool {
                 set(p, f, PF_CALLS)
             case .func:
                 if is_foreign(p, x.a) { ok = false }
-                taken(p, x.a)
+                if x.flags & ir.IRI_LAZY != 0 { vec.push(&p.lazy, p.a, x.a) } else { taken(p, x.a) }
             case .blob:
                 b := m.blobs.items[cast(int, x.a)]
                 for r in b.reloc0..b.reloc0 + b.nrelocs {

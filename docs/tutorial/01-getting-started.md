@@ -148,10 +148,13 @@ usage: greet NAME...
 formatted according to its type. Unlike C's `printf` and Go's `Printf`
 there are no verbs such as `%d` or `%s`: a `%` takes a value of any
 type, and width, base and precision come from wrapper functions such as
-`fmt.pad` and `fmt.hex` (chapter 10). `fmt` knows how to print integers,
-floats, strings, runes, `bool` and `Error`; a value of any other type,
-such as a struct or an enum, prints as its type name in angle brackets
-(`<main.Point>`). `%%` writes a `%`.
+`fmt.pad` and `fmt.hex` (chapter 10). `fmt` can print a value of any
+type: numbers, strings, runes, `bool` and `Error` as you would expect,
+an enum as its member name, and optionals, arrays, slices, structs and
+unions by their contents, the way you would write them (`none`,
+`[1, 2]`, `.{x = 1, y = 2}`, `.circle(2.5)`). Pointers and functions
+print as their type in angle brackets (`<*main.Point>`). `%%` writes a
+`%`.
 
 `sys.args[1..]` is a *slice* of the
 argument list without the program path; `for name in …` loops over it.

@@ -1,6 +1,6 @@
 // interp/intrin.w: the intrinsics (ir.md §4.7: std/raw, spec §18.5, and
 // type_name, error_name, error_message, utf8_decode, static_key, prof_now,
-// prof_record) and the
+// prof_record, the value table of std/rt/value) and the
 // fixed #foreign table (ir.md §7.4).
 
 // Operand helpers for typed lists [n, (offset, type)…].
@@ -80,6 +80,11 @@ intrinsic :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
         return type_query(it, k, x, fp)
     case .code:
         return code_op(it, x, fp)
+    case .value_words, .value_names:
+        value_table(it)
+        sp := it.vwords
+        if k == .value_names { sp = it.vnames }
+        put_str(it, fp, lo(it, c, 0), sp.off, sp.len)
     case .type_name:
         tid := truncate(u32, r64(fp, lo(it, b, 0)))
         off: u32 = 0
@@ -144,6 +149,19 @@ intrinsic :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
 }
 
 // A static string reference of data[off .. off+n) into register `off` of fp.
+// Builds the value table (std/rt/value) for the type ids named so far:
+// all at run time, those used so far at compile time (type indices).
+value_table :: fn(it: *Interp) {
+    m := it.m
+    if it.vals_n == m.tid_type.n { return }
+    v := ir.values_init(it.a, it.tt, it.names, m.tid_type.n)
+    defer ir.values_release(&v)
+    for i in 1..m.tid_type.n { ir.value_root(&v, cast(u32, i), m.tid_type.items[i]) }
+    it.vwords = ir.Span.{ off = ir.data_words(m, vec.view(&v.words)), len = cast(u32, v.words.n) }
+    it.vnames = ir.Span.{ off = ir.data_str(m, vec.view(&v.names)), len = cast(u32, v.names.n) }
+    it.vals_n = m.tid_type.n
+}
+
 put_str :: unsafe fn(it: *Interp, fp: rawptr, r: u32, off: u32, n: u32) {
     sync_data(it)
     tmp: [24]u8

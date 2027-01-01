@@ -216,7 +216,8 @@ Intrinsics (which function of std is one: `check/supplied.w`): the
 read the generation from the header; `block_of`/`slice_block` (non-empty)
 generation-check), `type_name(id)`, `error_name(e)`, `error_message(e)`,
 `utf8_decode(s, i) -> (rune, size)` (generation-checked; used by `for c in
-s`), `static_key`, `prof_now` and `prof_record` (§4.8), and, in the compile-time module only, the type queries `type_size`,
+s`), `static_key`, `prof_now` and `prof_record` (§4.8), `value_words` and
+`value_names` (the value table below), and, in the compile-time module only, the type queries `type_size`,
 `type_align`, `type_zeroable`, `type_info`, `field_info`, `member_info`,
 `variant_info`, `param_info` and `result_info` of a `type` value that is
 not comptime-known (spec `ct.typeinfo.known`; the result type is the
@@ -229,6 +230,22 @@ and `info` as C and has no use for the others). Arguments are evaluated left to 
 before the call. The flag `checked` (`IRI_CHECKED`, set only by the
 cleanup of §9.1) on `block_of` and `utf8_decode` says that their
 generation check is dominated by an earlier one and is omitted.
+
+**The value table** (`ir/values.w`, spec `trap.format.values`): the
+words and names that `std/rt/value` walks to write a value. A node is a
+kind word followed by the words of its kind (the layout is documented in
+`std/rt/value/value.w`); `words()[0]` is the number of type ids and
+`words()[1 + id]` the node of type id `id` (0: not described). Nodes for
+the parts of aggregates have no type ids. A code generator builds the
+table after `backend.close` knows the functions it emits, from the type
+ids of the `mkany`s it emits and the aggregate arguments of `trap`s, and
+puts it in the static data; `value_words`/`value_names` return it. The
+interpreter builds it from its own type ids on first use. Two flags keep
+it out of programs that never write such a value: `IRI_VARG` on a
+`mkany` that passes an argument to a `..any` parameter, and `IRI_LAZY`
+on the `func` in `std/rt/value.formatter`, which `backend.close`
+replaces by `zero` unless some `IRI_VARG` `mkany` outside the runtime
+has a described type or a `trap` has an aggregate argument.
 
 Passing a register to a call is **by value**: the callee's parameter is a
 new register holding a copy of the argument (an aggregate register is

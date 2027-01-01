@@ -59,11 +59,14 @@ Errors: the writer's.
 pub write_any :: fn(w: *Writer, a: any) -> Error
 ```
 
-Writes one value to w as `print` formats it: integers in decimal,
-floats as `write_float`, strings verbatim, runes as UTF-8, `true` or
-`false`, an `Error` as its name, the wrappers of this module as their
-functions say, anything else as "<" type name ">" (spec
-std.fmt.write_any).
+Writes one value to w as `print` formats it, by the rule that
+`assert` and `panic` messages use too: integers in decimal, floats as `write_float` (an f32 at its own precision), strings
+verbatim, runes as UTF-8, `true` or `false`, an `Error` as its name, an
+enum as its member name, an optional as `none` or its value, arrays and
+slices as `[1, 2]`, structs as `.{x = 1, y = 2}`, unions as `.v(1)`
+(inside these, strings and runes quoted and enums as `.name`), and
+pointers, `any` and function values as "<" type name ">"; the wrappers
+of this module as their functions say.
 
 Errors: the writer's.
 

@@ -27,6 +27,7 @@
 core   :: import "std/core"
 raw    :: import "std/raw"
 report :: import "std/rt/report"
+value  :: import "std/rt/value"
 
 // ---- intrinsics ---------------------------------------------------------------------------
 

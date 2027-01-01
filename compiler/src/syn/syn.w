@@ -271,7 +271,8 @@ pub own :: fn(s: *Store, h: u32) -> u32 {
 
 // The store list of list handle h (a copy of a viewed list).
 own_list :: fn(s: *Store, h: u32) -> u32 {
-    e := s.ents.items[flat(s, h)]
+    fh := flat(s, h)    // may grow s.ents: read it after the call
+    e := s.ents.items[fh]
     if e.tree < 0 { return e.idx }
     tr := tree(s, e.tree)
     from := s.stack.n
