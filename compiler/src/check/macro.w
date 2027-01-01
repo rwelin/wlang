@@ -1169,12 +1169,16 @@ pub item_count :: fn(c: *Checker, t: u32, which: int) -> int {
 }
 
 // The value of the first tag of the item (decl.tag.inert) whose value has
-// type tt, or 0.
-pub tag_value :: fn(c: *Checker, t: u32, which: int, i: int, tt: u32) -> u32 {
+// type tt, or 0; false if the declaration's tags are being evaluated
+// (decl.tag.value).
+pub tag_value :: fn(c: *Checker, t: u32, which: int, i: int, tt: u32) -> (u32, bool) {
     key := t
-    if which == 0 { key = decl_sym(c, t) }
-    if key == 0 { return 0 }
-    return tag_find(c, key, cast(u8, which), i, tt)
+    if which == 0 {
+        key = decl_sym(c, t)
+        if key != 0 && c.syms.items[key].flags & S_TAGS != 0 { return 0, false }
+    }
+    if key == 0 { return 0, true }
+    return tag_find(c, key, cast(u8, which), i, tt), true
 }
 
 // The key of the tags of item which/idx of key (Tag.ty) in c.tag_first.

@@ -92,6 +92,7 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 | 38 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
 | 39 | TD-S26 | the macro modules' error declarations | S | low | CL24 (approved) |
 | 40 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
+| 41 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
 
 ## C: compiler
 
@@ -423,6 +424,21 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   `backend_tests.sh`. The `generic.w` message may move with the
   compile-time functions redesign: change only its text.
 - **Size:** S. **Risk:** low. **Status:** CL23. **Source:** AU5.
+
+### TD-C36. A tag query in run-time code crashes the lowerer
+
+- **What:** `lower: internal error (tag_call)` at `lower/lcode.w:56` for
+  `if i := ast.type_tag(Point, Info) { … }` in a function body that runs
+  at run time. The arguments are comptime-known, so `ct.typeinfo.known`
+  allows the call; the query is lowered only for compile-time code. Through
+  a local constant (`I :: ast.type_tag(Point, Info)`, as `errors.show`
+  does) it works.
+- **Fix:** fold a tag query with comptime-known arguments to its value in
+  the checker (like `type_info`'s accessors), or reject it with a
+  diagnostic; add a conformance test. Possibly subsumed by the
+  compile-time functions redesign.
+- **Size:** S. **Risk:** low. **Status:** bug; unscheduled (with the
+  compile-time functions milestone). **Source:** ER1 (2027-01-01).
 
 ## S: runtime and std
 

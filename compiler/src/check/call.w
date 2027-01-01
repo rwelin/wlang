@@ -479,6 +479,11 @@ literal_module :: fn(c: *Checker, lt: u32) -> int {
 }
 
 struct_lit :: fn(c: *Checker, nd: ast.Node, t: u32, bt: u32, lt: u32) -> Opnd {
+    if types.get(&c.tt, bt).flags & types.F_DEFINED == 0 {
+        // a literal in a compile-time evaluation that the struct's own definition needs
+        err(c, 907, lt, "the struct's definition is not complete: it depends on this evaluation")
+        return err_opnd()
+    }
     nf := types.count(&c.tt, bt)
     if types.get(&c.tt, bt).module != literal_module(c, nd.tok) {
         for i in 0..nf {

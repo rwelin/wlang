@@ -733,7 +733,8 @@ Point :: struct {
 ```
 
 - [decl.tag.form] `#tag e` (`TagItem`, `syn.tag.target`) applies to the item that follows it: a module-scope constant declaration, a field, an enum member or a union variant (in a quote, also to such an item of the quote). Several tags may apply to one item; their order is kept.
-- [decl.tag.value] `e` is evaluated at compile time like a constant initialiser (§13.1), as part of the unit of the item's declaration (for a field, member or variant: the unit of the declaration whose type expression contains it). Its type must be materialisable (§13.3) and not compile-time-only (`ct.only.types`) (E0912 at `e`).
+- [decl.tag.value] `e` is evaluated at compile time like a constant initialiser (§13.1), as part of the unit of the item's declaration (for a field, member or variant: the unit of the declaration whose type expression contains it). Its type must be materialisable (§13.3) and not compile-time-only (`ct.only.types`) (E0912 at `e`). The tags of a constant declaration are evaluated after the declaration is complete, so they may mention it: `#tag errors.shown_by(show)` on `Detail :: struct { … }`, where `show` takes a `Detail`. A tag query (`decl.tag.inert`) that reads the tags of a declaration while they are being evaluated traps (E0901). A tag that needs a type whose definition is completed only after the tagged declaration (a literal of `S :: struct { p: P }`, in a tag of `P`) is E0907 at the tag's expression (`ct.cycle`).
+- [decl.tag.alias] A tag on a constant declaration whose value is a type `T` is an error unless the declaration is `ast.decl_of(T)` (E0914 at the first tag's expression): such a tag could never be read, because `ast.type_tag` reads the tags of `ast.decl_of(T)` (`code.ast.tags`). This covers aliases (`Detail :: core.FsDetail`) and instances of type functions (`IntList :: list.List(int)`); tag the type's own declaration instead.
 - [decl.tag.inert] Tags do not affect the meaning of the program. They are observable only through `ast.type_tag`, `ast.field_tag`, `ast.member_tag`, `ast.variant_tag` (§24.3) and `lint.tag` and `lint.has_tag` (§24.8), each of which yields the value of the first tag of the item whose value has the requested type, or `none`.
 - *Note:* the idiom for a marker tag is a constant of an empty struct type, `pub no_alloc :: NoAlloc.{}`; a tag with data is a struct value built by a function, `json.name("label")`. Nothing runs because of a tag: macros (§24.4) and lints (§24.8) read tags when they are invoked.
 
@@ -3373,6 +3374,7 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0910 | [later] `#system` outside a `#run` operand or a non-`code` macro argument | `#system` | `ct.system.where` |
 | E0911 | `#insert` operand not of type `code` (nor a call returning `(code, Error(D))`) | the operand | `macro.insert.operand` |
 | E0912 | tag value of a type that is not materialisable or is compile-time-only | the tag expression | `decl.tag.value` |
+| E0914 | tag on a constant that names a type declared elsewhere | the first tag's expression | `decl.tag.alias` |
 | E0913 | `build_option` of a name that is not a build option | the argument | `ct.build.option` |
 | E0920 | invocation callee not a module-scope function returning `code` or `(code, Error(D))` | the callee's last name | `macro.call.callee` |
 | E0921 | macro returned an error (expansion failed) | `macro.fail.report` | `macro.fail.report` |

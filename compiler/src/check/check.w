@@ -96,6 +96,7 @@ pub S_GENERIC : u16 : 8      // a generic function or type function
 pub S_LOCAL   : u16 : 16     // block scope
 pub S_BOXED   : u16 : 32     // a local whose address is taken (mem.box.def)
 pub S_FOREIGN : u16 : 64     // a #foreign function
+pub S_TAGS    : u16 : 128    // its tags are being evaluated (decl.tag.value)
 
 pub Sym :: struct {
     pub kind:   SymKind
@@ -1268,16 +1269,32 @@ resolve :: fn(c: *Checker, s: u32) {
         check_lint(c, s)
     } else {
         const_decl(c, s, false)
-        y := c.syms.items[s]
-        tl := c.prog.files.items[y.file].parsed.tree.nodes.items[y.node].c
-        if tl != 0 {
-            set_file(c, y.file)
-            eval_tags(c, tl, s, 0, 0)
-        }
     }
     c.resolving.n -= 1
     c.syms.items[s].state = 2
+    k := c.syms.items[s].kind
+    if k != .expand && k != .lint_ { decl_tags(c, s) }
     restore(c, sv)
+}
+
+// The tags of constant declaration s, once s is complete, so that they
+// may mention it (decl.tag.value); S_TAGS marks them as being evaluated.
+decl_tags :: fn(c: *Checker, s: u32) {
+    y := c.syms.items[s]
+    tl := c.prog.files.items[y.file].parsed.tree.nodes.items[y.node].c
+    if tl == 0 { return }
+    set_file(c, y.file)
+    if y.ty == T_TYPE && y.flags & S_ERR == 0 {
+        t := cast(u32, c.vals.items[y.val].bits)
+        if decl_sym(c, t) != s {
+            // decl.tag.alias: ast.type_tag reads the tags of decl_of(t)
+            err_at(c, 914, ast.list_at(c.t, tl, 0), "a tag on a constant that names a type declared elsewhere is never read; tag the type's own declaration")
+            return
+        }
+    }
+    c.syms.items[s].flags |= S_TAGS
+    eval_tags(c, tl, s, 0, 0)
+    c.syms.items[s].flags &= ~S_TAGS
 }
 
 // decl.order.cycle: s is being resolved and is needed again.  The cycle is

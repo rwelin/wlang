@@ -322,7 +322,9 @@ tag :: fn(x: *Ct, c: *check.Checker, op: syn.Op, q: *interp.Call) -> string {
             check.lint_trace(c, op, t, check.trace_type(c, et), ans)
         }
     } else {
-        v = check.tag_value(c, t, which, cast(int, i), et)
+        done := false
+        v, done = check.tag_value(c, t, which, cast(int, i), et)
+        if !done { return "the tags of the type are read while they are being evaluated" }
     }
     out := vec.make(u8, x.a, cast(int, ir.size(tt, ot)))
     defer vec.free_slice(x.a, out)
