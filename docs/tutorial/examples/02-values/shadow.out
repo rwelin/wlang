@@ -1,0 +1,5 @@
+$ w1 run shadow.w
+shadow.w:4:9: error[E0304]: 'total' is already declared in this function
+            total := total + i      // a second 'total' in an inner block
+            ^
+[exit status 1]

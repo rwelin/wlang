@@ -15,9 +15,9 @@ main :: fn(sys: *System) -> int {
     defer mem.free(sys.alloc, p)
 
     // A slice of 8 zeroed ints.
-    xs: []int
-    xs, err2 := mem.make(sys.alloc, 8)
-    if err2 != ok {
+    xs: []int                                 // mem.make's T comes from here
+    xs, err = mem.make(sys.alloc, 8)          // assigns err again
+    if err != ok {
         return 1
     }
     defer mem.free_slice(sys.alloc, xs)

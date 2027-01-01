@@ -29,8 +29,13 @@ describe :: fn(w: *fmt.Writer, t: Token) {
 main :: fn(sys: *System) -> int {
     // ( 2 + 3 ) * 4
     tokens := [_]Token.{ .lparen, .number(2), .op(.add), .number(3), .rparen, .op(.mul), .number(4) }
+    sum := 0
     for t in tokens {
         describe(sys.stdout, t)
+        if n := t.number {           // a ?int: none unless t is a number
+            sum += n
+        }
     }
+    _ = fmt.print(sys.stdout, "the numbers add up to %\n", sum)
     return 0
 }

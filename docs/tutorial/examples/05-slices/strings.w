@@ -20,6 +20,7 @@ main :: fn(sys: *System) -> int {
     _ = fmt.print(out, "equal: %, starts with \"Gr\": %\n", s == "Grüße, W", str.starts_with(s, "Gr"))
 
     // Strings are immutable; build new ones with a str.Builder.
+    // (The appends can fail with OutOfMemory; this example ignores it.)
     b := str.builder(sys.alloc)
     for i in 0..3 {
         if i > 0 {
@@ -27,8 +28,8 @@ main :: fn(sys: *System) -> int {
         }
         _ = fmt.append(&b, "item %", i + 1)
     }
-    list := str.finish(&b)
-    defer str.free(sys.alloc, list)
-    _ = fmt.print(out, "% (% bytes)\n", list, len(list))
+    joined := str.finish(&b)
+    defer str.free(sys.alloc, joined)
+    _ = fmt.print(out, "% (% bytes)\n", joined, len(joined))
     return 0
 }

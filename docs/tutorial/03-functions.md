@@ -87,13 +87,35 @@ constarg.w:8:13: error[E0608]: the call's comptime-known arguments violate a req
 This is not a special case for arithmetic. Any `requires` clause works
 this way, and the standard library uses it: `fmt.print` requires that
 its format has as many `%` placeholders as it gets arguments, so a
-wrong count in a literal format is a compile error.
+wrong count in a literal format is a compile error:
+
+<!-- example: 03-functions/count.w -->
+```w
+fmt :: import "std/fmt"
+
+main :: fn(sys: *System) -> int {
+    _ = fmt.print(sys.stdout, "% + % = %\n", 2, 3)
+    return 0
+}
+```
+
+<!-- output: 03-functions/count.out -->
+```console
+$ w1 run count.w
+count.w:4:9: error[E0608]: the call's comptime-known arguments violate a requires clause of std/fmt.print
+    condition: placeholders(format) == len(args)
+    placeholders(format) is 3, len(args) is 2
+        _ = fmt.print(sys.stdout, "% + % = %\n", 2, 3)
+            ^
+[exit status 1]
+```
 
 ## Postconditions
 
 An `ensures` clause is a **postcondition**: what the function promises
 when it returns. To refer to a result, give it a name in the signature
-(`-> (r: int)`). The name is only for contracts; it is not a variable.
+(`-> (r: int)`). The name is only for contracts; it is not a variable,
+so the body can even declare a local of the same name.
 
 <!-- example: 03-functions/isqrt.w -->
 ```w
@@ -179,20 +201,20 @@ A failed `ensures` blames the **function itself** (`in main.isqrt`),
 so there is no `called from` line. This division of blame is the point
 of contracts: when a check fails, you know which side to fix.
 
-In an `ensures` clause on a function that changes memory through a
-pointer, `old(e)` is the value `e` had on entry, as in
-`ensures a.balance == old(a.balance) - amount` (chapter 4 introduces
-pointers).
+A function that changes memory through a pointer can also state how
+it changed it, with `old(e)`; chapter 4 shows it, once pointers are
+there.
 
 ## `assert` and `audit`
 
 Inside a body, `assert(cond)` or `assert(cond, "format %", args…)`
-checks a condition that must hold. It is checked in every build mode:
-a check you remove from release builds is a check that doesn't run where
-the bug is.
+checks a condition that must hold. It is checked in every build mode,
+unlike C's `assert` (gone with `NDEBUG`) and Rust's `debug_assert!`: a
+check you remove from release builds is a check that doesn't run where
+the bug is. W's `assert` is Rust's `assert!`.
 
-For checks too expensive to leave on, use `audit`. It runs in debug and
-test builds and is skipped with `--release`:
+For checks too expensive to leave on, use `audit`, W's `debug_assert!`.
+It runs in debug and test builds and is skipped with `--release`:
 
 <!-- example: 03-functions/audit.w -->
 ```w
@@ -317,5 +339,30 @@ refer to `main`'s variables: W has **no closures**, so a function value
 is always just the address of code. It never allocates and never keeps
 anything alive. When a callback needs context, it gets it as an
 argument, as you will see with capabilities in chapter 9.
+
+`show` takes a `*fmt.Writer`, where chapter 1 wrote `*io.Writer`. They
+are the same type: `std/fmt` declares `Writer :: io.Writer`, so that a
+program that only prints needs only `std/fmt`.
+
+## In short
+
+- Functions return several results and have no overloading or default
+  arguments.
+- `requires` blames the caller, `ensures` the function; both are
+  checked on every call, and at compile time when the arguments are
+  known.
+- `assert` is always on, `audit` is off with `--release`.
+- Contracts call only pure functions, which the compiler recognises.
+- There are no closures: a function value is just code.
+
+## Exercises
+
+1. Write `gcd(a, b)` with a `requires` for positive arguments and an
+   `ensures` that says the result divides both.
+2. Write a variadic `max_of(xs: ..int)` whose `ensures` says that the
+   result is an element and no element is larger. (Write the check as a
+   pure function and call it from the clause.)
+
+Solutions: [chapter 3](solutions.md#chapter-3).
 
 Next: [4. Structs, enums and unions](04-data.md).

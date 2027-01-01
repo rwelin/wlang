@@ -58,9 +58,10 @@ a=(1.0, 7.0) b=(10.0, 2.0) c=(3.0, 5.0) origin=(0.0, 0.0)
 - `origin : Vec2` is all zeros, because every field of `Vec2` has a
   zero value.
 
-Why `p.*` instead of C's `*p`? It reads left to right like the rest of
-the type syntax (`*T`, `[]T`, `?T`), and keeps the grammar simple
-enough that the parser never needs to know whether a name is a type.
+Why `p.*` instead of C's `*p`? A postfix dereference reads left to right
+together with field access and indexing, with no precedence to
+remember: `a.b.*.c` where C writes `(*a.b).c`. Zig made the same
+choice.
 
 Every pointer in W is **checked**: it can't be null, can't point into
 freed memory without that being caught, and can't be made from an
@@ -142,9 +143,14 @@ describe :: fn(w: *fmt.Writer, t: Token) {
 main :: fn(sys: *System) -> int {
     // ( 2 + 3 ) * 4
     tokens := [_]Token.{ .lparen, .number(2), .op(.add), .number(3), .rparen, .op(.mul), .number(4) }
+    sum := 0
     for t in tokens {
         describe(sys.stdout, t)
+        if n := t.number {           // a ?int: none unless t is a number
+            sum += n
+        }
     }
+    _ = fmt.print(sys.stdout, "the numbers add up to %\n", sum)
     return 0
 }
 ```
@@ -159,10 +165,13 @@ number 3
 parenthesis
 operator *
 number 4
+the numbers add up to 9
 ```
 
 - An **enum** lists names. `.add` is a member of `Op`; where the type
-  is known, you write the member with a leading dot.
+  is known, you write the member with a leading dot. Members, like
+  fields and variants, are separated by `;` or by line ends: `Op` puts
+  them on one line, `Token` on several.
 - A **union** is a tagged union: a value is exactly one variant at a
   time, and the variant knows its payload type. `lparen` and `rparen`
   have no payload.
@@ -171,6 +180,10 @@ number 4
   point into a payload whose variant later changes, so the type of
   memory never changes under a live pointer.
 - A case may list several variants or members (`.lparen, .rparen`).
+- To ask about one variant without a switch, select it: `t.number` is
+  a `?int`, the payload if `t` is a `.number` and `none` otherwise, so
+  `if n := t.number { … }` runs only for numbers. `main` uses it to add
+  up the numbers.
 
 A `switch` over an enum or a union must handle every case, or have an
 `else`. This is the most useful check in the language when data
@@ -267,6 +280,11 @@ trap: unwrap: unwrap of none
 [exit status 134]
 ```
 
+`for v, i in xs` gives each element and its index, **in that order**:
+the value first, the reverse of Go's `for i, v := range xs`. Take care
+when both are `int`, as here: the Go order compiles and silently swaps
+the two.
+
 Inside `if i := index_of(…) { … }`, `i` is a plain `int`. You can
 compare an optional with `none`, and a `T` converts to `?T` by itself,
 which is why `return i` works in `index_of`.
@@ -306,5 +324,30 @@ Two more things structs don't have: `==` (compare the fields you mean,
 or derive an equality function with `std/derive`, chapter 13), and
 methods. You write `area(s)`, never `s.area()`, so a call is always a
 single name lookup.
+
+`==` works on numbers, runes, `bool`, strings (it compares their
+contents), `Error`, enums, pointers and function values (it compares
+addresses); an
+optional compares only with `none`. Structs, unions, arrays and slices
+have no `==`.
+
+## In short
+
+- Structs, enums and unions are values; behaviour is plain functions.
+- `p.*` dereferences; `p.f` needs no `.*`. Pointers are never null.
+- A `switch` over an enum or union must be exhaustive; `u.v` asks
+  about one variant and gives an optional.
+- `?T` is a value or `none`; unwrap it with `if v := o`.
+- `for v, i in xs` is value first, index second.
+
+## Exercises
+
+1. Declare a union `Shape` of a circle (a radius), a rectangle and a
+   point, write `area(s: Shape) -> f64`, and count the circles in an
+   array of shapes without a `switch`.
+2. Add `div` to `Op` in `tokens.w`. Where does the compiler complain,
+   and what does it say? Fix the program.
+
+Solutions: [chapter 4](solutions.md#chapter-4).
 
 Next: [5. Arrays, slices and strings](05-slices.md).

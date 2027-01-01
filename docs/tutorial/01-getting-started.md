@@ -12,15 +12,24 @@ From the root of the repository:
 
 ```console
 $ make bootstrap
-$ build/bin/w1
-usage: w1 <command> [flags] <dir|file.w> [args...]
-commands: check, run, test, build (spec §20.2); lex, parse, dump-ast, dump-ir (debugging)
 ```
 
 `build/bin/w1` finds the standard library in `std/` next to it. If you
 copy the binary elsewhere, point it at the library with `W_STD=/path/to/std`
 or `--std DIR`. The rest of this tutorial writes plain `w1`: put
-`build/bin` on your `PATH`, or type the path.
+`build/bin` on your `PATH`, or type the path. Run without arguments, w1
+says how to use it:
+
+<!-- output: 01-getting-started/usage.out -->
+```console
+$ w1
+usage: w1 <command> [flags] <dir|file.w> [args...]
+commands: check, run, test, build (spec §20.2); lex, parse, dump-ast, dump-ir (debugging)
+[exit status 2]
+```
+
+The `[exit status 2]` line is not output: the transcripts in this
+tutorial show the exit status this way whenever it is not 0.
 
 The commands you will use most:
 
@@ -127,10 +136,16 @@ usage: greet NAME...
 ```
 
 `fmt.print` replaces each `%` in its format with the next argument,
-formatted according to its type. `sys.args[1..]` is a *slice* of the
+formatted according to its type. Unlike C's `printf` and Go's `Printf`
+there are no verbs such as `%d` or `%s`: a `%` takes a value of any
+type, and width, base and precision come from wrapper functions such as
+`fmt.pad` and `fmt.hex` (chapter 10). `fmt` knows how to print integers,
+floats, strings, runes, `bool` and `Error`; a value of any other type,
+such as a struct or an enum, prints as its type name in angle brackets
+(`<main.Point>`). `%%` writes a `%`.
+
+`sys.args[1..]` is a *slice* of the
 argument list without the program path; `for name in …` loops over it.
-The `[exit status 2]` line is not output: the transcripts in this
-tutorial show the exit status this way whenever it is not 0.
 
 ## Errors can't be ignored by accident
 
@@ -165,12 +180,26 @@ as `hello.w` does. Chapter 7 is about errors.
 Diagnostics give the file, line and column, a code such as `E0501` (the
 spec's Appendix C lists them all), and the source line with a caret.
 
-## How to read the rest of this tutorial
+Change the examples and run them yourself: that is the fastest way to
+learn what the compiler accepts.
 
-Every program in this tutorial is a file in
-[`examples/`](examples/), and every transcript shows what the
-repository's w1 really prints: `make tutorial-check` runs them all and
-fails if anything differs. Change an example and run it yourself; that
-is the fastest way to learn what the compiler accepts.
+## In short
+
+- `w1 run`, `w1 check`, `w1 test` and `w1 build` are the commands.
+- `main :: fn(sys: *System) -> int` receives every capability the
+  program has; functions get only the ones they are passed.
+- `fmt.print(w, "…%…", v)` prints any value at a `%`; there are no
+  format verbs.
+- An ignored `Error` is a compile error; `_ =` discards one visibly.
+
+## Exercises
+
+1. Write a program that prints how many arguments it got, not
+   counting the program path, and that writes a message to standard
+   error and exits with status 1 when it got none.
+2. In `hello.w`, keep `err := io.write_str(…)` but delete the `if`
+   that reads `err`. What does w1 say?
+
+Solutions: [chapter 1](solutions.md#chapter-1).
 
 Next: [2. Values, types and control flow](02-values.md).

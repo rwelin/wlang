@@ -1,0 +1,4 @@
+$ w1
+usage: w1 <command> [flags] <dir|file.w> [args...]
+commands: check, run, test, build (spec §20.2); lex, parse, dump-ast, dump-ir (debugging)
+[exit status 2]

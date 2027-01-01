@@ -1,0 +1,7 @@
+$ w1 run count.w
+count.w:4:9: error[E0608]: the call's comptime-known arguments violate a requires clause of std/fmt.print
+    condition: placeholders(format) == len(args)
+    placeholders(format) is 3, len(args) is 2
+        _ = fmt.print(sys.stdout, "% + % = %\n", 2, 3)
+            ^
+[exit status 1]

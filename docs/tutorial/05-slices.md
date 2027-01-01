@@ -58,6 +58,25 @@ trap: bounds: index 2 out of range for length 2
   indexes too, and `for &x in xs` a pointer to each element, through
   which the loop can change it.
 - `len(s)` is the number of elements.
+- A range `a..b` is half-open, from `a` up to but not including `b`,
+  in a `for` as in a slice; in a slice either end may be left out.
+  There is no inclusive form like Rust's `..=`.
+
+After `mid := a[1..4]` and `double_all(mid)`, the memory looks like
+this:
+
+```
+    a (an array: the ints themselves)       b (a copy)
+    +---+---+---+---+---+                   +---+---+---+---+---+
+    | 1 | 4 | 6 | 8 | 5 |                   | 1 | 2 | 3 | 4 | 5 |
+    +---+---+---+---+---+                   +---+---+---+---+---+
+          ^
+          |
+    mid (a slice: a reference and a length)
+    +-----+-------+
+    | ref | len 3 |
+    +-----+-------+
+```
 
 Every index is checked against the length, so reading past the end is a
 trap, never a read of whatever lies behind the array. The report says
@@ -71,7 +90,7 @@ chapter, because growing needs an allocator.
 
 A `string` is an immutable view of bytes that are always **valid UTF-8**.
 The compiler checks literals, and every function that makes a string
-from bytes checks them (`str.from_bytes`, chapter 7). So no code ever
+from bytes checks them (`str.from_bytes`, chapter 8). So no code ever
 has to wonder whether a string is valid.
 
 <!-- example: 05-slices/strings.w -->
@@ -98,6 +117,7 @@ main :: fn(sys: *System) -> int {
     _ = fmt.print(out, "equal: %, starts with \"Gr\": %\n", s == "Grüße, W", str.starts_with(s, "Gr"))
 
     // Strings are immutable; build new ones with a str.Builder.
+    // (The appends can fail with OutOfMemory; this example ignores it.)
     b := str.builder(sys.alloc)
     for i in 0..3 {
         if i > 0 {
@@ -105,9 +125,9 @@ main :: fn(sys: *System) -> int {
         }
         _ = fmt.append(&b, "item %", i + 1)
     }
-    list := str.finish(&b)
-    defer str.free(sys.alloc, list)
-    _ = fmt.print(out, "% (% bytes)\n", list, len(list))
+    joined := str.finish(&b)
+    defer str.free(sys.alloc, joined)
+    _ = fmt.print(out, "% (% bytes)\n", joined, len(joined))
     return 0
 }
 ```
@@ -128,7 +148,9 @@ item 1, item 2, item 3 (22 bytes)
 
 - `len(s)` counts **bytes**: `ü` and `ß` take two each.
 - `for c in s` iterates **runes**, decoding UTF-8 as it goes, and
-  `for c, i in s` gives each rune's byte offset.
+  `for c, i in s` gives each rune's **byte** offset, so `i` skips 3
+  after the two-byte `ü`. Go's `for i, c := range s` does the same;
+  in Rust it is `s.char_indices()`.
 - `s[i]` is a byte (`u8`; 71 is `G`), and a string's bytes can't be
   assigned.
 - `s[a..b]` is a substring, a view without a copy; `==` compares
@@ -223,9 +245,24 @@ it traps (`string boundary`) instead of producing a broken string.
 
 Strings and byte slices are separate types with no implicit conversion
 between them. Files and streams deal in `[]u8`; you turn bytes into a
-string with `str.from_bytes`, which checks them and can fail. For binary
-data that should not be copied or changed, such as embedded tables,
-w1 also has `bytes`, an immutable view with no UTF-8 promise (spec
-§5.22).
+string with `str.from_bytes`, which checks them and can fail.
+
+## In short
+
+- An array `[N]T` is a value; a slice `[]T` is a view with a length.
+- Every index is bounds-checked; ranges `a..b` are half-open.
+- A `string` is immutable, valid UTF-8; `len` counts bytes, `for`
+  iterates runes, and slicing must cut at a rune boundary.
+- `std/str` has the string functions and the `Builder`; there is no
+  `+` on strings.
+
+## Exercises
+
+1. Write `is_palindrome(s: string) -> bool` for ASCII text, with
+   indexing.
+2. Write `join(a: *Allocator, parts: []string, sep: string)` with a
+   `str.Builder`, and free the builder on every error path.
+
+Solutions: [chapter 5](solutions.md#chapter-5).
 
 Next: [6. Memory](06-memory.md).

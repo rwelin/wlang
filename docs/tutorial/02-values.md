@@ -15,7 +15,7 @@ Every declaration is built from `:`.
 | `X : T : e` | a constant of type `T` |
 | `x := e` | a variable; its type is that of `e` |
 | `x : T = e` | a variable of type `T` |
-| `x : T` | a variable of type `T`, set to `T`'s zero value |
+| `x : T` | a variable of type `T`, set to `T`'s zero value (for types that have one, chapter 4) |
 
 Constants can be declared anywhere; variables only inside functions.
 **W has no module-level variables at all**: every piece of mutable
@@ -64,13 +64,58 @@ The basic types:
 Every target is 64-bit and little-endian, so `int` is the same 64 bits
 everywhere.
 
+## Names
+
+Inside a function, a declaration may not reuse a name that is already
+declared in the same block or in an enclosing one: W has no shadowing
+of locals (Go and Rust allow it, and C does in inner blocks). Two
+sibling blocks, such as the bodies of two loops, may each declare their
+own `i`.
+
+<!-- example: 02-values/shadow.w -->
+```w
+main :: fn(sys: *System) -> int {
+    total := 0
+    for i in 0..3 {
+        total := total + i      // a second 'total' in an inner block
+    }
+    return total
+}
+```
+
+<!-- output: 02-values/shadow.out -->
+```console
+$ w1 run shadow.w
+shadow.w:4:9: error[E0304]: 'total' is already declared in this function
+            total := total + i      // a second 'total' in an inner block
+            ^
+[exit status 1]
+```
+
+The one exception is `:=` with several names. When some of them are
+already declared *in the same block*, `:=` assigns those and declares
+the others, as in Go; at least one name must be new:
+
+```w
+lo, hi := 0, 10        // declares lo and hi
+lo, mid := 5, 7        // assigns lo, declares mid
+```
+
+That is what lets a function call several fallible functions in a row
+and bind each error to the same name, `err` (chapter 7).
+
+A local may have the same name as a module-scope constant or an import;
+inside the function, the local wins.
+
 ## No implicit conversions
 
-A *literal* such as `300` or `0.75` has no type of its own until the
-context gives it one: in `ratio : f64 = 0.75` it is an `f64`, and in
+A *literal* such as `300`, `0.75` or `'a'` has no type of its own until
+the context gives it one: in `ratio : f64 = 0.75` it is an `f64`, and in
 `MASK : u8 : 0b1111_0000` a `u8`. Without any context, an integer
-literal becomes an `int` and a float literal an `f64`. A literal that doesn't fit the
-type it gets is an error:
+literal becomes an `int`, a float literal an `f64` and a rune literal a
+`rune`. A rune literal can also become any integer type its code point
+fits in, which is why `b == '\n'` works for a byte `b: u8`. A literal
+that doesn't fit the type it gets is an error:
 
 <!-- example: 02-values/literal.w -->
 ```w
@@ -118,6 +163,15 @@ of conversion you mean:
   doesn't fit (`cast(u8, n)` stops the program when `n` is 300);
 - `truncate(T, x)` keeps the low bits of an integer;
 - `bitcast(T, x)` reinterprets the bits of a number of the same size.
+
+For Rust readers: `cast` is `T::try_from(x).unwrap()`, and `truncate` is
+`as`. For C and Go readers: `cast` is the conversion you write every
+day, except that a value that doesn't fit stops the program instead of
+being silently cut down.
+
+A `rune` is a character, not a number: it has no arithmetic, so with
+`c: rune`, `c - '0'` is an error. Convert it first:
+`cast(int, c) - '0'` is the value of a decimal digit.
 
 Named constants are typed, too: `LIMIT :: 1000` is an `int`. Write
 `LIMIT : u32 : 1000` if you need a `u32`.
@@ -258,5 +312,24 @@ Things W leaves out on purpose: `++` and `--` (write `+= 1`), the
 ternary operator, assignment as an expression, and `goto`. Each would be
 one more way to write the same thing, which makes code harder to read
 and the compiler bigger.
+
+## In short
+
+- `::` declares constants, `:=` and `:` variables; there are no
+  module-level variables.
+- A local name can't be reused in the same function; `:=` with several
+  names assigns the ones already declared in the same block.
+- No implicit conversions: `cast` (checked), `truncate`, `bitcast`.
+- Integer overflow traps; `+%` wraps and `add_checked` reports.
+- `switch` has no fallthrough and must cover every case or have an
+  `else`.
+
+## Exercises
+
+1. Print FizzBuzz for 1 to 15 with a single `switch` on `n % 15`.
+2. Find the largest power of 3 that fits in a `u32`, using
+   `mul_checked` to notice when the next one doesn't.
+
+Solutions: [chapter 2](solutions.md#chapter-2).
 
 Next: [3. Functions and contracts](03-functions.md).

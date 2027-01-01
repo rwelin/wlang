@@ -33,9 +33,9 @@ main :: fn(sys: *System) -> int {
     defer mem.free(sys.alloc, p)
 
     // A slice of 8 zeroed ints.
-    xs: []int
-    xs, err2 := mem.make(sys.alloc, 8)
-    if err2 != ok {
+    xs: []int                                 // mem.make's T comes from here
+    xs, err = mem.make(sys.alloc, 8)          // assigns err again
+    if err != ok {
         return 1
     }
     defer mem.free_slice(sys.alloc, xs)
@@ -73,7 +73,8 @@ p = (1, 2), xs[7] = 49
   returns a `[]T`. `T` comes from the variable the slice is stored into,
   so `xs: []int` is declared first (chapter 12).
 - Allocation can fail, so both return an `Error` (`mem.OutOfMemory`)
-  that you must handle.
+  that you must handle. The second call assigns the same `err` again
+  with `=`: `xs` and `err` are both declared already.
 - `mem.free` and `mem.free_slice` give the memory back.
 - `list.List(T)` stores the allocator it was made with, so freeing it
   is `list.release(&l)`. The standard library is consistent about these
@@ -123,6 +124,10 @@ The scope is the block, not the function (unlike Go's `defer`): the
 deferred prints of the loop body run at the end of each iteration.
 A `defer` costs nothing at run time; the compiler copies the deferred
 statement to each exit path.
+
+A trap is not a way out of a block: it ends the program (or the test)
+at once, and no defers run. A trap means a bug, and code that cleans up
+after a bug would run on state that is already wrong.
 
 ## Checked references
 
@@ -178,8 +183,8 @@ generations is enough.
 
 ## References to locals
 
-C forbids returning the address of a local; Rust proves you don't. W
-allows it, and checks it:
+In C, returning the address of a local compiles, and using it is
+undefined behaviour; Rust rejects it. W allows it, and checks it:
 
 <!-- example: 06-memory/escape.w -->
 ```w
@@ -207,20 +212,19 @@ trap: stale: reference expects generation 1, frame header has generation 2 (the 
 [exit status 134]
 ```
 
-A local whose address is taken is **boxed**: it lives in the thread's
-*frame region*, an area with its own headers, and the generation of the
-function's frame header is increased when the function returns. A
-reference that outlives the frame is simply stale. This needs no escape
-analysis and no lifetime annotations, and locals whose address is never
-taken stay in registers as usual. (A recursion so deep that the frame
-region runs out traps too, with the kind `frame region`.)
+A local whose address is taken lives in memory with a generation, like
+a heap allocation, and that generation increases when the function
+returns. A reference that outlives the local is simply stale. This needs
+no escape analysis and no lifetime annotations. The cost is small: only
+locals whose address is taken are kept in memory this way, and the
+others stay in registers as usual. (Spec §14.6 has the mechanism.)
 
 ## Arenas
 
 Freeing many small objects one by one is slow and easy to get wrong. An
 **arena** hands out memory from large chunks and frees it all at once.
 It is just another allocator, so any code that takes an `*Allocator`
-can use one:
+can use one.
 
 <!-- example: 06-memory/arena.w -->
 ```w
@@ -281,19 +285,66 @@ trap: stale: reference expects generation 1, heap header has generation 4
 [exit status 134]
 ```
 
-`word_lengths` knows nothing about arenas. Freeing a single object in an
-arena does nothing, and `mem.arena_reset` increases the generation of
-every chunk, which invalidates every reference into the arena at once:
-`first` still pointed into the first line's list, and its use is caught.
-The standard library's allocating functions are all written to be
-correct when `free` does nothing, so they work in an arena.
+`main` needs two names for the arena: `ar` is the arena itself, its
+chunks and its bookkeeping, and `a` is an `Allocator`, the small
+capability struct that every allocating function takes, whose `data`
+points at `ar`:
 
-`mem.tracking(parent)` is another allocator you can wrap around any
-other: it counts live blocks and bytes. The tests of chapter 11 use the
-same idea to find leaks.
+```
+    word_lengths(&a, line)
+                  |
+                  v
+    a: Allocator               ar: mem.Arena               sys.alloc
+    +----------------+         +---------------+           (the program's heap)
+    | data ------------------> | parent ---------------->  +---------------+
+    | alloc, free... |         | chunks ---+   |           | alloc, free...|
+    +----------------+         +-----------|---+           +---------------+
+                                           v
+                                [chunk] -> [chunk]         memory from sys.alloc
+```
 
-For linked data structures such as graphs, `std/pool` stores values in
-slots and hands out compact *handles* instead of pointers: a removed
-object's handle is detected the same way, by its generation.
+Both must stay alive while the arena is used, which is why they are
+locals of `main`. Chapter 9 explains what a capability struct is; every
+allocator wrapper in the standard library (`mem.tracking`,
+`testing.failing`) works the same way: a state, and an `Allocator` made
+from a pointer to it.
+
+`word_lengths` knows nothing about arenas. On failure it returns `_`
+for the list: a placeholder for a result that has no meaningful value
+(chapter 7).
+
+Freeing a single object in an arena does nothing, and `mem.arena_reset`
+increases the generation of every chunk, which invalidates every
+reference into the arena at once: `first` still pointed into the first
+line's list, and its use is caught. The standard library's allocating
+functions are all written to be correct when `free` does nothing, so
+they work in an arena.
+
+More allocators and memory tools are in the standard library:
+
+- `mem.tracking(parent)` wraps any allocator and counts live blocks and
+  bytes; the tests of chapter 11 use the same idea to find leaks;
+- `std/pool` stores values in slots and hands out compact *handles*
+  instead of pointers, for graphs and other linked data; a handle to a
+  removed value is detected the same way, by a generation.
+
+## In short
+
+- Memory comes from an `*Allocator`; a function that allocates takes
+  one.
+- `defer` runs at the end of the block, on every way out but a trap.
+- Every reference carries a generation, so use after free and
+  references to dead locals trap at the access.
+- An arena frees everything at once, and `arena_reset` makes every old
+  reference into it stale.
+
+## Exercises
+
+1. What does this do: make a slice of 4 ints, take `tail := xs[2..]`,
+   free `xs`, then read `tail[0]`? Predict the report, then run it.
+2. Write `duplicate(a: *Allocator, xs: []int) -> ([]int, Error)` and
+   call it once with `sys.alloc` and once with an arena.
+
+Solutions: [chapter 6](solutions.md#chapter-6).
 
 Next: [7. Errors](07-errors.md).
