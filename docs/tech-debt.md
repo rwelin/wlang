@@ -285,8 +285,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   them from the std directory as it loads `std/rt/*.w`. Delete `rt.w`
   and `embed.sh`. `bootstrap/gen.sh` hashes `.w` files only: include
   `std/rt/c/*`. Run `backend_tests.sh`'s `wf_` check on the new path.
-  Coordinate with CL6c, which may compile the runtime once per flag set,
-  and with TD-C12.
+  Coordinate with TD-C12.
 - **Size:** S–M, about −1,150 lines (generated), one Makefile rule and one
   regeneration step fewer; `bootstrap/w1.c` loses about 1 k lines of
   string literals. **Risk:** low: `w1 build --target=c` already fails
@@ -881,7 +880,8 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   in `tests/conformance`); no use in std or the tutorial.
 - **Fix.** `@f(...)` with a function that returns `code` or `(code,
   Error(D))` covers it: `#insert ast.parse_list("…")` is
-  `@ast.parse_list("…")`. Remove it; `ast.VERSION` becomes 4.
+  `@ast.parse_list("…")`. Remove it and increment `ast.VERSION`
+  (ER2 takes it from 3 to 4, so after ER2 this makes it 5).
 - **Size:** S–M, about −25 spec and −60 impl lines. **Risk:** low;
   visible: syntax. **Status:** approved 2027-01-01 (user), CL17. **Source:** audit 3 L1.
 
@@ -1028,5 +1028,10 @@ Surveys need not re-examine these unless something changes:
   split.
 - No overlap worth merging between diag, check, lint and testing beyond
   TD-S1, nor between fmt/str or io/bufio beyond TD-S2 and TD-S7.
+- Compiling the C runtime once per flag set and linking it with each
+  test (measured in CL6c): only about 1.1 k of a program's 10.5 k runtime
+  lines are the fixed C shim; about 6.3 k are `std/rt` W code compiled
+  with the program, tied to its program-wide type and error numbering.
+  CL6c's caching and job pool got check-all from 97 to 38 minutes instead.
 - `limit.nest.depth` is over-specified for a limit no real program
   approaches, but pinned by tests and harmless.
