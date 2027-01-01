@@ -76,7 +76,7 @@ CL7 and CL10 were in progress when AU4 ran.
 | 24 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
 | 25 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
 | 26 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
-| 27 | TD-S21 | a failed flush of `stdout` at exit is lost | S | low | needs decision |
+| 27 | TD-S21 | a failed flush of `stdout` at exit is lost | S | low | approved; to schedule |
 | 28 | TD-C25 | a local constant holding a `type` crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
 
 ## C: compiler
@@ -394,12 +394,17 @@ CL7 and CL10 were in progress when AU4 ran.
   `fmt.Out` and checks `fmt.out_error` exits 0: the runtime's writer
   buffers, so the program's own writes succeed (found in CL11, writing the
   tutorial's `fmt.Out` example).
-- **Fix (needs decision).** Either the exit flush's failure changes the
-  exit status (e.g. 1 when main returned 0, with a line on stderr), or
-  the runtime's `stdout` writer reports a failed write of its buffer to
-  the next `write` call (so a program sees it only if it writes again),
-  or the spec says the error is lost. Then a test with `/dev/full`.
-- **Size:** S. **Risk:** low (exit statuses). **Status:** needs decision.
+- **Fix (decided 2027-01-01: the standard practice).** Do what C
+  programs using gnulib's `close_stdout` (coreutils and most GNU tools)
+  do. When the runtime's flush or close of `stdout` at exit fails, it writes
+  `<program>: write error: <reason>` to `stderr` and, if `main` returned 0,
+  exits with status 1 instead; a non-zero status from `main` is kept. This
+  also covers the other buffered output streams. A broken pipe is
+  not treated specially, because W's runtime does not ignore `SIGPIPE`.
+  The rule goes in `entry.main.exit_flush`. Tests: a program writing to
+  `/dev/full` on each backend, where the platform has it.
+- **Size:** S. **Risk:** low (exit statuses). **Status:** approved
+  2027-01-01 (user: the standard practice); unscheduled (AU5 schedules it).
   **Source:** CL11.
 
 ## B: build and tests
