@@ -39,6 +39,7 @@ first implement it, regenerate `bootstrap/w1.c`, then use it.
 ## Commands
 
 ```
+w1 --help                                              the commands, on stdout; exit 0
 w1 check [--lib] [--std DIR] [--release] [--audit=on|off] [--ct-steps=N] [--stats]
          [--diag-format=human|codes] <dir|file.w>      load, lex, parse and type-check; exit 0/1
 w1 run [flags] <dir|file.w> [args…]                    check, then run main in the interpreter
@@ -64,7 +65,11 @@ those (first per file); else the first [later] construct of each file
 the checker's diagnostics, first per unit. Diagnostics are sorted by
 (display path, line, column, code) and deduplicated.
 
-- `--std DIR` is the std root; default `$W_STD`, else `<dir of argv0>/../../std`.
+- `--std DIR` is the std root; default `$W_STD`, else `../../std` from the
+  executable's directory (argv[0]'s, or the first `$PATH` directory that
+  holds it when argv[0] has no `/`; a symbolic link to w1 is not followed,
+  so use `--std` or `W_STD` then). Without `std/core` there, w1 says so
+  once and exits 2.
 - `--ct-steps=N` is the step budget of one compile-time evaluation
   (`limit.ct.steps`, default 10⁹; E0902 when exhausted).
 - `--release` turns audits off (`--audit=on|off` overrides) for `run`,
@@ -120,6 +125,16 @@ generator, encoder and ELF writer and the runtime in W (`std/rt`); the
 file is executable (`OpenMode.write_executable`, `core.fs.executable`). `#foreign` is
 rejected on this target (`mem.target.native_foreign`); `--lib` is not
 supported.
+
+`w1 --help` (or `--help` among a command's flags) prints the command list
+to stdout and exits 0; a command line w1 does not accept prints a message
+and the same list to stderr and exits 2 (`build.driver.usage`).
+
+## Conventions
+
+User-facing text (diagnostic messages, `--help`, trap reports and other
+runtime output) never cites spec sections or rule ids. Spec references
+go in comments, tests and docs (`std/STYLE.md` §5 says the same for std).
 
 ## Architecture
 

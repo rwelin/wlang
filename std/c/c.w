@@ -20,9 +20,7 @@ pub float    :: f32
 pub cstring :: fn(a: *Allocator, s: string) -> ([]u8, Error) {
     n := len(s)
     blk := raw.Block.{}
-    err := ok
-    unsafe { blk, err = a.alloc(a.data, n + 1, 1) }
-    if err != ok { return _, err }
+    unsafe { blk = a.alloc(a.data, n + 1, 1) else return }
     b: []u8
     unsafe {
         if n > 0 { raw.copy(blk.addr, raw.string_block(s).addr, n) }

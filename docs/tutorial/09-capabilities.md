@@ -41,10 +41,7 @@ count_stream :: fn(r: *io.Reader) -> (Counts, Error) {
     c := Counts.{}
     buf : [4096]u8
     while true {
-        n, err := io.read(r, buf[..])
-        if err != ok {
-            return _, err
-        }
+        n := io.read(r, buf[..]) else return
         if n == 0 {
             return c, ok
         }
@@ -370,10 +367,7 @@ mem :: import "std/mem"
 
 // The number of lines of a file. It reads files through f and nothing else.
 count_lines :: fn(f: *fs.Fs, a: *Allocator, path: string) -> (int, Error(fs.Detail)) {
-    data, err, d := fs.read_all(f, a, path)
-    if err != ok {
-        return _, err, d
-    }
+    data := fs.read_all(f, a, path) else return
     defer mem.free_slice(a, data)
     n := 0
     for b in data {

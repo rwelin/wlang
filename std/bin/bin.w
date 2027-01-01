@@ -203,8 +203,7 @@ pub uvarint :: fn(b: $B, i: int) -> (u64, int, Error(Detail))
 pub varint :: fn(b: $B, i: int) -> (i64, int, Error(Detail))
     requires is_bytes(B) && i >= 0 && i <= len(b)
 {
-    u, n, err, d := uvarint(b, i)
-    if err != ok { return _, _, err, d }
+    u, n := uvarint(b, i) else return
     v := cast(i64, u >> 1)
     if u & 1 == 1 { v = -v - 1 }
     return v, n, ok

@@ -78,9 +78,7 @@ pub encode :: fn(a: *Allocator, src: $B) -> (string, Error)
     n := encoded_len(len(src))
     if n == 0 { return "", ok }
     blk := raw.Block.{}
-    err := ok
-    unsafe { blk, err = a.alloc(a.data, n, 1) }
-    if err != ok { return _, err }
+    unsafe { blk = a.alloc(a.data, n, 1) else return }
     dst: []u8
     unsafe { dst = raw.make_slice(u8, blk, n) }
     _ = encode_into(dst, src)

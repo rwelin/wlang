@@ -120,8 +120,7 @@ find :: fn(m: *Map($K, $V, $ops), k: K) -> int {
 }
 
 rehash :: fn(m: *Map($K, $V, $ops), n: int, k: K, v: V) -> Error {
-    keys, e1 := mem.make_fill(m.alloc, n, k)
-    if e1 != ok { return e1 }
+    keys := mem.make_fill(m.alloc, n, k) else return
     vals, e2 := mem.make_fill(m.alloc, n, v)
     if e2 != ok {
         mem.free_slice(m.alloc, keys)

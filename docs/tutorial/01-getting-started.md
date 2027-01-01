@@ -17,14 +17,23 @@ $ make bootstrap
 `build/bin/w1` finds the standard library in `std/` next to it. If you
 copy the binary elsewhere, point it at the library with `W_STD=/path/to/std`
 or `--std DIR`. The rest of this tutorial writes plain `w1`: put
-`build/bin` on your `PATH`, or type the path. Run without arguments, w1
-says how to use it:
+`build/bin` on your `PATH`, or type the path. `w1 --help` says how to
+use it (run without arguments, w1 writes the same to standard error and
+fails):
 
 <!-- output: 01-getting-started/usage.out -->
 ```console
-$ w1
+$ w1 --help
 usage: w1 <command> [flags] <dir|file.w> [args...]
-commands: check, run, test, build (spec §20.2); expand, lex, parse, dump-ast, dump-ir (debugging)
+
+commands:
+  check   check a program
+  run     check and run main
+  test    run the tests
+  build   build an executable (--target=c: a C file)
+
+debugging: expand, lex, parse, dump-ast, dump-ir
+$ w1 2> /dev/null
 [exit status 2]
 ```
 

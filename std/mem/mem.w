@@ -174,8 +174,7 @@ arena_alloc :: unsafe fn(data: any, size: int, align: int) -> (raw.Block, Error)
             }
         }
         want := max(ar.chunk_size, size + align + CHUNK_HEAD)
-        cb, err := ar.parent.alloc(ar.parent.data, want, 16)
-        if err != ok { return _, err }
+        cb := ar.parent.alloc(ar.parent.data, want, 16) else return
         c := cb.addr
         raw.store(c, cast(rawptr, cast(uint, 0)))
         raw.store(raw.offset(c, 8), cb)
@@ -265,8 +264,7 @@ tracking_alloc :: unsafe fn(data: any, size: int, align: int) -> (raw.Block, Err
     requires size >= 0 && align > 0
 {
     t := from_any(Tracking, data)
-    b, err := t.parent.alloc(t.parent.data, size, align)
-    if err != ok { return _, err }
+    b := t.parent.alloc(t.parent.data, size, align) else return
     t.blocks += 1
     t.bytes += b.size
     return b, ok

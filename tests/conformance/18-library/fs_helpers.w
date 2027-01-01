@@ -1,4 +1,4 @@
-// rules: std.fs.helpers
+// rules: std.fs.helpers std.fs.remove_all
 // kind: run
 // the whole-file and directory-tree helpers of std/fs
 fmt :: import "std/fmt"

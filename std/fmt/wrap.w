@@ -166,8 +166,7 @@ write_hex_bytes :: fn(w: *Writer, h: HexBytes) -> Error {
         buf[n + 1] = DIGITS[cast(int, c & 15)]
         n += 2
         if n == len(buf) {
-            err := io.write(w, buf[..])
-            if err != ok { return err }
+            io.write(w, buf[..]) else return
             n = 0
         }
     }
@@ -191,8 +190,7 @@ write_spaces :: fn(w: *Writer, n: int) -> Error {
     k := n
     while k > 0 {
         m := min(k, 16)
-        err := io.write_str(w, "                "[..m])
-        if err != ok { return err }
+        io.write_str(w, "                "[..m]) else return
         k -= m
     }
     return ok

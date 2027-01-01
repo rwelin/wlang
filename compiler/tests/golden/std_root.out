@@ -1,0 +1,5 @@
+$ mkdir -p t/bin && cp "$(command -v w1)" t/bin/w1 && ln -s "$W_STD" std && cd t && W_STD= PATH="$PWD/bin:$PATH" w1 run ../std_root.w
+found std: true
+$ W_STD= w1 run --std no-such-dir std_root.w
+w1: cannot find the standard library (looked in no-such-dir); use --std DIR or set W_STD
+[exit status 2]

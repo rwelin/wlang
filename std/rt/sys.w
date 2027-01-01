@@ -314,7 +314,11 @@ rt_list :: fn(data: any, a: *Allocator, path: string) -> ([]string, Error(core.F
             x := buf_u64_at(&offs, i)
             nl := cast(int, x & 0xFFFF)
             sb, e2 := a.alloc(a.data, max(nl, 1), 1)
-            if e2 != ok { return _, core.OutOfMemory, fsd(.list_dir, path, 0) }
+            if e2 != ok {
+                for j in 0..i { a.free(a.data, raw.string_block(arr[j])) }
+                a.free(a.data, blk)
+                return _, core.OutOfMemory, fsd(.list_dir, path, 0)
+            }
             mcopy(cast(uint, sb.addr), names.p + cast(uint, x >> 16), nl)
             arr[i] = raw.make_string(sb, nl)
         }

@@ -255,13 +255,17 @@ directory above it names something else.
 pub remove_all :: fn(f: *Fs, a: *Allocator, path: string) -> Error(Detail)
 ```
 
-Removes path: a file, or a directory and everything in it. A path that
-does not exist is not an error.
+Removes path: a file, a symbolic link (not what it points to), or a
+directory and everything in it. A path that does not exist is not an
+error.
 
-a holds the names and paths it lists while it works, freed before it
-returns. Errors: those of `stat`, `list_dir` and `remove`, for the path
-that failed (a view into a's memory is not kept: the detail's path is
-path when a nested one fails).
+It calls `remove` first, and lists path only when that fails with an
+error other than `PermissionDenied` and `stat` reports a directory
+(spec std.fs.remove_all): `remove` unlinks a link without following it,
+`stat` follows it. a holds the names and paths it lists while it works,
+freed before it returns. Errors: those of `remove`, `stat` and
+`list_dir`, for the path that failed (a view into a's memory is not
+kept: the detail's path is path when a nested one fails).
 
 ## `temp_dir`
 

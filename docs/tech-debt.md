@@ -50,49 +50,52 @@ CL7 and CL10 were in progress when AU4 ran.
 
 | # | id | item | size | risk | status |
 |---|---|---|---|---|---|
-| 1 | TD-S19 | `fs.remove_all` follows symbolic links (data loss) | S | low | CL11 |
-| 2 | TD-S18 | leaks and a dropped error on std's failure paths | S | none | CL11 |
-| 3 | TD-C20 | the unreachable `build --lib` C library mode | S | none | CL15 (approved) |
-| 4 | TD-C3 | eleven hand-written sorts in the compiler → `std/sort` | S | low | CL15 |
-| 5 | TD-L7 | remove `#insert` | S–M | low | CL17 |
-| 6 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 |
-| 7 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
-| 8 | TD-C4 | duplicated printers from MX | S | none | CL15 |
-| 9 | TD-C5 | site texts twice; site-table stride in three places | S | low | CL15 |
+| 1 | TD-C2 | compiler-provided generics typed by ordinary inference | M | low–med | CL10 |
+| 2 | TD-C20 | the unreachable `build --lib` C library mode | S | none | CL15 (approved) |
+| 3 | TD-C3 | eleven hand-written sorts in the compiler → `std/sort` | S | low | CL15 |
+| 4 | TD-L7 | remove `#insert` | S–M | low | CL17 |
+| 5 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 |
+| 6 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
+| 7 | TD-C4 | duplicated printers from MX | S | none | CL15 |
+| 8 | TD-C5 | site texts twice; site-table stride in three places | S | low | CL15 |
+| 9 | TD-S3 | `raw.init_header`: an intrinsic with no caller | S | none | CL10 |
 | 10 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | S–M | low–med | CL18 |
-| 11 | TD-S20 | forwarding sites that can use `else return` | S | none | CL11 (std, tutorial), CL15 (compiler) |
+| 11 | TD-S20 | compiler forwarding sites that can use `else return` | S | none | CL15 |
 | 12 | TD-S4 | six `Detail {offset}` types, five copies of `show` | S | low | CL16 |
-| 13 | TD-B7 | three duplicate compile-error tests | S | none | CL18 |
-| 14 | TD-C24 | small copies in the compiler (byte appends, union tag type) | S | none | CL15 |
-| 15 | TD-C22 | `else_return` repeats three checks of `return` | S | none | CL15 |
-| 16 | TD-B1 | two transcript runners | S | none | CL18 |
-| 17 | TD-B2 | `tests/std`: a fourth test kind with its own runner | S | low | CL18 |
-| 18 | TD-C11 | parallel enum/name tables, hand-numbered constants | M | low | CL19 (constants), M6 (names) |
-| 19 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 |
-| 20 | TD-L11 | one materialisability rule; the E05xx heading | S | low | CL17 (codes stay) |
-| 21 | TD-L18 | stale statements in the docs | S | none | CL15 |
-| 22 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 |
-| 23 | TD-S2, S5, S6, S10 | std written as if it could not import | S | low | CL11 (S2, S10), CL16 (S5, S6) |
-| 24 | TD-C14 | dead functions | S | none | CL15 |
-| 25 | TD-C19 | runtime-only instantiations found by their first site (latent) | S | low | CL15 |
-| 26 | TD-L8, L12, L13, S8, S9 | decisions and naming (decided 2027-01-01) | — | — | CL17, CL11 |
-| 27 | TD-S7 | `fmt.Out` as the one first-error mechanism | S | low | CL11 |
-| 28 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
-| 29 | TD-B8 | test-script plumbing written several times | S | low | CL18 |
-| 30 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 |
-| 31 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
-| 32 | TD-S11 | stale std docs (std/README, STYLE tiers) | S | none | CL11 |
-| 33 | TD-S12 | overlapping search, hash and write helpers | S | low | CL11 |
-| 34 | TD-S13 | 21 parameters named `bytes` shadow the universe type | S | none | CL11 |
-| 35 | TD-S14 | fmt wrappers as function values | S–M | low | CL11 (approved) |
-| 36 | TD-S15 | one value-formatting rule | S–M | low | CL11 (approved) |
-| 37 | TD-S17 | traps inside std have no user location | S–M | low | CL11 (approved) |
-| 38 | TD-L6 | the same thing described in several places | M | none | CL12 |
-| 39 | TD-L4 | §18 restates std | M | low | CL13 |
-| 40 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
-| 41 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
-| 42 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
-| 43 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
+| 13 | TD-C10 | `ValueHook`/`LintQ`: a 4-layer RPC for 14 lint queries | M | low–med | CL10 |
+| 14 | TD-B7 | three duplicate compile-error tests | S | none | CL18 |
+| 15 | TD-C24 | small copies in the compiler (byte appends, union tag type) | S | none | CL15 |
+| 16 | TD-C22 | `else_return` repeats three checks of `return` | S | none | CL15 |
+| 17 | TD-B1 | two transcript runners | S | none | CL18 |
+| 18 | TD-B2 | `tests/std`: a fourth test kind with its own runner | S | low | CL18 |
+| 19 | TD-C11 | parallel enum/name tables, hand-numbered constants | M | low | CL19 (constants), M6 (names) |
+| 20 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 |
+| 21 | TD-L11 | one materialisability rule; the E05xx heading | S | low | CL17 (codes stay) |
+| 22 | TD-L18 | stale statements in the docs | S | none | CL15 |
+| 23 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 |
+| 24 | TD-S2, S5, S6, S10 | std written as if it could not import | S | low | CL11 (S2, S10), CL16 (S5, S6) |
+| 25 | TD-C14 | dead functions | S | none | CL15 |
+| 26 | TD-C19 | runtime-only instantiations found by their first site (latent) | S | low | CL15 |
+| 27 | TD-L8, L12, L13, S8, S9 | decisions and naming (decided 2027-01-01) | — | — | CL17, CL11 |
+| 28 | TD-S7 | `fmt.Out` as the one first-error mechanism | S | low | CL11 |
+| 29 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
+| 30 | TD-B8 | test-script plumbing written several times | S | low | CL18 |
+| 31 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 |
+| 32 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
+| 33 | TD-C8 | `cgen/rt.w`: the C shim embedded as strings | S–M | low | CL10 |
+| 34 | TD-C9 | intrinsics recognised by name in five places | S–M | low | CL10 |
+| 35 | TD-S11 | stale std docs (std/README, STYLE tiers) | S | none | CL11 |
+| 36 | TD-S12 | overlapping search, hash and write helpers | S | low | CL11 |
+| 37 | TD-S13 | 21 parameters named `bytes` shadow the universe type | S | none | CL11 |
+| 38 | TD-S14 | fmt wrappers as function values | S–M | low | CL11 (approved) |
+| 39 | TD-S15 | one value-formatting rule | S–M | low | CL11 (approved) |
+| 40 | TD-S17 | traps inside std have no user location | S–M | low | CL11 (approved) |
+| 41 | TD-L6 | the same thing described in several places | M | none | CL12 |
+| 42 | TD-L4 | §18 restates std | M | low | CL13 |
+| 43 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
+| 44 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
+| 45 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
+| 46 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
 
 ## C: compiler
 
@@ -648,64 +651,19 @@ CL7 and CL10 were in progress when AU4 ran.
 - **Size:** S–M, about +60 lines. **Risk:** low. **Status:** approved;
   scheduled, CL11. **Source:** audit 2 L9.
 
-### TD-S18. Leaks and a dropped error on std's failure paths
-
-- **Where and fix.**
-  - `std/testing/testing.w:372–375` (`mf_list_dir`): inside `if err !=
-    ok`, the `if err == ok { str.free(a, s) }` can never run, so `s`
-    leaks when `list.push` fails. Free `s` when the clone succeeded and
-    the push failed (test `err` of the push separately).
-  - `std/rt/sys.w:316–317` (`rt_list`): when a name's allocation fails,
-    `arr`'s block (309) and the names already copied leak. Free
-    `arr[..i]` and the block before returning.
-  - `std/testing/testing.w:181` (`mem_files_add`): `_ = f.close(…)`, the
-    only std helper that drops a close error (harmless today: `mf_close`
-    cannot fail). Keep the first error, as `fs.write_all` does.
-- **Size:** S, about +10 lines; a `testing.failing` test for the first
-  two. **Risk:** none. **Status:** scheduled, CL11. **Source:** AU4 (the
-  first one found during ER2).
-
-### TD-S19. `fs.remove_all` follows symbolic links
-
-- **Where:** `std/fs/fs.w:235–258`. It calls `stat`, which follows links
-  (spec `core.fs.*`, `std/rt/os.w:307` `NEWFSTATAT` with flags 0,
-  `compiler/rt/body.c:482` `stat()`), and recurses when the kind is
-  `.dir`.
-- **Problem.** A symbolic link to a directory inside the tree makes
-  `remove_all` empty the directory it points to, outside the tree, before
-  unlinking the link. A data-loss bug in a function whose purpose is
-  deletion.
-- **Fix.** Try `remove(f, path)` first; list and recurse only if that
-  fails and `stat` says directory (`remove` unlinks a link without
-  touching its target), or give `Fs` a stat that does not follow links.
-  State the rule in `std.fs.helpers` and add an `18-library` test with a
-  link.
-- **Size:** S, about 10 lines and a test. **Risk:** low. **Status:**
-  scheduled, CL11 (first). **Source:** AU4.
-
 ### TD-S20. Forwarding sites that can use `else return`
 
-- **Where:** ER2 converted a representative set. Left, as plain one-line
-  forwards (`x, err := f()` then `if err != ok { return _, err[, d] }`):
-  28 in std (`fmt/fmt.w` 4, `pool/pool.w` 4, `fmt/wrap.w` 3,
-  `bufio/bufio.w` 3, `str/str.w` 3, `mem/mem.w` 2, one each in ast, bin,
-  c, hex, fs, io, map, `str/text.w`); about 5 in the compiler
-  (`load/load.w` 161, 299, 343, `driver/build.w:95`, `diag/diag.w:196`);
-  two tutorial examples after chapter 7 teaches the form
-  (`docs/tutorial/09-capabilities.md:44` and `374`, with
-  `examples/09-capabilities/wc.w` and `fakefs.w`). The compiler mostly
-  panics on allocation failure, so it gains little; `docs/plans/errors.md`
-  counted 94 one-line forwards before E1, 21 are left.
-- **Not these:** sites that return their own detail (6 in
-  `std/testing`), wrap it (`load.w:260`, `335`), return a partial result
-  that callers read (`load.w:209–232`) or are part of an `if e == ok`
-  chain (TD-S7).
+- **Where:** the compiler's plain one-line forwards (`x, err := f()` then
+  `if err != ok { return _, err[, d] }`), about 5: `load/load.w` 161,
+  299, 343, `driver/build.w:95`, `diag/diag.w:196`. (CL11 converted std's
+  and the tutorial's.) The compiler mostly panics on allocation failure,
+  so it gains little.
+- **Not these:** sites that wrap the detail (`load.w:260`, `335`) or
+  return a partial result that callers read (`load.w:209–232`).
 - **Fix.** Convert them; stale counts in `docs/plans/errors.md:90` go
   with TD-L18.
-- **Size:** S, mechanical, about −35 lines. **Risk:** none (detail types
-  are identical or `NoDetail` at every site). **Status:** scheduled: std
-  and the tutorial in CL11 (which touches the same files), the compiler
-  sites in CL15. **Source:** AU4 (ER2).
+- **Size:** S, mechanical, about −10 lines. **Risk:** none. **Status:**
+  scheduled, CL15. **Source:** AU4 (ER2).
 
 ## B: build and tests
 

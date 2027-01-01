@@ -1,0 +1,34 @@
+$ w1 --help
+usage: w1 <command> [flags] <dir|file.w> [args...]
+
+commands:
+  check   check a program
+  run     check and run main
+  test    run the tests
+  build   build an executable (--target=c: a C file)
+
+debugging: expand, lex, parse, dump-ast, dump-ir
+$ w1 build --help
+usage: w1 <command> [flags] <dir|file.w> [args...]
+
+commands:
+  check   check a program
+  run     check and run main
+  test    run the tests
+  build   build an executable (--target=c: a C file)
+
+debugging: expand, lex, parse, dump-ast, dump-ir
+$ w1 2>/dev/null
+[exit status 2]
+$ w1 bogus x.w 2>&1 >/dev/null
+w1: unknown command 'bogus'
+usage: w1 <command> [flags] <dir|file.w> [args...]
+
+commands:
+  check   check a program
+  run     check and run main
+  test    run the tests
+  build   build an executable (--target=c: a C file)
+
+debugging: expand, lex, parse, dump-ast, dump-ir
+[exit status 2]

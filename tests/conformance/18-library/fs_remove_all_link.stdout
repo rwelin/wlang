@@ -1,0 +1,3 @@
+remove_all: ok
+t: false
+keep: true true true

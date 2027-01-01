@@ -225,35 +225,38 @@ pub mkdir_all :: fn(f: *Fs, path: string) -> Error(Detail) {
     return ok
 }
 
-// Removes path: a file, or a directory and everything in it. A path that
-// does not exist is not an error.
+// Removes path: a file, a symbolic link (not what it points to), or a
+// directory and everything in it. A path that does not exist is not an
+// error.
 //
-// a holds the names and paths it lists while it works, freed before it
-// returns. Errors: those of `stat`, `list_dir` and `remove`, for the path
-// that failed (a view into a's memory is not kept: the detail's path is
-// path when a nested one fails).
+// It calls `remove` first, and lists path only when that fails with an
+// error other than `PermissionDenied` and `stat` reports a directory
+// (spec std.fs.remove_all): `remove` unlinks a link without following it,
+// `stat` follows it. a holds the names and paths it lists while it works,
+// freed before it returns. Errors: those of `remove`, `stat` and
+// `list_dir`, for the path that failed (a view into a's memory is not
+// kept: the detail's path is path when a nested one fails).
 pub remove_all :: fn(f: *Fs, a: *Allocator, path: string) -> Error(Detail) {
-    fi, err, d := stat(f, path)
-    if err == NotFound { return ok }
-    if err != ok { return err, d }
-    if fi.kind == .dir {
-        names, e2, d2 := list_dir(f, a, path)
-        if e2 != ok { return e2, d2 }
-        defer free_list(a, names)
-        for name in names {
-            b := str.builder(a)
-            e3 := str.append(&b, path)
-            if e3 == ok { e3 = str.append(&b, "/") }
-            if e3 == ok { e3 = str.append(&b, name) }
-            if e3 != ok {
-                str.builder_release(&b)
-                return e3, Detail.{ op = .remove, path = path }
-            }
-            sub := str.finish(&b)
-            e4, d4 := remove_all(f, a, sub)
-            str.free(a, sub)
-            if e4 != ok { return e4, Detail.{ op = d4.op, path = path, os = d4.os } }
+    err, d := remove(f, path)
+    if err == ok || err == NotFound { return ok }
+    if err == PermissionDenied { return err, d }
+    fi, e1 := stat(f, path)
+    if e1 != ok || fi.kind != .dir { return err, d }
+    names := list_dir(f, a, path) else return
+    defer free_list(a, names)
+    for name in names {
+        b := str.builder(a)
+        e3 := str.append(&b, path)
+        if e3 == ok { e3 = str.append(&b, "/") }
+        if e3 == ok { e3 = str.append(&b, name) }
+        if e3 != ok {
+            str.builder_release(&b)
+            return e3, Detail.{ op = .remove, path = path }
         }
+        sub := str.finish(&b)
+        e4, d4 := remove_all(f, a, sub)
+        str.free(a, sub)
+        if e4 != ok { return e4, Detail.{ op = d4.op, path = path, os = d4.os } }
     }
     return remove(f, path)
 }

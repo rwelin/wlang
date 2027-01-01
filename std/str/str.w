@@ -129,8 +129,7 @@ pub to_bytes :: fn(a: *Allocator, s: string) -> ([]u8, Error) {
     }
     src := raw.Block.{}
     unsafe { src = raw.string_block(s) }
-    blk, err := copy_out(a, src.addr, len(s))
-    if err != ok { return _, err }
+    blk := copy_out(a, src.addr, len(s)) else return
     r: []u8
     unsafe { r = raw.make_slice(u8, blk, len(s)) }
     return r, ok
@@ -143,8 +142,7 @@ pub clone :: fn(a: *Allocator, s: string) -> (string, Error) {
     if len(s) == 0 { return "", ok }
     src := raw.Block.{}
     unsafe { src = raw.string_block(s) }
-    blk, err := copy_out(a, src.addr, len(s))
-    if err != ok { return _, err }
+    blk := copy_out(a, src.addr, len(s)) else return
     r := ""
     unsafe { r = raw.make_string(blk, len(s)) }
     return r, ok
@@ -248,11 +246,8 @@ pub builder :: fn(a: *Allocator) -> Builder { return Builder.{ alloc = a } }
 reserve :: fn(b: *Builder, k: int) -> Error {
     if b.n + k <= len(b.buf) { return ok }
     cap := max(max(2 * len(b.buf), b.n + k), 16)
-    nb := raw.Block.{}
-    err := ok
     unsafe {
-        nb, err = b.alloc.alloc(b.alloc.data, cap, 1)
-        if err != ok { return err }
+        nb := b.alloc.alloc(b.alloc.data, cap, 1) else return
         if b.n > 0 { raw.copy(nb.addr, raw.slice_block(b.buf).addr, b.n) }
         if len(b.buf) > 0 { b.alloc.free(b.alloc.data, raw.slice_block(b.buf)) }
         b.buf = raw.make_slice(u8, nb, cap)

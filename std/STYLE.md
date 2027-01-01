@@ -118,6 +118,8 @@ fake.read = mem_read
 - A module with a `Detail` has `show(w: *Writer, err: Error, d: Detail) ->
   Error`, which writes one line without a newline, `<where>: <message>`,
   and never an `os` number (so output is the same on every backend).
+- User-facing text (messages, help, runtime output) never cites spec
+  sections or rule ids; spec references go in comments, tests and docs.
 - Pass an error up with `else return` (`else return .step` to wrap the
   detail in your union), or test it with `if err != ok` right after the
   call; write a block only where the error is handled. A union detail's

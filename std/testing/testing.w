@@ -178,8 +178,9 @@ pub mem_files_add :: fn(m: *MemFiles, path: string, contents: string) -> Error {
     file, err := f.open(f.data, path, .write_create)
     if err != ok { return err }
     err = f.write(f.data, file, sbytes(contents))
-    _ = f.close(f.data, file)
-    return err
+    cerr := f.close(f.data, file)
+    if err != ok { return err }
+    return cerr
 }
 
 // The index of the live entry path; -1 if none (and for a path with a
@@ -370,9 +371,11 @@ mf_list_dir :: fn(data: any, a: *Allocator, path: string) -> ([]string, Error(Fs
         base := e.path[len(dir)..]
         if len(dir) > 0 { base = e.path[len(dir) + 1..] }
         s, err := str.clone(a, base)
-        if err == ok { err = list.push(&names, s) }
+        if err == ok {
+            err = list.push(&names, s)
+            if err != ok { str.free(a, s) }
+        }
         if err != ok {
-            if err == ok { str.free(a, s) }
             for x in list.items(&names) { str.free(a, x) }
             list.release(&names)
             return _, core.OutOfMemory, d

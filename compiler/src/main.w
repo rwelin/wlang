@@ -11,13 +11,16 @@
 //   w1 dump-ast <file.w>         the syntax tree as an s-expression
 //   w1 expand [--at [PATH:]L:C] [--depth N] <prog>
 //                                check, then write each macro expansion (debugging)
+//   w1 --help                    the commands (USAGE), on standard output
 //
 // main.w parses the arguments; the driver (driver/) runs the command.
 fmt    :: import "std/fmt"
 io     :: import "std/io"
 driver :: import "driver"
 
-USAGE :: "usage: w1 <command> [flags] <dir|file.w> [args...]\ncommands: check, run, test, build (spec §20.2); expand, lex, parse, dump-ast, dump-ir (debugging)\n"
+// The help text (`--help`, and after a usage error). User-facing text
+// cites no spec sections (compiler/README.md "Conventions").
+USAGE :: "usage: w1 <command> [flags] <dir|file.w> [args...]\n\ncommands:\n  check   check a program\n  run     check and run main\n  test    run the tests\n  build   build an executable (--target=c: a C file)\n\ndebugging: expand, lex, parse, dump-ast, dump-ir\n"
 
 Options :: driver.Options
 
@@ -79,6 +82,11 @@ main :: fn(sys: *System) -> int {
         _ = io.write_str(sys.stderr, USAGE)
         return 2
     }
+    if args[1] == "--help" {
+        // build.driver.help
+        _ = io.write_str(sys.stdout, USAGE)
+        return 0
+    }
     o := Options.{ cmd = args[1] }
     i := 2
     while i < len(args) && starts_with(args[i], "-") {
@@ -94,6 +102,10 @@ main :: fn(sys: *System) -> int {
                 has_value = true
                 break
             }
+        }
+        if name == "--help" && !has_value {
+            _ = io.write_str(sys.stdout, USAGE)
+            return 0
         }
         if !has_value && takes_value(name) {
             if i + 1 >= len(args) {

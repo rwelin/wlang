@@ -66,18 +66,10 @@ reserve :: fn(p: *Pool($T), v: T) -> Error {
     if p.used < len(p.slots) { return ok }
     n := 2 * len(p.slots)
     if n < 8 { n = 8 }
-    slots, e1 := mem.grow(p.alloc, p.slots, n, v)
-    if e1 != ok { return e1 }
-    p.slots = slots
-    gens, e2 := mem.grow(p.alloc, p.gens, n, cast(u32, 0))
-    if e2 != ok { return e2 }
-    p.gens = gens
-    live, e3 := mem.grow(p.alloc, p.live, n, false)
-    if e3 != ok { return e3 }
-    p.live = live
-    fr, e4 := mem.grow(p.alloc, p.free, n, cast(u32, 0))
-    if e4 != ok { return e4 }
-    p.free = fr
+    p.slots = mem.grow(p.alloc, p.slots, n, v) else return
+    p.gens = mem.grow(p.alloc, p.gens, n, cast(u32, 0)) else return
+    p.live = mem.grow(p.alloc, p.live, n, false) else return
+    p.free = mem.grow(p.alloc, p.free, n, cast(u32, 0)) else return
     return ok
 }
 

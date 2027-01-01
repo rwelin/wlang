@@ -50,15 +50,13 @@ pub print :: fn(w: *Writer, format: string, args: ..any) -> Error
             i += 1
             continue
         }
-        err := io.write_str(w, format[start..i])     // '%' is ASCII: always a boundary
-        if err != ok { return err }
+        io.write_str(w, format[start..i]) else return    // '%' is ASCII: always a boundary
         if i + 1 < len(format) && format[i + 1] == '%' {
             start = i + 1                            // the second '%' is printed literally
             i += 2
             continue
         }
-        err = write_any(w, args[next])
-        if err != ok { return err }
+        write_any(w, args[next]) else return
         next += 1
         i += 1
         start = i
@@ -134,9 +132,7 @@ pub append :: fn(b: *str.Builder, format: string, args: ..any) -> Error
 
 write_digits :: fn(w: *Writer, buf: *[20]u8, from: int) -> Error {
     s := ""
-    err := ok
-    unsafe { s, err = str.view_bytes(buf[from..]) }
-    if err != ok { return err }
+    unsafe { s = str.view_bytes(buf[from..]) else return }
     return io.write_str(w, s)
 }
 
@@ -186,9 +182,7 @@ pub write_float :: fn(w: *Writer, x: f64) -> Error {
     buf: [32]u8
     n := flt.format(x, 64, buf[..])
     s := ""
-    err := ok
-    unsafe { s, err = str.view_bytes(buf[..n]) }
-    if err != ok { return err }
+    unsafe { s = str.view_bytes(buf[..n]) else return }
     return io.write_str(w, s)
 }
 

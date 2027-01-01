@@ -30,10 +30,7 @@ count_stream :: fn(r: *io.Reader) -> (Counts, Error) {
     c := Counts.{}
     buf : [4096]u8
     while true {
-        n, err := io.read(r, buf[..])
-        if err != ok {
-            return _, err
-        }
+        n := io.read(r, buf[..]) else return
         if n == 0 {
             return c, ok
         }

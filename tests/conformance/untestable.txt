@@ -58,3 +58,4 @@ core.stream.error      a statement about the shape of the core stream types (alr
 ct.only.lowered        how compile-time-only functions are compiled is not observable: they are never executed at run time
 std.src.internal       a permission: an implementation may replace internal declarations; the pub behaviour they serve has its own tests
 std.src.runtime        a permission: the reference compiler's runtime modules are not the library; their outputs have their own tests (§17, §19, §23)
+build.driver.help      its output text is implementation-defined (w1's compiler/tests/golden/usage.out checks it)

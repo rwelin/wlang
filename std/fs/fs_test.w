@@ -124,3 +124,34 @@ test "show names the new operations" (sys: *System) {
     defer str.free(sys.alloc, out)
     assert(out == "stat x: not foundrename x: not found")
 }
+
+test "list_dir on the real file system frees what it made when an allocation fails" (sys: *System) {
+    a := sys.alloc
+    dir, err := temp_dir(sys.fs, sys.random, a, ".")
+    assert(err == ok)
+    defer str.free(a, dir)
+    for name in [3]string.{ "/a", "/b", "/c" } {
+        b := str.builder(a)
+        _ = str.append(&b, dir)
+        _ = str.append(&b, name)
+        p := str.finish(&b)
+        e := write_all(sys.fs, p, []u8.{})
+        str.free(a, p)
+        assert(e == ok)
+    }
+    // an OOM sweep: each failure leaks nothing (the test's allocator checks)
+    for n in 0..20 {
+        fl := testing.failing(a, n)
+        fa := testing.failing_allocator(&fl)
+        names, e := list_dir(sys.fs, &fa, dir)
+        if e != ok {
+            assert(e == core.OutOfMemory)
+            continue
+        }
+        assert(len(names) == 3)
+        free_list(&fa, names)
+        break
+    }
+    e2 := remove_all(sys.fs, a, dir)
+    assert(e2 == ok)
+}

@@ -1,4 +1,12 @@
-$ w1
+$ w1 --help
 usage: w1 <command> [flags] <dir|file.w> [args...]
-commands: check, run, test, build (spec §20.2); expand, lex, parse, dump-ast, dump-ir (debugging)
+
+commands:
+  check   check a program
+  run     check and run main
+  test    run the tests
+  build   build an executable (--target=c: a C file)
+
+debugging: expand, lex, parse, dump-ast, dump-ir
+$ w1 2> /dev/null
 [exit status 2]

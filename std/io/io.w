@@ -63,8 +63,7 @@ no_write_str :: fn(data: any, s: string) -> Error { return Unsupported }
 pub read_full :: fn(r: *Reader, buf: []u8) -> Error {
     n := 0
     while n < len(buf) {
-        k, err := r.read(r.data, buf[n..])
-        if err != ok { return err }
+        k := r.read(r.data, buf[n..]) else return
         if k == 0 {
             if n == 0 { return End }
             return UnexpectedEof

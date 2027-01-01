@@ -506,6 +506,14 @@ host_list_dir :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
         p, h, ok2, st2 := call_alloc(it, aref[..], cast(i64, len(nb)), 1, x)
         if !st2 { return false }
         if !ok2 {
+            // free the names copied so far and the array (TD-S18's rt_list)
+            for j in 0..i {
+                q := arr + 24 * cast(u64, j)
+                pj := get_u64(it, q)
+                nj := bitcast(i64, get_u64(it, q + 16))
+                if !call_free(it, aref[..], pj, pj - cast(u64, get_u32(it, q + 12)), nj, x) { return false }
+            }
+            if !call_free(it, aref[..], arr, ah, cast(i64, 24 * n), x) { return false }
             w64(fp, de, map_err(it, core.OutOfMemory))
             return true
         }
@@ -560,6 +568,27 @@ call_alloc :: unsafe fn(it: *Interp, aref: []u8, size: i64, al: i64, x: XIns) ->
     r := result(it)
     if len(r) < 32 || get_le(r, 24, 8) != 0 { return 0, 0, false, true }
     return get_le(r, 0, 8), get_le(r, 8, 8), true, true
+}
+
+// Calls allocator *aref's free(data, block) on the block at p with header
+// h and size n (as call_alloc returned and was given them); false after a
+// trap.
+call_free :: unsafe fn(it: *Interp, aref: []u8, p: u64, h: u64, n: i64, x: XIns) -> bool {
+    tmp: [24]u8
+    for i in 0..16 { tmp[i] = aref[i] }
+    q := raw.slice_block(tmp[..]).addr
+    if !check_gen(it, q, x.e) { return false }
+    ab, ok := view(it, raw.load(u64, q), 40)
+    if !ok { return false }
+    fv := get_le(ab, 32, 8)
+    if fv == SEG_CODE << 32 | HOSTBIT | cast(u64, H_FREE) { return host_free(it, truncate(u32, get_le(ab, 0, 8)), p, h, x.e) }
+    if fv >> 32 != SEG_CODE || fv & HOSTBIT != 0 { return true }
+    args: [48]u8
+    for i in 0..24 { args[i] = ab[i] }
+    put_le(args[..], 24, p, 8)
+    put_le(args[..], 32, h, 8)
+    put_le(args[..], 40, bitcast(u64, n), 8)
+    return call_func(it, truncate(u32, fv), args[..]) == .ok
 }
 
 // ---- w run and w test ----------------------------------------------------------------------------

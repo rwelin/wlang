@@ -109,7 +109,12 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
     names := intern.init(a)
     defer intern.release(&names)
     t0 := time.monotonic_ns(sys.clock)
-    prog, lerr, ld := load.load(&root, std_root(sys, o, &ma), do_check, sys.fs, &names, sys.clock, a, &ma)
+    std := std_root(sys, o, &ma)
+    if do_check && !fs.exists(sys.fs, load.join(&ma, std, "core")) {
+        _ = fmt.print(sys.stderr, "w1: cannot find the standard library (looked in %); use --std DIR or set W_STD\n", std)
+        return 2
+    }
+    prog, lerr, ld := load.load(&root, std, do_check, sys.fs, &names, sys.clock, a, &ma)
     defer load.release(&prog, a)
     if lerr != ok {
         _ = fmt.print(sys.stderr, "w1: cannot read %: ", ld.file)
@@ -198,13 +203,39 @@ backend :: fn(sys: *System, o: *Options, prog: *load.Program, c: *check.Checker)
 
 // The std root (§20.2): --std DIR, else $W_STD, else <dir of argv0>/../../std
 // (the compiler's build directory is compiler/build).
+// The std root: --std, else $W_STD, else ../../std from the directory of
+// the running executable.
 std_root :: fn(sys: *System, o: *Options, ma: *Allocator) -> string {
     if len(o.std) > 0 { return o.std }
     if e := proc.env(sys.process, "W_STD") {
         if len(e) > 0 { return e }
     }
-    d, _ := load.split_path(sys.args[0])
-    return load.join(ma, d, "../../std")
+    return load.join(ma, exe_dir(sys, ma), "../../std")
+}
+
+// The directory of the running executable: that of argv[0], or, when it
+// has no '/' (w1 started through PATH), the first directory of $PATH that
+// holds a file of that name (as the shell found it; "." if none does).
+exe_dir :: fn(sys: *System, ma: *Allocator) -> string {
+    a0 := sys.args[0]
+    for c in a0 {
+        if c == '/' {
+            d, _ := load.split_path(a0)
+            return d
+        }
+    }
+    path := ""
+    if p := proc.env(sys.process, "PATH") { path = p }
+    start := 0
+    for i in 0..len(path) + 1 {
+        if i < len(path) && path[i] != ':' { continue }
+        d := path[start..i]
+        start = i + 1
+        if len(d) == 0 { d = "." }
+        fi, err := fs.stat(sys.fs, load.join(ma, d, a0))
+        if err == ok && fi.kind == .file { return d }
+    }
+    return "."
 }
 
 // conf.later.report: if some file contains a [later] construct recognised

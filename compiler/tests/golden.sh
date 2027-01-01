@@ -2,7 +2,7 @@
 # The golden tests of w1's own outputs: what the spec leaves to the
 # implementation and the conformance suite therefore cannot test (the
 # human diagnostic format and its notes, w1 expand, --trace-ct,
-# --lint-trace, --explain-expansion).
+# --lint-trace, --explain-expansion, --help, finding std).
 #
 #   sh tests/golden.sh W1             check (exit 1 on any difference)
 #   sh tests/golden.sh W1 --update    rewrite the transcripts

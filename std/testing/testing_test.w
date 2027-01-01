@@ -56,6 +56,31 @@ test "mem_files: files, appending, listing" (sys: *System) {
     }
 }
 
+test "mem_files: list_dir frees what it made when an allocation fails" (sys: *System) {
+    m := mem_files(sys.alloc)
+    defer mem_files_release(&m)
+    f := mem_files_fs(&m)
+    e0 := mf_mkdir(f.data, "d")
+    e1 := mem_files_add(&m, "d/a", "")
+    e2 := mem_files_add(&m, "d/b", "")
+    e3 := mem_files_add(&m, "d/c", "")
+    assert(e0 == ok && e1 == ok && e2 == ok && e3 == ok)
+    // an OOM sweep: each failure leaks nothing (the test's allocator checks)
+    for n in 0..20 {
+        fl := failing(sys.alloc, n)
+        fa := failing_allocator(&fl)
+        names, err := f.list_dir(f.data, &fa, "d")
+        if err != ok {
+            assert(err == core.OutOfMemory)
+            continue
+        }
+        assert(len(names) == 3)
+        for s in names { str.free(&fa, s) }
+        list_free(&fa, names)
+        break
+    }
+}
+
 list_free :: fn(a: *Allocator, names: []string) {
     unsafe { a.free(a.data, raw.slice_block(names)) }
 }
