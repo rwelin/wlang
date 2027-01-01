@@ -5,7 +5,7 @@
 #                          below (Raspberry Pi 5, from a clean tree: about 6
 #                          minutes of CPU time)
 #   make check-all         everything: see "check-all" below (from a clean
-#                          tree: about 3 hours of CPU time; much less after a
+#                          tree: about 2 hours of CPU time; much less after a
 #                          change that leaves most generated C unchanged)
 #   make check-clean       forget which checks passed (the next check or
 #                          check-all runs every check again)

@@ -45,6 +45,10 @@ RT_HEAD :: `/* ---- W C target, part 1: prelude (compiler/rt/head.h) -----------
 #pragma GCC diagnostic ignored "-Wunused-variable"
 #pragma GCC diagnostic ignored "-Wunused-but-set-variable"
 #pragma GCC diagnostic ignored "-Wnonnull"
+#if defined(__clang__)
+/* (a zero-size value is returned without a store: nothing to initialise) */
+#pragma GCC diagnostic ignored "-Wuninitialized"
+#endif
 #if !defined(__clang__)
 #pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
 #pragma GCC diagnostic ignored "-Wbuiltin-declaration-mismatch"
