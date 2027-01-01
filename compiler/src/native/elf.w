@@ -90,7 +90,7 @@ symbols :: fn(g: *Gen, b: *Buf, base: int, code_addr: u64) -> int {
     str_off := base + b.n
     for x in vec.view(&strtab) { vec.push(b, a, x) }
     shs_off := base + b.n
-    for x in sbytes(shstr) { vec.push(b, a, x) }
+    for x in ir.sbytes(shstr) { vec.push(b, a, x) }
     pad_to(b, a, base, 8)
     sh_off := base + b.n
     for i in 0..64 { vec.push(b, a, 0) }
@@ -104,7 +104,7 @@ symbols :: fn(g: *Gen, b: *Buf, base: int, code_addr: u64) -> int {
 add_sym :: fn(g: *Gen, sym: *Buf, strtab: *Buf, name: string, addr: u64, size: u64) {
     a := g.a
     off := strtab.n
-    for x in sbytes(name) { vec.push(strtab, a, x) }
+    for x in ir.sbytes(name) { vec.push(strtab, a, x) }
     vec.push(strtab, a, 0)
     t: [24]u8
     put_u32(t[..], 0, cast(u32, off))

@@ -1962,7 +1962,7 @@ refidx :: fn(g: *Gen, x: ir.Ins) {
     et := types.get(g.tt, types.base(g.tt, rt(g, x.dst))).elem
     es := ir.size(g.tt, et)
     off := index_expr(g, x.b, es)
-    ref_fields(g, x.dst, x.a, sbytes(off))
+    ref_fields(g, x.dst, x.a, ir.sbytes(off))
 }
 
 // "IDX * es" as a string ("" when es is 0).

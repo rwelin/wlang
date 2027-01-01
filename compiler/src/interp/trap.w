@@ -4,15 +4,7 @@
 
 // ---- byte buffers -------------------------------------------------------------------------
 
-// The bytes of string s (no copy; never written).
-pub sbytes :: fn(s: string) -> []u8 {
-    r := []u8.{}
-    if len(s) == 0 { return r }
-    unsafe { r = raw.make_slice(u8, raw.string_block(s), len(s)) }
-    return r
-}
-
-pub ap :: fn(v: *vec.Vec(u8), a: *Allocator, s: string) { apb(v, a, sbytes(s)) }
+pub ap :: fn(v: *vec.Vec(u8), a: *Allocator, s: string) { apb(v, a, ir.sbytes(s)) }
 
 pub apb :: fn(v: *vec.Vec(u8), a: *Allocator, b: []u8) {
     vec.reserve(v, a, v.n + len(b))
@@ -69,7 +61,7 @@ vo_write :: fn(data: any, b: []u8) -> Error {
 
 vo_write_str :: fn(data: any, s: string) -> Error {
     o := from_any(VecOut, data)
-    apb(o.v, o.a, sbytes(s))
+    apb(o.v, o.a, ir.sbytes(s))
     return ok
 }
 
@@ -84,7 +76,7 @@ rep_write :: fn(data: any, b: []u8) -> Error {
     return ok
 }
 
-rep_write_str :: fn(data: any, s: string) -> Error { return rep_write(data, sbytes(s)) }
+rep_write_str :: fn(data: any, s: string) -> Error { return rep_write(data, ir.sbytes(s)) }
 
 // The report's writer, the report emptied: the start of every trap.
 pub rep :: fn(it: *Interp) -> core.Writer {

@@ -1048,12 +1048,9 @@ call_m :: fn(l: *Lowerer, n: u32, mode: int) -> u32 {
     } else {
         fnreg = expr(l, nd.a)
     }
-    args: u32 = 0
-    if direct >= 0 && l.c.fns.items[direct].flags & check.F_INST != 0 {
-        args = inst_args(l, nd, ct, l.c.fns.items[direct])
-    } else {
-        args = call_args(l, nd, ct)
-    }
+    inst := -1
+    if direct >= 0 && l.c.fns.items[direct].flags & check.F_INST != 0 { inst = direct }
+    args := call_args(l, nd, ct, inst)
     nr := types.nresults(l.tt, ct)
     start := l.scratch.n
     for i in 0..nr { vec.push(&l.scratch, l.a, new_reg(l, types.result(l.tt, ct, i))) }
@@ -1087,34 +1084,11 @@ one :: fn(l: *Lowerer, r: u32) -> u32 {
 }
 
 // The argument list of a call of function type ft (conversions, variadic
-// arguments in a per-call-site box array, ..any boxing).
-call_args :: fn(l: *Lowerer, nd: ast.Node, ft: u32) -> u32 {
-    np := types.nparams(l.tt, ft)
-    variadic := types.is_variadic(l.tt, ft)
-    fixed := np
-    if variadic { fixed = np - 1 }
-    na := list_len(l, nd.b)
-    regs: vec.Vec(u32)
-    defer vec.free(&regs, l.a)
-    for i in 0..fixed { vec.push(&regs, l.a, expr_to(l, list_at(l, nd.b, i), types.param(l.tt, ft, i))) }
-    if variadic {
-        st := types.param(l.tt, ft, np - 1)
-        if na == np && node(l, list_at(l, nd.b, na - 1)).kind == .spread {
-            vec.push(&regs, l.a, expr_to(l, node(l, list_at(l, nd.b, na - 1)).a, st))
-        } else {
-            vec.push(&regs, l.a, var_slice(l, nd, fixed, na, st))
-        }
-    }
-    return ir.list(l.m, vec.view(&regs))
-}
-
-// The argument list of a call of instantiation cf (full signature ft):
-// the arguments of its $ parameters are not passed (they are constants
-// of the instantiation).
-inst_args :: fn(l: *Lowerer, nd: ast.Node, ft: u32, cf: check.Func) -> u32 {
-    fl := &l.c.prog.files.items[cf.file]
-    gt := &fl.parsed.tree
-    fe := gt.nodes.items[cf.node]
+// arguments in a per-call-site box array, ..any boxing).  For a call of
+// an instantiation (inst: its function index; -1 for any other call) the
+// arguments of its $ parameters are not passed: they are constants of
+// the instantiation.
+call_args :: fn(l: *Lowerer, nd: ast.Node, ft: u32, inst: int) -> u32 {
     np := types.nparams(l.tt, ft)
     variadic := types.is_variadic(l.tt, ft)
     fixed := np
@@ -1123,7 +1097,7 @@ inst_args :: fn(l: *Lowerer, nd: ast.Node, ft: u32, cf: check.Func) -> u32 {
     regs: vec.Vec(u32)
     defer vec.free(&regs, l.a)
     for i in 0..fixed {
-        if gt.nodes.items[ast.list_at(gt, fe.a, i)].flags & ast.DOLLAR != 0 { continue }
+        if inst >= 0 && check.dollar_param(l.c, inst, i) { continue }
         vec.push(&regs, l.a, expr_to(l, list_at(l, nd.b, i), types.param(l.tt, ft, i)))
     }
     if variadic {
@@ -1238,7 +1212,7 @@ foreign_call :: fn(l: *Lowerer, n: u32, nd: ast.Node, ft: u32, cf: check.Func) -
             break
         }
     }
-    args := call_args(l, nd, ft)
+    args := call_args(l, nd, ft, -1)
     nr := types.nresults(l.tt, ft)
     rl: u32 = 0
     if nr == 1 { rl = one(l, new_reg(l, types.result(l.tt, ft, 0))) }

@@ -17,7 +17,7 @@ runtime, W code compiled with every native program).
 
 | File | Contents |
 |---|---|
-| `native/native.w` | driver: functions to emit, runtime interface (`RT_*`, intrinsics `IN_*`), entry/memmove/memset stubs, read-only data and tables, relocation and layout |
+| `native/native.w` | driver: functions to emit, entry/memmove/memset stubs, read-only data and tables, relocation and layout (the runtime interface `RT_*` is in `backend/backend.w`, shared with the C target) |
 | `native/a64.w` | A64 instruction encodings |
 | `native/func.w` | translation of one IR function (`docs/ir.md`) |
 | `native/ra.w` | register allocation |
@@ -212,7 +212,7 @@ guard page turns a pathological overflow into `SIGSEGV`.
 
 The runtime is ordinary W code (module `std/rt`, compiled with the native
 calling convention). Generated code calls these functions directly
-(`native.RT_NAMES`); arguments are in the registers of §3:
+(`backend.RT_NAMES`); arguments are in the registers of §3:
 
 | Function | Called for |
 |---|---|

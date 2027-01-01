@@ -50,17 +50,10 @@ Planning documents and what retires them:
    driver behaviour, test-runner and leak details, tested resource-limit
    minimums, a paragraph on the bootstrap. Requirement (user): the spec and
    the conformance suite must be enough to rewrite the compiler.
-2. **CL7: spec hygiene; CL8: small compiler cleanups and the call-path
-   fix** (`docs/tech-debt.md`).
-   - CL7: TD-L1 (the last stale [later] tags), TD-L2 (§22 out of the
-     spec; retires the `extract-examples` check), TD-L3 (retired
-     identifiers appendix), TD-B4 (the coverage.sh guard).
-   - CL8: **TD-C1** first: one `finish_call` for the checker's three call
-     paths, which fixes the false E0504 for an `else` clause after a call
-     *statement* of a *generic* error function (`g(1) else { … }` with
-     `g :: fn(x: $T) -> Error`; `list.push(&l, x) else { … }` hits it; the
-     define and assign forms work), found by TU. Then TD-C6 (`ast/dump.w`
-     over `ast.SHAPES`), TD-C7 (`sbytes`), TD-L5 (stale docs).
+2. **CL7: spec hygiene** (`docs/tech-debt.md`): TD-L1 (the last stale
+   [later] tags), TD-L2 (§22 out of the spec; retires the
+   `extract-examples` check), TD-L3 (retired identifiers appendix), TD-B4
+   (the coverage.sh guard).
 3. **ER2: `else return`** (`docs/plans/errors.md` §7.2; user decisions
    2027-01-01): `x := f() else return` forwards the error and detail, and
    `else return .v` wraps the detail in variant `v`; the tutorial (ch. 7 and

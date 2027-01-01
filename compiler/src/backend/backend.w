@@ -527,14 +527,14 @@ pub site :: fn(p: *Prog, k: u32) -> u32 {
     return p.smap.items[cast(int, k)]
 }
 
-// The texts of the site with table index i (≥ 1) as static data spans:
-// kind, location (FILE:LINE:COL), function and condition source ("" for
-// none).  The runtimes' trap reports print them (spec §17.3).
 // The u32 fields of a row of the executables' site table: the spans
-// (offset, length) of kind, location, function, condition and notes
-// (std/rt/trap.w reads it).
+// (offset, length) of kind, location, function, condition and notes.
+// std/rt/trap.w site_field reads the rows with the same stride (40 bytes).
 pub SITE_FIELDS :: 10
 
+// The texts of the site with table index i (≥ 1) as static data spans:
+// kind, location (FILE:LINE:COL), function, condition source and notes
+// ("" for none).  The runtimes' trap reports print them (spec §17.3).
 pub SiteText :: struct {
     pub kind: ir.Span
     pub loc:  ir.Span

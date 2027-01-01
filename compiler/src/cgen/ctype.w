@@ -251,7 +251,7 @@ needs_suffix :: fn(nm: string) -> bool {
     }
     lower := false
     letter := false
-    for c in sbytes(nm) {
+    for c in ir.sbytes(nm) {
         if c >= 'a' && c <= 'z' { lower = true }
         if c >= 'A' && c <= 'Z' { letter = true }
     }

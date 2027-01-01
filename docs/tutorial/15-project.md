@@ -159,13 +159,11 @@ pub add :: fn(c: *Counter, word: string) -> Error
         c.total += 1
         return ok
     }
-    err := list.push(&c.entries, .{ word = key, count = 1 })
-    if err != ok {
+    list.push(&c.entries, .{ word = key, count = 1 }) else err {
         str.free(c.alloc, key)
         return err
     }
-    err = map.put(&c.index, key, list.count(&c.entries) - 1)
-    if err != ok {
+    map.put(&c.index, key, list.count(&c.entries) - 1) else err {
         _ = list.pop(&c.entries)
         str.free(c.alloc, key)
         return err

@@ -19,7 +19,7 @@ pub Mode :: enum u8 {
 O_UNTYPED : u8 : 1     // an untyped literal expression (expr.untyped.def)
 O_LOCAL   : u8 : 2     // a local-rooted place (fn.pure.local)
 O_DIRECT  : u8 : 4     // names a function constant (a direct call; y = function index)
-O_CALL    : u8 : 8     // the result of a call
+O_CALL    : u8 : 8     // the result of a call (novalue, value or multi; x = the callee's function type)
 O_BLANK   : u8 : 16    // the return placeholder `_`
 O_OK_LIT  : u8 : 32    // the name `ok`
 

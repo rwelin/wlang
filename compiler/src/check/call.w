@@ -81,14 +81,29 @@ call :: fn(c: *Checker, n: u32, nd: ast.Node, expected: u32) -> Opnd {
         err(c, 603, first_tok(c, n), "a contract or assert cannot call through a function value")
         return err_opnd()
     }
+    if !unsafe_ok(c, n, ft) { return err_opnd() }
+    if !call_args(c, nd, ft) { return err_opnd() }
+    if f.flags & O_DIRECT != 0 { return finish_call(c, n, nd, cast(int, f.y), ft) }
+    return finish_call(c, n, nd, -1, ft)
+}
+
+// expr.call.unsafe: false after E0701 for a call of unsafe function type ft
+// outside an unsafe context.
+unsafe_ok :: fn(c: *Checker, n: u32, ft: u32) -> bool {
     if types.is_unsafe_fn(&c.tt, ft) && c.fc.unsafe_lvl == 0 {
         err(c, 701, first_tok(c, n), "an unsafe function can be called only in an unsafe context")
-        return err_opnd()
+        return false
     }
-    if !call_args(c, nd, ft) { return err_opnd() }
-    // purity (fn.pure.local, fn.contract.pure)
-    if f.flags & O_DIRECT != 0 {
-        callee := cast(int, f.y)
+    return true
+}
+
+// The end of every call's check, after its arguments: the purity edges and
+// requirements (fn.pure.local, fn.contract.pure), the contract's record, the
+// compile-time-only uses and results, and the result operand.  callee is
+// the function called directly (-1: through a function value) and ft its
+// type; the operand's x is ft (O_CALL).
+finish_call :: fn(c: *Checker, n: u32, nd: ast.Node, callee: int, ft: u32) -> Opnd {
+    if callee >= 0 {
         if c.fc.fn_ >= 0 { vec.push(&c.edges, c.a, Edge.{ from = c.fc.fn_, to = callee }) }
         if c.fc.pure_mode > 0 {
             vec.push(&c.preqs, c.a, PureReq.{ unit = c.unit, file = c.file, tok = first_tok(c, n), fn_ = callee })
@@ -101,7 +116,7 @@ call :: fn(c: *Checker, n: u32, nd: ast.Node, expected: u32) -> Opnd {
     }
     if !ct_call_result(c, n, ft) { return err_opnd() }
     nr := types.nresults(&c.tt, ft)
-    if nr == 0 { return Opnd.{ mode = .novalue, flags = O_CALL } }
+    if nr == 0 { return Opnd.{ mode = .novalue, x = ft, flags = O_CALL } }
     if nr == 1 { return Opnd.{ mode = .value, ty = types.result(&c.tt, ft, 0), x = ft, flags = O_CALL } }
     return Opnd.{ mode = .multi, x = ft, flags = O_CALL }
 }
@@ -377,8 +392,9 @@ raw_generic :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int, o: *Opnd) -> bool 
     return false
 }
 
-// Is parameter i of generic function fi a `$` value or type parameter?
-dollar_param :: fn(c: *Checker, fi: int, i: int) -> bool {
+// Is parameter i of generic function fi (or of an instantiation) a `$`
+// value or type parameter?
+pub dollar_param :: fn(c: *Checker, fi: int, i: int) -> bool {
     f := c.fns.items[fi]
     fl := &c.prog.files.items[f.file]
     t := &fl.parsed.tree
@@ -435,15 +451,8 @@ generic_call1 :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int) -> Opnd {
         return err_opnd()
     }
     if c.fns.items[fi].flags & F_TYPEFN != 0 { return type_opnd(T_UNKNOWN) }
-    if c.fc.fn_ >= 0 { vec.push(&c.edges, c.a, Edge.{ from = c.fc.fn_, to = fi }) }
-    if types.is_unsafe_fn(&c.tt, gt) && c.fc.unsafe_lvl == 0 {
-        err(c, 701, first_tok(c, n), "an unsafe function can be called only in an unsafe context")
-        return err_opnd()
-    }
-    nr := types.nresults(&c.tt, gt)
-    if nr == 0 { return Opnd.{ mode = .novalue, flags = O_CALL } }
-    if nr == 1 { return Opnd.{ mode = .value, ty = types.result(&c.tt, gt, 0), x = gt, flags = O_CALL } }
-    return Opnd.{ mode = .multi, x = gt, flags = O_CALL }
+    if !unsafe_ok(c, n, gt) { return err_opnd() }
+    return finish_call(c, n, nd, fi, gt)
 }
 
 // ---- variant constructors (type.union.construct) ---------------------------------------------------

@@ -368,16 +368,15 @@ grow_strtab :: fn(m: *Module) {
 }
 
 pub data_string :: fn(m: *Module, s: string) -> u32 {
-    b: []u8 = []u8.{}
-    unsafe { b = bytes_of(s) }
-    return data_str(m, b)
+    return data_str(m, sbytes(s))
 }
 
 // The bytes of string s (no copy; never written).
-bytes_of :: unsafe fn(s: string) -> []u8 {
+pub sbytes :: fn(s: string) -> []u8 {
     r := []u8.{}
     if len(s) == 0 { return r }
-    return raw.make_slice(u8, raw.string_block(s), len(s))
+    unsafe { r = raw.make_slice(u8, raw.string_block(s), len(s)) }
+    return r
 }
 
 // The static data bytes data[off .. off+n).

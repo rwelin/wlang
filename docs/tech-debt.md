@@ -49,7 +49,6 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 
 | id | item | size | risk | status | a3 # |
 |---|---|---|---|---|---|
-| TD-C1 | one `finish_call` in the checker; fixes the false E0504 | S–M | low | CL8 | 1 |
 | TD-C2 | compiler-provided generics typed by ordinary inference | M | low–med | CL10 | 2 |
 | TD-C3 | seven hand-written sorts in the compiler → `std/sort` | S | low | CL15 | 3 |
 | TD-L7 | remove `#insert` | S–M | low | CL17 | 4 |
@@ -69,7 +68,6 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 | 18 |
 | TD-S2, S5, S6, S10 | std written as if it could not import | S | low | CL11 (S2, S10), CL16 (S5, S6) | 19 |
 | TD-C14 | dead functions | S | none | CL15 | 20 |
-| TD-L5 | stale documentation (design.md, READMEs, native-aarch64.md) | S | none | CL8 | 21 (with audit 2 D1) |
 | TD-L8, L12, L13, S8, S9 | decisions and naming (decided 2027-01-01) | — | — | CL17, CL11 | 22 |
 | TD-S7 | `fmt.Out` as the one first-error mechanism | S | low | CL11 | 22 |
 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 | — |
@@ -77,8 +75,6 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 | TD-L1 | last stale [later] tags | S | none | CL7 | — |
 | TD-L2 | §22 examples out of the spec | S | none | CL7 | — |
 | TD-L3 | retired identifiers in an appendix | S | none | CL7 | — |
-| TD-C6 | `ast/dump.w dnode` walks `ast.SHAPES` | S | low | CL8 | — |
-| TD-C7 | `sbytes` three times | S | none | CL8 | — |
 | TD-C8 | `cgen/rt.w`: the C shim embedded as strings | S–M | low | CL10 | — |
 | TD-C9 | intrinsics recognised by name in five places | S–M | low | CL10 | — |
 | TD-S11 | stale std docs (std/README, STYLE tiers) | S | none | CL11 | — |
@@ -96,59 +92,6 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 
 ## C: compiler
 
-### TD-C1. One way to finish a call in the checker (fixes the false E0504)
-
-- **Where:** `check/call.w:4 call` (tail at 84–106), `check/generic.w:378
-  generic_call` (tail at 423–441), `check/call.w:390 generic_call1` (tail
-  at 434–446); in lowering, `lower/lexpr.w:1091 call_args` and `1114
-  inst_args`.
-- **Problem.** Three functions each do the same bookkeeping after a call's
-  arguments are checked, in a different order and with different
-  omissions:
-
-  ```
-                   call()        generic_call()   generic_call1()
-  unsafe E0701     before args   after infer      after args
-  edge/preqs       yes           yes              edge only (to the *generic* fi)
-  const_call_rec   yes           yes              no
-  ct_use           yes           yes              no
-  ct_call_result   yes           yes              no
-  Opnd .value x=ft yes           **no**  <- E0504  yes
-  ```
-
-  `Opnd.x` doubles as "the callee's function type" for calls; its
-  consumers (`check/stmt.w:249` and `455`, `check/macro.w:423`,
-  `forward_detail` at `check/stmt.w:912`) depend on every producer setting
-  it. `generic_call`'s one-result return (`check/generic.w:440`) does not,
-  so `fn_detail(c, o.x)` finds no detail type and the `else` check falls
-  through to the optional case:
-  **bug:** a false E0504 for an `else` clause after a call *statement* of
-  a *generic* error function (`g(1) else { … }` with `g :: fn(x: $T) ->
-  Error`; `list.push(&l, x) else { … }` hits it; the define and assign
-  forms work). Found by TU. The `generic_call1` column shows more silent
-  divergence: no `const_call_record` or `ct_use` for the std/raw, ast and
-  lint generics, and a purity edge to the generic declaration instead of
-  an instantiation. In lowering, `call_args` and `inst_args` are identical
-  except that `inst_args` skips `$` parameters.
-- **Fix.** One helper that all three paths call, so the invariant is
-  structural and the E0504 fix cannot regress:
-
-  ```
-  finish_call(c, n, nd, callee: int /* -1: indirect */, ft) -> Opnd
-      unsafe check, edges, preqs, const_call_record, ct_use, ct_call_result,
-      result Opnd (always x = ft)
-  ```
-
-  Give `Opnd` a named field for the callee type (`ft`), or document `x`
-  per mode at `check/expr.w:26` (`x` and `y` are untyped slots today).
-  Add a conformance test for the generic call statement with `else`. In
-  lowering, one `call_args` with a "skip `$` parameters of `cf`" test
-  (about −20 lines).
-- **Size:** S–M, about −90 lines. **Risk:** low; the order of diagnostics
-  can change where a call has both an unsafe error and an argument error:
-  pin it with one test. **Status:** scheduled, CL8. **Source:** audit 3
-  C1; the bug from TU (roadmap CL8).
-
 ### TD-C2. Compiler-provided generics typed by ordinary inference
 
 - **Where:** `check/generic.w:380–386` (a special path by module path and
@@ -164,7 +107,8 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 - **Fix.** Run ordinary inference (`gen_init`, `infer`, `inst_signature`)
   and stop: there is no body to check. This needs a `Func` flag
   "provided by the compiler, do not instantiate the body", which is the
-  field TD-C9 adds. The call then goes through `finish_call` (TD-C1).
+  field TD-C9 adds. `generic_call1` already ends in `finish_call`
+  (`check/call.w`), with the generic declaration as the callee.
   `generic_call1` and `raw_generic` go; lowering keeps dispatching by the
   TD-C9 table.
 - **Size:** M, about −100 lines. **Risk:** low–medium: the instantiation
@@ -237,40 +181,16 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   - "assertion failed"/"audit failed" are spelled out at
     `cgen/cfunc.w:2057` and `native/func.w:1927`, next to
     `ir.check_message` (`ir/dump.w:14`), which says the same.
-  - The stride: `backend.SITE_FIELDS :: 10` (`backend/backend.w:536`),
-    under a doc comment that is two stale comments run together (lines
-    529–535); `native/native.w:553` uses it; `std/rt/trap.w:19`
-    hard-codes 40 bytes, and **the header at `std/rt/trap.w:5` says "8 u32
-    per site"**, wrong since notes were added (10 u32: kind, location,
-    function, condition and notes as offset/length pairs).
+  - The stride: `backend.SITE_FIELDS :: 10` (`backend/backend.w`);
+    `native/native.w:553` uses it; `std/rt/trap.w site_field` hard-codes
+    40 bytes (the comments of both now name the other).
 - **Fix.** `ir.site_parts(m, prog, k) -> (kind, loc, func, cond, notes)`
   as the one source, used by `backend.site_text` and the interpreter; the
   backends call `ir.check_message`. One stride constant that `std/rt`
-  shares (by `build_option` or `#run`), or at least comments that name
-  both places; fix the `trap.w:5` comment and the `SITE_FIELDS` comment
-  now, whatever else lands.
+  shares (by `build_option` or `#run`).
 - **Size:** S, about −35 lines. **Risk:** low. **Status:** scheduled,
-  CL15 (the two comments may be fixed by anyone touching the files).
+  CL15.
   **Source:** audit 3 C5; audit 2 I5 (check messages); first audit B3.
-
-### TD-C6. `ast/dump.w` is a 170-line switch over node kinds
-
-- **Where:** `ast/dump.w:107 dnode`.
-- **Problem.** The only tree walk that does not use `ast.SHAPES`;
-  `syn/copy.w` (three walks) and `syn/text.w:627` do.
-- **Fix.** Walk the shape table; keep per-kind code only for tokens and
-  operators. (M6 plans a derived AST dumper; whichever comes first.)
-- **Size:** S, about −100 lines. **Risk:** low; the parse goldens
-  (`compiler/src/parse/tests.w`) pin the output. **Status:** scheduled,
-  CL8. **Source:** audit 2 I4.
-
-### TD-C7. `sbytes` three times
-
-- **Where:** `cgen/cgen.w:96`, `native/native.w:207`, `interp/trap.w:8`
-  (and `std/testing/testing.w:602`, TD-S2).
-- **Fix.** One copy, in `ir` or `backend`.
-- **Size:** S, about −10 lines. **Risk:** none. **Status:** scheduled,
-  CL8. **Source:** audit 2 I5.
 
 ### TD-C8. `cgen/rt.w`: the C shim embedded as generated strings
 
@@ -825,25 +745,6 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 - **Size:** M, about −280 spec lines. **Risk:** low. **Status:**
   scheduled, CL13 (moved rules keep their ids; verify with `rule_ids.sh`
   and `coverage.sh`). **Source:** audit 2 L3.
-
-### TD-L5. Stale documentation
-
-- **Where:**
-
-  | where | stale text |
-  |---|---|
-  | design.md decision 60 (`docs/design.md:618`) | "6.3 MB, 174k lines" (about 9.4 MB, 261 k at audit 2) |
-  | compiler/README "The C target" → "Files" (`compiler/README.md:425–427`) | `cgen.w` holds "the call graph (address-taken functions, SCCs …)" (it is in `backend`); lists `w_Block` (gone in CL5) |
-  | compiler/README "The bootstrap" (`compiler/README.md:496`) | "the runtime of `rt/` included" |
-  | `docs/native-aarch64.md:20` and `:215` | `RT_*` in `native.w` and `native.RT_NAMES` (now `backend.RT_NAMES`) |
-  | `docs/design.md:10` | "fork-join `parallel` loops and task blocks as the concurrency constructs", against decision 81 |
-  | `docs/design.md:36` | "code as data (§8a, later)": it is implemented |
-  | `docs/design.md:494` | the open question on instrumentation uses the removed `#count`/`#zone` syntax |
-
-- **Fix.** About 40 edits; std's stale docs are TD-S11. (Audit 2's README
-  "Testing" row is fixed.)
-- **Size:** S. **Risk:** none. **Status:** scheduled, CL8. **Source:**
-  audit 2 D1 (CL9 fixed its stage0 parts); audit 3 L8.
 
 ### TD-L6. The same thing described in several places
 

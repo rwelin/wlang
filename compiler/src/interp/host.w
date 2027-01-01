@@ -76,7 +76,7 @@ make_system :: fn(it: *Interp, args: []string, testing: bool) -> u64 {
     // args
     if len(args) > 0 {
         arr := host_alloc(it, 24 * cast(u64, len(args)))
-        for i in 0..len(args) { host_string(it, arr + 24 * cast(u64, i), sbytes(args[i])) }
+        for i in 0..len(args) { host_string(it, arr + 24 * cast(u64, i), ir.sbytes(args[i])) }
         host_ref(it, s, arr)
         put_u64(it, s + 16, cast(u64, len(args)))
     }
@@ -288,7 +288,7 @@ host_call0 :: unsafe fn(it: *Interp, k: u32, x: XIns, fp: rawptr) -> bool {
         raw.fill(at(fp, d), 0, 24)
         if v := it.sys.process.env(it.sys.process.data, host_str(b)) {
             tmp := host_alloc(it, 24)
-            host_string(it, tmp, sbytes(v))
+            host_string(it, tmp, ir.sbytes(v))
             bs, _ := view(it, tmp, 24)
             raw.copy(at(fp, d), raw.slice_block(bs).addr, 24)
         } else {
@@ -502,7 +502,7 @@ host_list_dir :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
         return true
     }
     for i in 0..n {
-        nb := sbytes(names[i])
+        nb := ir.sbytes(names[i])
         p, h, ok2, st2 := call_alloc(it, aref[..], cast(i64, len(nb)), 1, x)
         if !st2 { return false }
         if !ok2 {

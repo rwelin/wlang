@@ -17,10 +17,9 @@
 // The runtime (traps, heap, frame region, System, test runner,
 // instrumentation) is W code in std/rt, compiled with the program; the
 // interface between generated code and the runtime is the RT_* functions
-// below and the program info table (`Info` in std/rt).
+// (backend.RT_NAMES) and the program info table (`Info` in std/rt).
 str    :: import "std/str"
 mem    :: import "std/mem"
-raw    :: import "std/raw"
 vec    :: import "vec"
 intern :: import "intern"
 load   :: import "load"
@@ -202,13 +201,6 @@ put_u64 :: fn(b: []u8, at: int, x: u64) {
 
 put_u32 :: fn(b: []u8, at: int, x: u32) {
     for i in 0..4 { b[at + i] = truncate(u8, x >> cast(u32, 8 * i)) }
-}
-
-sbytes :: fn(s: string) -> []u8 {
-    r := []u8.{}
-    if len(s) == 0 { return r }
-    unsafe { r = raw.make_slice(u8, raw.string_block(s), len(s)) }
-    return r
 }
 
 // The offset of text t in the static data (deduplicated).

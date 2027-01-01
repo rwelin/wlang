@@ -2,8 +2,9 @@
 // (design.md §13.1), and the helpers generated code calls for strings,
 // names and formatting.
 //
-// A site is an index into the program's site table: 8 u32 per site (kind,
-// location, function and condition texts as offset/length pairs).  On
+// A site is an index into the program's site table: 10 u32 per site
+// (backend.SITE_FIELDS: the kind, location, function, condition and notes
+// texts as offset/length pairs).  On
 // linux-aarch64 the call table maps the return address of every call in
 // generated code to its site (bits 0-29) and whether the call is in
 // non-std code (bit 31) or in the runtime (bit 30); walking the

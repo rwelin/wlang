@@ -184,7 +184,7 @@ FOREIGN_NAMES :: [7]string.{ "", "strlen", "memcpy", "memset", "puts", "putchar"
 foreign_index :: fn(it: *Interp, off: u32, n: u32) -> u32 {
     b := ir.data_bytes(it.m, off, n)
     for i in 1..7 {
-        s := sbytes(FOREIGN_NAMES[i])
+        s := ir.sbytes(FOREIGN_NAMES[i])
         if len(s) == len(b) {
             same := true
             for j in 0..len(b) {

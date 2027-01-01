@@ -424,21 +424,8 @@ generic_call :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int, expected: u32) ->
     ft := c.fns.items[nf].ty
     c.a_ty[nd.a] = ft
     c.a_val[nd.a] = new_val(c, Val.{ kind = .fn_, ty = ft, bits = cast(u64, nf) })
-    if types.is_unsafe_fn(&c.tt, ft) && c.fc.unsafe_lvl == 0 {
-        err(c, 701, first_tok(c, n), "an unsafe function can be called only in an unsafe context")
-        return err_opnd()
-    }
-    if c.fc.fn_ >= 0 { vec.push(&c.edges, c.a, Edge.{ from = c.fc.fn_, to = nf }) }
-    if c.fc.pure_mode > 0 {
-        vec.push(&c.preqs, c.a, PureReq.{ unit = c.unit, file = c.file, tok = first_tok(c, n), fn_ = nf })
-    }
-    const_call_record(c, n, nd, nf)
-    ct_use(c, nf, first_tok(c, n))
-    if !ct_call_result(c, n, ft) { return err_opnd() }
-    nr := types.nresults(&c.tt, ft)
-    if nr == 0 { return Opnd.{ mode = .novalue, flags = O_CALL } }
-    if nr == 1 { return Opnd.{ mode = .value, ty = types.result(&c.tt, ft, 0), flags = O_CALL } }
-    return Opnd.{ mode = .multi, x = ft, flags = O_CALL }
+    if !unsafe_ok(c, n, ft) { return err_opnd() }
+    return finish_call(c, n, nd, nf, ft)
 }
 
 // generic.infer.expected: after the arguments, the names still unbound

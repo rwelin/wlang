@@ -1099,11 +1099,11 @@ op_name :: fn(op: u8) -> string {
 overflow_stub :: fn(g: *Gen, st: u32, t: u32) -> Stub {
     b: Buf
     defer vec.free(&b, g.a)
-    for ch in sbytes("result of ") { vec.push(&b, g.a, ch) }
-    for ch in sbytes(op_name(g.m.sites.items[cast(int, st)].op)) { vec.push(&b, g.a, ch) }
-    for ch in sbytes(" does not fit in ") { vec.push(&b, g.a, ch) }
+    for ch in ir.sbytes("result of ") { vec.push(&b, g.a, ch) }
+    for ch in ir.sbytes(op_name(g.m.sites.items[cast(int, st)].op)) { vec.push(&b, g.a, ch) }
+    for ch in ir.sbytes(" does not fit in ") { vec.push(&b, g.a, ch) }
     nm := types.name(g.tt, t, g.a)
-    for ch in sbytes(nm) { vec.push(&b, g.a, ch) }
+    for ch in ir.sbytes(nm) { vec.push(&b, g.a, ch) }
     str.free(g.a, nm)
     o, n := msg_text(g, vec.view(&b))
     return Stub.{ kind = ST_TRAP, site = site(g, st), a = o, b = n }
@@ -1221,18 +1221,18 @@ divide :: fn(g: *Gen, x: ir.Ins) {
         defer vec.free(&b, g.a)
         n := ibits(g, t)
         if n == 64 {
-            for ch in sbytes("-9223372036854775808") { vec.push(&b, g.a, ch) }
+            for ch in ir.sbytes("-9223372036854775808") { vec.push(&b, g.a, ch) }
         } else {
             vec.push(&b, g.a, '-')
             backend.put_dec(&b, g.a, cast(u64, 1) << cast(u64, n - 1))
         }
         if x.op == .div {
-            for ch in sbytes(" / -1 does not fit in ") { vec.push(&b, g.a, ch) }
+            for ch in ir.sbytes(" / -1 does not fit in ") { vec.push(&b, g.a, ch) }
         } else {
-            for ch in sbytes(" % -1 does not fit in ") { vec.push(&b, g.a, ch) }
+            for ch in ir.sbytes(" % -1 does not fit in ") { vec.push(&b, g.a, ch) }
         }
         nm := types.name(g.tt, t, g.a)
-        for ch in sbytes(nm) { vec.push(&b, g.a, ch) }
+        for ch in ir.sbytes(nm) { vec.push(&b, g.a, ch) }
         str.free(g.a, nm)
         o, ln := msg_text(g, vec.view(&b))
         emit(g, cmni(1, pb, 1))
@@ -2033,7 +2033,7 @@ format_arg :: fn(g: *Gen, r: u32) {
             defer vec.free(&b_, g.a)
             vec.push(&b_, g.a, '<')
             nm := types.name(tt, t, g.a)
-            for ch in sbytes(nm) { vec.push(&b_, g.a, ch) }
+            for ch in ir.sbytes(nm) { vec.push(&b_, g.a, ch) }
             str.free(g.a, nm)
             vec.push(&b_, g.a, '>')
             mov_imm(g, 0, cast(u64, textb(g, vec.view(&b_))))

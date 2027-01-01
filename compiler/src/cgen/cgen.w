@@ -93,13 +93,6 @@ Gen :: struct {
 
 // ---- output helpers -------------------------------------------------------------------------
 
-sbytes :: fn(s: string) -> []u8 {
-    r := []u8.{}
-    if len(s) == 0 { return r }
-    unsafe { r = raw.make_slice(u8, raw.string_block(s), len(s)) }
-    return r
-}
-
 bput :: fn(o: *Buf, a: *Allocator, b: []u8) {
     if len(b) == 0 { return }
     if o.n + len(b) > len(o.items) { vec.reserve(o, a, o.n + len(b)) }
@@ -108,7 +101,7 @@ bput :: fn(o: *Buf, a: *Allocator, b: []u8) {
     o.n += len(b)
 }
 
-bs :: fn(o: *Buf, a: *Allocator, s: string) { bput(o, a, sbytes(s)) }
+bs :: fn(o: *Buf, a: *Allocator, s: string) { bput(o, a, ir.sbytes(s)) }
 
 bu :: fn(o: *Buf, a: *Allocator, x: u64) { backend.put_dec(o, a, x) }
 
@@ -154,7 +147,7 @@ is_alnum :: fn(c: u8) -> bool {
 sanitize :: fn(b: *Buf, a: *Allocator, name: string, max: int) {
     start := b.n
     gap := false
-    for c in sbytes(name) {
+    for c in ir.sbytes(name) {
         if b.n - start >= max { break }
         if is_alnum(c) {
             vec.push(b, a, c)
@@ -390,7 +383,7 @@ release :: fn(g: *Gen) {
 // A C string literal of s (ASCII printable bytes; others as octal escapes).
 c_string :: fn(g: *Gen, t: string) {
     ch(g, '"')
-    for c in sbytes(t) {
+    for c in ir.sbytes(t) {
         if c == '"' || c == '\\' || c == '?' {
             ch(g, '\\')
             ch(g, c)

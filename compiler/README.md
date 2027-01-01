@@ -422,9 +422,9 @@ script). The generated C compiles warning-free under `gcc -std=c89
 - **Files.** `cgen.w`: driver of the translation, names and mangling (`wf_`
   + display name sanitised and made unique), static data (the poison header
   at 0, the static header at 80, string bytes from 96), strings/blobs/zero
-  templates as globals, the call graph (address-taken functions, SCCs for
-  the stack probe, which functions need `w_cs`), `#foreign` declarations.
-  `ctype.w`: C types (scalars, `w_ref`/`w_slice`/`w_any`, `w_Block`, structs
+  templates as globals, which functions need `w_cs` (over `backend`'s call
+  graph), `#foreign` declarations.
+  `ctype.w`: C types (scalars, `w_ref`/`w_slice`/`w_any`, structs
   with W field names, arrays as `struct { T a[N]; }`, flag optionals `{ v;
   s; }`, byte-array fallbacks), `typedef char w_check_…[cond ? 1 : -1]`
   layout checks, member paths for `extract`/`insert`. `cfunc.w`: one C
@@ -493,7 +493,8 @@ the work.)
   sha256 over the paths and contents of every `.w` file of `compiler/src`
   and `std`, how to build it — followed by the unmodified output of `w1
   build --target=c compiler/src`: a fully checked build (every bounds,
-  generation and overflow check is there), the runtime of `rt/` included.
+  generation and overflow check is there), the runtime `std/rt` and the C
+  shim of `rt/` included.
   gcc -O2 compiles it in about a minute on a Raspberry Pi 5.
 - **From scratch.** On a machine with only a C89 compiler: `cc -std=c89 -O2
   -o w1 bootstrap/w1.c -lm`, plus `-DW_EMULATE_I64` without a 64-bit
