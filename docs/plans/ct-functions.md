@@ -805,6 +805,36 @@ results. Copy them into `tests/conformance` with a rules header, and use
   - `docs/ir.md` (trap statements, the site's `Span` override);
   - `compiler/tests/c_smoke.txt` (2 lines);
   - `docs/roadmap.md`.
+- **As built** (recorded after M1):
+  - **Size:** +1615 / −108 lines in `compiler/src` (1324 added lines
+    without comments and blanks), against ≈ +700; tests and docs +918.
+  - **Moved to M3:** the `stmt.switch.static` bullet "the operand may have a
+    compile-time-only type". It would drop `type_info_runtime`'s E0485 at
+    13:12, which M1 may not change; M3 rewrites that test anyway.
+  - **D10** (`generic.arg.eval`) applies to `$` type arguments only (E0486
+    on a trap). A `$` value argument that traps stays E0901, as today: D4
+    leaves computed `$n: int` arguments out of scope.
+  - **I2:** marks live in a per-file, per-node table keyed by the instance
+    (`Checker.marks`, `markhead`), not in the instance's `a_val`: `a_ty[s]`
+    of an `or_else` statement is already in use. A retry drops the
+    instance's marks.
+  - **I5** is partial: a retry voids the unit (its trap records, boundary
+    calls and constant-argument calls are ignored) and drops its marks.
+    Edges and compile-time uses of the first attempt stay (duplicates), and
+    diagnostics already emitted in the voided unit are not retracted.
+  - **Tests** differ from the list above:
+    - the std/meta cases (`clause_guard`, `constarg_clause_guard`,
+      `helper_constarg`, `helper_clause`) cannot trap at run time while
+      std/meta's `t: type` functions are compile-time-only; the guard test
+      runs them with `deep` false through constants only;
+    - `local_generic_capture` uses a non-generic inner function (a local
+      `$u` generic that sees `T` is E0811 until M3);
+    - `constarg_witness` keeps today's extra E0485 at main's call;
+    - "two boundary calls of one invalid instance" uses two functions
+      (`diag.report.per_unit` shows one E0607 per function);
+    - `clause_guard_inferred` is the guard test's "inferred clause" case.
+  - **E0607** keeps today's text, with no note naming the clause; the
+    chain lines of a witness report read `in X, called at P`.
 
 ### 5.3 M2a: the definition check, report-only (≈ +370)
 
@@ -868,6 +898,8 @@ results. Copy them into `tests/conformance` with a rules header, and use
   - `ct.only.def` and `ct.only.runtime` (retiring `F_CTSIG`, `sig_ct_only`
     and `ct_use(-1)`).
   - D10 late-on-trap, and §3.9 with its grep.
+  - From M1: the `stmt.switch.static` bullet "the operand may have a
+    compile-time-only type" (with `type_info_runtime`'s rewrite below).
 - **Acceptance.**
   - `user_main_fixed` and `user_main_dollar` become `kind: run` conformance
     tests. Their `.stdout` has `System`'s 9 field names (args, alloc, stdin,
