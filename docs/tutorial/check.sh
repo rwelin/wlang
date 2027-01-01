@@ -8,7 +8,7 @@
 #                                        examples
 #
 # w1 is $W1, else compiler/build/w1, else build/bin/w1; std is the
-# repository's (W_STD=std, as for docs/tour).
+# repository's (W_STD=std).
 #
 # Transcripts. Each examples/NN-name/X.out is a transcript: lines that
 # begin with "$ " are shell commands, run with sh in a fresh copy of the

@@ -547,8 +547,7 @@ Target :: struct { read: fn(…), regs: fn(…), set_break: fn(pc), cont: fn(), 
   - `docs/ir.md` §4.9: `line`, `SiteKind.stmt`;
   - `docs/native-aarch64.md`: `-g`, the sections;
   - `compiler/README.md`: flags;
-  - the Tour of W: one page once D1/D3 land, per the "keep the Tour
-    updated" memory.
+  - the tutorial: a short section once D1/D3 land.
 - **Tests (`compiler/tests/debug/`, implementation tests, not conformance).**
   A test is `NAME.w` (or a directory), `NAME.cmds` (one command per line,
   `# cmd: check|run|test`), and `NAME.out`, the exact transcript. In the

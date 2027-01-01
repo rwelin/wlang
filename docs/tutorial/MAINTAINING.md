@@ -31,6 +31,5 @@ file `examples/NN-name/ex_*.w` with its transcript, shown in
 [solutions.md](solutions.md).
 
 The tutorial must agree with the [specification](../spec.md), the
-[std reference](../std/README.md), the [Tour](../tour/README.md) and
-the repository's README. When a user-visible feature changes, update
-the chapters that teach it together with the Tour.
+[std reference](../std/README.md) and the repository's README. When a
+user-visible feature changes, update the chapters that teach it.

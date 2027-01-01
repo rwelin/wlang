@@ -799,8 +799,7 @@ module" (softened to a preference, since `errors.show` removes the reason).
    with a minimal fallback until then.
 2. **ER2, `else return`**: parser, checker, lowering, §8.12 rules, tests.
    Tutorial ch. 7: a short section after "Guards", and "Layers" uses
-   `else return .x`. The Tour's errors section (`docs/tour/content.py`) gets
-   one line. Rewrite "Why not exceptions?". §22.12 and the §10.5 note. The
+   `else return .x`. Rewrite "Why not exceptions?". §22.12 and the §10.5 note. The
    existing `else err { return _, err }` forms stay valid, so no test
    breaks. Optionally, a mechanical pass over w1's ~94
    `if err != ok { return _, err }` lines (a "simplicity" cleanup, not

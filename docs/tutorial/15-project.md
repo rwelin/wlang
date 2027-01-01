@@ -563,9 +563,8 @@ Things to try with `wf` (no solutions: these are yours):
 - build it with `w1 build --target=linux-aarch64` or `--target=c` and
   run it on a large file.
 
-This tutorial left some of W out. The [Tour](../tour/README.md) gives
-an overview of the whole language, and the [specification](../spec.md)
-has the exact rules:
+This tutorial left some of W out. The [specification](../spec.md) has
+the exact rules:
 
 - `distinct` types, which make a new type with the representation of
   another (`Meters :: distinct f64`, spec §5.18);

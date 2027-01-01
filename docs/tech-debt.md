@@ -60,7 +60,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | S | low | CL18 | 10 |
 | TD-S4 | six `Detail {offset}` types, five copies of `show` | S | low | CL16 | 11 |
 | TD-C10 | `ValueHook`/`LintQ`: a 4-layer RPC for 14 lint queries | M | low–med | CL10 | 12 |
-| TD-B1 | three transcript runners | S | none | CL18 | 13 |
+| TD-B1 | two transcript runners | S | none | CL18 | 13 |
 | TD-B2 | `tests/std`: a fourth test kind with its own runner | S | low | CL18 | 14 |
 | TD-C11 | parallel enum/name tables, hand-numbered constants | M | low | CL19 (constants), M6 (names) | 15 |
 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 | 16 |
@@ -414,12 +414,11 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 
 - **Where:** `std/diag/diag.w:29–56`; users `std/diag/examples` and
   `tests/conformance/18-library/builder_arena.w:21–27`; spec §18.4's
-  `std/diag` block (`docs/spec.md:2194`) and `std.diag.writer_sink`; the
-  tour (`docs/tour/content.py:275`).
+  `std/diag` block (`docs/spec.md:2194`) and `std.diag.writer_sink`.
 - **Problem.** `text`, `count` and `err` are private and nothing reads
   them. `std/lint` needs only `Loc`, `Sink` and `report`.
 - **Fix.** Cut diag to those three, or fold it into lint; update the spec
-  block, `std.diag.writer_sink` and the tour sentence; rewrite
+  block and `std.diag.writer_sink`; rewrite
   `builder_arena`.
 - **Size:** S, about −45 std and −8 spec lines. **Risk:** low.
   **Status:** scheduled, CL16. **Source:** audit 3 S1.
@@ -622,17 +621,15 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
 
 ## B: build and tests
 
-### TD-B1. Three transcript runners
+### TD-B1. Two transcript runners
 
 - **Where:** `compiler/tests/golden.sh` (its runner, lines 37–62) is a
   copy of `docs/tutorial/check.sh:61 run_transcript`; both say "as in
   docs/tutorial" and both copy the "every program is named by a
-  transcript" loop. `docs/tour/gen.py` runs its own commands and checks
-  only exit statuses (`docs/tour/expected.txt`).
+  transcript" loop.
 - **Fix.** `tools/transcripts.sh DIR [--update]` holds the runner and the
   "every example is named" check; the tutorial adds its Markdown-block
-  check on top; golden becomes a one-line call. Optionally the tour's
-  commands become transcripts too, so its output is checked.
+  check on top; golden becomes a one-line call.
 - **Size:** S, about −70 lines. **Risk:** none. **Status:** scheduled,
   CL18. **Source:** audit 3 B1.
 
@@ -716,8 +713,7 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
   kept in step with `tests/conformance/22-examples` by
   `tools/extract_examples.sh` and the `extract-examples` check
   (`Makefile:205`).
-- **Problem.** The tutorial (checked) and the tour teach the same
-  material.
+- **Problem.** The tutorial (checked) teaches the same material.
 - **Fix.** Delete §22, keeping a one-line pointer to the tutorial. The
   `22-examples` tests stay as ordinary conformance tests (update their
   README note). Delete `extract_examples.sh` and its stamp.
@@ -781,8 +777,6 @@ audit 3's ranking; the rest (from audit 2 and the first audit, and audit
     compiler/README.
   - `docs/std-plan.md` §2 (line 245, about 200 lines) is "to become
     `std/STYLE.md`", which it has: replace it with a pointer.
-  - Tour and tutorial: both are wanted; TD-B1 keeps the tour honest. No
-    merge.
 - **Size:** M, about −25 KB of prose. **Risk:** none. **Status:**
   scheduled, CL12. **Source:** audit 2 D2.
 
@@ -939,7 +933,6 @@ Surveys need not re-examine these unless something changes:
 - `@check.*` vs `assert`: built on top of it, as design.md §8b says.
 - The 6 type-introspection builtins are one mechanism (the interpreter's
   `ctinfo.w`); `#run`, `assert` and contracts stay, by §8b.
-- The tour and the tutorial are both wanted.
 - `std/rt`'s size is justified, with a clear platform layer (`os.w`); no
   split.
 - No overlap worth merging between diag, check, lint and testing beyond

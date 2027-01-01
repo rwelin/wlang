@@ -31,9 +31,6 @@
 #                          interpreter, the C target and the native target
 #   make tutorial-check    the tutorial's examples run as its transcripts say
 #                          (docs/tutorial/check.sh)
-#   make tour              the Tour of W, build/tour/index.html; make
-#                          tour-check: its commands exit as
-#                          docs/tour/expected.txt says (gen.py --check)
 #   make std-docs          regenerate the std reference docs/std from std's doc
 #                          comments (tools/stddoc); make std-docs-fresh checks
 #                          that it is up to date
@@ -79,14 +76,13 @@
 #                      (a second, independent code generator agrees)
 #   boot-c89only, boot-asan   bootstrap-check
 #   extract-examples   spec section 22 matches the tests
-#   tour-check         the tour's commands exit as expected
 #
 # The tests that do not depend on the backend (the conformance kinds check
 # and compile-error) run once, in w1-conformance; the backend checks run only the tests that run a program
 # (tests/conformance/README.md "Backends").
 #
-# Time limits: the conformance runner, the std tests, the tutorial and the
-# tour limit the CPU time of every process they start (ulimit -t, default
+# Time limits: the conformance runner, the std tests and the tutorial
+# limit the CPU time of every process they start (ulimit -t, default
 # 120 s), which machine load does not inflate, and the conformance runner
 # has a generous wall-clock backstop (1200 s) against a command that
 # blocks; no check measures speed.
@@ -162,7 +158,7 @@ check:
 # (longest first) and CHECK_OK but the C smoke test (test-c runs every
 # program it runs)
 CHECK_ALL_ONLY = w1-test-c-asan w1-test-c-emul boot-asan boot-c89only \
-                 w1-test-c w1-self-native tour-check extract-examples
+                 w1-test-c w1-self-native extract-examples
 CHECK_ALL_OK = $(CHECK_ALL_ONLY) $(filter-out w1-test-c-smoke,$(CHECK_OK))
 
 check-all:
@@ -269,15 +265,6 @@ $(OK)/tutorial-check: $(W1_IN) $(TUT_DEPS) compiler/build/w1 | $(OK)
 tutorial-check: w1-bin
 	$(MAKE) CHECK_PHASE=run $(OK)/tutorial-check
 
-# the tour: every command it runs exits as docs/tour/expected.txt says
-TOUR_DEPS := $(shell find docs/tour -type f)
-$(OK)/tour-check: $(W1_IN) $(TOUR_DEPS) compiler/build/w1 | $(OK)
-	$(BEGIN)
-	W1=compiler/build/w1 python3 docs/tour/gen.py --check
-	$(END)
-tour-check: w1-bin
-	$(MAKE) CHECK_PHASE=run $(OK)/tour-check
-
 std-test: w1-bin
 	JOBS=1 sh tools/std_test.sh compiler/build/w1 interp build/std-test
 	CC="sh $(CURDIR)/tools/cc_cached.sh $(CC)" sh tools/std_test.sh compiler/build/w1 c build/std-test "-O2 -Wall -Wextra -Werror"
@@ -287,7 +274,7 @@ std-docs: w1-bin
 std-docs-fresh: w1-bin
 	$(MAKE) CHECK_PHASE=run $(OK)/std-docs-fresh
 
-.PHONY: std-test std-docs std-docs-fresh tutorial-check tour-check
+.PHONY: std-test std-docs std-docs-fresh tutorial-check
 
 # ---- bootstrap ----------------------------------------------------------
 
@@ -374,9 +361,3 @@ clean:
 	rm -rf build
 
 .PHONY: bootstrap bootstrap-check bootstrap-fresh bootstrap-update cc-cache-clean cc-cache-prune clean
-
-# The Tour of W (docs/tour): runs every example with build/bin/w1 and writes
-# build/tour/index.html.
-tour: build/bin/w1
-	python3 docs/tour/gen.py
-.PHONY: tour

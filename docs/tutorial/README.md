@@ -44,9 +44,8 @@ independent, except that the project (chapter 15) uses nearly
 everything. Each chapter ends with a short summary and a few exercises,
 whose solutions are in [Solutions to the exercises](solutions.md).
 
-For a one-page overview of the whole language, see
-[the Tour](../tour/README.md); for the exact rules, the
-[specification](../spec.md); for the library, the
+For the exact rules, see the [specification](../spec.md); for the
+library, the
 [std reference](../std/README.md).
 
 ## Running the examples
