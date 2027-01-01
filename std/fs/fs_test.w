@@ -128,6 +128,7 @@ test "show names the new operations" (sys: *System) {
 test "list_dir on the real file system frees what it made when an allocation fails" (sys: *System) {
     a := sys.alloc
     dir, err := temp_dir(sys.fs, sys.random, a, ".")
+    if err == Unsupported { return }     // a C build without POSIX (W_NO_POSIX)
     assert(err == ok)
     defer str.free(a, dir)
     for name in [3]string.{ "/a", "/b", "/c" } {
