@@ -237,7 +237,7 @@ rhs_values :: fn(c: *Checker, rl: u32, want: int, exp: []u32, first_left: u32) -
     nv := ast.list_len(c.t, rl)
     if nv == 1 && want > 1 {
         v := ast.list_at(c.t, rl, 0)
-        o := expr(c, v, 0)
+        o := expr_results(c, v, exp)
         if o.mode == .err { return false }
         if o.mode == .value && absorbing(c, o.ty) {
             for i in 0..want { vec.push(&c.scratch, c.a, T_UNKNOWN) }
@@ -306,6 +306,23 @@ rhs_values :: fn(c: *Checker, rl: u32, want: int, exp: []u32, first_left: u32) -
         vec.push(&c.scratch, c.a, o.ty)
     }
     return true
+}
+
+// The call v whose results are stored in positions that expect the types
+// exp (0: none), checked with those expected types for inference
+// (generic.infer.expected).
+expr_results :: fn(c: *Checker, v: u32, exp: []u32) -> Opnd {
+    sn := c.exp_call
+    sf := c.exp_file
+    sr := c.exp_res
+    c.exp_call = v
+    c.exp_file = c.file
+    c.exp_res = exp
+    o := expr(c, v, 0)
+    c.exp_call = sn
+    c.exp_file = sf
+    c.exp_res = sr
+    return o
 }
 
 // `:=`; oe is its else clause (0: none).
@@ -429,7 +446,7 @@ assign :: fn(c: *Checker, s: u32, nd: ast.Node, oe: u32) {
 // T_ERROR (a call of an error function) or the optional type.
 else_values :: fn(c: *Checker, v: u32, nl: int, exp: []u32, first_left: u32, oe: u32) -> bool {
     on := node(c, oe)
-    o := expr(c, v, 0)
+    o := expr_results(c, v, exp)
     ok_ := o.mode != .err
     et := T_ERR     // the types of the bindings
     dt := T_ERR
@@ -824,7 +841,10 @@ return_stmt :: fn(c: *Checker, nd: ast.Node) {
     }
     if nv == 1 && nres > 1 && !is_blank(c, ast.list_at(c.t, nd.a, 0)) {
         v := ast.list_at(c.t, nd.a, 0)
-        o := expr(c, v, 0)
+        exp := vec.make(u32, c.a, nres)
+        defer vec.free_slice(c.a, exp)
+        for i in 0..nres { exp[i] = types.result(&c.tt, ft, i) }
+        o := expr_results(c, v, exp)
         if o.mode == .err { return }
         if o.mode == .multi {
             same := types.nresults(&c.tt, o.x) == nres

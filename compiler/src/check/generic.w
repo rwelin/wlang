@@ -393,7 +393,7 @@ generic_call :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int, expected: u32) ->
     g := gen_init(c, fi)
     defer gen_free(c, &g)
     if !infer(c, n, nd, &g) { return err_opnd() }
-    from_expected := infer_expected(c, &g, expected)
+    from_expected := infer_expected(c, &g, n, expected)
     for i in 0..g.names.n {
         if g.vals.items[i] == V_DEFER {
             // an argument with an error elsewhere
@@ -406,6 +406,8 @@ generic_call :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int, expected: u32) ->
                 m = " cannot be inferred from the arguments or the expected type"
             } else if from_expected == 0 {
                 m = " cannot be inferred from the arguments, and the call has no expected type (write the type, e.g. 'x: T = f(…)')"
+            } else if from_expected == 3 {
+                m = " cannot be inferred from the arguments, and the call's results have no expected types (declare the variables with their types first, e.g. 'x: T' before 'x, err := f(…)')"
             }
             err(c, 806, first_tok(c, n), msg_name(c, "the generic name", g.names.items[i], m))
             return err_opnd()
@@ -440,30 +442,57 @@ generic_call :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int, expected: u32) ->
 }
 
 // generic.infer.expected: after the arguments, the names still unbound
-// are bound by matching the expected type against the single result's
-// pattern (all or nothing: a mismatch, or a disagreement with a name the
-// arguments bound, binds nothing).  Returns -1 if nothing was unbound or
-// a result has no `$`, 0 without an expected type, 1 if the match
-// failed, 2 if it bound.
-infer_expected :: fn(c: *Checker, g: *GenCtx, expected: u32) -> int {
+// are bound by matching the expected type of each result's position
+// against that result's pattern (all or nothing over the results: a
+// mismatch, or a disagreement with a name the arguments bound, binds
+// nothing).  A single result's expected type is `expected`; the positions
+// of a call n with several results (or with a detail result) are
+// c.exp_res when c.exp_call is n.  Returns -1 if nothing was unbound, 0
+// without an expected type (3: for a call with several results), 1 if
+// the match failed, 2 if it bound.
+infer_expected :: fn(c: *Checker, g: *GenCtx, n: u32, expected: u32) -> int {
     unbound := false
     for i in 0..g.names.n {
         if g.vals.items[i] == 0 { unbound = true }
     }
+    if !unbound { return -1 }
     gf := c.fns.items[g.fi]
     gt := &c.prog.files.items[gf.file].parsed.tree
     fe := gt.nodes.items[gf.node]
-    if !unbound || ast.list_len(gt, fe.b) != 1 { return -1 }
-    if expected == 0 || absorbing(c, expected) { return 0 }
+    nr := ast.list_len(gt, fe.b)
+    exps: []u32
+    one := [1]u32.{ expected }
+    if c.exp_call == n && c.exp_file == c.file {
+        exps = c.exp_res
+    } else if nr == 1 {
+        exps = one[0..1]
+    }
+    no_exp := 0
+    if nr > 1 { no_exp = 3 }
     saved := vec.make(u32, c.a, g.names.n)
     defer vec.free_slice(c.a, saved)
     for i in 0..g.names.n { saved[i] = g.vals.items[i] }
     sv := gen_enter(c, g)
-    r := ast.list_at(gt, fe.b, 0)
-    if gt.nodes.items[r].kind == .result { r = gt.nodes.items[r].a }
-    m := 1
-    if has_unbound(c, g, r) { m = gen_match(c, g, r, expected) }
+    matched := false
+    has_exp := false
+    m := 0
+    for i in 0..nr {
+        if i >= len(exps) { break }
+        e := exps[i]
+        if e == 0 || absorbing(c, e) { continue }
+        has_exp = true
+        r := ast.list_at(gt, fe.b, i)
+        if gt.nodes.items[r].kind == .result { r = gt.nodes.items[r].a }
+        if !has_unbound(c, g, r) { continue }
+        matched = true
+        m = gen_match(c, g, r, e)
+        if m != 0 { break }
+    }
     gen_leave(c, g, sv)
+    if !matched {
+        if has_exp { return 1 }
+        return no_exp
+    }
     if m == 0 { return 2 }
     for i in 0..g.names.n { gen_bind(c, g, i, saved[i]) }
     return 1

@@ -417,6 +417,9 @@ pub Checker :: struct {
     detail_node: u32            // err.detail.where: the last result's type expression node,
     detail_file: int            //   in this file, where Error(D) is permitted
     detail_ty: u32              //   and the detail type found there
+    exp_call: u32               // generic.infer.expected: a call with several results
+    exp_file: int               //   (node, file) whose positions expect exp_res
+    exp_res: []u32              //   (per result; 0: none)
     universe_n: int             // symbols 1..universe_n are the universe
     core_system: u32            // type ids of std/core's System and Allocator (0 until resolved)
     fit_override: u32           // enum member values: report E0416 at this token instead of E0440
@@ -507,6 +510,7 @@ run :: fn(c: *Checker) {
     c.n_nodetail = intern.intern_string(names, "NoDetail")
     c.n_staticid = intern.intern_string(names, "StaticId")
     c.detail_file = -1
+    c.exp_file = -1
     c.fc = FnCtx.{ fn_ = -1 }
     c.file = -1
     c.encl = -1
@@ -1632,8 +1636,8 @@ generic_signature :: fn(c: *Checker, n: u32) -> bool {
         r := ast.list_at(c.t, fe.b, i)
         if node(c, r).kind == .result { r = node(c, r).a }
         rn := node(c, r)
-        if !valid_pattern(c, r) || has_dollar(c, r) && nr > 1 {
-            err_at(c, 803, r, "this result type cannot be matched against an expected type (a `$` in a result needs a single result)")
+        if !valid_pattern(c, r) {
+            err_at(c, 803, r, "this result type cannot be matched against an expected type")
             return false
         }
         if nr > 1 && rn.kind == .ident && is_type_name(c, rn.tok) {
