@@ -315,7 +315,7 @@ float_lit :: fn(g: *Gen, x: f64, single: bool) {
     buf: [40]u8
     n := flt.format(x, 64, buf[..])
     if single { s(g, "((float)") } else { s(g, "(") }
-    bput(g.out, g.a, buf[..n])
+    vec.push_bytes(g.out, g.a, buf[..n])
     s(g, ")")
 }
 
@@ -467,14 +467,14 @@ translate :: fn(g: *Gen, f: u32) {
         s(g, ";\n")
     }
     if slot_type(g, fu.ty) != 0 { s(g, "    (void)w_ds;\n") }
-    bput(&g.body, a, vec.view(&fb))
+    vec.push_bytes(&g.body, a, vec.view(&fb))
     s(g, "}\n")
 }
 
 global_name :: fn(g: *Gen, prefix: string, k: int) -> string {
     b: Buf
-    bs(&b, g.a, prefix)
-    bu(&b, g.a, cast(u64, k))
+    vec.push_str(&b, g.a, prefix)
+    vec.push_dec(&b, g.a, cast(u64, k))
     r := to_string(g.fa, vec.view(&b))
     vec.free(&b, g.a)
     return r
@@ -828,11 +828,11 @@ op_text :: fn(op_: u8) -> string {
 // "result of OP does not fit in T" for site k of type t.
 overflow_msg :: fn(g: *Gen, st: u32, t: u32) {
     b: Buf
-    bs(&b, g.a, "result of ")
-    bs(&b, g.a, op_text(g.m.sites.items[cast(int, st)].op))
-    bs(&b, g.a, " does not fit in ")
+    vec.push_str(&b, g.a, "result of ")
+    vec.push_str(&b, g.a, op_text(g.m.sites.items[cast(int, st)].op))
+    vec.push_str(&b, g.a, " does not fit in ")
     nm := types.name(g.tt, t, g.a)
-    bs(&b, g.a, nm)
+    vec.push_str(&b, g.a, nm)
     str.free(g.a, nm)
     u(g, cast(u64, textb(g, vec.view(&b))))
     s(g, ", ")
@@ -972,10 +972,10 @@ divide :: fn(g: *Gen, x: ir.Ins) {
         s(g, ", ")
         b: Buf
         n := ibits(g, t)
-        if n == 64 { bs(&b, g.a, "-9223372036854775808") } else { bi(&b, g.a, -bitcast(i64, cast(u64, 1) << cast(u64, n - 1))) }
-        if x.op == .div { bs(&b, g.a, " / -1 does not fit in ") } else { bs(&b, g.a, " % -1 does not fit in ") }
+        if n == 64 { vec.push_str(&b, g.a, "-9223372036854775808") } else { vec.push_int(&b, g.a, -bitcast(i64, cast(u64, 1) << cast(u64, n - 1))) }
+        if x.op == .div { vec.push_str(&b, g.a, " / -1 does not fit in ") } else { vec.push_str(&b, g.a, " % -1 does not fit in ") }
         nm := types.name(g.tt, t, g.a)
-        bs(&b, g.a, nm)
+        vec.push_str(&b, g.a, nm)
         str.free(g.a, nm)
         u(g, cast(u64, textb(g, vec.view(&b))))
         s(g, ", ")
@@ -1596,47 +1596,17 @@ pow2 :: fn(g: *Gen, n: int) {
     for i in 0..n { x *= 2.0 }
     buf: [40]u8
     k := flt.format(x, 64, buf[..])
-    bput(g.out, g.a, buf[..k])
+    vec.push_bytes(g.out, g.a, buf[..k])
 }
 
 // The enum membership check of w_v (cast to enum dt).
 enum_check :: fn(g: *Gen, dt: u32, ssg: bool, k: u32) {
-    tt := g.tt
-    bt := types.base(tt, dt)
-    n := types.count(tt, bt)
-    vals: vec.Vec(i64)
-    defer vec.free(&vals, g.a)
-    dsg := isgn(g, dt)
-    for i in 0..n {
-        v := types.member(tt, bt, i).value
-        bits := ibits(g, dt)
-        if bits < 64 {
-            mask := (cast(u64, 1) << cast(u64, bits)) - 1
-            v = v & mask
-            if dsg && v >> cast(u64, bits - 1) != 0 { v |= ~mask }
-        }
-        vec.push(&vals, g.a, bitcast(i64, v))
-    }
-    // sort (insertion) and merge into ranges
-    for i in 1..vals.n {
-        x := vals.items[i]
-        j := i - 1
-        while j >= 0 && greater(vals.items[j], x, dsg) {
-            vals.items[j + 1] = vals.items[j]
-            j -= 1
-        }
-        vals.items[j + 1] = x
-    }
+    rs := ir.enum_ranges(g.tt, dt, g.a)
+    defer vec.free(&rs, g.a)
     s(g, "      if (W_UNLIKELY(!(0")
-    i := 0
-    while i < vals.n {
-        lo := vals.items[i]
-        hi := lo
-        while i + 1 < vals.n && vals.items[i + 1] == hi + 1 {
-            i += 1
-            hi = vals.items[i]
-        }
-        i += 1
+    for r in vec.view(&rs) {
+        lo := r.lo
+        hi := r.hi
         lt := types.T_I64
         if !ssg { lt = types.T_U64 }
         cmp := "U"
@@ -1668,12 +1638,6 @@ enum_check :: fn(g: *Gen, dt: u32, ssg: bool, k: u32) {
     if ssg { s(g, ", W_S2U(w_v), 1, 1, ") } else { s(g, ", w_v, 0, 1, ") }
     type_text(g, dt)
     s(g, ");\n")
-}
-
-// a > b (the insertion sort above moves greater elements up: ascending).
-greater :: fn(a: i64, b: i64, sg: bool) -> bool {
-    if sg { return a > b }
-    return bitcast(u64, a) > bitcast(u64, b)
 }
 
 // The value of integer register a converted to integer type dt (in range).
@@ -1757,7 +1721,7 @@ extract :: fn(g: *Gen, x: ir.Ins) {
             if isgn(g, dt) { s(g, "W_U2S((") } else { s(g, "W_S2U((") }
         }
         op(g, x.a)
-        bput(g.out, g.a, vec.view(&g.path))
+        vec.push_bytes(g.out, g.a, vec.view(&g.path))
         if p != PATH_SAME { s(g, "))") }
         s(g, ";\n")
         return
@@ -1786,7 +1750,7 @@ insert :: fn(g: *Gen, x: ir.Ins) {
     if p != PATH_FAIL {
         ind(g)
         reg(g, x.dst)
-        bput(g.out, g.a, vec.view(&g.path))
+        vec.push_bytes(g.out, g.a, vec.view(&g.path))
         s(g, " = ")
         if p == PATH_ADDR {
             if isgn(g, vt) { s(g, "W_U2P(W_S2U(") } else { s(g, "(W_U2P(") }
@@ -1926,7 +1890,7 @@ ref_fields :: fn(g: *Gen, d: u32, a: u32, off: []u8) {
     s(g, ".addr")
     if len(off) > 0 {
         s(g, " + ")
-        bput(g.out, g.a, off)
+        vec.push_bytes(g.out, g.a, off)
     }
     if !same {
         s(g, "; ")
@@ -1942,7 +1906,7 @@ ref_fields :: fn(g: *Gen, d: u32, a: u32, off: []u8) {
     s(g, ".hoff")
     if len(off) > 0 {
         s(g, " + (w_u32)(")
-        bput(g.out, g.a, off)
+        vec.push_bytes(g.out, g.a, off)
         s(g, ")")
     }
     s(g, ";\n")
@@ -1951,8 +1915,8 @@ ref_fields :: fn(g: *Gen, d: u32, a: u32, off: []u8) {
 refoff :: fn(g: *Gen, x: ir.Ins) {
     g.path.n = 0
     if x.b != 0 {
-        bu(&g.path, g.a, cast(u64, x.b))
-        bs(&g.path, g.a, "U")
+        vec.push_dec(&g.path, g.a, cast(u64, x.b))
+        vec.push_str(&g.path, g.a, "U")
     }
     o := g.path.items[..g.path.n]
     ref_fields(g, x.dst, x.a, o)
@@ -2058,8 +2022,7 @@ trap_op :: fn(g: *Gen, x: ir.Ins) {
     st := m.sites.items[cast(int, x.site)]
     k := site(g, x.site)
     if !st.has_fmt {
-        msg := ""
-        if st.kind == .assert_ { msg = "assertion failed" } else if st.kind == .audit_ { msg = "audit failed" }
+        msg := ir.trap_message(st.kind)
         s(g, "    ")
         rtcall(g, backend.RT_TRAP)
         u(g, cast(u64, k))
@@ -2191,11 +2154,11 @@ format_arg :: fn(g: *Gen, r: u32) {
             s(g, ");\n")
         } else {
             b: Buf
-            bs(&b, g.a, "<")
+            vec.push_str(&b, g.a, "<")
             nm := types.name(tt, t, g.a)
-            bs(&b, g.a, nm)
+            vec.push_str(&b, g.a, nm)
             str.free(g.a, nm)
-            bs(&b, g.a, ">")
+            vec.push_str(&b, g.a, ">")
             s(g, "    ")
             rtcall(g, backend.RT_MB_TEXT)
             u(g, cast(u64, textb(g, vec.view(&b))))

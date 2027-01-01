@@ -840,24 +840,33 @@ explain :: fn(c: *Checker, e: int, t: u32, b: *str.Builder) {
     _ = str.append(b, "  the code of the expansion of ")
     write_exp(c, e, b)
     _ = str.append(b, ":\n")
+    write_exp_code(c, e, 4, mark, b)
+}
+
+// Writes the code of expansion e in canonical text, an item per line (or
+// "(nothing)") indented by pad spaces; with carets under node mark (0:
+// none) on the line after it.
+pub write_exp_code :: fn(c: *Checker, e: int, pad: int, mark: u32, b: *str.Builder) {
+    x := c.exps.items[e]
+    tr := syn.file_tree(c.prog, x.file)
     if x.root == 0 {
-        _ = str.append(b, "    (nothing)\n")
+        for _ in 0..pad { _ = str.append(b, " ") }
+        _ = str.append(b, "(nothing)\n")
     } else if x.list {
-        for it in ast.list_items(tr.t, x.root) { explain_item(c, tr, it, mark, b) }
+        for it in ast.list_items(tr.t, x.root) { write_code_item(c, tr, it, pad, mark, b) }
     } else {
-        explain_item(c, tr, x.root, mark, b)
+        write_code_item(c, tr, x.root, pad, mark, b)
     }
 }
 
-explain_item :: fn(c: *Checker, tr: syn.Tr, n: u32, mark: u32, b: *str.Builder) {
+write_code_item :: fn(c: *Checker, tr: syn.Tr, n: u32, pad: int, mark: u32, b: *str.Builder) {
     lb := str.builder(c.ma)
     lo, hi := syn.write_node_as(c.ma, c.names, &c.tt, tr, n, &lb, renamer(c), mark)
-    _ = str.append(b, "    ")
+    for _ in 0..pad { _ = str.append(b, " ") }
     _ = str.append(b, str.finish(&lb))
     _ = str.append(b, "\n")
     if lo < 0 { return }
-    _ = str.append(b, "    ")
-    for _ in 0..lo { _ = str.append(b, " ") }
+    for _ in 0..pad + lo { _ = str.append(b, " ") }
     for _ in lo..hi { _ = str.append(b, "^") }
     _ = str.append(b, "\n")
 }
@@ -895,12 +904,7 @@ pub write_exp_pos :: fn(c: *Checker, x: Exp, b: *str.Builder) {
 // Writes "PATH:LINE:COL" of token t of file f.
 pub write_pos :: fn(c: *Checker, f: int, t: u32, b: *str.Builder) {
     fl := &c.prog.files.items[f]
-    line, col := source.line_col(&fl.src, c.a, cast(int, fl.lexed.toks.items[t].pos))
-    _ = str.append(b, fl.src.display)
-    _ = str.append(b, ":")
-    _ = str.append_int(b, cast(i64, line))
-    _ = str.append(b, ":")
-    _ = str.append_int(b, cast(i64, col))
+    source.write_pos(b, &fl.src, c.a, cast(int, fl.lexed.toks.items[t].pos))
 }
 
 // Writes the name of invocation n of file f: `@P` (its path) or `#insert`.

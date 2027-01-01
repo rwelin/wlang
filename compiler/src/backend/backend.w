@@ -509,11 +509,6 @@ pub site :: fn(p: *Prog, k: u32) -> u32 {
     return p.smap.items[cast(int, k)]
 }
 
-// The u32 fields of a row of the executables' site table: the spans
-// (offset, length) of kind, location, function, condition and notes.
-// std/rt/trap.w site_field reads the rows with the same stride (40 bytes).
-pub SITE_FIELDS :: 10
-
 // The texts of the site with table index i (≥ 1) as static data spans:
 // kind, location (FILE:LINE:COL), function, condition source and notes
 // ("" for none).  The runtimes' trap reports print them (spec §17.3).
@@ -529,31 +524,19 @@ pub site_text :: fn(p: *Prog, i: int) -> SiteText {
     m := p.m
     a := p.a
     st := m.sites.items[cast(int, p.slist.items[i])]
-    kind := ir.site_name(st.kind)
-    if st.kind == .audit_ { kind = "assert" }
-    r := SiteText.{ kind = text(p, kind) }
+    r := SiteText.{ kind = text(p, ir.report_kind(st.kind)) }
     if st.file < 0 { return r }
     f := &p.prog.files.items[st.file]
-    loc: Buf
-    defer vec.free(&loc, a)
-    if len(f.src.display) > 0 {
-        for i2 in 0..len(f.src.display) { vec.push(&loc, a, f.src.display[i2]) }
-    }
-    line, col := source.line_col(&f.src, a, st.off)
-    vec.push(&loc, a, ':')
-    put_dec(&loc, a, cast(u64, line))
-    vec.push(&loc, a, ':')
-    put_dec(&loc, a, cast(u64, col))
-    r.loc = ir.Span.{ off = ir.data_str(m, vec.view(&loc)), len = cast(u32, loc.n) }
+    loc := str.builder(a)
+    source.write_pos(&loc, &f.src, a, st.off)
+    l := str.finish(&loc)
+    r.loc = text(p, l)
+    str.free(a, l)
     r.func = text(p, m.funcs.items[cast(int, st.func)].name)
     r.notes = st.notes
-    if st.cond_end > st.cond && (st.kind == .assert_ || st.kind == .audit_ || st.kind == .requires_ || st.kind == .ensures_) {
-        src := f.src.bytes
-        if st.cond_data { src = m.data.items[..m.data.n] }
-        t := ir.cond_text(a, src[st.cond..st.cond_end])
-        r.cond = ir.Span.{ off = ir.data_str(m, t), len = cast(u32, len(t)) }
-        vec.free_slice(a, t)
-    }
+    t := ir.site_cond(m, st, f.src.bytes, a)
+    if len(t) > 0 { r.cond = ir.Span.{ off = ir.data_str(m, t), len = cast(u32, len(t)) } }
+    vec.free_slice(a, t)
     return r
 }
 
@@ -562,22 +545,3 @@ pub text :: fn(p: *Prog, t: string) -> ir.Span {
     return ir.Span.{ off = ir.data_string(p.m, t), len = cast(u32, len(t)) }
 }
 
-// Appends the decimal digits of x.
-pub put_dec :: fn(b: *Buf, a: *Allocator, x: u64) {
-    n := 1
-    y := x / 10
-    while y != 0 {
-        n += 1
-        y /= 10
-    }
-    if b.n + n > len(b.items) { vec.reserve(b, a, b.n + n) }
-    d := b.items[b.n..b.n + n]
-    y = x
-    i := n
-    while i > 0 {
-        i -= 1
-        d[i] = truncate(u8, y % 10) + '0'
-        y /= 10
-    }
-    b.n += n
-}

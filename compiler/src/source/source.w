@@ -1,6 +1,7 @@
 // source: one source file — its bytes, its paths and a line table that maps
 // byte offsets to `line:column` positions (spec lex.src.position: lines and
 // columns from 1, columns in bytes, a tab is one byte).
+str :: import "std/str"
 vec :: import "vec"
 
 pub Source :: struct {
@@ -41,6 +42,29 @@ pub line_col :: fn(s: *Source, a: *Allocator, off: int) -> (line: int, col: int)
         if cast(int, s.lines.items[mid]) <= off { lo = mid } else { hi = mid }
     }
     return lo + 1, off - cast(int, s.lines.items[lo]) + 1
+}
+
+// Writes "PATH:LINE:COL" of byte offset off (PATH: the display path).
+pub write_pos :: fn(b: *str.Builder, s: *Source, a: *Allocator, off: int) {
+    line, col := line_col(s, a, off)
+    write_at(b, s.display, cast(i64, line), cast(i64, col))
+}
+
+// Writes "LINE:COL" of byte offset off.
+pub write_line_col :: fn(b: *str.Builder, s: *Source, a: *Allocator, off: int) {
+    line, col := line_col(s, a, off)
+    _ = str.append_int(b, cast(i64, line))
+    _ = str.append(b, ":")
+    _ = str.append_int(b, cast(i64, col))
+}
+
+// Writes "PATH:LINE:COL".
+pub write_at :: fn(b: *str.Builder, path: string, line: i64, col: i64) {
+    _ = str.append(b, path)
+    _ = str.append(b, ":")
+    _ = str.append_int(b, line)
+    _ = str.append(b, ":")
+    _ = str.append_int(b, col)
 }
 
 // The text of line `line` (1-based), without its LF (and a CR before it).

@@ -266,7 +266,6 @@ linear_scan :: fn(g: *Gen) {
             vec.push(&r.order, a, cast(u32, v))
         }
     }
-    // sort by start (insertion sort on runs is too slow for big functions: merge sort)
     sort_by_start(g)
     // free[class][reg] flags as bitmasks
     xfree: u64 = 0
@@ -361,35 +360,22 @@ pick :: fn(isf: bool, cross: bool, xfree: u64, dfree: u64) -> int {
     return -1
 }
 
+// An interval for sorting: (start, register), so the order is the same as
+// a stable sort of the registers by start.
+Start :: struct {
+    start: i64
+    v:     u32
+}
+
 sort_by_start :: fn(g: *Gen) {
     r := &g.ra
     n := r.order.n
-    if n < 2 { return }
-    tmp := vec.make(u32, g.a, n)
-    defer vec.free_slice(g.a, tmp)
-    w := 1
-    src := r.order.items[..n]
-    while w < n {
-        i := 0
-        while i < n {
-            mid := min(i + w, n)
-            hi := min(i + 2 * w, n)
-            a := i
-            b_ := mid
-            k := i
-            while a < mid || b_ < hi {
-                if b_ >= hi || a < mid && r.start.items[cast(int, src[a])] <= r.start.items[cast(int, src[b_])] {
-                    tmp[k] = src[a]
-                    a += 1
-                } else {
-                    tmp[k] = src[b_]
-                    b_ += 1
-                }
-                k += 1
-            }
-            i += 2 * w
-        }
-        for j in 0..n { src[j] = tmp[j] }
-        w *= 2
+    ks := vec.make(Start, g.a, n)
+    defer vec.free_slice(g.a, ks)
+    for i in 0..n {
+        v := r.order.items[i]
+        ks[i] = Start.{ start = r.start.items[cast(int, v)], v = v }
     }
+    sort.sort(ks, fn(x: Start, y: Start) -> bool { return x.start < y.start || x.start == y.start && x.v < y.v })
+    for i in 0..n { r.order.items[i] = ks[i].v }
 }

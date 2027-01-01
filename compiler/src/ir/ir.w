@@ -15,6 +15,7 @@
 // table (`types.layout`), the target layout of spec §14.2.
 str   :: import "std/str"
 raw   :: import "std/raw"
+sort  :: import "std/sort"
 vec   :: import "vec"
 types :: import "types"
 

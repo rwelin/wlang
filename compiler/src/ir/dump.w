@@ -8,6 +8,29 @@ pub SITE_NAMES :: [19]string.{
 
 pub site_name :: fn(k: SiteKind) -> string { return SITE_NAMES[cast(int, k)] }
 
+// The kind a trap report names for a site of kind k: an audit is reported
+// as an assert (spec §17.3).
+pub report_kind :: fn(k: SiteKind) -> string {
+    if k == .audit_ { return "assert" }
+    return site_name(k)
+}
+
+// The message of a trap instruction of kind k without a message format
+// ("": none).
+pub trap_message :: fn(k: SiteKind) -> string {
+    if k == .assert_ || k == .audit_ { return check_message(k) }
+    return ""
+}
+
+// The condition text of site s for its trap report (allocated; empty when
+// its kind shows none), from src, the bytes of its file.
+pub site_cond :: fn(m: *Module, s: Site, src: []u8, a: *Allocator) -> []u8 {
+    if s.cond_end <= s.cond || s.kind != .assert_ && s.kind != .audit_ && s.kind != .requires_ && s.kind != .ensures_ { return src[..0] }
+    b := src
+    if s.cond_data { b = m.data.items[..m.data.n] }
+    return cond_text(a, b[s.cond..s.cond_end])
+}
+
 // The message of a failed check of a site of kind k (spec §17.3).
 pub check_message :: fn(k: SiteKind) -> string {
     switch k {
@@ -310,11 +333,8 @@ dump_ins :: fn(m: *Module, f: u32, x: Ins, srcs: []source.Source, b: *str.Builde
         _ = str.append(b, "  !")
         _ = str.append(b, site_name(s.kind))
         if s.file >= 0 && s.file < len(srcs) {
-            line, col := source.line_col(&srcs[s.file], m.a, s.off)
             _ = str.append(b, " ")
-            _ = str.append_int(b, cast(i64, line))
-            _ = str.append(b, ":")
-            _ = str.append_int(b, cast(i64, col))
+            source.write_line_col(b, &srcs[s.file], m.a, s.off)
             if s.cond_end > s.cond {
                 _ = str.append(b, " ")
                 quoted(b, cond_text(m.a, srcs[s.file].bytes[s.cond..s.cond_end]))

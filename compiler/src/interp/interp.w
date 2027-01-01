@@ -26,6 +26,7 @@
 // and the test runner in host.w.
 str    :: import "std/str"
 raw    :: import "std/raw"
+sort   :: import "std/sort"
 io     :: import "std/io"
 vec    :: import "vec"
 core   :: import "std/core"

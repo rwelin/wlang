@@ -59,7 +59,7 @@ write_expansions :: fn(sys: *System, c: *check.Checker, o: *Options) -> int {
 write_tree :: fn(sys: *System, c: *check.Checker, o: *Options, i: int, lv: int, first: []int, next: []int) {
     if o.depth > 0 && lv >= o.depth { return }
     b := str.builder(sys.alloc)
-    write_one(c, i, lv, &b, sys.alloc)
+    write_one(c, i, lv, &b)
     _ = io.write_str(sys.stdout, str.finish(&b))
     str.builder_release(&b)
     k := first[i]
@@ -92,8 +92,7 @@ is_lc :: fn(at: string) -> bool {
 }
 
 // Writes expansion i, indented by ind levels.
-write_one :: fn(c: *check.Checker, i: int, ind: int, b: *str.Builder, a: *Allocator) {
-    x := c.exps.items[i]
+write_one :: fn(c: *check.Checker, i: int, ind: int, b: *str.Builder) {
     indent(b, ind)
     check.write_exp(c, i, b)
     k := check.exp_k(c, i)
@@ -103,22 +102,7 @@ write_one :: fn(c: *check.Checker, i: int, ind: int, b: *str.Builder, a: *Alloca
         _ = str.append(b, ")")
     }
     _ = str.append(b, ":\n")
-    tr := syn.file_tree(c.prog, x.file)
-    rn := check.renamer(c)
-    if x.root == 0 {
-        indent(b, ind + 1)
-        _ = str.append(b, "(nothing)\n")
-    } else if x.list {
-        for it in ast.list_items(tr.t, x.root) {
-            indent(b, ind + 1)
-            _, _ = syn.write_node_as(a, c.names, &c.tt, tr, it, b, rn, 0)
-            _ = str.append(b, "\n")
-        }
-    } else {
-        indent(b, ind + 1)
-        _, _ = syn.write_node_as(a, c.names, &c.tt, tr, x.root, b, rn, 0)
-        _ = str.append(b, "\n")
-    }
+    check.write_exp_code(c, i, 2 * (ind + 1), 0, b)
 }
 
 indent :: fn(b: *str.Builder, n: int) {

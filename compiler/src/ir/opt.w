@@ -136,6 +136,40 @@ pub norm_bits :: fn(tt: *types.Table, t: u32, bits: u64) -> u64 {
     return v
 }
 
+// A run of consecutive enum values, lo..=hi (i64 bits: ordered as signed
+// or unsigned by the enum's type).
+pub Range :: struct {
+    pub lo: i64
+    pub hi: i64
+}
+
+// The values of enum type dt (normalised by norm_bits) as ascending runs of
+// consecutive values: what a cast to dt checks. The caller frees the result.
+pub enum_ranges :: fn(tt: *types.Table, dt: u32, a: *Allocator) -> vec.Vec(Range) {
+    bt := types.base(tt, dt)
+    n := types.count(tt, bt)
+    vals := vec.make(i64, a, n)
+    defer vec.free_slice(a, vals)
+    for i in 0..n { vals[i] = bitcast(i64, norm_bits(tt, dt, types.member(tt, bt, i).value)) }
+    if int_signed(tt, dt) {
+        sort.sort(vals, fn(x: i64, y: i64) -> bool { return x < y })
+    } else {
+        sort.sort(vals, fn(x: i64, y: i64) -> bool { return bitcast(u64, x) < bitcast(u64, y) })
+    }
+    rs: vec.Vec(Range)
+    i := 0
+    while i < n {
+        r := Range.{ lo = vals[i], hi = vals[i] }
+        while i + 1 < n && vals[i + 1] == r.hi + 1 {
+            i += 1
+            r.hi = vals[i]
+        }
+        i += 1
+        vec.push(&rs, a, r)
+    }
+    return rs
+}
+
 // The value range of integer type t as (min, max) in i64/u64 bits: for
 // unsigned types min = 0.
 pub int_range :: fn(tt: *types.Table, t: u32) -> (i64, u64) {

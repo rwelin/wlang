@@ -400,11 +400,7 @@ pub write_code :: fn(c: *Checker, h: u32, b: *str.Builder) {
     }
     _ = str.append(b, "` at ")
     f, l, k := lint_position(c, h)
-    _ = str.append(b, f)
-    _ = str.append(b, ":")
-    _ = str.append_int(b, l)
-    _ = str.append(b, ":")
-    _ = str.append_int(b, k)
+    source.write_at(b, f, l, k)
 }
 
 // The text of type t for a trace ("none" for 0).

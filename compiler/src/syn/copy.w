@@ -426,21 +426,24 @@ pub unquotes :: fn(tr: Tr, q: u32, a: *Allocator, out: *vec.Vec(u32)) {
     from := out.n
     qn := nd(tr, q)
     if qn.flags & ast.LIST != 0 { walk_list(tr, qn.a, a, out) } else { walk_node(tr, qn.a, a, out, UP_OPERAND) }
-    // sort by token (insertion sort of pairs; quotes have few unquotes)
-    i := from + 2
-    while i < out.n {
-        j := i
-        while j > from && tr.t.nodes.items[out.items[j - 2]].tok > tr.t.nodes.items[out.items[j]].tok {
-            n0 := out.items[j - 2]
-            p0 := out.items[j - 1]
-            out.items[j - 2] = out.items[j]
-            out.items[j - 1] = out.items[j + 1]
-            out.items[j] = n0
-            out.items[j + 1] = p0
-            j -= 2
-        }
-        i += 2
+    // sort by token
+    us := vec.make(Unquote, a, (out.n - from) / 2)
+    defer vec.free_slice(a, us)
+    for k in 0..len(us) {
+        n := out.items[from + 2 * k]
+        us[k] = Unquote.{ tok = nd(tr, n).tok, n = n, pos = out.items[from + 2 * k + 1] }
     }
+    sort.sort_stable(us, fn(x: Unquote, y: Unquote) -> bool { return x.tok < y.tok })
+    for k in 0..len(us) {
+        out.items[from + 2 * k] = us[k].n
+        out.items[from + 2 * k + 1] = us[k].pos
+    }
+}
+
+Unquote :: struct {
+    tok: u32
+    n:   u32
+    pos: u32
 }
 
 walk_node :: fn(tr: Tr, n: u32, a: *Allocator, out: *vec.Vec(u32), pos: u8) {

@@ -18,6 +18,7 @@
 // declaration's unit.  Lexical and syntax errors stay in the files.
 fs     :: import "std/fs"
 core   :: import "std/core"
+sort   :: import "std/sort"
 str    :: import "std/str"
 vec    :: import "vec"
 intern :: import "intern"
@@ -127,21 +128,13 @@ clone :: fn(a: *Allocator, s: string) -> string {
 // The .w file names of directory dir, sorted byte-wise; NoFiles if none.
 list_w_files :: fn(f: *fs.Fs, a: *Allocator, dir: string) -> (vec.Vec(string), Error(fs.Detail)) {
     ws: vec.Vec(string)
-    names, err, d := fs.list_dir(f, a, dir)
-    if err != ok { return ws, err, d }
+    names := fs.list_dir(f, a, dir) else return
     defer fs.free_list(a, names)
     for nm in names {
         if !ends_with(nm, ".w") || nm == "." || nm == ".." { continue }
         vec.push(&ws, a, clone(a, nm))
-        // insertion sort: directories are small
-        j := ws.n - 1
-        while j > 0 && str.compare(ws.items[j - 1], ws.items[j]) > 0 {
-            t := ws.items[j]
-            ws.items[j] = ws.items[j - 1]
-            ws.items[j - 1] = t
-            j -= 1
-        }
     }
+    sort.sort(vec.view(&ws), sort.less_string)
     if ws.n == 0 { return ws, NoFiles }
     return ws, ok
 }
@@ -296,8 +289,7 @@ scan_imports :: fn(ld: *Loader, fi: int) -> Error(Detail) {
         if !valid_path(path) || path == "main" {
             imp.code = 318      // mod.import.path, mod.import.main
         } else {
-            target, err, fd := find_module(ld, path)
-            if err != ok { return err, fd }
+            target := find_module(ld, path) else return
             if target < 0 {
                 imp.code = 319
             } else if target == m {

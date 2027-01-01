@@ -110,9 +110,8 @@ compile_c :: fn(sys: *System, o: *Options, path: string, c: []u8) -> int {
 
 // fs.write_all, but the file becomes executable (core.fs.executable).
 write_executable :: fn(f: *fs.Fs, path: string, bytes: []u8) -> Error {
-    file, err := fs.open(f, path, .write_executable)
-    if err != ok { return err }
-    err = fs.write(f, file, bytes)
+    file := fs.open(f, path, .write_executable) else return
+    err := fs.write(f, file, bytes)
     cerr := fs.close(f, file)
     if err != ok { return err }
     return cerr

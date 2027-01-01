@@ -10,6 +10,11 @@
 // with `location`.
 raw :: import "std/raw"
 
+// The u32 fields of a row of a program's site table: the spans (offset,
+// length) of the kind, location, function, condition and notes texts. The
+// compiler writes the table (its backend's site_text); std/rt reads it.
+pub SITE_FIELDS :: 10
+
 // "trap: KIND: " (the message follows).
 pub head :: fn(w: *Writer, kind: string) {
     put(w, "trap: ")

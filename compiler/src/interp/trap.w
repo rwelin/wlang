@@ -4,35 +4,6 @@
 
 // ---- byte buffers -------------------------------------------------------------------------
 
-pub ap :: fn(v: *vec.Vec(u8), a: *Allocator, s: string) { apb(v, a, ir.sbytes(s)) }
-
-pub apb :: fn(v: *vec.Vec(u8), a: *Allocator, b: []u8) {
-    vec.reserve(v, a, v.n + len(b))
-    for x in b { vec.push(v, a, x) }
-}
-
-pub apu :: fn(v: *vec.Vec(u8), a: *Allocator, x: u64) {
-    tmp: [20]u8
-    i := 20
-    y := x
-    while true {
-        i -= 1
-        tmp[i] = truncate(u8, y % 10) + '0'
-        y /= 10
-        if y == 0 { break }
-    }
-    apb(v, a, tmp[i..])
-}
-
-pub api :: fn(v: *vec.Vec(u8), a: *Allocator, x: i64) {
-    if x < 0 {
-        vec.push(v, a, '-')
-        apu(v, a, 0 -% bitcast(u64, x))
-        return
-    }
-    apu(v, a, cast(u64, x))
-}
-
 // The string viewing the bytes b (valid while b is).
 pub bstr :: fn(b: []u8) -> string {
     if len(b) == 0 { return "" }
@@ -55,13 +26,13 @@ pub writer :: fn(o: *VecOut) -> core.Writer {
 
 vo_write :: fn(data: any, b: []u8) -> Error {
     o := from_any(VecOut, data)
-    apb(o.v, o.a, b)
+    vec.push_bytes(o.v, o.a, b)
     return ok
 }
 
 vo_write_str :: fn(data: any, s: string) -> Error {
     o := from_any(VecOut, data)
-    apb(o.v, o.a, ir.sbytes(s))
+    vec.push_bytes(o.v, o.a, ir.sbytes(s))
     return ok
 }
 
@@ -72,7 +43,7 @@ rep_writer :: fn(it: *Interp) -> core.Writer {
 
 rep_write :: fn(data: any, b: []u8) -> Error {
     it := from_any(Interp, data)
-    apb(&it.report, it.a, b)
+    vec.push_bytes(&it.report, it.a, b)
     return ok
 }
 
@@ -101,14 +72,8 @@ type_text :: fn(it: *Interp, t: u32) -> string { return types.name(it.tt, t, it.
 pub site_text :: fn(it: *Interp, k: u32) -> string {
     s := it.m.sites.items[cast(int, k)]
     if k == 0 || s.file < 0 { return "" }
-    f := &it.prog.files.items[s.file]
-    line, col := source.line_col(&f.src, it.a, s.off)
     b := str.builder(it.a)
-    _ = str.append(&b, f.src.display)
-    _ = str.append(&b, ":")
-    _ = str.append_int(&b, cast(i64, line))
-    _ = str.append(&b, ":")
-    _ = str.append_int(&b, cast(i64, col))
+    source.write_pos(&b, &it.prog.files.items[s.file].src, it.a, s.off)
     return str.finish(&b)
 }
 
@@ -132,20 +97,13 @@ pub raise :: fn(it: *Interp, k: u32) -> bool {
     s := it.m.sites.items[cast(int, k)]
     loc := site_text(it, k)
     if len(loc) > 0 {
-        cond := []u8.{}
-        has_cond := false
-        if s.cond_end > s.cond && (s.kind == .assert_ || s.kind == .audit_ || s.kind == .requires_ || s.kind == .ensures_) {
-            src := it.prog.files.items[s.file].src.bytes
-            if s.cond_data { src = it.m.data.items[..it.m.data.n] }
-            cond = ir.cond_text(a, src[s.cond..s.cond_end])
-            has_cond = true
-        }
+        cond := ir.site_cond(it.m, s, it.prog.files.items[s.file].src.bytes, a)
+        defer vec.free_slice(a, cond)
         caller := ""
         if s.kind == .requires_ && it.frames.n > 0 { caller = site_text(it, call_site(it, it.frames.n - 1)) }
         report.location(&w, loc, it.m.funcs.items[cast(int, s.func)].name, bstr(cond), caller)
         if s.notes.len > 0 { report.put(&w, bstr(ir.data_bytes(it.m, s.notes.off, s.notes.len))) }
         free_text(it, caller)
-        if has_cond { vec.free_slice(a, cond) }
         free_text(it, loc)
     } else {
         report.location(&w, "", "", "", "")
@@ -258,9 +216,7 @@ stale_trap :: fn(it: *Interp, h: u64, gen: u32, e: u32, readable: bool) -> bool 
 
 check_trap :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
     s := it.m.sites.items[cast(int, x.e)]
-    kind := ir.site_name(s.kind)
-    if s.kind == .audit_ { kind = "assert" }
-    w := rep_kind(it, kind)
+    w := rep_kind(it, ir.report_kind(s.kind))
     report.put(&w, ir.check_message(s.kind))
     return raise(it, x.e)
 }
@@ -365,11 +321,9 @@ pub exit_code_trap :: fn(it: *Interp, k: u32, status: i64) -> bool {
 
 explicit_trap :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
     s := it.m.sites.items[cast(int, x.e)]
-    kind := ir.site_name(s.kind)
-    if s.kind == .audit_ { kind = "assert" }
-    w := rep_kind(it, kind)
+    w := rep_kind(it, ir.report_kind(s.kind))
     if !s.has_fmt {
-        if s.kind == .assert_ || s.kind == .audit_ { report.put(&w, ir.check_message(s.kind)) }
+        report.put(&w, ir.trap_message(s.kind))
         return raise(it, x.e)
     }
     f := ir.data_bytes(it.m, s.fmt, s.fmt_len)

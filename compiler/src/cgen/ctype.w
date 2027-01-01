@@ -142,8 +142,8 @@ compound :: fn(g: *Gen, t: u32, bt: u32) -> string {
     // the name
     b: Buf
     defer vec.free(&b, g.a)
-    bs(&b, g.a, "t")
-    bu(&b, g.a, cast(u64, t))
+    vec.push_str(&b, g.a, "t")
+    vec.push_dec(&b, g.a, cast(u64, t))
     vec.push(&b, g.a, '_')
     tn := types.name(tt, t, g.a)
     sanitize(&b, g.a, tn, 40)
@@ -349,19 +349,19 @@ resolve :: fn(g: *Gen, t: u32, off: i64, want: u32) -> int {
         es := ir.size(tt, ty.elem)
         k := off / es
         if (off - k * es) + wsz > es { return PATH_FAIL }
-        bs(&g.path, g.a, ".a[")
-        bi(&g.path, g.a, k)
+        vec.push_str(&g.path, g.a, ".a[")
+        vec.push_int(&g.path, g.a, k)
         vec.push(&g.path, g.a, ']')
         return resolve(g, ty.elem, off - k * es, want)
     case REP_FOPT:
         e := types.get(tt, bt).elem
         es := ir.size(tt, e)
         if off + wsz <= es {
-            bs(&g.path, g.a, ".v")
+            vec.push_str(&g.path, g.a, ".v")
             return resolve(g, e, off, want)
         }
         if off == es && wt == "w_bool" {
-            bs(&g.path, g.a, ".s")
+            vec.push_str(&g.path, g.a, ".s")
             return PATH_SAME
         }
         return PATH_FAIL
@@ -369,22 +369,22 @@ resolve :: fn(g: *Gen, t: u32, off: i64, want: u32) -> int {
         r := rep(g, t)
         mt := ""
         if off == 0 {
-            bs(&g.path, g.a, ".addr")
+            vec.push_str(&g.path, g.a, ".addr")
             mt = "w_rawptr"
         } else if off == 8 {
-            bs(&g.path, g.a, ".gen")
+            vec.push_str(&g.path, g.a, ".gen")
             mt = "w_u32"
         } else if off == 12 {
-            bs(&g.path, g.a, ".hoff")
+            vec.push_str(&g.path, g.a, ".hoff")
             mt = "w_u32"
         } else if off == 16 && r == REP_SLICE {
-            bs(&g.path, g.a, ".len")
+            vec.push_str(&g.path, g.a, ".len")
             mt = "w_u64"
         } else if off == 16 && r == REP_ANY {
-            bs(&g.path, g.a, ".tid")
+            vec.push_str(&g.path, g.a, ".tid")
             mt = "w_u32"
         } else if off == 20 && r == REP_ANY {
-            bs(&g.path, g.a, ".pad")
+            vec.push_str(&g.path, g.a, ".pad")
             mt = "w_u32"
         } else {
             return PATH_FAIL

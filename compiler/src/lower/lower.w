@@ -17,6 +17,7 @@
 //
 // Lowering reads only checked, error-free code: a construct it cannot
 // lower is a w1 bug and panics ("lower: internal error").
+sort   :: import "std/sort"
 str    :: import "std/str"
 vec    :: import "vec"
 ast    :: import "ast"
@@ -213,12 +214,24 @@ file_in_runtime :: fn(l: *Lowerer, fi: int) -> bool {
     return load.in_runtime(l.c.prog, l.c.prog.files.items[fi].module)
 }
 
-// Is instantiation ii needed only by the runtime's code: was the outermost
-// instantiation of its chain first needed in a file of the runtime?
-inst_in_runtime :: fn(l: *Lowerer, ii: int) -> bool {
-    i := ii
-    while l.c.insts.items[i].parent >= 0 { i = l.c.insts.items[i].parent }
-    return file_in_runtime(l, l.c.insts.items[i].site_file)
+// Per instantiation: does the program reach it (check.Inst.prog, and
+// everything an instantiation it reaches needs)? The others are needed
+// only by the runtime's code.
+program_insts :: fn(l: *Lowerer) -> []bool {
+    c := l.c
+    r := vec.make(bool, l.a, c.insts.n)
+    for ii in 1..c.insts.n { r[ii] = c.insts.items[ii].prog }
+    more := true
+    while more {
+        more = false
+        for u in vec.view(&c.inst_uses) {
+            if r[cast(int, u.from)] && !r[cast(int, u.to)] {
+                r[cast(int, u.to)] = true
+                more = true
+            }
+        }
+    }
+    return r
 }
 
 // Error ids: the program's error declarations sorted by canonical name,
@@ -228,49 +241,55 @@ inst_in_runtime :: fn(l: *Lowerer, ii: int) -> bool {
 number_errors :: fn(l: *Lowerer) {
     c := l.c
     for i in 0..c.syms.n { vec.push(&l.err_id, l.a, 0) }
-    ids: vec.Vec(u32)
-    defer vec.free(&ids, l.a)
-    names: vec.Vec(string)
-    defer {
-        for i in 0..names.n { str.free(l.a, names.items[i]) }
-        vec.free(&names, l.a)
-    }
-    lo := 0     // ids[lo..] are sorted as the file's (the runtime's files come last)
+    es: vec.Vec(Named)
+    defer free_named(l, &es)
+    nprog := -1     // es[..nprog] are the program's (the runtime's files come last)
     for fi in 0..c.prog.files.n {
         fl := &c.prog.files.items[fi]
         t := &fl.parsed.tree
-        if lo == 0 && file_in_runtime(l, fi) { lo = ids.n }
+        if nprog < 0 && file_in_runtime(l, fi) { nprog = es.n }
         for d in ast.list_items(t, t.nodes.items[t.root].a) {
             dn := t.nodes.items[d]
             if dn.kind != .const_decl || dn.a != 0 || t.nodes.items[dn.b].kind != .error_expr { continue }
             s := c.ann.items[fi].sym[cast(int, d)]
             if s == 0 { continue }
-            nm := err_canonical(l, s)
-            // insertion into sorted order
-            vec.push(&ids, l.a, s)
-            vec.push(&names, l.a, nm)
-            j := ids.n - 1
-            while j > lo && str.compare(names.items[j - 1], names.items[j]) > 0 {
-                tt := ids.items[j]
-                ids.items[j] = ids.items[j - 1]
-                ids.items[j - 1] = tt
-                tn := names.items[j]
-                names.items[j] = names.items[j - 1]
-                names.items[j - 1] = tn
-                j -= 1
-            }
+            vec.push(&es, l.a, Named.{ name = err_canonical(l, s), id = s })
         }
     }
+    sort_named(&es, nprog)
     vec.push(&l.err_sym, l.a, 0)
-    for k in 0..ids.n {
-        s := ids.items[k]
+    for k in 0..es.n {
+        s := es.items[k].id
         l.err_id.items[cast(int, s)] = cast(u32, k + 1)
         vec.push(&l.err_sym, l.a, s)
-        nm := names.items[k]
+        nm := es.items[k].name
         vec.push(&l.m.err_name, l.a, ir.Span.{ off = ir.data_string(l.m, nm), len = cast(u32, len(nm)) })
         msg := check.error_text(c, s, false)
         vec.push(&l.m.err_msg, l.a, ir.Span.{ off = ir.data_string(l.m, msg), len = cast(u32, len(msg)) })
     }
+}
+
+// An error or type by its canonical name, for numbering (the name is owned).
+Named :: struct {
+    name: string
+    id:   u32
+}
+
+// Sorts es[..nprog] and es[nprog..] (nprog < 0: all of es) by name, each
+// apart.
+sort_named :: fn(es: *vec.Vec(Named), nprog: int) {
+    xs := vec.view(es)
+    n := nprog
+    if n < 0 { n = len(xs) }
+    sort.sort_stable(xs[..n], name_less)
+    sort.sort_stable(xs[n..], name_less)
+}
+
+name_less :: fn(x: Named, y: Named) -> bool { return str.compare(x.name, y.name) < 0 }
+
+free_named :: fn(l: *Lowerer, es: *vec.Vec(Named)) {
+    for e in vec.view(es) { str.free(l.a, e.name) }
+    vec.free(es, l.a)
 }
 
 // The error id of an Error value whose checker bits are the declaring
@@ -292,6 +311,8 @@ number_types :: fn(l: *Lowerer) {
     // checking), then every instantiation's own annotation set: first the
     // program's, then the runtime's
     nprog := 0
+    reach := program_insts(l)
+    defer vec.free_slice(l.a, reach)
     for pass in 0..2 {
         for fi in 0..c.prog.files.n {
             if file_in_runtime(l, fi) != (pass == 1) { continue }
@@ -300,7 +321,7 @@ number_types :: fn(l: *Lowerer) {
         for ii in 1..c.insts.n {
             inn := c.insts.items[ii]
             if inn.fn_ < 0 || c.fns.items[inn.fn_].flags & check.F_DONE == 0 { continue }
-            if inst_in_runtime(l, ii) != (pass == 1) { continue }
+            if reach[ii] == (pass == 1) { continue }
             did := check.inst_enter(c, cast(u32, ii))
             scan_nodes(l, inn.file, inn.lo, inn.hi, &found)
             if did { check.inst_leave(c, cast(u32, ii)) }
@@ -308,32 +329,16 @@ number_types :: fn(l: *Lowerer) {
         if pass == 0 { nprog = found.n }
     }
     // sort by canonical name, found[..nprog] and found[nprog..] apart
-    names: vec.Vec(string)
-    defer {
-        for i in 0..names.n { str.free(l.a, names.items[i]) }
-        vec.free(&names, l.a)
-    }
-    for i in 0..found.n {
-        vec.push(&names, l.a, types.name(l.tt, found.items[i], l.a))
-        lo := 0
-        if i >= nprog { lo = nprog }
-        j := i
-        while j > lo && str.compare(names.items[j - 1], names.items[j]) > 0 {
-            t := found.items[j]
-            found.items[j] = found.items[j - 1]
-            found.items[j - 1] = t
-            tn := names.items[j]
-            names.items[j] = names.items[j - 1]
-            names.items[j - 1] = tn
-            j -= 1
-        }
-    }
+    ts: vec.Vec(Named)
+    defer free_named(l, &ts)
+    for t in vec.view(&found) { vec.push(&ts, l.a, Named.{ name = types.name(l.tt, t, l.a), id = t }) }
+    sort_named(&ts, nprog)
     for i in 0..l.tt.types.n { vec.push(&l.tids, l.a, 0) }
-    for i in 0..found.n {
-        l.tids.items[cast(int, found.items[i])] = cast(u32, i + 1)
-        nm := names.items[i]
-        vec.push(&l.m.tname, l.a, ir.Span.{ off = ir.data_string(l.m, nm), len = cast(u32, len(nm)) })
-        vec.push(&l.m.tid_type, l.a, found.items[i])
+    for i in 0..ts.n {
+        t := ts.items[i]
+        l.tids.items[cast(int, t.id)] = cast(u32, i + 1)
+        vec.push(&l.m.tname, l.a, ir.Span.{ off = ir.data_string(l.m, t.name), len = cast(u32, len(t.name)) })
+        vec.push(&l.m.tid_type, l.a, t.id)
     }
 }
 
@@ -454,9 +459,9 @@ pub func_of :: fn(l: *Lowerer, fi: int) -> u32 {
 // The IR function of test i (in c.tests order).
 pub test_func :: fn(l: *Lowerer, i: int) -> u32 {
     if l.test_ir.items[i] != 0 { return l.test_ir.items[i] }
-    fi := l.c.test_files.items[i]
+    fi := l.c.tests.items[i].file
     fl := &l.c.prog.files.items[fi]
-    d := fl.parsed.tree.nodes.items[l.c.tests.items[i]]
+    d := fl.parsed.tree.nodes.items[l.c.tests.items[i].decl]
     b := str.builder(l.a)
     _ = str.append(&b, "test \"")
     _ = str.append(&b, lex.string_value(&fl.lexed, d.tok))
@@ -513,10 +518,7 @@ write_display :: fn(l: *Lowerer, fi: int, b: *str.Builder) {
     _ = str.append(b, ".fn@")
     fl := &c.prog.files.items[f.file]
     pos := cast(int, fl.lexed.toks.items[ast.first_token(&fl.parsed.tree, f.node)].pos)
-    line, col := source_pos(l, f.file, pos)
-    _ = str.append_int(b, cast(i64, line))
-    _ = str.append(b, ":")
-    _ = str.append_int(b, cast(i64, col))
+    source.write_line_col(b, &fl.src, l.a, pos)
 }
 
 // The module-scope constant declaration whose initialiser contains node n
@@ -532,10 +534,6 @@ enclosing_decl :: fn(l: *Lowerer, fi: int, n: u32) -> u32 {
         if fl.lexed.toks.items[dn.tok].pos <= pos { best = d }
     }
     return best
-}
-
-source_pos :: fn(l: *Lowerer, fi: int, off: int) -> (int, int) {
-    return source.line_col(&l.c.prog.files.items[fi].src, l.a, off)
 }
 
 // ---- the current function: registers, blocks, instructions ----------------------------------
@@ -941,7 +939,7 @@ lower_func :: fn(l: *Lowerer, f: u32) {
             for i in 0..fu.nres { l.symreg.items[cast(int, cf.params) + np + i] = l.res.items[i] }
         }
     } else {
-        d := node(l, l.c.tests.items[fu.tst])
+        d := node(l, l.c.tests.items[fu.tst].decl)
         body = d.b
         l.stmt_tok = d.tok
         if d.a != 0 {

@@ -546,25 +546,15 @@ else_values :: fn(c: *Checker, v: u32, nl: int, exp: []u32, first_left: u32, oe:
 // error function with detail type d (0: not one, already reported):
 // stmt.else.return, stmt.else.return_variant.
 else_return :: fn(c: *Checker, on: ast.Node, v: u32, d: u32) -> bool {
-    if c.fc.defers > 0 {
-        err(c, 510, on.tok, "'return' is not permitted in a defer body")
-        return false
-    }
-    if c.fc.fn_ < 0 && c.fc.ty == 0 || c.fc.nres >= 0 && !c.fc.err_last {
+    if !return_ok(c, on.tok) { return false }
+    if in_test_body(c) || c.fc.nres >= 0 && !c.fc.err_last {
         err(c, 613, on.tok, "'else return' returns '_' for the other results: it needs a function whose last result is Error")
         return false
     }
     mine := fn_detail(c, c.fc.ty)
     if d == 0 || mine == 0 || absorbing(c, d) || absorbing(c, mine) { return true }
+    if ast.list_len(c.t, on.c) == 0 { return detail_forward_ok(c, d, v) }
     nd := nodetail_type(c)
-    if ast.list_len(c.t, on.c) == 0 {
-        // err.detail.forward
-        if mine != d && mine != nd && d != nd {
-            err(c, 512, first_tok(c, v), msg_types(c, "the call's detail type", d, " differs from the function's detail type ", mine))
-            return false
-        }
-        return true
-    }
     vn := ast.list_at(c.t, on.c, 0)
     vt := node(c, vn).tok
     name := intern.base(c.names, tok_name(c, vt))
@@ -871,14 +861,20 @@ jump :: fn(c: *Checker, nd: ast.Node) {
     if nd.kind == .break_stmt { c.loops.items[target].broken = true }
 }
 
+// Whether a return at token tok is permitted: not in a defer body (E0510).
+return_ok :: fn(c: *Checker, tok: u32) -> bool {
+    if c.fc.defers == 0 { return true }
+    err(c, 510, tok, "'return' is not permitted in a defer body")
+    return false
+}
+
+in_test_body :: fn(c: *Checker) -> bool { return c.fc.fn_ < 0 && c.fc.ty == 0 }
+
 return_stmt :: fn(c: *Checker, nd: ast.Node) {
-    if c.fc.defers > 0 {
-        err(c, 510, nd.tok, "'return' is not permitted in a defer body")
-        return
-    }
+    if !return_ok(c, nd.tok) { return }
     nv := ast.list_len(c.t, nd.a)
     nres := c.fc.nres
-    if c.fc.fn_ < 0 && c.fc.ty == 0 { nres = 0 }   // a test body
+    if in_test_body(c) { nres = 0 }
     if nres < 0 {
         // unknown signature
         for v in ast.list_items(c.t, nd.a) {
@@ -913,7 +909,7 @@ return_stmt :: fn(c: *Checker, nd: ast.Node) {
                 }
             }
             if !same { err(c, 512, first_tok(c, v), "the call's result types differ from the function's") }
-            if same && c.fc.err_last { forward_detail(c, o, v) }
+            if same && c.fc.err_last { _ = detail_forward_ok(c, fn_detail(c, o.x), v) }
             return
         }
         if o.mode == .value && absorbing(c, o.ty) { return }
@@ -937,7 +933,7 @@ return_stmt :: fn(c: *Checker, nd: ast.Node) {
         }
         o := expr_to(c, v, types.result(&c.tt, ft, i))
         if o.mode == .err { return }
-        if nres == 1 && nv == 1 && c.fc.err_last && o.flags & O_CALL != 0 { forward_detail(c, o, v) }
+        if nres == 1 && nv == 1 && c.fc.err_last && o.flags & O_CALL != 0 { _ = detail_forward_ok(c, fn_detail(c, o.x), v) }
     }
     last := ast.list_at(c.t, nd.a, nres - 1)
     if has_blank && is_ok_lit(c, last) {
@@ -964,16 +960,16 @@ is_ok_lit :: fn(c: *Checker, n: u32) -> bool {
     return ln.kind == .ident && c.a_sym[n] != 0 && c.syms.items[c.a_sym[n]].kind == .ok_
 }
 
-// err.detail.forward: `return f(...)` passes f's detail on when the detail
-// types are identical; either may be NoDetail (E0512 otherwise).
-forward_detail :: fn(c: *Checker, o: Opnd, v: u32) {
+// err.detail.forward: `return f(...)` and `else return` pass the call's
+// detail (of type theirs) on when the detail types are identical; either
+// may be NoDetail (E0512 at the call v otherwise).
+detail_forward_ok :: fn(c: *Checker, theirs: u32, v: u32) -> bool {
     mine := fn_detail(c, c.fc.ty)
-    theirs := fn_detail(c, o.x)
-    if mine == 0 || theirs == 0 || mine == theirs || absorbing(c, mine) || absorbing(c, theirs) { return }
+    if mine == 0 || theirs == 0 || mine == theirs || absorbing(c, mine) || absorbing(c, theirs) { return true }
     nd := nodetail_type(c)
-    if mine != nd && theirs != nd {
-        err(c, 512, first_tok(c, v), msg_types(c, "the call's detail type", theirs, " differs from the function's detail type ", mine))
-    }
+    if mine == nd || theirs == nd { return true }
+    err(c, 512, first_tok(c, v), msg_types(c, "the call's detail type", theirs, " differs from the function's detail type ", mine))
+    return false
 }
 
 is_blank :: fn(c: *Checker, n: u32) -> bool {

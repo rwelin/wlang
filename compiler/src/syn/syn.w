@@ -25,6 +25,7 @@
 // context with the mark, so it binds and resolves only with identifiers of
 // the same name, context and mark; the checker falls back from a miss to
 // the quote's module scope (`alias_module`).
+sort   :: import "std/sort"
 str    :: import "std/str"
 vec    :: import "vec"
 intern :: import "intern"

@@ -84,3 +84,45 @@ test "push, view, pop, free" (sys: *System) {
     free(&v, sys.alloc)
     assert(len(v.items) == 0)
 }
+
+// ---- byte vectors -------------------------------------------------------------------------
+
+// Appends the bytes b.
+pub push_bytes :: fn(v: *Vec(u8), a: *Allocator, b: []u8) {
+    if len(b) == 0 { return }
+    if v.n + len(b) > len(v.items) { reserve(v, a, v.n + len(b)) }
+    unsafe { raw.copy(raw.slice_block(v.items[v.n..]).addr, raw.slice_block(b).addr, len(b)) }
+    v.n += len(b)
+}
+
+// Appends the bytes of s.
+pub push_str :: fn(v: *Vec(u8), a: *Allocator, s: string) {
+    if len(s) == 0 { return }
+    b := []u8.{}
+    unsafe { b = raw.make_slice(u8, raw.string_block(s), len(s)) }
+    push_bytes(v, a, b)
+}
+
+// Appends the decimal digits of x.
+pub push_dec :: fn(v: *Vec(u8), a: *Allocator, x: u64) {
+    d: [20]u8
+    i := 20
+    y := x
+    while true {
+        i -= 1
+        d[i] = truncate(u8, y % 10) + '0'
+        y /= 10
+        if y == 0 { break }
+    }
+    push_bytes(v, a, d[i..])
+}
+
+// Appends x in decimal, with a '-' if negative.
+pub push_int :: fn(v: *Vec(u8), a: *Allocator, x: i64) {
+    if x < 0 {
+        push(v, a, '-')
+        push_dec(v, a, 0 -% bitcast(u64, x))
+        return
+    }
+    push_dec(v, a, cast(u64, x))
+}

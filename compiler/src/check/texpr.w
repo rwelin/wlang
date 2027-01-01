@@ -268,16 +268,9 @@ fn_display :: fn(c: *Checker, fi: int) -> string {
         }
         _ = str.append(&b, ".fn@")
         fl := &c.prog.files.items[f.file]
-        line, col := source_line_col(c, f.file, cast(int, fl.lexed.toks.items[fl.parsed.tree.nodes.items[f.node].tok].pos))
-        _ = str.append_int(&b, cast(i64, line))
-        _ = str.append(&b, ":")
-        _ = str.append_int(&b, cast(i64, col))
+        source.write_line_col(&b, &fl.src, c.a, cast(int, fl.lexed.toks.items[fl.parsed.tree.nodes.items[f.node].tok].pos))
     }
     return str.finish(&b)
-}
-
-source_line_col :: fn(c: *Checker, f: int, off: int) -> (int, int) {
-    return source.line_col(&c.prog.files.items[f].src, c.a, off)
 }
 
 // The canonical name of a nominal type: of a constant (module or block
@@ -299,12 +292,7 @@ nominal_name :: fn(c: *Checker, s: u32, kw: u32, kind_word: string) -> string {
     _ = str.append(&b, ".<")
     _ = str.append(&b, kind_word)
     _ = str.append(&b, " ")
-    _ = str.append(&b, c.prog.files.items[c.file].src.display)
-    _ = str.append(&b, ":")
-    line, col := source_line_col(c, c.file, tok_pos(c, kw))
-    _ = str.append_int(&b, cast(i64, line))
-    _ = str.append(&b, ":")
-    _ = str.append_int(&b, cast(i64, col))
+    source.write_pos(&b, &c.prog.files.items[c.file].src, c.a, tok_pos(c, kw))
     _ = str.append(&b, ">")
     return str.finish(&b)
 }

@@ -64,17 +64,17 @@ run_stats :: fn(sys: *System, n: u64, ns: i64) {
     a := sys.alloc
     b: vec.Vec(u8)
     defer vec.free(&b, a)
-    interp.ap(&b, a, "interp: ")
-    interp.apu(&b, a, n)
-    interp.ap(&b, a, " instructions in ")
-    interp.api(&b, a, ns / 1000000)
-    interp.ap(&b, a, " ms")
+    vec.push_str(&b, a, "interp: ")
+    vec.push_dec(&b, a, n)
+    vec.push_str(&b, a, " instructions in ")
+    vec.push_int(&b, a, ns / 1000000)
+    vec.push_str(&b, a, " ms")
     if ns > 0 {
-        interp.ap(&b, a, ", ")
-        interp.apu(&b, a, n * 1000 / cast(u64, ns))
-        interp.ap(&b, a, " M instructions/s")
+        vec.push_str(&b, a, ", ")
+        vec.push_dec(&b, a, n * 1000 / cast(u64, ns))
+        vec.push_str(&b, a, " M instructions/s")
     }
-    interp.ap(&b, a, "\n")
+    vec.push_str(&b, a, "\n")
     _ = io.write(sys.stderr, vec.view(&b))
 }
 

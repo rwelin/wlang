@@ -20,14 +20,15 @@
 // (backend.RT_NAMES) and the program info table (`Info` in std/rt).
 str    :: import "std/str"
 mem    :: import "std/mem"
+sort   :: import "std/sort"
 vec    :: import "vec"
 intern :: import "intern"
 load   :: import "load"
 check  :: import "check"
 types  :: import "types"
 ir     :: import "ir"
-lower  :: import "lower"
 backend :: import "backend"
+report :: import "std/rt/report"
 
 Op :: ir.Op
 
@@ -495,7 +496,7 @@ build_tables :: fn(g: *Gen, main_f: u32, tests: []u32) -> Tables {
         ro_u32(g, m.err_msg.items[i].off)
         ro_u32(g, m.err_msg.items[i].len)
     }
-    // the site table: 8 u32 per site (kind, location, function, condition texts)
+    // the site table: report.SITE_FIELDS u32 per site (backend.site_text)
     ro_align(g, 16)
     sites_at := g.ro.n
     site_table(g)
@@ -542,7 +543,7 @@ build_tables :: fn(g: *Gen, main_f: u32, tests: []u32) -> Tables {
 }
 
 site_table :: fn(g: *Gen) {
-    for i in 0..backend.SITE_FIELDS { ro_u32(g, 0) }
+    for i in 0..report.SITE_FIELDS { ro_u32(g, 0) }
     for i in 1..g.p.slist.n {
         t := backend.site_text(g.p, i)
         ro_u32(g, t.kind.off)

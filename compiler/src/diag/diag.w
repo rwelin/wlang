@@ -9,6 +9,7 @@
 // duplicates, as `--diag-format=codes` requires (diag.format.order,
 // diag.lint.format), and uses the same order for the human format.
 io  :: import "std/io"
+sort :: import "std/sort"
 str :: import "std/str"
 vec :: import "vec"
 source :: import "source"
@@ -73,7 +74,7 @@ Line :: struct {
     notes: string
 }
 
-less :: fn(x: *Line, y: *Line) -> bool {
+less :: fn(x: Line, y: Line) -> bool {
     c := str.compare(x.path, y.path)
     if c != 0 { return c < 0 }
     if x.line != y.line { return x.line < y.line }
@@ -84,62 +85,22 @@ less :: fn(x: *Line, y: *Line) -> bool {
 }
 
 // Compares the codes or names of x and y as text (an E-code as `Exxxx`).
-key_compare :: fn(x: *Line, y: *Line) -> int {
+key_compare :: fn(x: Line, y: Line) -> int {
     if len(x.name) == 0 && len(y.name) == 0 { return x.code - y.code }
     bx: [5]u8
     by: [5]u8
     return str.compare(key(x, &bx), key(y, &by))
 }
 
-key :: fn(l: *Line, b: *[5]u8) -> string {
+key :: fn(l: Line, b: *[5]u8) -> string {
     if len(l.name) > 0 { return l.name }
     s := ""
     unsafe { s, _ = str.view_bytes(code_name(l.code, b)) }
     return s
 }
 
-same_place :: fn(x: *Line, y: *Line) -> bool {
+same_place :: fn(x: Line, y: Line) -> bool {
     return x.path == y.path && x.line == y.line && x.col == y.col && key_compare(x, y) == 0
-}
-
-// Stable merge sort of xs, using tmp (same length) as scratch.
-sort_lines :: fn(xs: []Line, tmp: []Line) {
-    n := len(xs)
-    if n < 2 { return }
-    width := 1
-    while width < n {
-        i := 0
-        while i < n {
-            mid := min(i + width, n)
-            hi := min(i + 2 * width, n)
-            a := i
-            b := mid
-            k := i
-            while a < mid && b < hi {
-                if less(&xs[b], &xs[a]) {
-                    tmp[k] = xs[b]
-                    b += 1
-                } else {
-                    tmp[k] = xs[a]
-                    a += 1
-                }
-                k += 1
-            }
-            while a < mid {
-                tmp[k] = xs[a]
-                a += 1
-                k += 1
-            }
-            while b < hi {
-                tmp[k] = xs[b]
-                b += 1
-                k += 1
-            }
-            i = hi
-        }
-        for j in 0..n { xs[j] = tmp[j] }
-        width *= 2
-    }
 }
 
 // "E0201" for 201.
@@ -178,8 +139,6 @@ pub write :: fn(d: *Diags, srcs: []source.Source, a: *Allocator, w: *io.Writer, 
     if n == 0 { return ok }
     lines := vec.make(Line, a, n)
     defer vec.free_slice(a, lines)
-    tmp := vec.make(Line, a, n)
-    defer vec.free_slice(a, tmp)
     for i in 0..n {
         g := d.list.items[i]
         if len(g.name) > 0 {
@@ -190,11 +149,10 @@ pub write :: fn(d: *Diags, srcs: []source.Source, a: *Allocator, w: *io.Writer, 
         l, c := source.line_col(s, a, g.off)
         lines[i] = Line.{ path = s.display, line = l, col = c, code = g.code, file = g.file, msg = g.msg, notes = g.notes }
     }
-    sort_lines(lines, tmp)
+    sort.sort_stable(lines, less)
     for i in 0..n {
-        if i > 0 && same_place(&lines[i - 1], &lines[i]) { continue }
-        err := write_one(&lines[i], srcs, a, w, f)
-        if err != ok { return err }
+        if i > 0 && same_place(lines[i - 1], lines[i]) { continue }
+        write_one(&lines[i], srcs, a, w, f) else return
     }
     return ok
 }
@@ -208,7 +166,7 @@ write_one :: fn(l: *Line, srcs: []source.Source, a: *Allocator, w: *io.Writer, f
     if err == ok { err = write_int(w, l.col) }
     if f == .codes {
         if err == ok { err = io.write_str(w, ": ") }
-        if err == ok { err = io.write_str(w, key(l, &cn)) }
+        if err == ok { err = io.write_str(w, key(l.*, &cn)) }
         if err == ok { err = io.write_str(w, "\n") }
         return err
     }
@@ -217,7 +175,7 @@ write_one :: fn(l: *Line, srcs: []source.Source, a: *Allocator, w: *io.Writer, f
     } else {
         if err == ok { err = io.write_str(w, ": error[") }
     }
-    if err == ok { err = io.write_str(w, key(l, &cn)) }
+    if err == ok { err = io.write_str(w, key(l.*, &cn)) }
     if err == ok { err = io.write_str(w, "]: ") }
     if err == ok { err = io.write_str(w, l.msg) }
     if err == ok { err = io.write_str(w, "\n") }
@@ -286,17 +244,15 @@ test "codes format: sorted, deduplicated" (sys: *System) {
     // the formatted output is checked by the driver's conformance tests;
     // here: sorting puts a.w first and keeps the order of codes
     lines := vec.make(Line, sys.alloc, 5)
-    tmp := vec.make(Line, sys.alloc, 5)
     for i in 0..5 {
         g := d.list.items[i]
         l, c := source.line_col(&srcs[g.file], sys.alloc, g.off)
         lines[i] = Line.{ path = srcs[g.file].display, line = l, col = c, code = g.code, file = g.file, msg = g.msg }
     }
-    sort_lines(lines, tmp)
+    sort.sort_stable(lines, less)
     assert(lines[0].path == "a.w" && lines[1].code == 999 && lines[2].code == 301)
     assert(lines[3].code == 450 && lines[4].code == 450 && lines[2].line == 2 && lines[2].col == 2)
     vec.free_slice(sys.alloc, lines)
-    vec.free_slice(sys.alloc, tmp)
     release(&d, sys.alloc)
     source.release(&srcs[0], sys.alloc)
     source.release(&srcs[1], sys.alloc)

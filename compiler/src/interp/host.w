@@ -160,7 +160,7 @@ host_out :: fn(it: *Interp, w: u64, b: []u8) -> bool {
     arg := get_u32(it, w + 4)
     err := ok
     if arg == 2 {
-        apb(&it.host.capture, it.a, b)
+        vec.push_bytes(&it.host.capture, it.a, b)
     } else if arg == 1 {
         err = io.write(it.sys.stderr, b)
     } else {
@@ -664,7 +664,7 @@ pub run_test :: fn(it: *Interp, f: u32, w: *core.Writer) -> bool {
         }
         if leaks.n > 0 {
             pass = false
-            sort_leaks(vec.view(&leaks))
+            sort.sort(vec.view(&leaks), fn(x: Leak, y: Leak) -> bool { return x.seq < y.seq })
             report.leaks(w, leaks.n)
             for lk in vec.view(&leaks) {
                 sg := it.segs.items[cast(int, lk.seg)]
@@ -679,16 +679,4 @@ pub run_test :: fn(it: *Interp, f: u32, w: *core.Writer) -> bool {
     }
     if !pass { report.test_output(w, vec.view(&it.host.capture)) }
     return pass
-}
-
-sort_leaks :: fn(xs: []Leak) {
-    for i in 1..len(xs) {
-        k := xs[i]
-        j := i - 1
-        while j >= 0 && xs[j].seq > k.seq {
-            xs[j + 1] = xs[j]
-            j -= 1
-        }
-        xs[j + 1] = k
-    }
 }

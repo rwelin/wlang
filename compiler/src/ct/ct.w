@@ -26,6 +26,7 @@ interp :: import "interp"
 mem    :: import "std/mem"
 str    :: import "std/str"
 syn    :: import "syn"
+source :: import "source"
 
 pub Ct :: struct {
     a:      *Allocator
@@ -411,11 +412,7 @@ lint :: fn(x: *Ct, c: *check.Checker, op: syn.Op, q: *interp.Call) {
         interp.set_str(q, 0, f)
         interp.set(q, 1, bitcast(u64, ln))
         interp.set(q, 2, bitcast(u64, col))
-        _ = str.append(&ans, f)
-        _ = str.append(&ans, ":")
-        _ = str.append_int(&ans, ln)
-        _ = str.append(&ans, ":")
-        _ = str.append_int(&ans, col)
+        source.write_at(&ans, f, ln, col)
     case .emit:
         name := interp.arg_str(q, 0)
         file := interp.arg_str(q, 1)
@@ -426,11 +423,7 @@ lint :: fn(x: *Ct, c: *check.Checker, op: syn.Op, q: *interp.Call) {
         ab := str.builder(&a)
         _ = str.append(&ab, name)
         _ = str.append(&ab, " at ")
-        _ = str.append(&ab, file)
-        _ = str.append(&ab, ":")
-        _ = str.append_int(&ab, ln)
-        _ = str.append(&ab, ":")
-        _ = str.append_int(&ab, col)
+        source.write_at(&ab, file, ln, col)
         _ = str.append(&ab, ": ")
         _ = str.append(&ab, msg)
         arg = str.finish(&ab)

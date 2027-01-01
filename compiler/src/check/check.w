@@ -32,6 +32,7 @@
 // Options.ct, implemented by module ct (lowering + interpreter).  An
 // expression whose value is unknown after an error elsewhere has the
 // deferred value V_DEFER, compatible with everything.
+sort   :: import "std/sort"
 str    :: import "std/str"
 io     :: import "std/io"
 core   :: import "std/core"
@@ -199,6 +200,15 @@ pub Inst :: struct {
     pub site_file: int      // where it was first needed (the instantiation chain of diagnostics)
     pub site_tok: u32
     pub parent: int         // the instantiation being checked there (-1: none)
+    pub prog:   bool        // needed outside instantiations in a file of the program (not the runtime's)
+}
+
+// Instantiation `to` is needed in the signature or body of instantiation
+// `from` (Checker.inst_uses; with Inst.prog, which instantiations the
+// program reaches: lower.number_types).
+pub InstUse :: struct {
+    pub from: u32
+    pub to:   u32
 }
 
 IS_SIG   : u8 : 1      // the signature is being evaluated (generic.inst.cycle)
@@ -373,10 +383,7 @@ pub Checker :: struct {
     pub units:  vec.Vec(Unit)
     pub fns:    vec.Vec(Func)
     jobs:   vec.Vec(int)        // functions whose bodies are to be checked
-    pub tests:  vec.Vec(u32)        // the selected test declarations (test.decl.selected), with files below
-    pub test_files: vec.Vec(int)
-    test_units: vec.Vec(int)
-    test_at: vec.Vec(int)       // per test: its location (byte offset; a generated one's is its invocation's)
+    pub tests:  vec.Vec(Test)       // the selected tests (test.decl.selected), in (file, location) order
     edges:  vec.Vec(Edge)
     preqs:  vec.Vec(PureReq)
     ctuses: vec.Vec(CtUse)
@@ -438,6 +445,7 @@ pub Checker :: struct {
     // generics
     pub insts: vec.Vec(Inst)
     pub iargs: vec.Vec(u32)
+    pub inst_uses: vec.Vec(InstUse)
     cur_inst: int               // the instantiation whose body is being checked (-1)
     pub type_inst: vec.Vec(u32) // type -> the type-function instantiation that made it (0)
     // compile-time execution
@@ -554,7 +562,7 @@ run :: fn(c: *Checker) {
     t1 := now(c)
     // function and test bodies (instantiations queue more jobs)
     k := run_jobs(c, 0)
-    for i in 0..c.tests.n { check_test_body(c, c.test_files.items[i], c.tests.items[i]) }
+    for t in vec.view(&c.tests) { check_test_body(c, t.file, t.decl) }
     k = run_jobs(c, k)
     t2 := now(c)
     purity(c)
@@ -603,7 +611,6 @@ pub release :: fn(c: *Checker) {
     vec.free(&c.waits, a)
     vec.free(&c.lints, a)
     vec.free(&c.litems, a)
-    vec.free(&c.test_at, a)
     if s := c.code {
         syn.release(s)
         mem.free(a, s)
@@ -622,8 +629,6 @@ pub release :: fn(c: *Checker) {
     vec.free(&c.fns, a)
     vec.free(&c.jobs, a)
     vec.free(&c.tests, a)
-    vec.free(&c.test_files, a)
-    vec.free(&c.test_units, a)
     vec.free(&c.edges, a)
     vec.free(&c.ctuses, a)
     vec.free(&c.matuses, a)
@@ -993,32 +998,32 @@ declare_test :: fn(c: *Checker, fi: int, m: int, d: u32, nd: ast.Node, at: int) 
     c.unit = u
     name := lex.string_value(c.lx, nd.tok)
     for i in 0..c.tests.n {
-        tf := c.test_files.items[i]
+        tf := c.tests.items[i].file
         if c.prog.files.items[tf].module != m { continue }
-        ot := c.prog.files.items[tf].parsed.tree.nodes.items[c.tests.items[i]].tok
+        ot := c.prog.files.items[tf].parsed.tree.nodes.items[c.tests.items[i].decl].tok
         if lex.string_value(&c.prog.files.items[tf].lexed, ot) == name {
             err(c, 4, nd.tok, "a test with this name already exists in the module")
         }
     }
     j := c.tests.n
-    while j > 0 && (c.test_files.items[j - 1] > fi || c.test_files.items[j - 1] == fi && c.test_at.items[j - 1] > at) { j -= 1 }
-    vec.push(&c.tests, c.a, d)
-    vec.push(&c.test_files, c.a, fi)
-    vec.push(&c.test_units, c.a, u)
-    vec.push(&c.test_at, c.a, at)
+    while j > 0 && (c.tests.items[j - 1].file > fi || c.tests.items[j - 1].file == fi && c.tests.items[j - 1].at > at) { j -= 1 }
+    vec.push(&c.tests, c.a, Test.{})
     k := c.tests.n - 1
     while k > j {
         c.tests.items[k] = c.tests.items[k - 1]
-        c.test_files.items[k] = c.test_files.items[k - 1]
-        c.test_units.items[k] = c.test_units.items[k - 1]
-        c.test_at.items[k] = c.test_at.items[k - 1]
         k -= 1
     }
-    c.tests.items[j] = d
-    c.test_files.items[j] = fi
-    c.test_units.items[j] = u
-    c.test_at.items[j] = at
+    c.tests.items[j] = Test.{ decl = d, file = fi, unit = u, at = at }
     return j
+}
+
+// A selected test: its declaration in file, its unit, and its location
+// (byte offset; a generated one's is its invocation's).
+pub Test :: struct {
+    pub decl: u32
+    pub file: int
+    unit:     int
+    at:       int
 }
 
 // test.decl.param: the parameter must be *System (after the universe
@@ -1028,9 +1033,9 @@ test_headers :: fn(c: *Checker) {
 }
 
 test_header :: fn(c: *Checker, i: int) {
-    set_file(c, c.test_files.items[i])
-    c.unit = c.test_units.items[i]
-    nd := node(c, c.tests.items[i])
+    set_file(c, c.tests.items[i].file)
+    c.unit = c.tests.items[i].unit
+    nd := node(c, c.tests.items[i].decl)
     if nd.a == 0 { return }
     pn := node(c, nd.a)
     t := type_expr(c, pn.a)
@@ -1120,29 +1125,26 @@ pub static_key_text :: fn(c: *Checker, i: int) -> []u8 { return val_str(c, c.sta
 pub assign_static_ids :: fn(c: *Checker) {
     n := c.statics.n
     if n == 0 || c.statics.items[0].id != 0 { return }
-    order := vec.make(int, c.a, n)
-    defer vec.free_slice(c.a, order)
-    for i in 0..n {
-        j := i - 1
-        while j >= 0 && static_less(c, i, order[j]) {
-            order[j + 1] = order[j]
-            j -= 1
-        }
-        order[j + 1] = i
-    }
-    for i in 0..n { c.statics.items[order[i]].id = cast(u32, i + 1) }
+    ks := vec.make(Keyed, c.a, n)
+    defer vec.free_slice(c.a, ks)
+    for i in 0..n { ks[i] = Keyed.{ reg = c.statics.items[i].reg, key = val_str(c, c.statics.items[i].key), i = i } }
+    sort.sort(ks, static_less)
+    for i in 0..n { c.statics.items[ks[i].i].id = cast(u32, i + 1) }
 }
 
-static_less :: fn(c: *Checker, a: int, b: int) -> bool {
-    x := c.statics.items[a]
-    y := c.statics.items[b]
+// A registry key for sorting: registry type, key bytes, index in c.statics.
+Keyed :: struct {
+    reg: u32
+    key: []u8
+    i:   int
+}
+
+static_less :: fn(x: Keyed, y: Keyed) -> bool {
     if x.reg != y.reg { return x.reg < y.reg }
-    p := val_str(c, x.key)
-    q := val_str(c, y.key)
-    for i in 0..min(len(p), len(q)) {
-        if p[i] != q[i] { return p[i] < q[i] }
+    for i in 0..min(len(x.key), len(y.key)) {
+        if x.key[i] != y.key[i] { return x.key[i] < y.key[i] }
     }
-    return len(p) < len(q)
+    return len(x.key) < len(y.key)
 }
 
 // The number of keys of registry r and the id before its first (after

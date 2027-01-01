@@ -664,6 +664,7 @@ instantiate :: fn(c: *Checker, fi: int, g: *GenCtx, n: u32) -> u32 {
             }
         }
         if same {
+            note_use(c, ii)
             if inn.state == IS_SIG {
                 err(c, 812, first_tok(c, n), "the instantiation is needed while its own signature is evaluated")
                 return 0
@@ -696,6 +697,7 @@ instantiate :: fn(c: *Checker, fi: int, g: *GenCtx, n: u32) -> u32 {
         lo = gf.lo, hi = gf.node, next = gf.insts, file = gf.file, site_file = c.file, site_tok = first_tok(c, n),
         parent = c.cur_inst })
     ii = cast(u32, c.insts.n - 1)
+    note_use(c, ii)
     new_ann_set(c, ii)
     c.fns.items[fi].insts = ii
     c.fns.items[nf].inst = ii
@@ -728,6 +730,19 @@ instantiate :: fn(c: *Checker, fi: int, g: *GenCtx, n: u32) -> u32 {
     }
     queue_body(c, nf)
     return ii
+}
+
+// Records where instantiation ii is needed (every use, not only the first:
+// lower.number_types numbers the types of the instantiations the program
+// reaches before those only the runtime reaches).
+note_use :: fn(c: *Checker, ii: u32) {
+    if c.cur_inst > 0 {
+        n := c.inst_uses.n
+        if n > 0 && c.inst_uses.items[n - 1].from == cast(u32, c.cur_inst) && c.inst_uses.items[n - 1].to == ii { return }
+        vec.push(&c.inst_uses, c.a, InstUse.{ from = cast(u32, c.cur_inst), to = ii })
+    } else if !load.in_runtime(c.prog, c.prog.files.items[c.file].module) {
+        c.insts.items[ii].prog = true
+    }
 }
 
 // The full and the runtime (without $ parameters) signature of an
@@ -975,27 +990,13 @@ write_ct_val :: fn(c: *Checker, v: u32, b: *str.Builder) {
             _ = str.append(b, "'")
             r := truncate(u32, x.bits)
             if r < 0x80 {
-                write_quoted_byte(b, truncate(u8, r), '\'')
+                syn.write_quoted_byte(b, truncate(u8, r), '\'')
             } else {
                 _ = str.append_rune(b, cast(rune, r))
             }
             _ = str.append(b, "'")
         else:
-            if types.is_signed(&c.tt, t) || x.bits < 0x8000_0000_0000_0000 {
-                _ = str.append_int(b, bitcast(i64, x.bits))
-            } else {
-                // a u64 above the i64 range
-                d: [20]u8
-                k := 20
-                y := x.bits
-                while y > 0 {
-                    k -= 1
-                    d[k] = truncate(u8, y % 10) + '0'
-                    y /= 10
-                }
-                s, _ := str.from_bytes(c.ma, d[k..])
-                _ = str.append(b, s)
-            }
+            if types.is_signed(&c.tt, t) { _ = str.append_int(b, bitcast(i64, x.bits)) } else { syn.write_u64(b, x.bits) }
         }
     case .float_:
         buf: [32]u8
@@ -1005,23 +1006,9 @@ write_ct_val :: fn(c: *Checker, v: u32, b: *str.Builder) {
         s, _ := str.from_bytes(c.ma, buf[..k])
         _ = str.append(b, s)
     case .str_:
-        _ = str.append(b, "\"")
-        bs := val_str(c, v)
-        i := 0
-        while i < len(bs) {
-            if bs[i] < 0x80 {
-                write_quoted_byte(b, bs[i], '"')
-                i += 1
-            } else {
-                // a non-ASCII sequence: copied verbatim (strings are valid UTF-8)
-                j := i + 1
-                while j < len(bs) && bs[j] >= 0x80 { j += 1 }
-                s, e := str.from_bytes(c.ma, bs[i..j])
-                if e == ok { _ = str.append(b, s) } else { _ = str.append(b, "?") }
-                i = j
-            }
-        }
-        _ = str.append(b, "\"")
+        s := ""    // (strings are valid UTF-8)
+        unsafe { s, _ = str.view_bytes(val_str(c, v)) }
+        syn.write_quoted(b, s, '"')
     case .fn_:
         _ = str.append(b, fn_display(c, cast(int, x.bits)))
     case .err_:
@@ -1068,28 +1055,6 @@ write_ct_val :: fn(c: *Checker, v: u32, b: *str.Builder) {
     }
 }
 
-// One ASCII byte of a quoted string or rune literal (type.name.ct_value):
-// \\, the quote q, LF, CR and tab escaped, other control bytes as \\xHH.
-write_quoted_byte :: fn(b: *str.Builder, ch: u8, q: u8) {
-    if ch == q || ch == '\\' {
-        _ = str.append(b, "\\")
-        _ = str.append_rune(b, cast(rune, ch))
-    } else if ch == '\n' {
-        _ = str.append(b, "\\n")
-    } else if ch == '\r' {
-        _ = str.append(b, "\\r")
-    } else if ch == '\t' {
-        _ = str.append(b, "\\t")
-    } else if ch < 0x20 || ch == 0x7f {
-        hex :: "0123456789abcdef"
-        _ = str.append(b, "\\x")
-        _ = str.append(b, hex[cast(int, ch >> 4)..cast(int, ch >> 4) + 1])
-        _ = str.append(b, hex[cast(int, ch & 15)..cast(int, ch & 15) + 1])
-    } else {
-        _ = str.append_rune(b, cast(rune, ch))
-    }
-}
-
 // generic.body.per_inst: msg followed by the instantiation chain of the
 // current context, "in NAME, instantiated at FILE:LINE:COL" per level.
 inst_chain :: fn(c: *Checker, msg: string) -> string {
@@ -1103,13 +1068,7 @@ inst_chain :: fn(c: *Checker, msg: string) -> string {
         _ = str.append(&b, "\n  in ")
         _ = str.append(&b, fn_display(c, inn.fn_))
         _ = str.append(&b, ", instantiated at ")
-        fl := &c.prog.files.items[inn.site_file]
-        _ = str.append(&b, fl.src.display)
-        line, col := source_line_col(c, inn.site_file, cast(int, fl.lexed.toks.items[inn.site_tok].pos))
-        _ = str.append(&b, ":")
-        _ = str.append_int(&b, cast(i64, line))
-        _ = str.append(&b, ":")
-        _ = str.append_int(&b, cast(i64, col))
+        write_pos(c, inn.site_file, inn.site_tok, &b)
         ii = inn.parent
         k += 1
     }
