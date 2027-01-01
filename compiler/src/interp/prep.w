@@ -221,44 +221,6 @@ pool_space :: fn(it: *Interp, n: int) -> u32 {
     return cast(u32, at)
 }
 
-// The zero value of t written into b at offset at (type.zero.bits).
-zero_into :: fn(it: *Interp, b: []u8, at: int, t: u32) {
-    tt := it.tt
-    bt := types.base(tt, t)
-    switch types.kind(tt, bt) {
-    case .opt:
-        if ir.opt_niche(tt, bt) == 2 { put_le(b, at + 16, 0xFFFF_FFFF_FFFF_FFFF, 8) }
-    case .struct_t:
-        for i in 0..types.count(tt, bt) {
-            fd := types.field(tt, bt, i).*
-            zero_into(it, b, at + cast(int, fd.off), fd.ty)
-        }
-    case .array:
-        et := types.get(tt, bt).elem
-        es := cast(int, ir.size(tt, et))
-        n := cast(int, types.get(tt, bt).len)
-        if n > 0 && needs_fill(it, et) {
-            for i in 0..n { zero_into(it, b, at + i * es, et) }
-        }
-    else:
-    }
-}
-
-needs_fill :: fn(it: *Interp, t: u32) -> bool {
-    tt := it.tt
-    bt := types.base(tt, t)
-    switch types.kind(tt, bt) {
-    case .opt: return ir.opt_niche(tt, bt) == 2
-    case .struct_t:
-        for i in 0..types.count(tt, bt) {
-            if needs_fill(it, types.field(tt, bt, i).ty) { return true }
-        }
-        return false
-    case .array: return types.get(tt, bt).len > 0 && needs_fill(it, types.get(tt, bt).elem)
-    else: return false
-    }
-}
-
 // The bytes of blob k, relocated, at a new pool offset.
 blob_bytes :: fn(it: *Interp, k: u32) -> u32 {
     m := it.m
@@ -339,10 +301,14 @@ prep_ins :: fn(it: *Interp, f: u32, x: ir.Ins, starts: []u32) -> XIns {
     case .zero:
         t := rty(it, f, x.dst)
         o.a = R(it, x.dst)
-        if ir.class(tt, t) == .agg && needs_fill(it, t) {
+        if ir.class(tt, t) == .agg && ir.needs_fill(tt, t) {
+            // the zero value (type.zero.bits): zero bytes with all-ones words
             n := cast(int, msize(it, t))
             at := pool_space(it, n)
-            zero_into(it, it.pool.items[cast(int, at)..cast(int, at) + n], 0, t)
+            ones: vec.Vec(i64)
+            defer vec.free(&ones, it.a)
+            ir.zero_ones(tt, t, 0, &ones, it.a)
+            for w in vec.view(&ones) { put_le(it.pool.items[cast(int, at)..cast(int, at) + n], cast(int, w), 0xFFFF_FFFF_FFFF_FFFF, 8) }
             o.op = .copyblob
             o.b = at
             o.c = cast(u32, n)
