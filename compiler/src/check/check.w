@@ -95,7 +95,6 @@ pub S_READ    : u16 : 4      // a variable that has been read (stmt.error.unread
 pub S_GENERIC : u16 : 8      // a generic function or type function
 pub S_LOCAL   : u16 : 16     // block scope
 pub S_BOXED   : u16 : 32     // a local whose address is taken (mem.box.def)
-pub S_FOREIGN : u16 : 64     // a #foreign function
 pub S_TAGS    : u16 : 128    // its tags are being evaluated (decl.tag.value)
 
 pub Sym :: struct {
@@ -140,7 +139,6 @@ BUILTIN_NAMES :: [38]string.{
 
 pub F_GENERIC   : u16 : 1      // has $ parameters or is a type function
 pub F_TYPEFN    : u16 : 2
-pub F_HAS_BODY  : u16 : 4
 pub F_IMPURE_L  : u16 : 8      // locally impure (fn.pure.local)
 pub F_IMPURE    : u16 : 16     // impure (fn.pure.transitive)
 pub F_QUEUED    : u16 : 32
@@ -366,7 +364,6 @@ FnCtx :: struct {
     in_ensures: bool
     in_old:     bool
     module:     int
-    result_syms: u32    // first named-result symbol (ensures), 0 none
 }
 
 pub Checker :: struct {
@@ -434,8 +431,6 @@ pub Checker :: struct {
     exp_call: u32               // generic.infer.expected: a call with several results
     exp_file: int               //   (node, file) whose positions expect exp_res
     exp_res: []u32              //   (per result; 0: none)
-    universe_n: int             // symbols 1..universe_n are the universe
-    core_system: u32            // type ids of std/core's System and Allocator (0 until resolved)
     fit_override: u32           // enum member values: report E0416 at this token instead of E0440
     ct_ctx: int                 // > 0 while checking an expression evaluated at compile time
     // nested contexts (see enter)
@@ -817,7 +812,6 @@ declare_universe :: fn(c: *Checker) {
             file = -1, module = -1, aux = cast(u32, i) })
         scope_add(c, s)
     }
-    c.universe_n = c.syms.n - 1
 }
 
 universe_type :: fn(c: *Checker, name: string, t: u32) {

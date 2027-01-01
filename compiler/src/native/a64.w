@@ -184,17 +184,14 @@ pub bl :: fn(off: i64) -> u32 { return 0x94000000 | bitcast(u32, truncate(i32, o
 pub bcond :: fn(cond: u32, off: i64) -> u32 { return 0x54000000 | (bitcast(u32, truncate(i32, off)) & 0x7FFFF) << 5 | cond }
 pub cbz :: fn(sf: u32, rt: u32, off: i64) -> u32 { return 0x34000000 | sf << 31 | (bitcast(u32, truncate(i32, off)) & 0x7FFFF) << 5 | rt }
 pub cbnz :: fn(sf: u32, rt: u32, off: i64) -> u32 { return 0x35000000 | sf << 31 | (bitcast(u32, truncate(i32, off)) & 0x7FFFF) << 5 | rt }
-pub tbz :: fn(rt: u32, bit: u32, off: i64) -> u32 { return 0x36000000 | (bit >> 5) << 31 | (bit & 31) << 19 | (bitcast(u32, truncate(i32, off)) & 0x3FFF) << 5 | rt }
-pub tbnz :: fn(rt: u32, bit: u32, off: i64) -> u32 { return 0x37000000 | (bit >> 5) << 31 | (bit & 31) << 19 | (bitcast(u32, truncate(i32, off)) & 0x3FFF) << 5 | rt }
 pub br :: fn(rn: u32) -> u32 { return 0xD61F0000 | rn << 5 }
 pub blr :: fn(rn: u32) -> u32 { return 0xD63F0000 | rn << 5 }
 pub ret :: fn() -> u32 { return 0xD65F03C0 }
 
-// Patches the offset field of a branch word w (b, bl, b.cond, cbz, tbz).
+// Patches the offset field of a branch word w (b, bl, b.cond, cbz, cbnz).
 pub patch_branch :: fn(w: u32, off: i64) -> u32 {
     o := bitcast(u32, truncate(i32, off))
     if w & 0x7C000000 == 0x14000000 { return w & 0xFC000000 | o & 0x3FFFFFF }   // b, bl
-    if w & 0x7E000000 == 0x36000000 { return w & 0xFFF8001F | (o & 0x3FFF) << 5 }   // tbz, tbnz
     return w & 0xFF00001F | (o & 0x7FFFF) << 5                                     // b.cond, cbz, cbnz
 }
 

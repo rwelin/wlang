@@ -53,42 +53,41 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 | # | id | item | size | risk | status |
 |---|---|---|---|---|---|
 | 1 | TD-L19 | stale std names in the spec, tutorial, STYLE and READMEs | S | none | CL23 |
-| 2 | TD-C28 | dead fields, flags and functions in the compiler | S | none | CL23 |
-| 3 | TD-C25 | a local constant holding a `type` crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
-| 4 | TD-L7 | remove `#insert` | S–M | low | CL17 |
-| 5 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 |
-| 6 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
-| 7 | TD-C29, C30 | three core-type lookups; the interpreter's copies of ir's zero helpers | S | low | CL23 |
-| 8 | TD-C34, C35 | stale compiler comments; rule ids in compiler messages | S | none | CL23 |
-| 9 | TD-S23 | small std fixes (a false "Pure.", a dead check, a copy of `str.compare`) | S | none | CL23 |
-| 10 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | S–M | low–med | CL18 |
-| 11 | TD-S4 | six `Detail {offset}` types, five copies of `show` | S | low | CL16 |
-| 12 | TD-B7 | three duplicate compile-error tests | S | none | CL18 |
-| 13 | TD-B1 | two transcript runners | S | none | CL18 |
-| 14 | TD-B2 | `tests/std`: a fourth test kind with its own runner | S | low | CL18 |
-| 15 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 |
-| 16 | TD-C11, C31, C32 | enum/name tables; `ok`'s four special cases; two back-end setups and info tables | M | low | CL19 (constants, C31, C32), M6 (names) |
-| 17 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 (overlaps the compile-time functions redesign) |
-| 18 | TD-L11 | one materialisability rule; the E05xx heading | S | low | CL17 (codes stay) |
-| 19 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 |
-| 20 | TD-S5, S6 | std written as if it could not import | S | low | CL16 |
-| 21 | TD-L8, L12, L13 | decisions and naming (decided 2027-01-01) | — | — | CL17 |
-| 22 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
-| 23 | TD-B8, B9, B10 | test-script plumbing; `22-examples` names; `make self` | S | low | CL18 |
-| 24 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
-| 25 | TD-C33 | the compiler re-implements std helpers (FNV-1a four times, …) | S | low | CL24 |
-| 26 | TD-S24, S25 | `testing.mem_files` paths; pub functions without users | S | low | CL24 |
-| 27 | TD-L20, L21 | stale std-plan rows; the closed `compiler/SPEC-GAPS.md` | S | none | CL12 |
-| 28 | TD-S17 | traps inside std have no user location | S–M | low | approved; CL22; C cost decided (line only in C test builds) |
-| 29 | TD-L6 | the same thing described in several places | M | none | CL12 |
-| 30 | TD-L4 | §18 restates std | M | low | CL13 |
-| 31 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
-| 32 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
-| 33 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
-| 34 | TD-S26 | the macro modules' error declarations | S | low | CL24 (approved) |
-| 35 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
-| 36 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
-| 37 | TD-C37 | a compile-time evaluation in a generic's signature is stale in later instantiations (bug) | S–M | medium | with the compile-time functions milestone |
+| 2 | TD-C25 | a local constant holding a `type` crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
+| 3 | TD-L7 | remove `#insert` | S–M | low | CL17 |
+| 4 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 |
+| 5 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
+| 6 | TD-C29, C30 | three core-type lookups; the interpreter's copies of ir's zero helpers | S | low | CL23 |
+| 7 | TD-C34, C35 | stale compiler comments; rule ids in compiler messages | S | none | CL23 |
+| 8 | TD-S23 | small std fixes (a false "Pure.", a dead check, a copy of `str.compare`) | S | none | CL23 |
+| 9 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | S–M | low–med | CL18 |
+| 10 | TD-S4 | six `Detail {offset}` types, five copies of `show` | S | low | CL16 |
+| 11 | TD-B7 | three duplicate compile-error tests | S | none | CL18 |
+| 12 | TD-B1 | two transcript runners | S | none | CL18 |
+| 13 | TD-B2 | `tests/std`: a fourth test kind with its own runner | S | low | CL18 |
+| 14 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 |
+| 15 | TD-C11, C31, C32 | enum/name tables; `ok`'s four special cases; two back-end setups and info tables | M | low | CL19 (constants, C31, C32), M6 (names) |
+| 16 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 (overlaps the compile-time functions redesign) |
+| 17 | TD-L11 | one materialisability rule; the E05xx heading | S | low | CL17 (codes stay) |
+| 18 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 |
+| 19 | TD-S5, S6 | std written as if it could not import | S | low | CL16 |
+| 20 | TD-L8, L12, L13 | decisions and naming (decided 2027-01-01) | — | — | CL17 |
+| 21 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
+| 22 | TD-B8, B9, B10 | test-script plumbing; `22-examples` names; `make self` | S | low | CL18 |
+| 23 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
+| 24 | TD-C33 | the compiler re-implements std helpers (FNV-1a four times, …) | S | low | CL24 |
+| 25 | TD-S24, S25 | `testing.mem_files` paths; pub functions without users | S | low | CL24 |
+| 26 | TD-L20, L21 | stale std-plan rows; the closed `compiler/SPEC-GAPS.md` | S | none | CL12 |
+| 27 | TD-S17 | traps inside std have no user location | S–M | low | approved; CL22; C cost decided (line only in C test builds) |
+| 28 | TD-L6 | the same thing described in several places | M | none | CL12 |
+| 29 | TD-L4 | §18 restates std | M | low | CL13 |
+| 30 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
+| 31 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
+| 32 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
+| 33 | TD-S26 | the macro modules' error declarations | S | low | CL24 (approved) |
+| 34 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
+| 35 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
+| 36 | TD-C37 | a compile-time evaluation in a generic's signature is stale in later instantiations (bug) | S–M | medium | with the compile-time functions milestone |
 
 ## C: compiler
 
@@ -280,22 +279,6 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   ```
 - **Fix:** check a block-scope constant's initialiser for compile-time-only calls like a module-scope one (E0485), so it never reaches lowering; add the program as a conformance test. It may be subsumed by the compile-time functions redesign (`t: type` parameters), so fix it there or first, whichever lands sooner.
 - **Size:** S. **Risk:** low. **Status:** bug; unscheduled (with the compile-time functions milestone; still reproduces at AU5). **Source:** review of the compile-time functions design, round 2 (2027-01-01).
-
-### TD-C28. Dead fields, flags and functions
-
-- **Where** (each grepped over `compiler/src` and `std`, comments
-  stripped): `check/check.w:435 core_system` (never referenced; its
-  comment, "System and Allocator", is stale), `check.w:368 result_syms`
-  (never referenced), `check.w:434 universe_n` (written at 816, never
-  read), `check.w:142 F_HAS_BODY` and `check.w:98 S_FOREIGN` (unused;
-  `F_FOREIGN` is the one in use); `lower/lower.w:93 main_fn` (written, never
-  read: `Prog.main_f` holds it), `lower.w:195 sym_name` (no callers);
-  `interp/interp.w:154 trapped` (written at 482, 512 and `trap.w:137`,
-  never read); `load/load.w:58 Module.dir` (only set); `native/a64.w:187–188
-  tbz`/`tbnz` (no callers; `branch patch` at 197 keeps a `tbz` case).
-- **Fix.** Delete them. CL15's dead-code pass (the old TD-C14) looked only for functions.
-- **Size:** S, about −20 lines. **Risk:** none. **Status:** CL23.
-  **Source:** AU5.
 
 ### TD-C29. Three copies of the `std/core` type lookup
 

@@ -152,7 +152,6 @@ pub Interp :: struct {
     pub nodetail: u32           // ct: the type NoDetail (type queries)
     pub store: ?*syn.Store      // ct: the checker's code values (code.w)
     pub host_ct: ?Host          // ct: the checker's operations on code values (code.w)
-    trapped: bool
     // the value table of std/rt/value (ir/values.w), built for the first
     // vals_n type ids
     vals_n: int
@@ -485,7 +484,6 @@ frame_retire :: fn(it: *Interp, d: int) -> bool {
 // register bytes, in order, each rounded to 8).  Status ok: the result
 // bytes are in `result(it)`; trap: the report is in `it.report`.
 pub call_func :: fn(it: *Interp, f: u32, args: []u8) -> Status {
-    it.trapped = false
     it.report.n = 0
     it.trap_site = 0
     it.need = 0
@@ -515,7 +513,6 @@ pub result :: fn(it: *Interp) -> []u8 { return vec.view(&it.res) }
 pub reset :: fn(it: *Interp) {
     it.frames.n = 0
     it.bsp = FRAME_BOX0
-    it.trapped = false
     rec_close_all(it, false)
 }
 

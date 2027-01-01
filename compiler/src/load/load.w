@@ -55,7 +55,6 @@ detail :: fn(file: string, d: fs.Detail) -> Detail {
 // One module (a directory, mod.dir.files).
 pub Module :: struct {
     pub path:  string   // canonical module path (mod.path.canonical): main, a/b, std/str
-    pub dir:   string   // OS directory
     pub std:   bool     // part of the std package
     pub first: int      // its files are files[first .. first + count]
     pub count: int
@@ -196,7 +195,7 @@ pub load :: fn(r: *Root, std_root: string, follow: bool, f: *fs.Fs, names: *inte
                a: *Allocator, ma: *Allocator) -> (Program, Error(Detail)) {
     p := Program.{ project = r.project, std_root = std_root, single = r.single, core = -1, rt_first = -1 }
     ld := Loader.{ p = &p, fs = f, a = a, ma = ma, names = names, clock = clock }
-    vec.push(&p.modules, a, Module.{ path = "main", dir = r.project, first = 0, count = r.files.n })
+    vec.push(&p.modules, a, Module.{ path = "main", first = 0, count = r.files.n })
     for i in 0..r.files.n {
         err, d := add_file(&ld, 0, r.files.items[i].path, r.files.items[i].display)
         if err != ok { return p, err, d }
@@ -326,7 +325,7 @@ find_module :: fn(ld: *Loader, path: string) -> (int, Error(Detail)) {
     if err == NoFiles || err == fs.NotFound || err == core.NotDirectory { return -1, ok }
     if err != ok { return -1, err, detail(canon, d) }
     m := p.modules.n
-    vec.push(&p.modules, ld.a, Module.{ path = clone(ld.ma, canon), dir = dir, std = is_std,
+    vec.push(&p.modules, ld.a, Module.{ path = clone(ld.ma, canon), std = is_std,
         first = p.files.n, count = ws.n })
     for i in 0..ws.n {
         nm := ws.items[i]

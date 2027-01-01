@@ -134,7 +134,6 @@ pub raise :: fn(it: *Interp, k: u32) -> bool {
         }
     }
     it.trap_site = k
-    it.trapped = true
     rec_close_all(it, true)
     return false
 }
