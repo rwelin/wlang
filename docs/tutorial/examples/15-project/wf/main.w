@@ -67,7 +67,7 @@ count_file :: fn(c: *words.Counter, f: *fs.Fs, a: *Allocator, path: string) -> E
 
 // Counts the words of everything r delivers, up to MAX_INPUT bytes.
 count_stream :: fn(c: *words.Counter, r: *io.Reader, a: *Allocator) -> Error(Detail) {
-    data := io.read_all(r, a, MAX_INPUT) else err { return err }
+    data := io.read_all(r, a, MAX_INPUT) else return
     defer mem.free_slice(a, data)
     return count_bytes(c, a, data)
 }

@@ -1,1 +1,5 @@
 $ w1 run forward_main.w
+forward_main.w:4:39: error[E0613]: 'else return' returns '_' for the other results: it needs a function whose last result is Error
+        n := str.parse_int("42", 10) else return
+                                          ^
+[exit status 1]

@@ -152,7 +152,7 @@ pub add :: fn(c: *Counter, word: string) -> Error
     requires len(word) > 0
     ensures  c.total == old(c.total) + 1
 {
-    key := lower(c.alloc, word) else err { return err }
+    key := lower(c.alloc, word) else return
     if i := map.get(&c.index, key) {
         str.free(c.alloc, key)                      // c has its own copy
         list.items(&c.entries)[i].count += 1
@@ -176,7 +176,7 @@ pub add :: fn(c: *Counter, word: string) -> Error
 pub add_text :: fn(c: *Counter, text: string) -> Error {
     it := words(text)
     while w := next(&it) {
-        add(c, w) else err { return err }
+        add(c, w) else return
     }
     return ok
 }
@@ -208,7 +208,7 @@ pub top :: fn(c: *Counter, a: *Allocator, n: int) -> (entries: []Entry, err: Err
 {
     all := list.items(&c.entries)
     sorted: []Entry
-    sorted = mem.make(a, len(all)) else err { return _, err }
+    sorted = mem.make(a, len(all)) else return
     mem.copy(sorted, all)
     sort.sort(sorted, before)
     if len(sorted) <= n { return sorted, ok }
@@ -419,21 +419,21 @@ show :: fn(w: *io.Writer, err: Error, name: string, d: Detail) -> Error {
 
 // Counts the words of data, which is named name.
 count_bytes :: fn(c: *words.Counter, a: *Allocator, data: []u8) -> Error(Detail) {
-    text := str.from_bytes(a, data) else err, d { return err, .text(d) }
+    text := str.from_bytes(a, data) else return .text
     defer str.free(a, text)
     return words.add_text(c, text)
 }
 
 // Counts the words of the file path, which it reads through f.
 count_file :: fn(c: *words.Counter, f: *fs.Fs, a: *Allocator, path: string) -> Error(Detail) {
-    data := fs.read_all(f, a, path) else err, d { return err, .read(d) }
+    data := fs.read_all(f, a, path) else return .read
     defer mem.free_slice(a, data)
     return count_bytes(c, a, data)
 }
 
 // Counts the words of everything r delivers, up to MAX_INPUT bytes.
 count_stream :: fn(c: *words.Counter, r: *io.Reader, a: *Allocator) -> Error(Detail) {
-    data := io.read_all(r, a, MAX_INPUT) else err { return err }
+    data := io.read_all(r, a, MAX_INPUT) else return
     defer mem.free_slice(a, data)
     return count_bytes(c, a, data)
 }

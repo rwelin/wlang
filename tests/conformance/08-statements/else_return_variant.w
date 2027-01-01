@@ -39,7 +39,7 @@ label :: fn(n: int) -> (int, string, Error(Where)) {
 }
 
 main :: fn(sys: *System) -> int {
-    for n in []int.{ 8, -5, 200, 14 } {
+    for n in [_]int.{ 8, -5, 200, 14 } {
         x, s, err, d := run(n)
         _ = fmt.print(sys.stdout, "%: % '%' % ", n, x, s, error_name(err))
         switch d {

@@ -111,7 +111,7 @@ NoColon :: error "expected hours:minutes"
 // The minutes since midnight of a time such as "9:30".
 parse_time :: fn(s: string) -> (int, Error(str.Detail)) {
     colon := str.find(s, ":") else { return _, NoColon }
-    h := str.parse_int(s[..colon], 10) else err, d { return _, err, d }
+    h := str.parse_int(s[..colon], 10) else return    // error and detail unchanged
     m := str.parse_int(s[colon + 1..], 10) else err, d {
         return _, err, .{ offset = colon + 1 + d.offset }    // an offset in s
     }
@@ -271,8 +271,8 @@ PointDetail :: union {
 
 parse_point :: fn(s: string) -> (Point, Error(PointDetail)) {
     comma := str.find(s, ",") else { return _, NoComma, .no_comma }
-    x := parse_uint(s[..comma]) else err, d { return _, err, .x(d) }    // the same code, a wrapped detail
-    y := parse_uint(s[comma + 1..]) else err, d { return _, err, .y(d) }
+    x := parse_uint(s[..comma]) else return .x    // the same code, the detail wrapped: .x(d)
+    y := parse_uint(s[comma + 1..]) else return .y
     return .{ x = x, y = y }, ok
 }
 

@@ -93,7 +93,7 @@ pub add :: fn(c: *Counter, word: string) -> Error
     requires len(word) > 0
     ensures  c.total == old(c.total) + 1
 {
-    key := lower(c.alloc, word) else err { return err }
+    key := lower(c.alloc, word) else return
     if i := map.get(&c.index, key) {
         str.free(c.alloc, key)                      // c has its own copy
         list.items(&c.entries)[i].count += 1
@@ -117,7 +117,7 @@ pub add :: fn(c: *Counter, word: string) -> Error
 pub add_text :: fn(c: *Counter, text: string) -> Error {
     it := words(text)
     while w := next(&it) {
-        add(c, w) else err { return err }
+        add(c, w) else return
     }
     return ok
 }

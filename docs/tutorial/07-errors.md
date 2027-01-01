@@ -216,10 +216,21 @@ h := str.parse_int(s[..colon], 10) else err { return _, err }     // the same
 
 <!-- example: 07-errors/forward_main.w -->
 ```w
+str :: import "std/str"
+
+main :: fn(sys: *System) -> int {
+    n := str.parse_int("42", 10) else return
+    return n
+}
 ```
 
 <!-- output: 07-errors/forward_main.out -->
 ```console
+$ w1 run forward_main.w
+forward_main.w:4:39: error[E0613]: 'else return' returns '_' for the other results: it needs a function whose last result is Error
+        n := str.parse_int("42", 10) else return
+                                          ^
+[exit status 1]
 ```
 
 Chapter 8 adds details to errors; `else return` passes them along too.

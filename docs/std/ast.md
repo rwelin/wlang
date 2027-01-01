@@ -27,7 +27,7 @@ Declarations: [`VERSION`](#version) · [`UnOp`](#unop) · [`BinOp`](#binop) · [
 ## `VERSION`
 
 ```w
-pub VERSION :: 3
+pub VERSION :: 4
 ```
 
 The version of the node set (spec code.ast.normative).
@@ -129,7 +129,7 @@ pub Node :: union {
     assign:        Assign               // left = right
     op_assign:     OpAssign             // place op= value
     var_decl:      VarDecl              // Name : T [= e]
-    or_else:       OrElse               // s else [err [, detail]] body
+    or_else:       OrElse               // s else [err [, detail]] body, or s else return [.variant]
     const_decl:    ConstDecl            // [pub] Name [: T] :: e
     test_decl:     TestDecl             // test "name" [(param)] body
     case_clause:   Case                 // case values: body / else:
@@ -337,12 +337,14 @@ The sides of `:=` and `=` (lists).
 ## `OrElse`
 
 ```w
-pub OrElse    :: struct { pub stmt: code; pub err: code; pub detail: code; pub body: code }
+pub OrElse    :: struct { pub stmt: code; pub err: code; pub detail: code; pub body: code
+                          pub ret: bool; pub variant: code }
 ```
 
 A statement with an else clause: stmt is a `define` or `assign` with
 one value, or an `expr_stmt` of a call; err and detail are idents or
-absent.
+absent. With ret (`else return [.variant]`), variant is an ident or
+absent, and err, detail and body are absent.
 
 ## `OpAssign`
 

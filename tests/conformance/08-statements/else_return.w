@@ -60,7 +60,7 @@ show :: fn(w: *io.Writer, n: int) -> Error {
 }
 
 main :: fn(sys: *System) -> int {
-    for n in []int.{ 12, 8, -3, 300 } {
+    for n in [_]int.{ 12, 8, -3, 300 } {
         _ = show(sys.stdout, n)
     }
     return 0
