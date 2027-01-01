@@ -418,6 +418,8 @@ pub Checker :: struct {
     scratch: vec.Vec(u32)
     // well-known names
     n_main:  u32
+    pub main_sym: u32           // the root module's `main` symbol (0: none)
+    pub main_fn: int            // the function main names (-1: none; entry.main.sig)
     n_blank: u32
     n_system: u32
     n_allocator: u32
@@ -524,6 +526,7 @@ run :: fn(c: *Checker) {
     c.n_staticid = intern.intern_string(names, "StaticId")
     c.detail_file = -1
     c.exp_file = -1
+    c.main_fn = -1
     c.fc = FnCtx.{ fn_ = -1 }
     c.file = -1
     c.encl = -1
@@ -569,8 +572,8 @@ run :: fn(c: *Checker) {
     purity(c)
     const_calls(c)
     k = run_jobs(c, k)
-    ct_only_fixpoint(c)
     check_main(c)
+    ct_only_fixpoint(c)
     clear_generic_ranges(c)
     run_lints(c)
     c.times = Times.{ decls = t1 - t0, bodies = t2 - t1, rest = now(c) - t2 }
@@ -2133,15 +2136,9 @@ ct_only_fixpoint :: fn(c: *Checker) {
             }
         }
     }
-    main_fn := -1
-    s := scope_find(c, 0, c.n_main)
-    if s != 0 {
-        sy := c.syms.items[s]
-        if sy.kind == .const_ && known(sy.val) && c.vals.items[sy.val].kind == .fn_ { main_fn = cast(int, c.vals.items[sy.val].bits) }
-    }
     sv := save(c)
     for e in vec.view(&c.ctuses) {
-        if e.from != FROM_TEST && (e.from != main_fn || e.from < 0) { continue }
+        if e.from != FROM_TEST && (e.from != c.main_fn || e.from < 0) { continue }
         if e.to >= 0 && c.fns.items[e.to].flags & F_CTONLY == 0 { continue }
         set_file(c, e.file)
         c.unit = e.unit
@@ -2207,6 +2204,8 @@ check_main :: fn(c: *Checker) {
     }
     sy := c.syms.items[s]
     if sy.flags & S_ERR != 0 { return }
+    c.main_sym = s
+    if sy.kind == .const_ && known(sy.val) && c.vals.items[sy.val].kind == .fn_ { c.main_fn = cast(int, c.vals.items[sy.val].bits) }
     set_file(c, sy.file)
     c.unit = new_unit(c, sy.file)
     ok_sig := false

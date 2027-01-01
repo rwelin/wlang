@@ -1833,7 +1833,7 @@ std/                      compiled from the shipped sources (std.src.kept), exce
 main :: fn(sys: *System) -> int
 ```
 
-- [entry.main.sig] The root module must declare `main` with exactly this signature (`pub` is not required). A missing `main` is an error (E0002 at line 1, column 1 of the root module's first file in sorted order); a `main` with any other type is an error (E0003 at the name).
+- [entry.main.sig] The root module must declare `main` with exactly this signature (`pub` is not required). `main` may also be a constant naming a function of that type declared elsewhere (`main :: run`); the program then runs that function. A missing `main` is an error (E0002 at line 1, column 1 of the root module's first file in sorted order); a `main` with any other type is an error (E0003 at the name).
 - [entry.main.run] The runtime constructs the `System` (§18.2), calls `main`, and exits with the returned status, which must be in `0…255` (otherwise trap `exit code`). Nothing runs before `main` (there are no module initialisers, since there are no module variables).
 - [entry.main.exit_flush] When `main` returns, the runtime flushes its `stdout` and `stderr` writers, writes instrumentation output (§23.6), and exits with the status.
 - [entry.sys.valid] `sys` is valid for the whole run. All capabilities given to `main` are safe to use from the main thread; [later] inside parallel regions, capabilities are frozen shared data (§15.2) and so can reach only pure code; a region allocates through its worker context (§15.3).

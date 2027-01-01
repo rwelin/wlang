@@ -90,7 +90,6 @@ pub Lowerer :: struct {
     pub err_id: vec.Vec(u32)    // error symbol -> error id
     pub err_sym: vec.Vec(u32)   // error id -> error symbol
     tids:    vec.Vec(u32)       // type -> type id (0: none)
-    pub main_fn: u32            // IR function of the root module's main (0: none)
     pub main_site: u32          // the exit-code site (at main's name)
     // the function being lowered
     f:      u32
@@ -192,7 +191,6 @@ pub release :: fn(l: *Lowerer) {
 
 modpath :: fn(l: *Lowerer, m: int) -> string { return l.c.prog.modules.items[m].path }
 
-sym_name :: fn(l: *Lowerer, s: u32) -> string { return intern_name(l, l.c.syms.items[s].name) }
 
 intern_name :: fn(l: *Lowerer, id: u32) -> string { return intern.name(l.c.names, id) }
 
@@ -1226,24 +1224,18 @@ succ :: fn(l: *Lowerer, x: Ins, i: int) -> u32 {
 
 // ---- entry points for the driver and the interpreter --------------------------------------------
 
-// The root module's main as an IR function (0: none); sets main_fn and
-// main_site (the exit-code site at main's name, entry.main.run).
+// The root module's main as an IR function (0: none); sets main_site
+// (the exit-code site at main's name, entry.main.run). main may name a
+// function declared elsewhere (`main :: run`).
 pub main_func :: fn(l: *Lowerer) -> u32 {
     c := l.c
-    for fi in 0..c.fns.n {
-        f := c.fns.items[fi]
-        if f.sym == 0 || f.module != 0 || f.outer >= 0 { continue }
-        sy := c.syms.items[f.sym]
-        if sy.flags & check.S_LOCAL != 0 || sy.module != 0 { continue }
-        if intern_name(l, sy.name) != "main" { continue }
-        g := func_of(l, fi)
-        fl := &c.prog.files.items[sy.file]
-        off := cast(int, fl.lexed.toks.items[sy.tok].pos)
-        l.main_site = ir.add_site(l.m, ir.Site.{ kind = .exit_code, file = sy.file, off = off, func = g })
-        l.main_fn = g
-        return g
-    }
-    return 0
+    if c.main_fn < 0 { return 0 }
+    g := func_of(l, c.main_fn)
+    sy := c.syms.items[c.main_sym]
+    fl := &c.prog.files.items[sy.file]
+    off := cast(int, fl.lexed.toks.items[sy.tok].pos)
+    l.main_site = ir.add_site(l.m, ir.Site.{ kind = .exit_code, file = sy.file, off = off, func = g })
+    return g
 }
 
 // The interpreter's on-demand lowering callback (ctx: the *Lowerer).
