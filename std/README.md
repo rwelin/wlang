@@ -55,7 +55,7 @@ compiles it as shipped (`std.src.kept`).
 `tests/std` runs std on the real runtime of each target (`tools/std_os_test.sh`, `make check`).
 
 Capabilities are provided by each runtime: the w1 interpreter host (`compiler/src/interp/host.w`), the w1 C runtime
-(`compiler/rt/body.c`) and the native runtime (`std/rt`). The `std/raw`
+(`std/rt/c/body.c`) and the native runtime (`std/rt`). The `std/raw`
 functions are compiler intrinsics; `raw.syscall` exists only on the native
 target, for OS layers that select it with
 `if build_option("target") == "linux-aarch64"` (`ct.build.target`).

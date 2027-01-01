@@ -73,7 +73,7 @@ Probe results that this plan relies on:
 |---|---|---|
 | **pure** | No capability. It may take an allocator, and query functions are inferred-pure (§9.8), so they can be used in contracts and parallel regions. | Plain `test` blocks, on every backend. |
 | **cap** (capability wrapper) | Thin functions over a capability type defined in `std/core` (`fs`, `io`, `time`, `proc`, `random`, `net`). The behaviour lives in whichever implementation is passed. | Against `std/testing` fakes, plus the real runtime. |
-| **rt** (runtime-backed) | The capability's runtime implementation in W: `std/rt` (native, raw syscalls), the C runtime (`compiler/rt/body.c` now, migrating to W over POSIX `#foreign`), and the interpreter hosts. | The conformance suite and `tests/std`, on all three. |
+| **rt** (runtime-backed) | The capability's runtime implementation in W: `std/rt` (native, raw syscalls), the C runtime (`std/rt/c/body.c` now, migrating to W over POSIX `#foreign`), and the interpreter hosts. | The conformance suite and `tests/std`, on all three. |
 | **lib-over-cap** | A pure algorithm that drives a capability (`dns` over `Net`, `http` over `Net`, `wayland` over a socket). | Fakes (loopback `Net`, recorded wire bytes). |
 
 Module size: one module is one directory, and importing it parses and checks all of its files. Modules should be cohesive and stay at or below about 3 000 lines. Big families are split into sibling modules (`std/compress/flate`, `std/compress/gzip`, `std/crypto/sha2`), and importing one never drags in the rest.

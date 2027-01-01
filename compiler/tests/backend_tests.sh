@@ -60,7 +60,7 @@ if [ "$CONFIG" = c-asan ]; then
     export ASAN_OPTIONS
 fi
 # the C runtime must not use the prefix wf_ of W functions
-if [ "$TARGET" = c ] && grep -n 'wf_' "$HERE/rt/head.h" "$HERE/rt/body.c"; then
+if [ "$TARGET" = c ] && grep -n 'wf_' "$HERE/../std/rt/c/head.h" "$HERE/../std/rt/c/body.c"; then
     echo "FAIL: the C runtime uses the prefix wf_ reserved for W functions"; exit 1
 fi
 

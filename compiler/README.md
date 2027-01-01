@@ -180,7 +180,7 @@ shared with the native runtime).
 | `ct` | compile-time execution behind `check.CtHooks`: the compile-time IR module, thunks, results → checker values, the event hook `ct.Events` (`--trace-ct`) |
 | `driver` | the commands (§20.2): `driver.w` options, front end (load, parse, check) and dispatch; `run.w` `run`, `test`, `dump-ir`; `build.w` `build`; `debug.w` `lex`, `dump-ast`, `--stats`; `expand.w` `expand`, `--trace-ct` |
 | `backend` | what both targets need of the whole program (ir.md §9): the reachable functions (lowered on demand, cleaned), address-taken functions, recursive components of the call graph, the site table and its texts |
-| `cgen` | IR → C89 (the C target); `rt.w` is `rt/` embedded |
+| `cgen` | IR → C89 (the C target), around the C shim `std/rt/c` |
 | `native` | IR → A64 machine code and a static ELF (the linux-aarch64 target): `a64.w` encoder, `func.w` code generation, `ra.w` register allocation, `elf.w`, `native.w` (tables, linking) |
 | `main.w` | argument parsing (`build.driver.flags`) into `driver.Options` |
 
@@ -408,14 +408,14 @@ text is `std/rt/report`);
 tests, or the `--lib` root module's functions, and from the runtime entry
 points the program uses, lowered on demand, as on the native target:
 docs/native-aarch64.md §4) into one C file: the
-configuration macro `W_LIB`, the prelude (`rt/head.h`), the types, the
+configuration macro `W_LIB`, the prelude (`std/rt/c/head.h`), the types, the
 static data, the site table, prototypes, blobs and globals,
 `w_init_consts` (which also fills the program info table `w_info`, the
 `INFO_*` fields of `backend.w` that the runtime reads), the functions, the
-test dispatcher, and the platform shim (`rt/body.c`). `rt/` is ordinary C,
-embedded as raw strings into `src/cgen/rt.w` by `rt/embed.sh` (a Makefile
-rule; both are committed, so a checkout builds without running the
-script). The generated C compiles warning-free under `gcc -std=c89
+test dispatcher, and the platform shim (`std/rt/c/body.c`). The shim is
+the C half of the runtime `std/rt`: ordinary C, which `w1 build` reads
+from the std directory (`--std`, `$W_STD`, as for std's W sources) and
+copies around the program. The generated C compiles warning-free under `gcc -std=c89
 -pedantic-errors -Wall -Wextra -Werror` at -O0…-O3, natively and with
 `-DW_EMULATE_I64` and `-DW_NO_POSIX`, and is clean under ASan + UBSan.
 
@@ -450,7 +450,7 @@ script). The generated C compiles warning-free under `gcc -std=c89
 - **Runtime.** The runtime is `std/rt`, the W code of the native target:
   its platform layer `std/rt/os.w` selects, with `build_option("target")`,
   `#foreign` calls of the shim's `w_os_*` functions instead of system
-  calls. The shim (`rt/body.c`, part 2) is what W cannot be: the 64-bit
+  calls. The shim (`std/rt/c/body.c`, part 2) is what W cannot be: the 64-bit
   emulation, float helpers of the generated code (`w_fmin`/`w_fmax`, f32
   rounding), blob relocations, 16-aligned zeroed memory on `calloc`, the
   standard streams and files on stdio (`fstat`, `fchmod`, `opendir`,
@@ -491,10 +491,10 @@ the work.)
 
 - **The file.** `bootstrap/w1.c` is a header comment — how it was made, a
   sha256 over the paths and contents of every `.w` file of `compiler/src`
-  and `std`, how to build it — followed by the unmodified output of `w1
+  and `std` and of the C shim `std/rt/c`, how to build it — followed by the unmodified output of `w1
   build --target=c compiler/src`: a fully checked build (every bounds,
-  generation and overflow check is there), the runtime `std/rt` and the C
-  shim of `rt/` included.
+  generation and overflow check is there), the runtime `std/rt` and its C
+  shim `std/rt/c` included.
   gcc -O2 compiles it in about a minute on a Raspberry Pi 5.
 - **From scratch.** On a machine with only a C89 compiler: `cc -std=c89 -O2
   -o w1 bootstrap/w1.c -lm`, plus `-DW_EMULATE_I64` without a 64-bit

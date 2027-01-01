@@ -342,7 +342,7 @@ underneath.
   suspend while a host function is calling back into W (a nested `exec`);
   that traps (`suspend in host callback`). Estimate: 200–300 lines.
 - **C target**: the generated code stays strict C89, but the switch must
-  live in the C runtime shim (`compiler/rt/body.c`), next to the existing
+  live in the C runtime shim (`std/rt/c/body.c`), next to the existing
   POSIX hook:
   1. GCC/Clang on aarch64 and x86-64: ~30 lines of inline assembly each,
      behind `#ifdef` (like the `__builtin_*_overflow` selection);

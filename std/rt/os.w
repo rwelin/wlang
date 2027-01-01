@@ -3,7 +3,7 @@
 //
 // linux-aarch64: Linux system calls (raw.syscall: svc #0 with x8 = n and
 // x0..x5 = the arguments, returning x0, a negative errno on failure).
-// c: the functions of the C shim (compiler/rt/body.c), which wrap the C
+// c: the functions of the C shim (std/rt/c/body.c), which wrap the C
 // library (and POSIX unless W_NO_POSIX).
 //
 // Files are numbered as on Linux: 0, 1 and 2 are the standard streams.

@@ -290,7 +290,7 @@ The runtime is portable W except its platform layer, `std/rt/os.w`
 sites, the stack budget, the test context): on this target system calls,
 the frame-pointer walk and `ctx_save`/`ctx_restore`; on the C target
 (`build_option("target") == "c"`) `#foreign` calls of the C shim
-(`compiler/rt/body.c`). The C target compiles the same runtime.
+(`std/rt/c/body.c`). The C target compiles the same runtime.
 
 State. W has no module variables; the runtime's state is one
 `rt.State` in an anonymous mapping, with a 16-byte static header (gen 0,

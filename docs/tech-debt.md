@@ -24,7 +24,7 @@ history; everything they found that is still open is here).
 - **Small bugs** found on the way (a false diagnostic, a stale comment)
   go here too, unless they block the current milestone.
 - **Ids are stable and never reused.** `TD-` + area letter + number:
-  - **C**: compiler (`compiler/src`, the C shim `compiler/rt`);
+  - **C**: compiler (`compiler/src`);
   - **S**: runtime and std (`std/`, `std/rt`);
   - **B**: build and tests (Makefiles, `tools/`, `tests/`, the check
     scripts);
@@ -84,20 +84,19 @@ CL7 and CL10 were in progress when AU4 ran.
 | 32 | TD-B8 | test-script plumbing written several times | S | low | CL18 |
 | 33 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 |
 | 34 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
-| 35 | TD-C8 | `cgen/rt.w`: the C shim embedded as strings | S–M | low | CL10 |
-| 36 | TD-C9 | intrinsics recognised by name in five places | S–M | low | CL10 |
-| 37 | TD-S11 | stale std docs (std/README, STYLE tiers) | S | none | CL11 |
-| 38 | TD-S12 | overlapping search, hash and write helpers | S | low | CL11 |
-| 39 | TD-S13 | 21 parameters named `bytes` shadow the universe type | S | none | CL11 |
-| 40 | TD-S14 | fmt wrappers as function values | S–M | low | CL11 (approved) |
-| 41 | TD-S15 | one value-formatting rule | S–M | low | CL11 (approved) |
-| 42 | TD-S17 | traps inside std have no user location | S–M | low | CL11 (approved) |
-| 43 | TD-L6 | the same thing described in several places | M | none | CL12 |
-| 44 | TD-L4 | §18 restates std | M | low | CL13 |
-| 45 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
-| 46 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
-| 47 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
-| 48 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
+| 35 | TD-C9 | intrinsics recognised by name in five places | S–M | low | CL10 |
+| 36 | TD-S11 | stale std docs (std/README, STYLE tiers) | S | none | CL11 |
+| 37 | TD-S12 | overlapping search, hash and write helpers | S | low | CL11 |
+| 38 | TD-S13 | 21 parameters named `bytes` shadow the universe type | S | none | CL11 |
+| 39 | TD-S14 | fmt wrappers as function values | S–M | low | CL11 (approved) |
+| 40 | TD-S15 | one value-formatting rule | S–M | low | CL11 (approved) |
+| 41 | TD-S17 | traps inside std have no user location | S–M | low | CL11 (approved) |
+| 42 | TD-L6 | the same thing described in several places | M | none | CL12 |
+| 43 | TD-L4 | §18 restates std | M | low | CL13 |
+| 44 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
+| 45 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
+| 46 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
+| 47 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
 
 ## C: compiler
 
@@ -214,28 +213,6 @@ CL7 and CL10 were in progress when AU4 ran.
   CL15.
   **Source:** audit 3 C5; audit 2 I5 (check messages); first audit B3.
 
-### TD-C8. `cgen/rt.w`: the C shim embedded as generated strings
-
-- **Where:** `compiler/rt/head.h` and `body.c`, embedded into
-  `compiler/src/cgen/rt.w` (1,143 lines, up from 959 at audit 2) by
-  `compiler/rt/embed.sh`, a Makefile rule; both committed.
-- **Problem.** The original reason was that no compile-time file read
-  existed, but w1 reads std's sources at build time through `sys.fs`.
-  Since CL5 the shim is the C half of the runtime, whose W half is
-  `std/rt`.
-- **Fix.** Move the shim to `std/rt/c/head.h` and `body.c`; cgen reads
-  them from the std directory as it loads `std/rt/*.w`. Delete `rt.w`
-  and `embed.sh`. `bootstrap/gen.sh` hashes `.w` files only: include
-  `std/rt/c/*`. Run `backend_tests.sh`'s `wf_` check on the new path.
-  Coordinate with TD-C12.
-- **Size:** S–M, about −1,150 lines (generated), one Makefile rule and one
-  regeneration step fewer; `bootstrap/w1.c` loses about 1 k lines of
-  string literals. **Risk:** low: `w1 build --target=c` already fails
-  without std. **Status:** scheduled, CL10. Verify with `test-c`,
-  `test-c-emul`, `test-c-asan`, `test-native`, `bootstrap-check`, and `w1
-  build --target=c` with `--std` pointing at a copy of std. **Source:**
-  audit 2 I1.
-
 ### TD-C9. Intrinsics are recognised by name in five places
 
 - **Where:** lowering decides that a std function is provided by the
@@ -311,7 +288,7 @@ CL7 and CL10 were in progress when AU4 ran.
 
 ### TD-C12. The generated C includes 17 system headers, which forces a 228-name list
 
-- **Where:** `compiler/rt/head.h:17–34` includes stddef, stdio, stdlib,
+- **Where:** `std/rt/c/head.h:17–34` includes stddef, stdio, stdlib,
   string, limits, float, math, setjmp, time, errno, sys/types, sys/stat,
   dirent, sys/resource, sys/wait, fcntl and unistd into every program;
   `cgen/cgen.w:771 HEADER_FUNCS` (228 names) and `header_declared`
@@ -665,7 +642,7 @@ CL7 and CL10 were in progress when AU4 ran.
 ### TD-S11. Stale std documentation
 
 - **Where:** `std/README.md` "How it runs" (lines 53–58) still names
-  `compiler/rt/body.c` "the w1 C runtime" and `std/rt` "the native
+  `std/rt/c/body.c` "the w1 C runtime" and `std/rt` "the native
   runtime" (wrong since CL5: `std/rt` is the runtime of both compiled
   targets). The tier wording in `std/STYLE.md` at lines 53, 267 and 291
   ("Tier 0 never imports Tier 1+", "Tests of Tier 0 modules", "Tier 0

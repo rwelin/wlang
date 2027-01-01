@@ -16,7 +16,7 @@
 //
 // Everything that differs between the targets is in os.w, the platform
 // layer: Linux system calls on linux-aarch64, the functions of the C
-// shim (compiler/rt/body.c, #foreign) on c.  The rest is portable.
+// shim (std/rt/c/body.c, #foreign) on c.  The rest is portable.
 //
 // Files: rt.w (state, program info, start-up and exit), os.w (the
 // platform layer), trap.w (reports and the panic path), heap.w (the

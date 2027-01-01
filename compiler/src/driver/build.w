@@ -16,8 +16,14 @@ build :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options) -
         msg = r.msg
         bytes = r.bin
     } else {
+        head, herr := read_shim(sys, prog, "head.h")
+        defer vec.free_slice(a, head)
+        body, berr := read_shim(sys, prog, "body.c")
+        defer vec.free_slice(a, body)
+        if herr != ok || berr != ok { return 1 }
         co := cgen.Options.{ audits = audits(o), instrument = instrumented(o), trace_out = o.trace_out,
-            summary_out = o.summary_out, tests = o.test_build, lib = o.lib && !o.test_build }
+            summary_out = o.summary_out, tests = o.test_build, lib = o.lib && !o.test_build,
+            head = head, body = body }
         r := cgen.generate(prog, c, &co, a)
         msg = r.msg
         bytes = r.c
@@ -44,6 +50,18 @@ build :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options) -
         return 1
     }
     return 0
+}
+
+// Reads NAME of the C runtime shim, std/rt/c (the C half of the runtime
+// std/rt, around which cgen writes the program).
+read_shim :: fn(sys: *System, prog: *load.Program, name: string) -> ([]u8, Error) {
+    dir := load.join(sys.alloc, prog.std_root, "rt/c")
+    defer str.free(sys.alloc, dir)
+    path := load.join(sys.alloc, dir, name)
+    defer str.free(sys.alloc, path)
+    bytes, err, _ := fs.read_all(sys.fs, sys.alloc, path)
+    if err != ok { _ = fmt.print(sys.stderr, "w1: cannot read %: %\n", path, error_message(err)) }
+    return bytes, err
 }
 
 // Writes the C file PATH.c, runs `CC -std=c89 -O2 -o PATH PATH.c -lm` (CC:

@@ -72,8 +72,9 @@ CC      ?= gcc
 CFLAGS  ?= -O2
 W1CFLAGS = -std=c89 -fno-omit-frame-pointer $(CFLAGS)
 SRC     := $(shell find src -name '*.w' | sort)
-# the library the compiler imports (and the generated C contains)
-STDSRC  := $(shell find $(ROOT)/std -name '*.w' | sort)
+# the library the compiler imports (and the generated C contains, with the
+# C runtime shim std/rt/c)
+STDSRC  := $(shell find $(ROOT)/std -name '*.w' | sort) $(wildcard $(ROOT)/std/rt/c/*)
 # The C compiler for the generated C of the tests: through the cache of
 # ../tools/cc_cached.sh (an unchanged program is not compiled again) unless
 # W_CCACHE is set empty
@@ -121,9 +122,6 @@ check-self: build/w1
 
 CWARN = -Wall -Wextra -Werror
 CSAN  = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
-
-src/cgen/rt.w: rt/head.h rt/body.c rt/embed.sh
-	sh rt/embed.sh
 
 test-c: build/w1
 	CC="$(CCW)" sh tests/backend_tests.sh build/w1 build/c c c "-O2 $(CWARN)"

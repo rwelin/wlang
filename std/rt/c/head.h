@@ -1,7 +1,7 @@
-/* ---- W C target, part 1: prelude (compiler/rt/head.h) ------------------
+/* ---- W C target, part 1: prelude (std/rt/c/head.h) ---------------------
  *
  * Strict C89.  The runtime is W code (std/rt), compiled with the program;
- * this prelude and the platform shim (part 2, compiler/rt/body.c) are the
+ * this prelude and the platform shim (part 2, std/rt/c/body.c) are the
  * C around it.  Configuration macro (defined by the generated file before
  * this part): W_LIB (no entry point).  User options: W_EMULATE_I64
  * (64-bit integers as two 32-bit halves), W_NATIVE_I64 (force a native
