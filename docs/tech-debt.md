@@ -84,7 +84,7 @@ CL7 and CL10 were in progress when AU4 ran.
 | 32 | TD-C8 | `cgen/rt.w`: the C shim embedded as strings | S–M | low | CL10 |
 | 33 | TD-C9 | intrinsics recognised by name in five places | S–M | low | CL10 |
 | 34 | TD-S15 | one value-formatting rule (enum names, aggregates) | M | low | approved; after CL10, CL15 |
-| 35 | TD-S17 | traps inside std have no user location | S–M | low | CL11 (approved) |
+| 35 | TD-S17 | traps inside std have no user location | S–M | low | approved; C cost to decide; after CL15 |
 | 36 | TD-L6 | the same thing described in several places | M | none | CL12 |
 | 37 | TD-L4 | §18 restates std | M | low | CL13 |
 | 38 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
@@ -551,8 +551,26 @@ CL7 and CL10 were in progress when AU4 ran.
   innermost non-std call site for every trap located in std, generalising
   what leak reports do. On native the frame-pointer walk makes it free; on
   C it needs `w_us` outside test builds too.
+- **Found in CL11 (stopped there).** The work is in the back ends, not
+  in std, and it has a cost decision in it:
+  - native: the call table already marks each call as user or std
+    (`std/rt/trap.w`, `CALL_USER`); the trap path would walk the
+    frame-pointer chain to the innermost user call (in `std/rt`, about +20
+    lines, free until a trap).
+  - C: `w_us`, the current user call site, is kept only in test builds
+    and only by non-std functions (`cgen/cfunc.w:409`, `g.usesw`). Keeping
+    it in every build is one store before each call of user code that
+    calls, in every C program: a run-time cost to decide, not a detail.
+  - interpreter: the frames are known (`interp/trap.w`); about +15 lines.
+  - spec: `trap.report.called_from` says the line is present exactly for
+    `requires`; it changes to add traps located in std, with a test per
+    backend.
+  That is `compiler/src` work (cgen, interp) beside CL15's, and the C
+  cost needs a user decision: keep `w_us` in every build (one store per
+  user call), or give C builds the line only in test builds.
 - **Size:** S–M, about +60 lines. **Risk:** low. **Status:** approved;
-  scheduled, CL11. **Source:** audit 2 L9.
+  needs the C-cost decision; to be rescheduled (with or after CL15).
+  **Source:** audit 2 L9.
 
 ### TD-S20. Forwarding sites that can use `else return`
 
