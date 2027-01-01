@@ -28,6 +28,7 @@ module's tests named "example: …", run by `make std-test`, in which
 | [`std/encoding/hex`](encoding-hex.md) | hexadecimal text of bytes (RFC 4648 §8, base16) |
 | [`std/encoding/utf16`](encoding-utf16.md) | UTF-16 (RFC 2781) |
 | [`std/enums`](enums.md) | functions over an enum type, declared at module scope by macros |
+| [`std/errors`](errors.md) | showing an error with its detail, causes, and lists of errors |
 | [`std/flags`](flags.md) | bit sets over an enum type, declared at module scope by a macro |
 | [`std/fmt`](fmt.md) | formatted output |
 | [`std/fs`](fs.md) | files and directories, through the `Fs` capability (`sys.fs`) |

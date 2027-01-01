@@ -17,6 +17,7 @@ Tier 0, the modules of spec §18 (normative there):
 | `str` | UTF-8 validation, copies, comparison, search, cutting, splitting, trimming, `Builder`, and number parsing with error details |
 | `io`, `fs`, `time`, `proc` | wrappers of the capabilities, with `unsupported` ones for fakes (`std.cap.unsupported`); `fs` helpers (`read_text`, `copy_file`, `mkdir_all`, `remove_all`, `temp_dir`), `time` civil dates and RFC 3339, `proc.run` |
 | `fmt` | `print`, `append` and `sprint` with `%` placeholders, and wrappers for hexadecimal, padding, fixed-point and quoting |
+| `errors` | `show` for any error and detail (the formatter its tag names, with one `caused by:` line per cause), causes (`Cause`, `is`, `find`, `depth`, `show_level`) and lists of errors over the caller's storage (`List`) |
 | `diag` | diagnostic sinks for tools that report many diagnostics |
 | `list`, `map`, `pool` | growable arrays, hash maps, generational handles (generic) |
 | `bits`, `math` | bit operations and exact IEEE float operations, in W, so every backend gives the same bits |
@@ -39,7 +40,7 @@ Tier 1 (the reference is the generated one):
 | `testing` | a failing allocator for OOM sweeps, a faulty reader, and fakes: an in-memory `Fs`, a clock, a process |
 | `random` | `fill`, and a seeded xoshiro256** generator: `next`, `below`, `range`, `float01`, `shuffle` |
 | `cli` | POSIX-style command-line flags and a usage text |
-| `log` | levelled log lines to a `Writer`, with an optional clock |
+| `log` | levelled log lines to a `Writer`, with an optional clock; `failed` logs an error with its causes |
 
 Internal modules, not part of the API: `rt` is w1's runtime of the
 compiled targets (C and native), compiled with every compiled program;

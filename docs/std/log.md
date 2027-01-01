@@ -5,7 +5,8 @@ program passes to whatever logs (there is no global logger): the
 writer, the least level it writes, a prefix, and optionally a clock
 that stamps each line with the UTC time. A line is
 `[TIME ]LEVEL PREFIXMESSAGE` and a newline, the message formatted by
-`fmt.print`. A write error does not stop the program: the logger keeps
+`fmt.print`; `failed` adds an error with its detail and causes
+(`errors.show`). A write error does not stop the program: the logger keeps
 the first one, which `status` returns.
 
 Errors: the writer's, through `status`.
@@ -25,7 +26,7 @@ defer str.free(sys.alloc, out)
 assert(out == "info build: 3 files\nwarn build: a.w is old\n")
 ```
 
-Declarations: [`Writer`](#writer) · [`Clock`](#clock) · [`Level`](#level) · [`Logger`](#logger) · [`logger`](#logger-1) · [`write`](#write) · [`debug`](#debug) · [`info`](#info) · [`warn`](#warn) · [`err`](#err) · [`status`](#status) · [`level_name`](#level_name)
+Declarations: [`Writer`](#writer) · [`Clock`](#clock) · [`Level`](#level) · [`Logger`](#logger) · [`logger`](#logger-1) · [`write`](#write) · [`failed`](#failed) · [`debug`](#debug) · [`info`](#info) · [`warn`](#warn) · [`err`](#err) · [`status`](#status) · [`level_name`](#level_name)
 
 ## `Writer`
 
@@ -101,6 +102,43 @@ pub write :: fn(lg: *Logger, lv: Level, format: string, args: ..any)
 
 Writes a line of level lv: the message is format with args, as
 `fmt.print` writes them; nothing if lv is below lg.level.
+
+## `failed`
+
+```w
+pub failed :: fn(lg: *Logger, lv: Level, err: Error, d: $D, format: string, args: ..any)
+    requires fmt.placeholders(format) == len(args)
+```
+
+Writes an entry of level lv for the error err with its detail d: the
+line `[TIME ]LEVEL PREFIXMESSAGE: TEXT`, where MESSAGE is format with
+args and TEXT is what `errors.show` writes for err and d, so each cause
+continues the entry on a line that starts with two spaces. Nothing if lv
+is below lg.level.
+
+Log an error once, where it is handled (a request handler, `main`, a
+task's top level), not in the functions that pass it up.
+
+Example:
+
+```w
+// A layer's error that keeps the error it handled (`errors.Cause`).
+Unreadable :: error "cannot read the configuration"
+LoadDetail :: struct {
+    pub path:  string
+    pub cause: errors.Cause(fs.Detail)
+}
+
+b := str.builder(sys.alloc)
+defer str.builder_release(&b)
+w := str.builder_writer(&b)
+lg := log.logger(&w, .info)
+d := LoadDetail.{ path = "app.ini", cause = .{ err = fs.NotFound, d = .{ op = .open, path = "app.ini" } } }
+log.failed(&lg, .err, Unreadable, d, "loading %", d.path)
+out := str.finish(&b)
+defer str.free(sys.alloc, out)
+assert(out == "error loading app.ini: cannot read the configuration .{path = app.ini}\n  caused by: open app.ini: not found\n")
+```
 
 ## `debug`
 

@@ -119,11 +119,21 @@ fake.read = mem_read
   a sink: parsers and decoders always have one (offset; line and column
   for text), capability wrappers carry the OS detail, layers wrap the
   details of their callees in a `cause` union.
-- A module's detail type is `Detail` (others are `<Thing>Detail`). It is
-  zeroable and small, and never holds memory the callee frees.
+- A module's detail type is `Detail` (prefer one; others are
+  `<Thing>Detail`). It is zeroable and small, its fields are `pub`, and it
+  never holds memory the callee frees.
 - A module with a `Detail` has `show(w: *Writer, err: Error, d: Detail) ->
   Error`, which writes one line without a newline, `<where>: <message>`,
-  and never an `os` number (so output is the same on every backend).
+  and never an `os` number (so output is the same on every backend). Tag
+  the type where it is declared with `#tag core.shown_by(Detail, show)`
+  (outside std's lower modules, `errors.shown_by`), so that `errors.show`
+  uses it. `show` writes its own level only: `errors.show` adds the causes.
+- A layer that means a new error keeps the one it handled as a field
+  `cause: errors.Cause(D)` of its detail (at most one per level); the
+  first choice is still to pass the code up and wrap the detail in a
+  union variant (`else return .step`). Several errors for one call go in
+  an `errors.List(D)` of the caller's; `diag.Sink` is for compiler-style
+  reports with source locations.
 - User-facing text (messages, help, runtime output) never cites spec
   sections or rule ids; spec references go in comments, tests and docs.
 - Pass an error up with `else return` (`else return .step` to wrap the
@@ -141,7 +151,7 @@ fake.read = mem_read
       data := fs.read_all(f, a, path) else return .read   // no logging here
       …
   }
-  main: cfg := load(…) else err, d { log the error once; return 1 }
+  main: cfg := load(…) else err, d { log.failed(&lg, .err, err, d, "loading"); return 1 }
   ```
 - A precondition the caller can check is a `requires`, never an error.
   No external input can make a std function trap: decoders check every
@@ -150,7 +160,7 @@ fake.read = mem_read
 ```
 data, err, d := fs.read_all(sys.fs, sys.alloc, path)
 if err != ok {
-    _ = fs.show(sys.stderr, err, d)     // "open in.txt: not found"
+    _ = errors.show(sys.stderr, err, d)     // "open in.txt: not found"
     return 1
 }
 ```
@@ -283,7 +293,7 @@ the first), and the module doc starts `std/<m>: `.
 ## 13. Tiers
 
 Tier 0 is the modules of spec §18: `core mem str io fs fmt time proc diag
-raw c pool list map bits math thread meta`. Their APIs are normative in
+errors raw c pool list map bits math thread meta`. Their APIs are normative in
 spec §18; the reference of the other modules (Tier 1) is the generated
 one (`docs/std`). Every module may use every feature w1 implements
 (`bytes`, macros, tags), and every module's tests run on every target.

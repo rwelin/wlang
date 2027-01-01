@@ -307,7 +307,8 @@ pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error
 ```
 
 Writes err and its detail to w as "OP PATH: MSG", for example
-"open in.txt: not found" (spec std.fs.show).
+"open in.txt: not found" (spec std.fs.show; `core.show_fs`, the
+formatter that `errors.show` uses for this detail).
 
 PATH and its space are left out when d.path is empty. No newline is
 written, and d.os is not shown, so the text is the same on every backend.

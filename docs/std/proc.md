@@ -215,7 +215,8 @@ pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error
 ```
 
 Writes err and its detail to w as "OP PATH: MSG", for example
-"spawn cc: not found" (spec std.proc.show).
+"spawn cc: not found" (spec std.proc.show; `core.show_proc`, the
+formatter that `errors.show` uses for this detail).
 
 PATH and its space are left out when d.path is empty. No newline is
 written, and d.os is not shown.

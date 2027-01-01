@@ -10,7 +10,7 @@ that programs call instead of the members.
 Errors: the codes here are shared by the whole library; modules
 re-export the ones their APIs return (`fs.NotFound`).
 
-Declarations: [`System`](#system) · [`ThreadPool`](#threadpool) · [`NoDetail`](#nodetail) · [`StaticId`](#staticid) · [`Allocator`](#allocator) · [`Reader`](#reader) · [`Writer`](#writer) · [`File`](#file) · [`OpenMode`](#openmode) · [`FsOp`](#fsop) · [`FsDetail`](#fsdetail) · [`FileKind`](#filekind) · [`FileInfo`](#fileinfo) · [`Fs`](#fs) · [`Clock`](#clock) · [`Stdio`](#stdio) · [`Command`](#command) · [`Child`](#child) · [`ExitStatus`](#exitstatus) · [`ProcOp`](#procop) · [`ProcDetail`](#procdetail) · [`Process`](#process) · [`Random`](#random) · [`OutOfMemory`](#outofmemory) · [`NotFound`](#notfound) · [`AlreadyExists`](#alreadyexists) · [`PermissionDenied`](#permissiondenied) · [`IsDirectory`](#isdirectory) · [`NotDirectory`](#notdirectory) · [`InvalidArgument`](#invalidargument) · [`InvalidUtf8`](#invalidutf8) · [`IoFailure`](#iofailure) · [`Unsupported`](#unsupported) · [`End`](#end) · [`UnexpectedEof`](#unexpectedeof) · [`InvalidData`](#invaliddata) · [`LimitExceeded`](#limitexceeded) · [`ChecksumMismatch`](#checksummismatch) · [`Timeout`](#timeout) · [`WouldBlock`](#wouldblock) · [`ConnectionRefused`](#connectionrefused) · [`ConnectionReset`](#connectionreset) · [`Closed`](#closed)
+Declarations: [`System`](#system) · [`ThreadPool`](#threadpool) · [`NoDetail`](#nodetail) · [`ShownBy`](#shownby) · [`shown_by`](#shown_by) · [`StaticId`](#staticid) · [`Allocator`](#allocator) · [`Reader`](#reader) · [`Writer`](#writer) · [`File`](#file) · [`OpenMode`](#openmode) · [`FsOp`](#fsop) · [`FsDetail`](#fsdetail) · [`FileKind`](#filekind) · [`FileInfo`](#fileinfo) · [`Fs`](#fs) · [`Clock`](#clock) · [`Stdio`](#stdio) · [`Command`](#command) · [`Child`](#child) · [`ExitStatus`](#exitstatus) · [`ProcOp`](#procop) · [`ProcDetail`](#procdetail) · [`Process`](#process) · [`Random`](#random) · [`OutOfMemory`](#outofmemory) · [`NotFound`](#notfound) · [`AlreadyExists`](#alreadyexists) · [`PermissionDenied`](#permissiondenied) · [`IsDirectory`](#isdirectory) · [`NotDirectory`](#notdirectory) · [`InvalidArgument`](#invalidargument) · [`InvalidUtf8`](#invalidutf8) · [`IoFailure`](#iofailure) · [`Unsupported`](#unsupported) · [`End`](#end) · [`UnexpectedEof`](#unexpectedeof) · [`InvalidData`](#invaliddata) · [`LimitExceeded`](#limitexceeded) · [`ChecksumMismatch`](#checksummismatch) · [`Timeout`](#timeout) · [`WouldBlock`](#wouldblock) · [`ConnectionRefused`](#connectionrefused) · [`ConnectionReset`](#connectionreset) · [`Closed`](#closed) · [`show_fs`](#show_fs) · [`show_proc`](#show_proc)
 
 ## `System`
 
@@ -49,6 +49,24 @@ pub NoDetail :: struct {}
 
 The detail type of a function whose last result is a plain `Error`
 (spec §10.5, err.detail.form); also a universe alias.
+
+## `ShownBy`
+
+```w
+pub ShownBy :: fn($D: type) -> type
+```
+
+The type of the tag that names the formatter of detail type D
+(`errors.ShownBy`): `#tag shown_by(D, show)` on D's declaration.
+
+## `shown_by`
+
+```w
+pub shown_by :: fn($D: type, f: fn(w: *Writer, err: Error, d: D) -> Error) -> ShownBy(D)
+```
+
+Returns the tag that makes f the formatter of detail type D
+(`errors.shown_by`).
 
 ## `StaticId`
 
@@ -142,7 +160,8 @@ pub FsDetail :: struct {
 }
 ```
 
-The detail of every fallible `Fs` member (spec §10.5, core.fs.detail).
+The detail of every fallible `Fs` member (spec §10.5, core.fs.detail),
+shown by `show_fs`.
 
 ## `FileKind`
 
@@ -274,7 +293,8 @@ pub ProcDetail :: struct {
 }
 ```
 
-The detail of every fallible `Process` member (spec §10.5, core.proc.detail).
+The detail of every fallible `Process` member (spec §10.5,
+core.proc.detail), shown by `show_proc`.
 
 ## `Process`
 
@@ -463,4 +483,28 @@ pub Closed            :: error "closed"
 ```
 
 The object (a connection, a stream) is closed.
+
+## `show_fs`
+
+```w
+pub show_fs :: fn(w: *Writer, err: Error, d: FsDetail) -> Error
+```
+
+Writes err and its detail to w as "OP PATH: MSG", for example
+"open in.txt: not found" (`fs.show`, spec std.fs.show).
+
+PATH and its space are left out when d.path is empty. No newline is
+written, and d.os is not shown, so the text is the same on every backend.
+
+## `show_proc`
+
+```w
+pub show_proc :: fn(w: *Writer, err: Error, d: ProcDetail) -> Error
+```
+
+Writes err and its detail to w as "OP PATH: MSG", for example
+"spawn cc: not found" (`proc.show`, spec std.proc.show).
+
+PATH and its space are left out when d.path is empty. No newline is
+written, and d.os is not shown.
 
