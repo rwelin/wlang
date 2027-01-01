@@ -20,8 +20,9 @@ An `Error` is a 32-bit code with no location. The trace answers "where did
 this error come from?" without changing the value, the ABI or the success
 path: a failing `return` pushes a record, a handler holds the record of the
 error it handles, and `errors.trace` reads the held record's trace.
-`docs/plans/errors.md` is the plan for the rest of round two (ER1:
-`std/errors`, causes, lists, showing, logging).
+`docs/plans/errors.md` is the plan for the rest of round two; its ER1
+(`std/errors`: causes, lists, showing, `log.failed`) has landed (spec
+§18.4 `std.errors.*`, design.md decision 87).
 
 ## 1. Summary
 

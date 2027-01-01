@@ -40,19 +40,12 @@ Planning documents and what retires them:
 
 ## In progress
 
-- ER1 and CL22 (entries 8 and 9 below), each in its own worktree.
+- CL22 (entry 9 below), in its own worktree.
 - The compile-time functions redesign (spec §13.9, `check/generic.w`):
   in design; not yet scheduled here. TD-C25 waits for it.
 
 ## Next
 
-8. **ER1: `std/errors`** (`docs/plans/errors.md` §4–§6, §10;
-   `errors.show` falls back to `fmt`'s formatting of a value, which shows
-   aggregates after CL22): `errors.show`
-   found through `#tag errors.shown_by(f)` (with the spec change that a
-   type's tags may mention the type), `errors.Cause(D)` replacing the
-   `inner: Error` convention, `errors.is`, `errors.find`, `errors.depth`/`errors.show_level`,
-   `errors.List(D)`; `log.failed`; std's detail types tagged.
 9. **CL22: values in `fmt` and `called from` in std** (`docs/tech-debt.md`;
     approved 2026-12-31, stopped in CL11 as compiler work):
     TD-S15 (one value-formatting rule, with enum member names and the

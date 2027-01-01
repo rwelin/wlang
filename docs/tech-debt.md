@@ -93,6 +93,7 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 | 39 | TD-S26 | the macro modules' error declarations | S | low | CL24 (approved) |
 | 40 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
 | 41 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
+| 42 | TD-C37 | a compile-time evaluation in a generic's signature is stale in later instantiations (bug) | S–M | medium | with the compile-time functions milestone |
 
 ## C: compiler
 
@@ -440,6 +441,27 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 - **Size:** S. **Risk:** low. **Status:** bug; unscheduled (with the
   compile-time functions milestone). **Source:** ER1 (2027-01-01).
 
+### TD-C37. Compile-time evaluations in a generic's signature are stale
+
+- **What:** in the signature of a generic function, a type or length
+  computed by compile-time execution keeps the value of the first
+  instantiation. `b :: fn(x: $F) -> [size_of(param_info(F, 0))]u8`
+  called as `b(fb)` with `fb: fn(bool)` and then `b(fi)` with
+  `fi: fn(int)` gives the second instance the result type `[1]u8`, and
+  its body (checked per instantiation) then fails with E0450. The same
+  for `-> Box(param_info(F, 0))`. Types the checker folds itself
+  (`[size_of(F)]u8`) are right.
+- **Fix:** find what the signature's evaluation reuses across
+  instantiations (the annotations of the generic's own node range, or of
+  its scratch set, read when the expression is lowered for compile-time
+  execution) and make it per instantiation; add the program as a
+  conformance test. ER1 wanted `errors.shown_by(show)` with the result
+  type `ShownBy(param_info(F, 2))` and took `shown_by(Detail, show)`
+  instead.
+- **Size:** S–M. **Risk:** medium (instantiation). **Status:** bug;
+  unscheduled (with the compile-time functions milestone). **Source:**
+  ER1 (2027-01-01).
+
 ## S: runtime and std
 
 ### TD-S1. `std/diag`'s `Collector` is write-only
@@ -529,7 +551,11 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   lower and the IR) and +80 in `std/fmt`, plus spec rules (Appendix A, a
   new builtin; §17 and §18 one rule) — M, and all of it in
   `compiler/src` (the back ends, `interp`, `check/call.w`), beside CL15.
-  Scheduled as CL22; ER1's `errors.show` falls back to it.
+  Scheduled as CL22. `errors.show`'s fallback form (ER1,
+  `std.errors.show`) writes structs, unions, optionals and arrays itself,
+  in the same form, so that it can leave out causes and fields it cannot
+  read; it uses `fmt` for the other values, so CL22 changes only how it
+  writes enums there.
 - **Size:** M, about +200 compiler and +80 std lines; one spec rule
   instead of two. **Risk:** low; `.out` goldens and tutorial transcripts
   change. **Status:** approved; CL22, in progress at AU5.

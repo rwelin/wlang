@@ -19,6 +19,12 @@
 > **The trace (Q1, ER3) is planned in `docs/plans/error-trace.md`**, the
 > final design with the user's decisions of 2027-01-01 (§3 here points to
 > it). That design also refines ER1's API: see §10 and the note in §8.2.
+> **ER1 landed (2027-01-01):** showing (Q3), several errors (Q2), causes
+> (Q4) and `log.failed` are now spec §6.6 (`decl.tag.value`,
+> `decl.tag.alias`) and §18.4 (`std.errors.*`), design.md decision 87,
+> `std/STYLE.md` §5, the std reference (`docs/std/errors.md`) and tutorial
+> ch. 8; their sections (§1.3–§1.5, §4–§6) are deleted here. What is left
+> is the trace (Q1, ER3) and the logging of §10 that depends on it.
 > **Retire:** each milestone moves what it implements into the spec, the
 > design.md decision log, `std/STYLE.md`, the std reference and the
 > tutorial, and deletes the matching sections here; the file is deleted
@@ -26,9 +32,7 @@
 
 # W errors, round two: origin, many errors, showing, causes, terse propagation
 
-Status: approved (see the note above). Two prototypes, not kept in the
-repo, checked §4.2 and §4.3 against w1: a detail formatter found through a
-tag (runs today) and its typed version (rejected today with E0309).
+Status: approved (see the note above); ER1 and ER2 landed.
 
 The five questions:
 
@@ -76,17 +80,8 @@ They share one answer, summarised in §8:
 - **Error-return traces** are specified but `[later]` and unimplemented
   (`err.trace.buffer`, `err.detail.trace`): per thread, 32 entries, a
   return of a declared constant *clears* the buffer.
-- **Idioms** (the note after `err.detail.unobservable`, tutorial
-  ch. 7 "Layers"): pass the code up unchanged and wrap the detail in a union
-  variant per step; a layer that maps to its own code keeps the original as
-  `inner: Error`; each module exports `show(w, err, d)`; a detail is a fixed
-  value ("a variable-depth chain keeps the innermost location plus a depth,
-  or a fixed-size array").
-- **Many reports**: `diag.Sink` (`report(err, loc, msg)`), untyped strings
-  (§10.3 note, §18.4).
-- **Formatting**: `fmt.write_any` prints an `Error` as `error_name(e)`; a
-  detail is not formattable (`<main.LineDetail>`); aggregate formatting of
-  structs/unions is approved for CL11 but not yet done.
+- **Idioms, showing, causes, lists**: landed in ER1 (the note after
+  `err.detail.unobservable`, §18.4 `std.errors.*`, decision 87).
 - **Traps**: `called from` only for `requires` (`trap.report.called_from`);
   CL11 adds it for traps located in std (`docs/tech-debt.md` TD-S17).
 
@@ -116,52 +111,6 @@ path `fs.read_all → read_conf → load`. The trace rule that would is
 `[later]`. **Falls short**: no location at all; the planned trace clears on
 every constant return, which loses the cause as soon as a layer maps the
 error to its own code (Q4). **Cost today**: zero.
-
-### 1.3 Q2, several errors: today
-
-Three ways, none typed and variable-length together:
-
-- `diag.Sink` (untyped: a message string and a `Loc`; allocation is the
-  collector's),
-- a fixed array inside the detail, `Detail :: struct { n: int; first: [8]Item }`
-  (typed, no allocation, but the caller's detail slot holds all 8 and the
-  rest are lost),
-- return the first and stop (what every std function does).
-
-### 1.4 Q3, showing: today
-
-Every module with a detail has `pub show :: fn(w: *Writer, err: Error, d:
-Detail) -> Error` (decision 78: "one detail per module"). W has no
-overloading, so a second detail type in the same module needs a second name.
-std already has the case and handles it inconsistently: `std/ast` has
-`ParseDetail` and `Failure` and no `show` for either; `std/core` has
-`FsDetail` and `ProcDetail`, shown by `fs.show` and `proc.show` in two other
-modules; `std/time` re-exports `str.Detail` and wraps `str.show`. Generic
-code (a test helper, a task group, a logger) cannot show an arbitrary
-`(err, d)` at all: it has to be handed a `show` function value of the right
-type. **Falls short**: no single name, no generic formatting.
-
-### 1.5 Q4, a new error keeping the original: today
-
-```
-pub ConfigUnreadable :: error "cannot read the configuration"
-pub Detail :: struct { pub path: string; pub inner: Error; pub fs: fs.Detail }
-
-load :: fn(sys: *System, p: string) -> (Config, Error(Detail)) {
-    data := fs.read_all(sys.fs, sys.alloc, p) else err, d {
-        return _, ConfigUnreadable, .{ path = p, inner = err, fs = d }
-    }
-    …
-}
-```
-
-This already keeps everything, typed, with no allocation: the cause is a
-value nested inside the detail, and the nesting depth is fixed by the types.
-**Falls short**: (a) there is no convention for "the cause", so no generic
-code can ask "is `NotFound` anywhere in this?" (Go's `errors.Is`) or "give me
-the `fs.Detail` inside" (`errors.As`); (b) each module's `show` must print
-the inner levels itself; (c) the planned trace clears at
-`return …, ConfigUnreadable`, so the trace of the `NotFound` is gone.
 
 ### 1.6 Q5, terse propagation: landed (ER2)
 
@@ -258,266 +207,20 @@ shows the stack at creation, not the path the error took. Rejected as the
 default. It could be a debugger feature (`break error` already shows the
 stack).
 
-## 4. Question 3: showing a detail, any detail
+## 4–6. Questions 3, 2 and 4: showing, several errors, causes (landed in ER1)
 
-(Before Q2 and Q4, because both reuse it.)
-
-### 4.1 Option 3A: a naming convention only
-
-`show` for `Detail`, `show_x` for `XDetail` (`ast.show_parse`,
-`ast.show_failure`). No language or std machinery. It does nothing for
-generic code.
-
-### 4.2 Option 3B: `errors.show`, a generic formatter found at compile time (recommended)
-
-One generic function for every detail type in every module:
-
-```
-errors :: import "std/errors"
-
-_ = errors.show(sys.stderr, err, d)        // d: any detail type
-```
-
-```
-pub show :: fn(w: *Writer, err: Error, d: $D) -> Error
-```
-
-It picks, **at compile time**, per instantiation:
-
-1. the formatter the detail type declares with a tag
-   (`#tag errors.shown_by(show_line)`), called directly;
-2. otherwise, `NoDetail`: `error_message(err)`;
-3. otherwise, `error_message(err)` followed by the detail in aggregate form
-   (CL11's struct/union formatting): `malformed line (line = 3, col = 1)`;
-
-and then, for Q4, it prints each cause (§6) on its own line.
-
-The modules keep their `show` functions, and the tag just names them:
-
-```
-#tag errors.shown_by(show)
-pub Detail :: core.FsDetail
-```
-
-The cost is zero at run time: a direct call chosen by `ast.type_tag` when
-the function is instantiated. Verified on today's w1: the prototype
-runs and prints `line 3: malformed line`.
-
-### 4.3 The one snag: tags cannot mention their own type
-
-A typed tag, `#tag errors.shown_by(LineDetail, show_line)` with
-`show_line: fn(w, err, d: LineDetail) -> Error`, is rejected today: E0309
-"the definition of 'LineDetail' depends on itself" (the typed prototype),
-because a tag is evaluated as part of its declaration's unit
-(`decl.tag.value`). Two ways out:
-
-- **(i) untyped formatter**, works today: the tag holds
-  `fn(w: *Writer, err: Error, d: any) -> Error`, and the formatter starts with
-  `x := from_any(LineDetail, d)`. It is safe (a mismatch traps `any type`)
-  but untidy, and every module's `show` needs an `any` twin.
-- **(ii) a spec change (recommended)**: evaluate a type declaration's tags
-  after the type is complete, so that a tag may mention the type it
-  describes. That is one sentence in `decl.tag.value`, plus a check of the
-  cycle rules (`macro.phase.cycle`). Then `#tag errors.shown_by(Detail, show)`
-  is typed and the existing `show` functions are used as they are.
-
-Also worth knowing: in a generic function, `if ast.type_tag(D, T) == none
-{ … } else { unwrap(…) }` does not compile for an untagged type, because
-the comptime-known `unwrap(none)` traps even in the dead branch (E0444,
-decision 39). `errors.show` must use `if s := ast.type_tag(D, T) { … }`,
-and that is worth a line in the tutorial's comptime chapter.
-
-### 4.4 Option 3C: a run-time registry keyed by type id
-
-`errors.register(type_id(D), f)` would be global mutable state, which W
-does not have (no module-level variables). Rejected.
-
-### 4.5 Option 3D: one detail type per module, enforced
-
-Force a module to merge its details into one union. That bloats every
-function's detail to the union of all of them, and the caller loses the
-precise type. Rejected. Keep it as STYLE advice only ("prefer one").
-
-## 5. Question 2: several errors
-
-### 5.1 Option 2A: `errors.List(D)`, caller-owned storage (recommended)
-
-```
-pub Cause :: fn($D: type) -> type { return struct { pub err: Error; pub d: D } }   // §6, shared
-pub List  :: fn($D: type) -> type {
-    return struct {
-        pub items:   []Cause(D)   // the caller's storage: an array, or a slice from an allocator
-        pub n:       int          // the number recorded
-        pub dropped: int          // the number that did not fit
-    }
-}
-pub list  :: fn(buf: []Cause($D)) -> List(D)
-pub add   :: fn(l: *List($D), err: Error, d: D)          // never fails: counts overflow
-pub first :: fn(l: *List($D)) -> Error                   // ok if empty
-pub show_list :: fn(w: *Writer, l: *List($D)) -> Error   // one errors.show per line, "and N more"
-```
-
-```
-validate :: fn(c: Config, errs: *errors.List(FieldDetail)) -> Error {
-    if c.port == 0 { errors.add(errs, BadPort, .{ field = "port" }) }
-    if c.host == "" { errors.add(errs, Missing, .{ field = "host" }) }
-    return errors.first(errs)
-}
-
-buf: [16]errors.Cause(FieldDetail)
-errs := errors.list(buf[..])
-validate(cfg, &errs) else {
-    _ = errors.show_list(sys.stderr, &errs)
-    return 1
-}
-```
-
-- The function still returns **one** `Error` (the first), so `switch err`
-  and `else` work unchanged. The list is an ordinary pointer parameter,
-  visible in the signature like `diag.Sink`.
-- Storage is the caller's: a stack array (no allocation) or `mem.make` (the
-  caller's allocator). A fixed capacity with a `dropped` count is what
-  compilers do anyway ("and 12 more errors").
-- Success path: nothing (no entries are written). Error path: a store of
-  `Cause(D)`.
-- Tasks: `task.wait_all(&g, &list)` (T2) collects every child's error
-  instead of the first. Threads: `Cause(D)` is sendable when `D` is.
-- Debugger: nothing special; a list is data the debugger displays.
-- Size: ~80 lines of std, no spec language change (a §18.4 entry).
-- `diag.Sink` stays for the compiler and lints (string messages with source
-  locations). The std plan should say which to use when.
-
-### 5.2 Option 2B: a fixed array in the detail
-
-`Error(Many)` with `Many :: struct { n: int; items: [8]Item }`. This works
-today and is typed, but every caller that asks for the detail reserves the
-whole array in its frame, and the capacity is the callee's choice. It is
-fine for small fixed N (for example "up to 3 suggestions"). It is not a
-general answer.
-
-### 5.3 Option 2C: a `Multiple` code plus a list in the detail
-
-`return Multiple, .{ list = … }`: a detail cannot own variable storage
-(a detail must not refer to memory the callee frees), so the list would
-still be the caller's, as in 2A. It also hides the real codes from
-`switch err`. Rejected.
-
-### 5.4 Is a cause chain the same structure as an error list?
-
-Both are sequences of `(Error, D)`, and they share the element type
-`Cause(D)`. But they differ where it matters:
-
-```
-  chain (Q4): depth fixed by the TYPES       list (Q2): length set by the DATA
-  ConfigUnreadable{path}                     [ BadPort{port}, Missing{host}, … ]
-    └─ cause: NotFound{open app.ini}           storage: caller's buffer
-  storage: inside the detail value
-```
-
-Unifying them would force every wrapped error into caller-supplied
-variable storage, threaded through every layer, which costs more for the
-common case (one error with a cause) to serve the rare one. So they share
-the element type and the formatter (`errors.show` prints a list item's
-causes indented under it), and nothing else.
-
-## 6. Question 4: a new error that keeps the original
-
-### 6.1 Option 4A: a typed cause in the detail, `errors.Cause(D)` (recommended)
-
-This is today's idiom, with one standard shape so that generic code can
-walk it:
-
-```
-pub ConfigUnreadable :: error "cannot read the configuration"
-
-pub LoadDetail :: struct {
-    pub path:  string
-    pub cause: errors.Cause(fs.Detail)       // { err: Error; d: fs.Detail }
-}
-
-load :: fn(sys: *System, p: string) -> (Config, Error(LoadDetail)) {
-    data := fs.read_all(sys.fs, sys.alloc, p) else err, d {
-        return _, ConfigUnreadable, .{ path = p, cause = .{ err = err, d = d } }
-    }
-    …
-}
-```
-
-**Testing the chain** (Go's `Is`/`As`), generic, pure, with no allocation:
-
-```
-pub is   :: fn(err: Error, d: $D, code: Error) -> bool   // err == code, or some cause in d has it
-pub find :: fn(d: $D, $T: type) -> ?T                    // the first detail of type T in d's causes
-
-if errors.is(err, d, fs.NotFound) { … create a default config … }
-if fd := errors.find(d, fs.Detail) { … fd.path … }
-```
-
-Both walk `d` **by its type**, at compile time: the struct fields, the
-active variant of a union, optional payloads and fixed arrays, descending
-into every `Cause(X)` they meet. The walk is generated per instantiation by
-a macro in the body, the way `@derive.eq` generates field comparisons. Its
-depth is bounded by the type (a detail is a value: no pointers, so no
-cycles), so each call compiles to a handful of compares and tag tests.
-
-**Formatting the chain**, one line per level, by `errors.show` (§4.2):
-
-```
-cannot read the configuration: app.ini          <- the level's own formatter, or aggregate form
-  caused by: open app.ini: not found            <- fs.show, found by the tag on fs.Detail
-```
-
-A level's formatter prints only its own level. `errors.show` adds the
-`caused by:` lines for each `Cause` it finds, so no module's `show` has to
-know about its causes any more. (`errors.show_one` prints just the top
-level, for one-line messages.)
-
-**Where the storage lives**: in the detail, that is, in the caller's
-detail slot: fixed size, no allocation, nothing hidden. A chain is as deep
-as the nesting of the detail types, which is what decision 62's note
-already says ("a detail is a fixed value").
-
-**Relation to Q1**: the trace (`error-trace.md`) shows the *path* of both
-errors (`NotFound` from `std/core.Fs.open` up to `load`, then
-`ConfigUnreadable` from `load` upwards), the old one under "while
-handling". The cause gives *what*; the trace gives *where*.
-
-**Relation to Q2**: list items are `Cause(D)`, so each item's own causes
-print under it.
-
-**Tasks and threads**: `Cause(D)` is plain data, sendable when `D` is (a
-`string` path in a detail is copied by the sendable rule).
-
-**Size**: `Cause` is 1 line; `is`/`find`/`show` and their walking macro are
-about 200–250 lines of std; no language change. Spec: a §18.4 entry for
-`std/errors` (these are library functions, so the rules are their contracts
-plus conformance tests).
-
-**Convention change**: the note after `err.detail.unobservable` says "keeps
-the original in its detail (`inner: Error`)". That becomes "keeps the
-original code and detail as an `errors.Cause(D)` field". The "propagate the
-code unchanged, wrap the detail in a union variant" idiom stays the first
-choice. `Cause` is for when a layer really means a new error.
-
-### 6.2 Option 4B: keep the original *code*, wrap only the detail (today's first idiom)
-
-`return _, err, .read(d)`: `main` can still `switch err` on `NotFound`.
-This remains right for most layers, and `else return .read` (§7) makes it
-one word. It cannot express "ConfigUnreadable because NotFound" as two
-codes, which is why 4A is needed as well.
-
-### 6.3 Option 4C: an untyped context trail (`diag.Trail`, anyhow-like)
-
-This was rejected in decision 62, and the reasons still hold: it loses
-typed inspection and needs either allocation or a fixed capacity. Its one
-advantage, printing the whole chain, is covered by `errors.show` over typed
-causes.
-
-### 6.4 Option 4D: language-level cause (`Error` carries a cause pointer)
-
-This needs storage per error. With no GC and injected allocators, that is
-either a hidden allocation (ruled out) or a per-task pool that is reused
-under the program's feet. Rejected.
+`errors.show` with formatter tags, `errors.Cause(D)` with `is`, `find`,
+`depth` and `show_level`, and `errors.List(D)` are specified in §18.4
+(`std.errors.walk`, `std.errors.show`, `std.errors.query`,
+`std.errors.list`, `std.errors.std_details`) and recorded, with the
+choices made while implementing, in design.md decision 87. Where ER1
+differs from the sketches of this plan and of the trace design's §8.1:
+the tag is `errors.shown_by(Detail, show)` (inference of `D` from `show`'s
+type would need generic inference through function types); the walk and
+the fallback form see only `pub` fields, and a cause in a field that is
+not `pub` is an error; `std/ast` has no formatters (its interface is
+compile-time-only, and `ast.Failure` cannot be a formatter's parameter in
+a tag).
 
 ## 7. Question 5: terse propagation (landed in ER2)
 
@@ -555,13 +258,14 @@ so the trace records it at the `return` keyword (`error-trace.md` §3.2).
 1. **Q1**: the error-return trace (`error-trace.md`: dropped when handled,
    per task, record kinds, `errors.trace`, copied across `task.wait`), in
    every build by default.
-2. **Q3**: `std/errors.show(w, err, d)` with `#tag errors.shown_by(f)` on
-   detail types, plus the tag-evaluation spec change of §4.3 (ii). Module
-   `show` functions stay, and get tagged.
-3. **Q4**: `errors.Cause(D)` as the standard cause field; `errors.is`,
-   `errors.find`; `errors.show` prints one line per level.
-4. **Q2**: `errors.List(D)` over caller storage, returning the first code.
-5. **Q5**: `else return` and `else return .v`.
+2. **Q3** (landed, ER1): `std/errors.show(w, err, d)` with
+   `#tag errors.shown_by(Detail, show)` on detail types, and a type's tags
+   may mention it. Module `show` functions stay, and are tagged.
+3. **Q4** (landed, ER1): `errors.Cause(D)` as the standard cause field;
+   `errors.is`, `errors.find`; `errors.show` prints one line per level.
+4. **Q2** (landed, ER1): `errors.List(D)` over caller storage, returning
+   the first code.
+5. **Q5** (landed, ER2): `else return` and `else return .v`.
 
 What it does not add: no new `Error` representation, no allocation
 anywhere, no expression-level exits, no runtime dispatch, no global state.
@@ -599,32 +303,13 @@ module" (softened to a preference, since `errors.show` removes the reason).
 
 ### 8.2 Order of work and migration
 
-1. **ER1, std/errors + the tag rule** (no syntax): the `decl.tag.value`
-   change, `std/errors` (`Cause`, `is`, `find`, `show`, `show_one`, `List`),
-   tags on `fs.Detail`, `proc.Detail`, `str.Detail`, `cli`, `path`, `bin`,
-   `hex`, `base64`, `utf16`, and `show` functions for `ast.ParseDetail` and
-   `ast.Failure`. Best after CL11's aggregate formatting (fallback 3), or
-   with a minimal fallback until then. **Refined by the trace design**
-   (`~/.local/share/wlang-designs/errors/design-final.md` §8 and §11.1
-   items 10–13; read them before ER1): a tag on an alias is an error
-   (`decl.tag.alias`), so the formatters move into `std/core`
-   (`core.show_fs`, `core.show_proc`, tags on `core.FsDetail` and
-   `core.ProcDetail`; `ShownBy`/`shown_by` in core, re-exported);
-   `errors.depth` and `errors.show_level` replace `errors.levels`;
-   `log.failed(lg, lv, err, d, format, args)` with `%` placeholders writes
-   no trace; `errors.show` writes `no error` for `ok`; the walk allows one
-   `Cause` per level and does not follow pointers, slices or `any`;
-   `errors.is` requires `code != ok`.
+1. **ER1, std/errors + the tag rule**: landed (§4–6, decision 87).
 2. **ER2, `else return`**: landed (§7).
 3. **ER3, the trace**: `docs/plans/error-trace.md` §6 (steps and tests)
    and §7 (the gate). Debugger D4 ("traps, contracts and memory") picks up
    `break error` and `trace`.
-4. Docs: design.md §5 bullets and a new decision entry; `std/STYLE.md`
-   (tag every detail; `Cause` for new-code-with-cause; `List` vs
-   `diag.Sink`); roadmap items ER1–ER3; `docs/std` regenerated.
-
-Existing tests: nothing breaks. §10.4 was `[later]` with no tests, and
-`show` signatures are unchanged.
+4. Docs for ER3: spec §10.4, a design.md decision, `std/STYLE.md` (the
+   trace lints), the tutorial, `docs/std` regenerated.
 
 ## 9. Decisions for the user
 
@@ -637,14 +322,9 @@ Existing tests: nothing breaks. §10.4 was `[later]` with no tests, and
    `error-trace.md`.
 4. **Trace observability**: decided: normative and tested, through
    `errors.trace` (`error-trace.md`).
-5. **Tag evaluation order** (Q3): allow a type's tags to mention the type
-   (recommended), or live with `any`-typed formatters?
-6. **`std/errors` as a new module** holding `Cause`, `List`, `is`, `find`,
-   `show`: or put them in `std/diag`, which already has `Loc` and `Sink`?
-   (A new name is clearer; `diag` is about compiler-style reports.)
-7. **`Cause` as the convention for new-code-with-cause** (Q4), replacing the
-   `inner: Error` note?
-8. **`errors.List`** (Q2) in std now, or wait until `task.wait_all` needs it?
+5.–8. **Tag evaluation order, `std/errors`, `Cause`, `errors.List`**:
+   decided (a type's tags may mention it; a new module; `Cause` replaces
+   `inner: Error`; `List` now) and landed in ER1.
 9. **`here()`** (option 1B): add the builtin for explicit origin locations
    in details, or not now?
 
@@ -660,7 +340,7 @@ arguments, and a kept first write error. The error design adds:
    with ER2); a later lint may
    flag a function that both logs an error and returns it.
 2. **Logging an error: two calls** (decided 2027-01-01, C-1):
-   `log.failed` (ER1) writes the message and causes; `log.trace` (ER3,
+   `log.failed` (landed in ER1) writes the message and causes; `log.trace` (ER3,
    `error-trace.md` §3.3) writes the trace of the error being handled, in
    a line that names that error. `log.failed` cannot attach the trace
    itself, because it cannot know whether its `err` is the error being
@@ -679,9 +359,7 @@ arguments, and a kept first write error. The error design adds:
    errors agree. Continuation lines are indented (one entry stays
    recognisable); a one-line form joins the levels with `: `.
 3. **Structured loggers** (JSON, key=value) use `errors.depth(d)` and
-   `errors.show_level(w, err, d, i)`, one level at a time from the same
-   compile-time walk as `errors.is`, with no allocation (W has no
-   generators, so this index-based shape replaces `errors.levels`).
+   `errors.show_level(w, err, d, i)` (landed in ER1).
 4. **Tasks and threads.** Each task has its own trace, so concurrent
    requests do not mix; within a task, a request's error is dropped from
    the trace once it is handled (logged and consumed), so the next request
