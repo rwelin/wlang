@@ -26,13 +26,14 @@ Planning documents and what retires them:
 | `docs/plans/spec-gaps.md` | SG |
 | `docs/plans/tutorial-review.md` | TU |
 | `docs/plans/concurrency.md` | sections as T1–T3 land; the file after T3 |
+| `docs/plans/errors.md` | sections as ER1–ER3 land; the file after ER3 |
 | `docs/simplicity-audit-2.md` | CL14 (the last cleanup milestone; each CL milestone deletes its section) |
 | `docs/macros-decision.md` | M6; what stays true moves to design.md, the rest is already the spec (§24) |
 | `docs/std-plan.md` | its conventions (§2) are already `std/STYLE.md`; CL12 removes them here; the file after the last S milestone it plans |
 
 ## In progress
 
-- **TU: tutorial fixes** (item 3 below, started 2027-01-01).
+- **TU: tutorial fixes** (item 4 below, started 2027-01-01).
 
 ## Next
 
@@ -61,13 +62,19 @@ Planning documents and what retires them:
    driver behaviour, test-runner and leak details, tested resource-limit
    minimums, a paragraph on the bootstrap. Requirement (user): the spec and
    the conformance suite must be enough to rewrite the compiler.
-2. **CL7: spec hygiene; CL8: small compiler cleanups**
+2. **ER2: `else return`** (`docs/plans/errors.md` §7.2; user decisions
+   2027-01-01): `x := f() else return` forwards the error and detail, and
+   `else return .v` wraps the detail in variant `v`; the tutorial (ch. 7 and
+   "Why not exceptions?"), the tour, spec §8.12 and §22.12, design.md
+   decision 1 amended; the "log once, where the error is handled"
+   convention in `std/STYLE.md` (§10). Independent of the rest.
+3. **CL7: spec hygiene; CL8: small compiler cleanups**
    (`docs/simplicity-audit-2.md` §11). CL7 also retires the
    `extract-examples` check.
-3. **TU: tutorial fixes** (`docs/plans/tutorial-review.md`), after E1.
-4. **CL10: compiler internals** (`docs/simplicity-audit-2.md` §11): the C
+4. **TU: tutorial fixes** (`docs/plans/tutorial-review.md`), after E1.
+5. **CL10: compiler internals** (`docs/simplicity-audit-2.md` §11): the C
    runtime shim read from a file, one intrinsic table.
-5. **CL11: std consistency and formatting** (`docs/simplicity-audit-2.md`
+6. **CL11: std consistency and formatting** (`docs/simplicity-audit-2.md`
    §11), plus the approved std ergonomics (user decisions 2026-12-31):
    - one value-formatting rule (enum member names, `f32` at its own
      precision), extended to the contents of optionals, arrays, structs and
@@ -81,7 +88,19 @@ Planning documents and what retires them:
      `list.last`, `meta.field_count`/`member_count`/`variant_count`, an
      `expected` field in `str.Detail`;
    - document that `defer str.builder_release(&b)` is safe after `finish`.
-6. **LX: a lint for `else` in enum and union switches** (user request
+7. **ER1: `std/errors`** (`docs/plans/errors.md` §4–§6, §10; after CL11,
+   whose aggregate formatting `errors.show` falls back to): `errors.show`
+   found through `#tag errors.shown_by(f)` (with the spec change that a
+   type's tags may mention the type), `errors.Cause(D)` replacing the
+   `inner: Error` convention, `errors.is`, `errors.find`, `errors.levels`,
+   `errors.List(D)`; `log.failed`; std's detail types tagged.
+8. **ER3: the error trace** (`docs/plans/errors.md` §3.1, §10): a ring of
+   the last 32 error returns per task (per thread until T1), never cleared,
+   with origin markers, in every build (`--error-trace=off`); `errors.trace`
+   and its printing; test reports, `log.failed` and `task.wait` carry it;
+   contents normative and tested (spec §10.4 rewritten). Before D4, which
+   adds `break error`.
+9. **LX: a lint for `else` in enum and union switches** (user request
    2027-01-01). An `else` turns off `stmt.switch.exhaustive`: a member
    added later silently goes to it. Two uses, both from the command line
    without editing sources:
@@ -96,31 +115,31 @@ Planning documents and what retires them:
    expression evaluated at compile time in the root module (the machinery
    DX also needs). `#lint` and `lint.deny` work as today; a tag on an
    intended `else` exempts it from both lints.
-7. **Debugger D1, then D3, then D2** (`docs/plans/debugger.md`): the
+10. **Debugger D1, then D3, then D2** (`docs/plans/debugger.md`): the
    debugger core and command line on the interpreter; compile-time and
    macro stepping (`break @m`, `#run`, step into macro bodies); values,
    path expressions, conditional breakpoints and watches.
-8. **DX: full expressions in watches and conditions**, in every mode (user
+11. **DX: full expressions in watches and conditions**, in every mode (user
    decision 2026-12-31): checked in an isolated checker context, evaluated
    by the IR interpreter over a MemView (for `wdb`, the debugged process's
    memory; calls to program functions are interpreted from their IR).
-9. **Debugger D4–D8**: traps, contracts and memory; C `-g`; DAP; native
+12. **Debugger D4–D8**: traps, contracts and memory; C `-g`; DAP; native
     debug info; `wdb` for native programs (needs a `Tracee` capability).
-10. **CL12: documentation consolidation; CL13: §18 signatures to std; CL14:
+13. **CL12: documentation consolidation; CL13: §18 signatures to std; CL14:
     `std/rt` in the interpreter spike** (`docs/simplicity-audit-2.md` §11).
-11. **M5: macro tooling; M6: w1's own sources use macros** (scope in
+14. **M5: macro tooling; M6: w1's own sources use macros** (scope in
     design.md §16.1; `docs/macros-decision.md`).
-12. **T1: tasks in the runtime** (`docs/plans/concurrency.md` §12.3 steps
+15. **T1: tasks in the runtime** (`docs/plans/concurrency.md` §12.3 steps
     1–3; design.md decision 81): stacks and frame regions per task, the
     switch on native, the interpreter's call stack per task, the C shim's
     switch; per-task limits with their own spec minimums.
-13. **T2: `std/task`** (step 4): executor and event loop, timers, groups,
+16. **T2: `std/task`** (step 4): executor and event loop, timers, groups,
     `core.Canceled`, deadlines, `Chan`, the suspending `Net` and `Clock`,
     `@task.atomic`, the unjoined-group lint; spec §15 "Tasks".
-14. **S3 and later std milestones** (`docs/std-plan.md` §4). S7's HTTP
+17. **S3 and later std milestones** (`docs/std-plan.md` §4). S7's HTTP
     server is built on tasks from the start (user decision 2026-12-31,
     replacing std-plan Q4's poll-loop first step).
-15. **T3: shared-nothing threads** (step 6): `std/thread` start/wait, a
+18. **T3: shared-nothing threads** (step 6): `std/thread` start/wait, a
     `System` per thread, `sendable`, `thread.Chan`, buffer handoff; spec §15
     "Threads". Then `Versioned`/`Locked` and io_uring (step 7) when needed.
 
