@@ -424,6 +424,7 @@ pub Checker :: struct {
     n_staticid: u32
     core_nodetail: u32          // the type id of std/core's NoDetail (0 until resolved)
     core_staticid: u32          // the type id of std/core's StaticId (0 until resolved)
+    core_system: u32            // the type id of std/core's System (0 until resolved)
     pub statics: vec.Vec(StaticKey)  // the keys of the static registries (ct.registry.def)
     detail_node: u32            // err.detail.where: the last result's type expression node,
     detail_file: int            //   in this file, where Error(D) is permitted
@@ -1048,46 +1049,28 @@ is_system_ptr :: fn(c: *Checker, t: u32) -> bool {
 }
 
 // std/core's System type (0 if unavailable).
-system_type :: fn(c: *Checker) -> u32 {
-    if c.prog.core < 0 { return 0 }
-    s := scope_find(c, c.prog.core, c.n_system)
-    if s == 0 { return 0 }
-    sv := save(c)
-    resolve(c, s)
-    restore(c, sv)
-    sy := c.syms.items[s]
-    if !known(sy.val) || c.vals.items[sy.val].kind != .type_ { return 0 }
-    return cast(u32, c.vals.items[sy.val].bits)
-}
+system_type :: fn(c: *Checker) -> u32 { return core_type(c, c.n_system, &c.core_system) }
 
 // std/core's NoDetail type (spec §10.5; 0 if unavailable).
-pub nodetail_type :: fn(c: *Checker) -> u32 {
-    if c.core_nodetail != 0 { return c.core_nodetail }
-    if c.prog.core < 0 { return 0 }
-    s := scope_find(c, c.prog.core, c.n_nodetail)
-    if s == 0 { return 0 }
-    sv := save(c)
-    resolve(c, s)
-    restore(c, sv)
-    sy := c.syms.items[s]
-    if !known(sy.val) || c.vals.items[sy.val].kind != .type_ { return 0 }
-    c.core_nodetail = cast(u32, c.vals.items[sy.val].bits)
-    return c.core_nodetail
-}
+pub nodetail_type :: fn(c: *Checker) -> u32 { return core_type(c, c.n_nodetail, &c.core_nodetail) }
 
 // std/core's StaticId type (spec §13.11; 0 if unavailable).
-pub staticid_type :: fn(c: *Checker) -> u32 {
-    if c.core_staticid != 0 { return c.core_staticid }
+pub staticid_type :: fn(c: *Checker) -> u32 { return core_type(c, c.n_staticid, &c.core_staticid) }
+
+// The type std/core declares under name, kept in cache once found (0 if
+// std/core or the declaration is unavailable, or not a type).
+core_type :: fn(c: *Checker, name: u32, cache: *u32) -> u32 {
+    if cache.* != 0 { return cache.* }
     if c.prog.core < 0 { return 0 }
-    s := scope_find(c, c.prog.core, c.n_staticid)
+    s := scope_find(c, c.prog.core, name)
     if s == 0 { return 0 }
     sv := save(c)
     resolve(c, s)
     restore(c, sv)
     sy := c.syms.items[s]
     if !known(sy.val) || c.vals.items[sy.val].kind != .type_ { return 0 }
-    c.core_staticid = cast(u32, c.vals.items[sy.val].bits)
-    return c.core_staticid
+    cache.* = cast(u32, c.vals.items[sy.val].bits)
+    return cache.*
 }
 
 // ---- static registries (spec §13.11) ----------------------------------------------------------

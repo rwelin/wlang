@@ -57,7 +57,7 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 | 3 | TD-L7 | remove `#insert` | S–M | low | CL17 |
 | 4 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 |
 | 5 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
-| 6 | TD-C29, C30 | three core-type lookups; the interpreter's copies of ir's zero helpers | S | low | CL23 |
+| 6 | TD-C30 | the interpreter's copies of ir's zero helpers | S | low | CL23 |
 | 7 | TD-C34, C35 | stale compiler comments; rule ids in compiler messages | S | none | CL23 |
 | 8 | TD-S23 | small std fixes (a false "Pure.", a dead check, a copy of `str.compare`) | S | none | CL23 |
 | 9 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | S–M | low–med | CL18 |
@@ -279,16 +279,6 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   ```
 - **Fix:** check a block-scope constant's initialiser for compile-time-only calls like a module-scope one (E0485), so it never reaches lowering; add the program as a conformance test. It may be subsumed by the compile-time functions redesign (`t: type` parameters), so fix it there or first, whichever lands sooner.
 - **Size:** S. **Risk:** low. **Status:** bug; unscheduled (with the compile-time functions milestone; still reproduces at AU5). **Source:** review of the compile-time functions design, round 2 (2027-01-01).
-
-### TD-C29. Three copies of the `std/core` type lookup
-
-- **Where:** `check/check.w:1053 system_type`, `1066 nodetail_type`,
-  `1081 staticid_type`, about 12 identical lines each; `system_type`
-  re-resolves (save, resolve, restore) on every call, because its cache
-  field is the dead `core_system` (TD-C28).
-- **Fix.** One `core_type(c, name, cache: *u32)`.
-- **Size:** S, about −22 lines. **Risk:** low. **Status:** CL23.
-  **Source:** AU5.
 
 ### TD-C30. The interpreter copies ir's zero-value helpers
 
