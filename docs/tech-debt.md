@@ -52,7 +52,7 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 
 | # | id | item | size | risk | status |
 |---|---|---|---|---|---|
-| 1 | TD-C26 | `main :: real_main` passes check, then fails in every back end (bug) | S | low | CL23 (after the decision) |
+| 1 | TD-C26 | `main :: real_main` passes check, then fails in every back end (bug) | S | low | CL23 |
 | 2 | TD-S22 | `mem.Tracking`'s byte count drifts after `finish`/`take` (bug) | S | low | CL23 |
 | 3 | TD-C27 | unsupported driver flags accepted silently (bug) | S | low | CL23 |
 | 4 | TD-S21 | a failed flush of `stdout` at exit is lost | S | low | approved; CL23 |
@@ -90,7 +90,7 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 | 36 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
 | 37 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
 | 38 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
-| 39 | TD-S26 | the macro modules' error declarations | S | low | needs decision (a std name and a spec rule) |
+| 39 | TD-S26 | the macro modules' error declarations | S | low | CL24 (approved) |
 | 40 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
 
 ## C: compiler
@@ -297,13 +297,11 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   Verified AU5.
 - **Fix.** Record main's function once in the checker (`c.main_fn`; the
   checker already computes it locally) and have `lower.main_func` use it,
-  so the alias works; or have `check_main` reject an alias with E0003.
-  `entry.main.sig` ("must declare `main` with exactly this signature")
-  does not say which; recommended: accept it (a constant of function type
-  is the function, as for the fmt wrappers), one spec sentence. A
-  conformance test either way.
-- **Size:** S, about −10 lines. **Risk:** low. **Status:** bug; CL23,
-  after the user's decision (accept or E0003). **Source:** AU5.
+  so the alias works. Decided 2027-01-01 (user: accept): one sentence in
+  `entry.main.sig` says a constant naming a function of the right
+  signature is accepted as `main`; a conformance test on every backend.
+- **Size:** S, about −10 lines. **Risk:** low. **Status:** bug; CL23
+  (decided: accept). **Source:** AU5.
 
 ### TD-C27. Unsupported driver flags are accepted silently (bug)
 
@@ -655,8 +653,8 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   derive error (recommended `NoEquality`), which changes spec
   `std.macro.derive`; reword the three messages.
 - **Size:** S, about −5 lines and one spec rule. **Risk:** low; goldens
-  with those messages change. **Status:** needs decision (a std name and a
-  spec rule; recommended: yes, as above), then CL24. **Source:** AU5.
+  with those messages change. **Status:** approved 2027-01-01
+  (user: as recommended), CL24. **Source:** AU5.
 
 ## B: build and tests
 
