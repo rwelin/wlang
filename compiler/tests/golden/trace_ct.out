@@ -1,4 +1,10 @@
 $ w1 check --trace-ct trace_ct.w
 ct: expr trace_ct.w:4:11: needs the body of main.square checked first, 1 step
 ct: expr trace_ct.w:4:11 (run 2): ok, 1 step
+ct: call std/core.ShownBy(std/core.FsDetail) std/core/core.w:45:79: ok, 1 step
+ct: expr std/core/core.w:100:6: needs the body of std/core.shown_by(std/core.FsDetail) checked first, 1 step
+ct: expr std/core/core.w:100:6 (run 2): ok, 1 step
+ct: call std/core.ShownBy(std/core.ProcDetail) std/core/core.w:45:79: ok, 1 step
+ct: expr std/core/core.w:184:6: needs the body of std/core.shown_by(std/core.ProcDetail) checked first, 1 step
+ct: expr std/core/core.w:184:6 (run 2): ok, 1 step
 ct: @twice trace_ct.w:8:12: ok, 1 step
