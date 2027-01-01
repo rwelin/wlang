@@ -37,7 +37,7 @@ Planning documents and what retires them:
 ## Next
 
 0. **CL6c: a faster check-all, and fewer redundant tests** (user request
-   2027-01-01; after CL9, which removes stage0's suite and build). Today
+   2027-01-01; CL9 already removed stage0's suite and build). Today
    every C program the tests build carries the whole C runtime (about
    10 500 lines even for an empty `main`: 1.9 s of gcc at `-O2`, 5.9 s with
    sanitizers), three C configurations build every test, and the cache key
