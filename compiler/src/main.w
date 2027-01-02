@@ -46,7 +46,7 @@ takes_value :: fn(name: string) -> bool {
         name == "--target" || name == "-o" || name == "--instrument" || name == "--trace-out" || name == "--error-trace" ||
         name == "--profile-summary" || name == "--profile" || name == "--profile-compiler" || name == "--std" ||
         name == "--cc" || name == "--lint" || name == "--at" || name == "--depth" || name == "--lint-trace" ||
-        name == "--lint-add"
+        name == "--lint-add" || name == "--def-check"
 }
 
 // The name of flag argument a (before any `=`).
@@ -74,7 +74,7 @@ repeated :: fn(args: []string, i: int, name: string) -> bool {
 // marked with commands belongs to those; the others to every command)?
 flag_for :: fn(name: string, cmd: string) -> bool {
     if cmd != "check" && cmd != "run" && cmd != "test" && cmd != "build" { return true }   // debugging commands
-    if name == "--lib" { return cmd == "check" }
+    if name == "--lib" || name == "--def-check" { return cmd == "check" }
     if name == "--all" { return cmd == "test" || cmd == "build" }
     if name == "--test" || name == "--target" || name == "-o" || name == "--cc" { return cmd == "build" }
     return true
@@ -143,6 +143,14 @@ main :: fn(sys: *System) -> int {
             }
         } else if name == "--lib" {
             o.lib = true
+        } else if name == "--def-check" {
+            // the definition check of every generic, as reports (not in USAGE:
+            // a measurement of docs/plans/ct-functions.md M2a)
+            if value != "report" {
+                _ = fmt.print(sys.stderr, "w1: invalid value '%' for %\n", value, name)
+                return 2
+            }
+            o.def_check = true
         } else if name == "--stats" {
             o.stats = true
         } else if name == "--std" {

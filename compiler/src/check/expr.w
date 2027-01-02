@@ -64,7 +64,12 @@ both_known :: fn(a: u32, b: u32) -> u32 {
 // builtins, generic functions and variant constructors are rejected here
 // (they are valid only as callees or selection bases, see expr1).
 expr :: fn(c: *Checker, n: u32, expected: u32) -> Opnd {
+    if c.dc.on {
+        vec.push(&c.dc.want, c.a, n)
+        vec.push(&c.dc.want, c.a, expected)
+    }
     o := expr1(c, n, expected)
+    if c.dc.on { c.dc.want.n -= 2 }
     if o.flags & O_DIRECT != 0 && o.mode == .value { ct_use(c, cast(int, o.y), first_tok(c, n)) }   // a function value
     switch o.mode {
     case .module:
@@ -261,6 +266,12 @@ sym_opnd :: fn(c: *Checker, s: u32, t: u32, read: bool) -> Opnd {
     switch sy.kind {
     case .const_:
         if sy.flags & S_GENERIC != 0 { return Opnd.{ mode = .generic, ty = T_UNKNOWN, x = sy.aux, sym = s } }
+        if sy.ty == T_TYPE && sy.val == V_DEFER && dc_active(c) {
+            // a pending type of a definition check: an unknown type (generic.def.pending)
+            o := type_opnd(T_UNKNOWN)
+            o.sym = s
+            return o
+        }
         if sy.ty == T_TYPE && known(sy.val) && c.vals.items[sy.val].kind == .type_ {
             o := type_opnd(cast(u32, c.vals.items[sy.val].bits))
             o.sym = s
@@ -637,6 +648,10 @@ val_eq :: fn(c: *Checker, a: u32, b: u32) -> bool {
 // implicit conversions of §7.1.4 (wrapping into an optional).  Reports
 // E0450 (or a more specific code) at n and returns an error operand.
 convert :: fn(c: *Checker, o: Opnd, n: u32, t: u32) -> Opnd {
+    if c.dc.on {
+        c.dc.cnode = n
+        c.dc.cty = t
+    }
     switch o.mode {
     case .err: return o
     case .novalue:

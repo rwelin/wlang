@@ -76,6 +76,7 @@ pub Options :: struct {
     pub explain: bool       // --explain-expansion: the notes of a diagnostic show the expansion's code
     pub lint_trace: string  // --lint-trace=NAME: the view queries and reports of lint NAME, to lint_out
     pub lint_out: ?*io.Writer
+    pub def_check: bool     // --def-check=report: the definition check of every generic, as reports (defchk.w)
 }
 
 // Phase times in nanoseconds (with Options.clock).
@@ -507,6 +508,11 @@ pub Checker :: struct {
     lrun:   LintRun
     litems: vec.Vec(u32)        // the items of module litems_m: (file, node) pairs
     litems_m: int
+    // the definition checks (defchk.w)
+    dc:     DefChk
+    pub defreps: vec.Vec(DefRep)    // their reports
+    pub def_ns: i64                 // their time
+    pub n_defs: int                 // the generics checked
 }
 
 // The store of code values.
@@ -608,6 +614,7 @@ run :: fn(c: *Checker) {
     clear_generic_ranges(c)
     run_lints(c)
     c.times = Times.{ decls = t1 - t0, bodies = t2 - t1, rest = now(c) - t2 }
+    def_checks(c)
 }
 
 // err.trace.runtime: a function of the runtime's modules (std/rt,
@@ -830,6 +837,10 @@ err_added :: fn(c: *Checker, code: int, t: u32, msg: string) -> bool {
     u.soft = (!u.err || u.soft) && soft_code(code)
     u.err = true
     u.nerr += 1
+    if c.dc.on {
+        dc_report(c, code, c.file, tok_pos(c, t), t, msg)
+        return true
+    }
     m := msg
     if c.cur_inst > 0 { m = inst_chain(c, msg) }
     diag.add(c.ds, c.a, c.file, tok_pos(c, t), code, m)
@@ -860,7 +871,11 @@ soft_code :: fn(code: int) -> bool {
 }
 
 // The same at node n's first token.
-err_at :: fn(c: *Checker, code: int, n: u32, msg: string) { err(c, code, first_tok(c, n), msg) }
+err_at :: fn(c: *Checker, code: int, n: u32, msg: string) {
+    if c.dc.on { c.dc.rnode = n }
+    err(c, code, first_tok(c, n), msg)
+    c.dc.rnode = 0
+}
 
 // A message "PREFIX 'NAME' SUFFIX".
 msg_name :: fn(c: *Checker, prefix: string, id: u32, suffix: string) -> string {

@@ -209,6 +209,8 @@ gen_bind :: fn(c: *Checker, g: *GenCtx, i: int, v: u32) {
     p := &c.syms.items[g.syms.items[i]]
     p.val = v
     if v > V_DEFER && c.vals.items[v].kind == .type_ { p.ty = T_TYPE } else if v > V_DEFER { p.ty = c.vals.items[v].ty }
+    // in a definition check, an unknown binding is pending: of unknown type (generic.def.pending)
+    if v == V_DEFER && c.dc.on { p.ty = T_UNKNOWN }
 }
 
 // Binds name to v, or checks an existing binding: 0 ok, 2 bound to
@@ -465,9 +467,12 @@ infer_expected :: fn(c: *Checker, g: *GenCtx, n: u32, expected: u32) -> int {
     matched := false
     has_exp := false
     m := 0
+    unk := false
     for i in 0..nr {
         if i >= len(exps) { break }
         e := exps[i]
+        // an unknown type of a definition check matches every pattern (generic.def.pending)
+        if e == T_UNKNOWN && c.dc.on && has_unbound(c, g, result_pattern(gt, fe, i)) { unk = true }
         if e == 0 || absorbing(c, e) { continue }
         has_exp = true
         r := ast.list_at(gt, fe.b, i)
@@ -478,6 +483,10 @@ infer_expected :: fn(c: *Checker, g: *GenCtx, n: u32, expected: u32) -> int {
         if m != 0 { break }
     }
     gen_leave(c, g, sv)
+    if unk && !matched {
+        mark_unknown(g)
+        return 2
+    }
     if !matched {
         if has_exp { return 1 }
         return no_exp
@@ -485,6 +494,13 @@ infer_expected :: fn(c: *Checker, g: *GenCtx, n: u32, expected: u32) -> int {
     if m == 0 { return 2 }
     for i in 0..g.names.n { gen_bind(c, g, i, saved[i]) }
     return 1
+}
+
+// The pattern of result i of fn_expr fe (tree gt).
+result_pattern :: fn(gt: *ast.Ast, fe: ast.Node, i: int) -> u32 {
+    r := ast.list_at(gt, fe.b, i)
+    if gt.nodes.items[r].kind == .result { r = gt.nodes.items[r].a }
+    return r
 }
 
 // Checks the arguments of generic call nd and binds the generic names
@@ -1256,6 +1272,7 @@ dep_node :: fn(c: *Checker, n: u32) -> bool {
 // Records whether local s depends on the compile-time parameters, from the
 // nodes its declaration takes its type and value from (0: none).
 set_dep :: fn(c: *Checker, s: u32, a: u32, b: u32) {
+    if s != 0 && dc_active(c) { dc_set(c, s, pend_mask(c, a) | pend_mask(c, b)) }
     if !c.md.ibody || c.cur_inst <= 0 || s == 0 { return }
     if dep_node(c, a) || dep_node(c, b) { c.syms.items[s].flags |= S_DEP }
 }

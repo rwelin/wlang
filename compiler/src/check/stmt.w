@@ -64,6 +64,7 @@ fn_body :: fn(c: *Checker, fi: int) {
                 tok = pn.tok, ty = t, module = c.module, flags = S_LOCAL | param_dep(c, f, pn.a) })
         }
         c.a_sym[prm] = s
+        if dc_active(c) { dc_param(c, f, s, pn) }
         if in_this_block(c, tok_name(c, pn.tok)) != 0 { continue }
         _ = declare_local(c, s)
     }
@@ -76,8 +77,9 @@ fn_body :: fn(c: *Checker, fi: int) {
             rn := node(c, r)
             t := T_UNKNOWN
             if known_sig { t = types.result(&c.tt, f.ty, i) }
-            _ = new_sym(c, Sym.{ kind = .result_, state = 2, name = tok_name(c, rn.tok), file = c.file, node = r,
+            rs := new_sym(c, Sym.{ kind = .result_, state = 2, name = tok_name(c, rn.tok), file = c.file, node = r,
                 tok = rn.tok, ty = t, module = c.module, flags = S_LOCAL | param_dep(c, f, rn.a) })
+            if dc_active(c) { dc_set(c, rs, pend_mask(c, rn.a)) }
         }
     }
     rend := c.syms.n

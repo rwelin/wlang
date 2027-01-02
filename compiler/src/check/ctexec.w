@@ -124,6 +124,11 @@ ct_call :: fn(c: *Checker, fi: int, args: []u32, t: u32, at: u32, clause: bool) 
 }
 
 ct_run :: fn(c: *Checker, q: *CtQuery, at: u32, clause: bool) -> (u32, bool) {
+    if dc_pending(c, q) {
+        // a pending expression is not evaluated (generic.def.pending)
+        if q.kind == .expr { return V_DEFER, true }
+        return 0, false
+    }
     if c.opt.ct == none {
         if !clause { err(c, 901, at, "compile-time execution is not available") }
         return 0, false
@@ -212,6 +217,10 @@ err_pos :: fn(c: *Checker, code: int, f: int, off: int, msg: string) {
     u := &c.units.items[c.unit]
     if u.err { return }
     u.err = true
+    if c.dc.on {
+        dc_report(c, code, f, off, 0, msg)
+        return
+    }
     if f < 0 {
         diag.add(c.ds, c.a, c.file, 0, code, msg)
         return

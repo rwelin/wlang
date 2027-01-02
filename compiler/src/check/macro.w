@@ -441,7 +441,7 @@ insert_operand :: fn(c: *Checker, n: u32, nd: ast.Node) -> (u32, bool) {
         return 0, false
     }
     v, okv := ct_eval_expr(c, e, types.T_CODE, first_tok(c, e))
-    if !okv { return 0, false }
+    if !okv || v == V_DEFER { return 0, false }    // (V_DEFER: pending, generic.def.pending)
     return cast(u32, c.vals.items[v].bits), true
 }
 

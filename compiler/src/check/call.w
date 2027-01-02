@@ -926,6 +926,7 @@ builtin_call :: fn(c: *Checker, n: u32, nd: ast.Node, id: u32, expected: u32) ->
         if o.val == 0 && needs_ct(c, an) {
             v, okv := ct_eval_expr(c, an, T_STRING, first_tok(c, an))
             if !okv { return err_opnd() }
+            if v == V_DEFER { return value_opnd(T_STRING, V_DEFER) }     // pending (generic.def.pending)
             o.val = v
             c.a_val[an] = v
         }
@@ -986,6 +987,7 @@ static_call :: fn(c: *Checker, n: u32, nd: ast.Node, b: B) -> Opnd {
     if o.val == 0 && needs_ct(c, kn) {
         v, okv := ct_eval_expr(c, kn, T_STRING, first_tok(c, kn))
         if !okv { return err_opnd() }
+        if v == V_DEFER { return value_opnd(sid, 0) }      // pending (generic.def.pending)
         o.val = v
         c.a_val[kn] = v
     }
