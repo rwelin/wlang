@@ -4,10 +4,11 @@
 // parameters, contracts and statements.
 // The dependence flags (ct.dep.param) of a parameter or named result of
 // function f with declared type ty: in an instantiation, it depends if its
-// type mentions a generic name.
+// type mentions a generic name; in a function literal or local function of
+// an instantiation's code, if its type depends on the instantiation.
 param_dep :: fn(c: *Checker, f: Func, ty: u32) -> u16 {
-    if f.flags & F_INST == 0 || !c.md.ibody { return 0 }
-    if mentions_inst_names(c, ty) { return S_DEP }
+    if !c.md.ibody { return 0 }
+    if f.flags & F_INST != 0 && mentions_inst_names(c, ty) || f.flags & F_INST == 0 && dep(c, ty) { return S_DEP }
     return 0
 }
 
@@ -16,8 +17,11 @@ fn_body :: fn(c: *Checker, fi: int) {
     fe := node(c, f.node)
     if f.ty == T_ERR || f.ty == 0 { return }
     outer := c.fc
-    outer_ct := c.md.ct_ctx
-    c.md.ct_ctx = 0                // a body is run-time code (or compile-time-only code, c.fc.ct)
+    // a body is run-time code (or compile-time-only code, c.fc.ct), in no
+    // type position or capture; it is in an instantiation's code, or dead
+    // code, if its declaration is
+    md := c.md
+    c.md = CkMode.{ ibody = md.ibody, dead = md.dead }
     c.fc = FnCtx.{ fn_ = fi, ty = f.ty, locals = c.locals.n, loops = c.loops.n, module = c.module }
     // a function literal in an instantiation's code is not executed by it
     // (ct.must.exec)
@@ -79,6 +83,9 @@ fn_body :: fn(c: *Checker, fi: int) {
     rend := c.syms.n
     contracts := c.t.extra.items[fe.c]
     body := c.t.extra.items[fe.c + 1]
+    if body != 0 { c.fc.body = node(c, body).a }
+    ens_traps: vec.Vec(int)     // the traps of ensures clauses: from, to
+    defer vec.free(&ens_traps, c.a)
     for k in ast.list_items(c.t, contracts) {
         kn := node(c, k)
         ens := kn.flags & ast.ENSURES != 0
@@ -96,8 +103,13 @@ fn_body :: fn(c: *Checker, fi: int) {
         ok_k := Own.clause
         if au { ok_k = .audit_clause }
         cs := own_begin(c, kn.a, ok_k)
+        t0 := c.traps.n
         o := rvalue(c, expr(c, kn.a, T_BOOL), kn.a)
         _ = own_end(c, kn.a, cs, ok_k)
+        if ens {
+            vec.push(&ens_traps, c.a, t0)
+            vec.push(&ens_traps, c.a, c.traps.n)
+        }
         c.fc.in_ensures = false
         c.fc.pure_mode -= 1
         if ctc {
@@ -115,10 +127,18 @@ fn_body :: fn(c: *Checker, fi: int) {
             err(c, 513, node(c, body).b, "the function can reach the end of its body without returning")
         }
     }
+    // an ensures clause must execute only if a return does (ct.must.exec)
+    if !c.fc.ret_must {
+        i := 0
+        while i < ens_traps.n {
+            for t in ens_traps.items[i]..ens_traps.items[i + 1] { c.traps.items[t].must = false }
+            i += 2
+        }
+    }
     pop_block(c)
     c.fns.items[fi].flags |= F_DONE
     c.fc = outer
-    c.md.ct_ctx = outer_ct
+    c.md = md
 }
 
 // A block statement; returns whether it terminates (stmt.term.def).
@@ -157,6 +177,8 @@ stmts :: fn(c: *Checker, l: u32) -> bool {
         if !c.md.ibody { c.md.dead -= 1 }
         c.fc.sdead = true
     }
+    // the end of the body returns
+    if l == c.fc.body && !term && !c.fc.sdead && must_exec(c) { c.fc.ret_must = true }
     // in an instantiation, a block whose end is statically unreachable
     // cannot complete normally (no E0513 whatever follows)
     if c.md.ibody { return term || c.fc.sdead }
@@ -227,6 +249,7 @@ stmt_ :: fn(c: *Checker, s: u32) -> bool {
     case .switch_stmt:
         return switch_stmt(c, s, nd)
     case .return_stmt:
+        if must_exec(c) { c.fc.ret_must = true }
         return_stmt(c, nd)
         return true
     case .break_stmt, .continue_stmt:

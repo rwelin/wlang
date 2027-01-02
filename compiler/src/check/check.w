@@ -379,6 +379,8 @@ FnCtx :: struct {
     sdead:      bool    // the statements that follow are statically unreachable (stmt.reach.static)
     cond:       int     // > 0: a site here does not must execute (ct.must.exec)
     exited:     bool    //   a statement before it, in its block or an enclosing one, may leave
+    ret_must:   bool    // a return of the body must execute (its ensures clauses then do, ct.must.exec)
+    body:       u32     // the body's statement list
     jumped:     bool    //   the statement being checked contains return, break, continue or else return
     ord:        int     // the statement ordinal (ct.trap.fail's order key: ordinal, compile-time first, offset)
     tstmt:      u32     // the statement, or excluded operand, whose own evaluation is checked
@@ -461,6 +463,7 @@ pub Checker :: struct {
     marks:  syn.Map
     traps: vec.Vec(TrapRec)     // the dependent traps of instantiations (trap.w); 0 unused
     bcalls: vec.Vec(BCall)      // the boundary calls of instantiations
+    e901:   vec.Vec(BCall)      // the evaluations that reported E0901 (file, node, ann: their expression; tok: at)
     cap: Captured               // the capture's trap (cap_begin, cap_end)
     // nested contexts (see enter)
     loc_floor: int

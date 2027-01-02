@@ -143,9 +143,10 @@ pub raise :: fn(it: *Interp, k: u32) -> bool {
     if it.ct && it.frames.n > 1 {
         i := it.frames.n - 1
         while i > 0 {
-            cl := site_text(it, call_site(it, i))
+            caller := it.m.funcs.items[cast(int, it.frames.items[i - 1].f)]
+            cl := ""
+            if caller.flags & ir.IRF_CALL == 0 { cl = site_text(it, call_site(it, i)) }
             if len(cl) > 0 {
-                caller := it.m.funcs.items[cast(int, it.frames.items[i - 1].f)]
                 name := ""
                 if caller.flags & ir.IRF_THUNK == 0 { name = caller.name }
                 if caller.flags & ir.IRF_THUNK != 0 && len(caller.name) > 0 && caller.name[0] == '@' {

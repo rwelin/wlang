@@ -1,0 +1,2 @@
+trap: panic: no
+  at ensures_cond_return.w:9:5 in main.f(i64)

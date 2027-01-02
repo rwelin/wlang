@@ -830,9 +830,11 @@ results. Copy them into `tests/conformance` with a rules header, and use
     evaluations in a generic's signature), now deleted; its programs are
     the tests `sig_stale_length` and `sig_stale_typefn`.
   - **An invalid call in a signature or compile-time clause** of an
-    instantiation created by a dependent call makes that instantiation
-    invalid in turn, so the dependent call is a trap statement
-    (`ct.trap.fail`).
+    instantiation makes that instantiation invalid in turn, whichever call
+    created it (`ct.trap.fail`): a dependent call is then a trap
+    statement, a boundary call reports E0607 at the call, and one in
+    statically unreachable code reports nothing. (Today the error is
+    reported inside the signature, at the inner call.)
   - **Dependence** (`ct.dep.param`) is decided per local at its
     declaration (a symbol flag), so finding it is linear in the body; a
     call depends on the instantiation only through its arguments for `$`

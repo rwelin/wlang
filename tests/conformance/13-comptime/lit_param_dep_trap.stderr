@@ -1,0 +1,2 @@
+trap: bounds: index 9 out of range for length 8
+  at lit_param_dep_trap.w:5:49 in main.f(i64).fn@5:10

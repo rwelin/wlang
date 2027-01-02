@@ -341,17 +341,17 @@ declaration, and `call_dep` for the arguments of calls) becomes a
 instances and reports each root witness once at its first boundary call
 (`BCall`). Dead code of non-generic bodies is checked with `c.md.dead > 0`,
 where `err` drops trap codes (`dead_silent`). The checking mode these use
-(`CkMode c.md`: `ibody`, `ct_ctx`, `capture`, `gen_sig`, `sig_dep`, `tpos`,
-`dead`) is one struct that `save`/`enter`/`restore` handle whole, and
+(`CkMode c.md`: `ibody`, `ct_ctx`, `capture`, `gen_sig`, `tpos`, `dead`) is one struct that `save`/`enter`/`restore` handle whole, and
 `cap_begin`/`cap_end` save with the enclosing capture's trap; the
 statement state is in `FnCtx`. `check/trap.w` has a table of what each
 nesting boundary saves, resets or propagates:
 
-    state      enter/restore  instantiate  nested stmt   block   capture
-    c.md.*     s r            s r          -             -       s
-    c.cap      -              -            -             -       s r
-    exited     (FnCtx: s r)   (s r)        s, own outcome s      -
-    jumped     (s r)          (s r)        s r p         -       -
+    state      enter/restore  instantiate  fn_body       nested stmt     block  capture
+    c.md.*     s r            s r          s r (but      -               -      s
+                                           ibody, dead)
+    c.cap      -              -            -             -               -      s r
+    exited     (FnCtx: s r)   (s r)        (s r)         s, own outcome  s      -
+    jumped     (s r)          (s r)        (s r)         s r p           -      -
 
 **Compile-time execution** (`check/ctexec.w`, `src/ct/`). `check` cannot
 import `lower`, so it calls `Options.ct: ?CtHooks` with a `CtQuery` (an

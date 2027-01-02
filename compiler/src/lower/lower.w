@@ -814,8 +814,8 @@ pub thunk :: fn(l: *Lowerer, fi: int, n: u32, t: u32) -> u32 {
 // (of type t).
 pub call_thunk :: fn(l: *Lowerer, fi: int, args: []u32, t: u32) -> u32 {
     cf := l.c.fns.items[fi]
-    f := ir.new_func(l.m, ir.Func.{ cfn = -1, tst = -1, flags = ir.IRF_THUNK | ir.IRF_BUSY, name = clone_str(l, "<compile time>"),
-        file = cf.file, nres = 1 })
+    f := ir.new_func(l.m, ir.Func.{ cfn = -1, tst = -1, flags = ir.IRF_THUNK | ir.IRF_CALL | ir.IRF_BUSY,
+        name = clone_str(l, "<compile time>"), file = cf.file, nres = 1 })
     thunk_begin(l, f, cf.file, t)
     fe := node(l, cf.node)
     l.stmt_tok = fe.tok

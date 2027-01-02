@@ -102,6 +102,7 @@ pub IRF_TEST    : u32 : 8
 pub IRF_STD     : u32 : 16    // belongs to a std module (leak sites skip it)
 pub IRF_FOREIGN : u32 : 32    // a #foreign function (called with callf)
 pub IRF_BUSY    : u32 : 64    // being lowered
+pub IRF_CALL    : u32 : 128   // a thunk calling a function (lower.call_thunk): its call has no source
 
 pub Func :: struct {
     pub cfn:      int       // checker function index (-1: a test)

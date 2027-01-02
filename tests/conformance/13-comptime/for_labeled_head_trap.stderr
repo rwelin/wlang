@@ -1,0 +1,3 @@
+trap: requires: precondition failed
+  at for_labeled_head_trap.w:9:43 in main.f(i64)
+  condition: type_info(T).record != none

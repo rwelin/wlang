@@ -752,9 +752,7 @@ instantiate :: fn(c: *Checker, fi: int, g: *GenCtx, n: u32) -> u32 {
     // (generic.inst.order: the clauses before the result types)
     // (in the instantiation's own annotation set: another instantiation's
     // annotations of the clauses and signature are not its own)
-    sdep := call_dep(c, fi, n)
     sv := gen_enter(c, g)
-    c.md.sig_dep = sdep
     did := inst_enter(c, ii)
     c.cur_inst = cast(int, ii)
     ib := cap_begin(c, true)
@@ -816,10 +814,9 @@ instantiate :: fn(c: *Checker, fi: int, g: *GenCtx, n: u32) -> u32 {
 invalid_call :: fn(c: *Checker, ii: u32, n: u32) {
     inn := c.insts.items[ii]
     dep_ := call_dep(c, inn.gen, n)
-    // in the signature or compile-time clause of an instantiation that a
-    // dependent call creates, the failure makes it invalid in turn
-    // (ct.trap.fail)
-    sig := !dep_ && c.md.capture > 0 && c.md.gen_sig > 0 && c.md.sig_dep
+    // in the signature or compile-time clause of an instantiation, the
+    // failure makes it invalid in turn (ct.trap.fail)
+    sig := !dep_ && c.md.capture > 0 && c.md.gen_sig > 0
     cp := inn.sigtrap
     if !cp.set {
         cp = Captured.{ set = true, code = 607, text = "the compile-time arguments violate a requires clause of the generic" }
@@ -850,7 +847,8 @@ inst_call :: fn(c: *Checker, ii: u32, n: u32) {
         return
     }
     if c.md.gen_sig > 0 { return }
-    vec.push(&c.bcalls, c.a, BCall.{ inst = ii, unit = c.unit, file = c.file, tok = first_tok(c, n), evald = c.md.ct_ctx > 0 })
+    vec.push(&c.bcalls, c.a, BCall.{ inst = ii, unit = c.unit, file = c.file, tok = first_tok(c, n), node = n, ann = cur_inst(c),
+        evald = c.md.ct_ctx > 0 || c.fc.ct })
 }
 
 // trap.report.clause for the call n of instantiation ii, whose clause

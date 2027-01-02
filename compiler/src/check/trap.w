@@ -64,6 +64,8 @@ pub BCall :: struct {
     unit:  int
     file:  int
     tok:   u32
+    node:  u32              // the call
+    ann:   int              // the annotation set it was checked in (cur_inst)
     evald: bool             // in an evaluated position
 }
 
@@ -108,30 +110,52 @@ cap_end :: fn(c: *Checker, sv: CapSave) -> Captured {
 //   state            enter/  instan- fn_body nested   block  clause  excl.   capture
 //                    restore tiate           stmt     stmts          operand
 //   CkMode c.md:
-//     ibody          s r     s r     -       -        -      -       -       s (r)
+//     ibody          s r     s r     s       -        -      -       -       s (r)
 //     ct_ctx         s r     s r     s r     -        -      + ct    -       s
-//     capture        s r     s r     -       -        -      -       -       s +
-//     gen_sig        s r     s =1    -       -        -      -       -       s
-//     sig_dep        s r     s set   -       -        -      -       -       s
-//     tpos           s r     s r     -       -        -      -       -       s
-//     dead           s r     s r     -       -        -      -       -       s
+//     capture        s r     s r     s r     -        -      -       -       s +
+//     gen_sig        s r     s =1    s r     -        -      -       -       s
+//     tpos           s r     s r     s r     -        -      -       -       s
+//     dead           s r     s r     s       -        -      -       -       s
 //   c.cap            -       -       -       -        -      -       -       s r
+//   c.cur_inst       s r     s set   -       -        -      -       -       -
+//   c.unit           s set   s set   -       -        -      -       -       -
 //   FnCtx c.fc:      s r     s r     s r
-//     cond                                   -        -      + aud.  +
+//     cond                           =1 lit. -        -      + aud.  +
 //     exited                                 s, set   s      -       -
 //     jumped                                 s r p    -      -       -
+//     ret_must                               set      -      -       -
 //     tstmt tpend                            s r      -      s r     s r
 //     unf                                    s r      -      s r     s r p
+//     unf_rt unf_call                        -        -      -       -
 //     sdead                                  set      used   -       -
 //     ord                                    +1       -      -       -
 //
-// `enter` starts a fresh CkMode and FnCtx, and `restore` puts back both, so
-// any field added to either is handled at every boundary that enters a new
-// context: instantiate (gen_enter), the checking of a body or declaration,
-// and compile-time evaluations (which check what they need through it). A
-// nested statement sets exited only by its own outcome (it terminates, or
-// jumped); a block restores exited, so what leaves inside it does not count
-// after it.
+// - `enter` starts a fresh CkMode and FnCtx, and `restore` puts back both,
+//   so a field added to either is handled at every boundary that enters a
+//   new context: instantiate (gen_enter), the checking of a body or
+//   declaration, and compile-time evaluations (which check what they need
+//   through it). `enter` leaves c.cap alone: capture is 0 after it, so
+//   nothing reads or writes c.cap until a cap_begin, which resets it.
+// - instantiate evaluates the clauses and signature under cap_begin(c,
+//   true), which clears ibody, with cur_inst the new instantiation: their
+//   failures make it invalid, and are not traps of the caller's body.
+//   check_body sets cur_inst (and ibody) for an instantiation's body and
+//   the functions nested in it; report_witness sets it to -1.
+// - fn_body keeps only ibody and dead: a body is run-time code, in no type
+//   position or capture. It sets cond = 1 for a function literal or local
+//   function in an instantiation's code, which the instantiation does not
+//   execute.
+// - A nested statement sets exited only by its own outcome (it terminates,
+//   or jumped); a block restores exited, so what leaves inside it does not
+//   count after it. ret_must records a return that must execute (its
+//   function's ensures clauses then must).
+// - unf_rt and unf_call are reset by fn_body and enter only; they are
+//   keyed by trap index, so a stale value never matches.
+// - Outside both structs: the Inst fields fail, step, witness and quiet
+//   (set by doomed after checking), sigtrap and bad_clause (set by
+//   instantiate); c.traps, c.bcalls, c.e901 and c.marks, which only grow.
+//   The lowerer's l.tpath and l.tpath_t are saved by trap_stmt, and
+//   l.cnode by stmt.
 
 // The checking mode (saved by save, reset by enter).
 pub CkMode :: struct {
@@ -139,7 +163,6 @@ pub CkMode :: struct {
     pub ct_ctx:  int        // > 0 while checking an expression evaluated at compile time
     pub capture: int        // > 0: a trapping evaluation is captured into c.cap, not reported
     pub gen_sig: int        // > 0 in a generic context: `$T` in parameter types names the binding
-    pub sig_dep: bool       // the signature being evaluated is of an instantiation a dependent call creates
     pub tpos:    int        // > 0: in a type position (its traps are compile-time operands)
     pub dead:    int        // > 0 in statically unreachable code of a non-generic body (stmt.reach.static)
 }
@@ -386,47 +409,52 @@ doomed :: fn(c: *Checker) {
         }
         step += 1
     }
-    // an evaluated boundary call's report stands for its instantiation's
+    // an evaluated boundary call's report stands for its instantiation's:
+    // an evaluation containing it reported E0901
     for bc in vec.view(&c.bcalls) {
-        if bc.evald && c.insts.items[bc.inst].fail == 2 && c.units.items[bc.unit].err { c.insts.items[bc.inst].quiet = true }
+        if !bc.evald || c.insts.items[bc.inst].fail != 2 { continue }
+        for e in vec.view(&c.e901) {
+            t := &c.prog.files.items[e.file].parsed.tree
+            if e.file == bc.file && (e.tok == bc.tok || e.node != 0 && e.ann == bc.ann && contains_in(c, t, e.file, e.ann, e.node, bc.node)) {
+                c.insts.items[bc.inst].quiet = true
+            }
+        }
     }
     // the other boundary calls of doomed instantiations, in (display path,
     // position) order: each root witness is reported at the first
-    order: vec.Vec(int)
+    order: vec.Vec(BKey)
     defer vec.free(&order, c.a)
-    for bi in 0..c.bcalls.n {
-        bc := c.bcalls.items[bi]
+    for bc in vec.view(&c.bcalls) {
         inn := c.insts.items[bc.inst]
         if inn.fail != 2 || bc.evald || inn.quiet { continue }
-        vec.push(&order, c.a, bi)
-        k := order.n - 1
-        while k > 0 && bcall_before(c, bi, order.items[k - 1]) {
-            order.items[k] = order.items[k - 1]
-            k -= 1
-        }
-        order.items[k] = bi
+        fl := &c.prog.files.items[bc.file]
+        vec.push(&order, c.a, BKey.{ path = fl.src.display, pos = fl.lexed.toks.items[bc.tok].pos, bc = bc })
     }
+    sort.sort_stable(vec.view(&order), bkey_less)
     sv := save(c)
-    for bi in vec.view(&order) {
-        bc := c.bcalls.items[bi]
-        root := root_witness(c, bc.inst)
+    chain: vec.Vec(u32)
+    defer vec.free(&chain, c.a)
+    for o in vec.view(&order) {
+        chain.n = 0
+        root := witness_chain(c, o.bc.inst, &chain)
         if c.traps.items[cast(int, root)].reported { continue }
         c.traps.items[cast(int, root)].reported = true
-        report_witness(c, bc, root)
+        report_witness(c, o.bc, root, vec.view(&chain))
     }
     restore(c, sv)
 }
 
-// Is boundary call i before boundary call j in (display path, position)
-// order?
-bcall_before :: fn(c: *Checker, i: int, j: int) -> bool {
-    x := c.bcalls.items[i]
-    y := c.bcalls.items[j]
-    if x.file != y.file {
-        return str.compare(c.prog.files.items[x.file].src.display, c.prog.files.items[y.file].src.display) < 0
-    }
-    toks := c.prog.files.items[x.file].lexed.toks.items
-    return toks[x.tok].pos < toks[y.tok].pos
+// A boundary call with its sort key.
+BKey :: struct {
+    path: string
+    pos:  u32
+    bc:   BCall
+}
+
+bkey_less :: fn(x: BKey, y: BKey) -> bool {
+    d := str.compare(x.path, y.path)
+    if d != 0 { return d < 0 }
+    return x.pos < y.pos
 }
 
 // Is trap a a better witness than trap b (ct.trap.fail's order)?
@@ -439,49 +467,47 @@ better :: fn(c: *Checker, a: TrapRec, b: TrapRec) -> bool {
     return a.off < b.off
 }
 
-// The root witness of doomed instantiation ii: the trap where its chain of
-// witnesses ends.
-root_witness :: fn(c: *Checker, ii: u32) -> u32 {
-    w := c.insts.items[ii].witness
-    k := 0
-    while k < 1000 {
+// The chain of witnesses of doomed instantiation ii: the instantiations
+// from ii to the one with the root witness, which it returns (the trap
+// where the chain ends).
+witness_chain :: fn(c: *Checker, i0: u32, chain: *vec.Vec(u32)) -> u32 {
+    ii := i0
+    while true {
+        vec.push(chain, c.a, ii)
+        w := c.insts.items[ii].witness
         r := c.traps.items[cast(int, w)]
         if r.kind != .call || c.insts.items[r.callee].fail != 2 { return w }
-        w = c.insts.items[r.callee].witness
-        k += 1
+        ii = r.callee
     }
-    return w
+    return 0
 }
 
+CHAIN_LINES :: 100
+
 // Reports root witness w of the doomed instantiation of boundary call bc,
-// in a unit of its own, with the chain of causes from the call.
-report_witness :: fn(c: *Checker, bc: BCall, w: u32) {
+// in a unit of its own, with the chain of causes from the call (chain:
+// witness_chain's, at most CHAIN_LINES lines: the root's first).
+report_witness :: fn(c: *Checker, bc: BCall, w: u32, chain: []u32) {
     r := c.traps.items[cast(int, w)]
     b := str.builder(c.ma)
     _ = str.append(&b, r.msg)
-    // the chain, from the root up to the boundary call
-    chain: vec.Vec(u32)
-    defer vec.free(&chain, c.a)
-    ii := bc.inst
-    k := 0
-    while k < 100 {
-        vec.push(&chain, c.a, ii)
-        x := c.traps.items[cast(int, c.insts.items[ii].witness)]
-        if x.kind != .call || c.insts.items[x.callee].fail != 2 || c.insts.items[ii].witness == w { break }
-        ii = x.callee
-        k += 1
-    }
-    j := chain.n - 1
+    j := len(chain) - 1
     while j >= 0 {
-        inn := c.insts.items[chain.items[j]]
+        inn := c.insts.items[chain[j]]
         _ = str.append(&b, "\n  in ")
         _ = str.append(&b, fn_display(c, inn.fn_))
         _ = str.append(&b, ", called at ")
         if j > 0 {
-            x := c.traps.items[cast(int, c.insts.items[chain.items[j - 1]].witness)]
+            x := c.traps.items[cast(int, c.insts.items[chain[j - 1]].witness)]
             write_pos(c, x.file, x.tok, &b)
         } else {
             write_pos(c, bc.file, bc.tok, &b)
+        }
+        if j == len(chain) - 1 && len(chain) > CHAIN_LINES {
+            _ = str.append(&b, "\n  ... ")
+            _ = str.append_int(&b, cast(i64, len(chain) - CHAIN_LINES))
+            _ = str.append(&b, " more")
+            j = CHAIN_LINES - 1
         }
         j -= 1
     }

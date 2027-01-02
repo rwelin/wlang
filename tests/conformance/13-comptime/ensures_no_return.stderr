@@ -1,0 +1,2 @@
+trap: panic: no
+  at ensures_no_return.w:8:5 in main.f(i64)

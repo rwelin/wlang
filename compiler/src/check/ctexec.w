@@ -168,6 +168,9 @@ ct_run :: fn(c: *Checker, q: *CtQuery, at: u32, clause: bool) -> (u32, bool) {
                 capture_trap(c, q)
             } else if !clause {
                 err(c, 901, at, ct_msg(c, "compile-time trap: ", q.report))
+                nq: u32 = 0
+                if q.kind == .expr { nq = q.node }
+                vec.push(&c.e901, c.a, BCall.{ file = c.file, tok = at, node = nq, ann = cur_inst(c) })
             }
         case .steps:
             if !clause { err(c, 902, at, ct_msg(c, "the compile-time step limit was exceeded (--ct-steps):\n", q.report)) }
