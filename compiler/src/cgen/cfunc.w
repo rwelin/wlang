@@ -466,10 +466,13 @@ translate :: fn(g: *Gen, f: u32) {
     s(g, " {\n")
     for r in fu.nparams + 1..nr {
         if g.seen.items[r] == 0 { continue }
+        t := rt(g, cast(u32, r))
         ind(g)
-        s(g, ctype(g, rt(g, cast(u32, r))))
+        s(g, ctype(g, t))
         s(g, " r")
         u(g, cast(u64, r))
+        // (a zero-size value is never stored: initialised, as C sees a read)
+        if ir.size(g.tt, t) == 0 { s(g, " = { 0 }") }
         s(g, ";\n")
     }
     if fu.flags & ir.IRF_FRAME != 0 { s(g, "    w_rawptr w_fb;\n    w_u32 w_fg, w_fh;\n") }
