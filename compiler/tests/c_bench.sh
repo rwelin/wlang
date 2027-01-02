@@ -7,7 +7,7 @@
 set -u
 W1=$1
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-CC=${CC:-gcc}
+. "$HERE/../tools/lib.sh"
 B=$HERE/build/cbench
 mkdir -p "$B"
 W_STD=$HERE/../std; export W_STD

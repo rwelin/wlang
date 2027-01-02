@@ -6,7 +6,7 @@
 #   tools/std_test.sh <w1> interp|c|native <workdir> [<cflags> [<module>...]]
 #
 # interp: `w1 test std/<m>`. c: `w1 build --test --target=c`, compiled
-# with $CC (default gcc) -std=c89 -pedantic-errors <cflags> -lm, and run.
+# with $CC (default cc) -std=c89 -pedantic-errors <cflags> -lm, and run.
 # native: `w1 build --test --target=linux-aarch64`, and run (only on an
 # aarch64 Linux host; elsewhere it reports a skip). Prints the output of
 # each module that fails; exit status 1 if one does.
@@ -17,6 +17,7 @@
 # module std/M is the test std/M with the rule std.M.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+. "$ROOT/tools/lib.sh"
 # (internal) std_test.sh --one W1 TARGET WORK FLAGS M: one module; its
 # output is WORK/std_M.out, its result WORK/std_M.status (0 passed, S
 # compiled only, N not selected, else failed)
@@ -32,10 +33,10 @@ if [ "${1:-}" = --one ]; then
                 st=N
                 if [ "${W_CSYNTAX:-}" = 1 ]; then
                     st=S
-                    $CC -std=c89 -pedantic-errors $FLAGS -fsyntax-only "$o.c" >> "$o.out" 2>&1 || st=1
+                    cc89 $FLAGS -fsyntax-only "$o.c" >> "$o.out" 2>&1 || st=1
                 fi
             else
-                $CC -std=c89 -pedantic-errors $FLAGS -o "$o" "$o.c" -lm >> "$o.out" 2>&1 &&
+                cc89 $FLAGS -o "$o" "$o.c" -lm >> "$o.out" 2>&1 &&
                     (cd "$WORK" && "$o") > "$o.out" 2>&1 || st=1
             fi ;;
     native) (cd "$WORK" && "$W1" build --test --target=linux-aarch64 -o "$o" "$ROOT/std/$m") > "$o.out" 2>&1 &&
@@ -46,14 +47,10 @@ if [ "${1:-}" = --one ]; then
 fi
 W1=$1; TARGET=$2; WORK=$3; FLAGS=${4:-}
 shift 3; [ $# -gt 0 ] && shift
-CC=${CC:-gcc}
 export CC
 case $W1 in /*) ;; *) W1=$(pwd)/$W1 ;; esac
 case $TARGET in interp|c|native) ;; *) echo "std_test.sh: unknown target $TARGET" >&2; exit 2 ;; esac
-if [ "$TARGET" = native ] && { [ "$(uname -s)" != Linux ] || [ "$(uname -m)" != aarch64 ]; }; then
-    echo "std tests (native target): skipped (not an aarch64 Linux host)"
-    exit 0
-fi
+if [ "$TARGET" = native ] && ! native_host "std tests (native target)"; then exit 0; fi
 mkdir -p "$WORK"; WORK=$(cd "$WORK" && pwd)
 # every process started from here gets W_CPU_LIMIT seconds of CPU time
 # (default 120): a runaway loop fails, and machine load does not count

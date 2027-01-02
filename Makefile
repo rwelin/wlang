@@ -23,6 +23,8 @@
 #                          UBSan (boot-asan: w1's own code under the
 #                          sanitizers; clang if installed); all -std=c89
 #                          -pedantic-errors -Wall -Wextra -Werror
+#   make bootstrap-check-NAME  one configuration of bootstrap-check: fixpoint,
+#                          c89only or asan
 #   make bootstrap-fresh   bootstrap/w1.c is what compiler/src and std give
 #                          (regenerated with compiler/build/w1)
 #   make bootstrap-update  regenerate bootstrap/w1.c (fixpoint from BOOT_W1,
@@ -269,7 +271,6 @@ std-docs-fresh: w1-bin
 
 # ---- bootstrap ----------------------------------------------------------
 
-CC         ?= cc
 BOOT_W1    ?= build/bin/w1
 BOOT_WARN   = -std=c89 -pedantic-errors -Wall -Wextra -Werror
 BOOT_JOBS  ?= 2

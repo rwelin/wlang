@@ -12,7 +12,7 @@ W1=$1; WN=$2
 case $W1 in /*) ;; *) W1=$(pwd)/$W1 ;; esac
 case $WN in /*) ;; *) WN=$(pwd)/$WN ;; esac
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-CC=${CC:-gcc}
+. "$HERE/../tools/lib.sh"
 B=$HERE/build/nbench
 mkdir -p "$B"
 W_STD=$HERE/../std; export W_STD

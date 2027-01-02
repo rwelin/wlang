@@ -57,6 +57,7 @@ W=$1
 shift
 case $W in /*) ;; *) W=$(pwd)/$W ;; esac
 SUITE=$(cd "$(dirname "$0")" && pwd)
+. "$SUITE/lib.sh"
 BACKEND=${W_BACKEND:-interp}
 CONFIG=${W_CONFIG:-$BACKEND}
 XFAIL=${XFAIL:-/dev/null}
@@ -93,34 +94,6 @@ normalise() {
           print t s }' "$1"
 }
 
-# header KEY FILE: the values of "// KEY: value" lines of the leading
-# comment block, joined by spaces.
-header() {
-    awk -v k="$2" '
-        FILENAME !~ /\.meta$/ && !/^\/\// { exit }
-        { s = $0; sub(/^\/\/[ \t]*/, "", s)
-          if (index(s, k ":") == 1) { s = substr(s, length(k) + 2); sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); out = out (out == "" ? "" : " ") s } }
-        END { print out }' "$1"
-}
-
-# test_info T: sets name meta prog base kind flags args cmd stderr_mode
-# stdout_mode rules
-test_info() {
-    case $1 in
-    */) name=${1%/}; meta=$SUITE/$name.meta; prog=$(basename "$name") ;;
-    *)  name=${1%.w}; meta=$SUITE/$1; prog=$(basename "$1")
-        [ -f "$SUITE/$name.meta" ] && meta=$SUITE/$name.meta ;;
-    esac
-    base=$SUITE/$name
-    kind=$(header "$meta" kind)
-    flags=$(header "$meta" flags)
-    args=$(header "$meta" args)
-    cmd=$(header "$meta" cmd)
-    stderr_mode=$(header "$meta" stderr)
-    stdout_mode=$(header "$meta" stdout)
-    rules=$(header "$meta" rules)
-}
-
 # W_BACKEND=c/native: the tests that run a program, and where their
 # executable is. With W_BACKEND set only these tests run: the others
 # (check, compile-error) do exactly what they do in the interpreter
@@ -140,8 +113,7 @@ cbuild() {
     test_info "$1"
     d=$(cdir "$1")
     rm -rf "$d"; mkdir -p "$d/work" "$d/bin"
-    cp -R "$SUITE/${1%/}" "$d/work/"
-    [ -d "$base.files" ] && cp -R "$base.files/." "$d/work/"
+    copy_test "$1" "$d/work"
     bflags=
     case $kind in
     test) bflags=--test ;;
@@ -185,11 +157,7 @@ fi
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/wconf.XXXXXX") || exit 2
 if [ "${KEEP:-}" = 1 ]; then echo "scratch: $TMP"; else trap 'rm -rf "$TMP"' EXIT; fi
 
-# list all tests: S/NAME.w (a file test) and S/NAME/ with S/NAME.meta
-tests=$(cd "$SUITE" && {
-    for f in */*.w; do [ -f "$f" ] && echo "$f"; done
-    for m in */*.meta; do [ -d "${m%.meta}" ] && echo "${m%.meta}/"; done
-} | sort)
+tests=$(list_tests)
 
 FILTERS="$*"
 selected() {
@@ -233,8 +201,7 @@ for T in $tests; do
     fi
     # fresh working directory holding only this test's program
     rm -rf "$TMP/work"; mkdir "$TMP/work"
-    cp -R "$SUITE/${T%/}" "$TMP/work/"
-    [ -d "$base.files" ] && cp -R "$base.files/." "$TMP/work/"
+    copy_test "$T" "$TMP/work"
     stdin=/dev/null
     [ -f "$base.stdin" ] && stdin=$base.stdin
     # the program's standard output: a file, or /dev/full (stdout: full)
@@ -257,8 +224,9 @@ for T in $tests; do
     *) echo "BAD  $T: unknown kind '$kind'"; fail=$((fail + 1)); failed_list="$failed_list $T"; continue ;;
     esac
     [ -f "$base.code" ] && want_code=$(cat "$base.code")
-    if uses_c && [ "${UPDATE:-}" != 1 ]; then
-        # the executable built by cbuild (c-run: always; others: W_BACKEND=c)
+    if uses_c && { [ "$kind" = c-run ] || [ "${UPDATE:-}" != 1 ]; }; then
+        # the executable built by cbuild (c-run: always; others: W_BACKEND=c
+        # or native, except with UPDATE=1, which records the interpreter's)
         d=$(cdir "$T")
         [ -f "$d/status" ] || cbuild "$T"
         if [ "$BACKEND" = native ] && [ "$kind" != c-run ]; then
@@ -279,13 +247,6 @@ for T in $tests; do
             cp "$d/out" "$TMP/out.raw"; cp "$d/err" "$TMP/err.raw"
             (exit "$st")
         fi
-    elif [ "$kind" = c-run ]; then
-        # build C, compile it as C89, run the executable
-        (limit; cd "$TMP/work" && rm -f "$TMP/prog.c" "$TMP/prog" &&
-            $TO "$W" "$@" < /dev/null > "$TMP/out.raw" 2> "$TMP/err.raw" &&
-            $TO ${W_CC:-cc} -std=c89 -pedantic-errors ${W_CFLAGS:-} -o "$TMP/prog" "$TMP/prog.c" -lm \
-                > "$TMP/out.raw" 2> "$TMP/err.raw" &&
-            $TO "$TMP/prog" $args < "$stdin" > "$out" 2> "$TMP/err.raw")
     else
         (limit; cd "$TMP/work" && $TO "$W" "$@" < "$stdin" > "$out" 2> "$TMP/err.raw")
     fi

@@ -33,6 +33,7 @@
 # checks share: no more than 4 jobs run at once, and a suite that is left
 # alone at the end gets all 4.
 set -u
+. "$(dirname "$0")/../../tools/lib.sh"
 # (internal) backend_tests.sh --build W1 TARGET FLAGS DIR OUT ARGS...:
 # `w1 build` of a test program for the target (in DIR) into the
 # executable OUT
@@ -40,7 +41,7 @@ if [ "${1:-}" = --build ]; then
     W1=$2; TARGET=$3; FLAGS=$4; dir=$5; out=$6; shift 6
     if [ "$TARGET" = c ]; then
         (cd "$dir" && "$W1" build --target=c -o "$out.c" "$@") &&
-            ${CC:-gcc} -std=c89 -pedantic-errors $FLAGS -o "$out" "$out.c" -lm
+            cc89 $FLAGS -o "$out" "$out.c" -lm
     else
         (cd "$dir" && "$W1" build --target=linux-aarch64 -o "$out" "$@")
     fi
@@ -50,11 +51,7 @@ W1=$1; WORK=$2; TARGET=$3; CONFIG=${4:-$TARGET}; FLAGS=${5:-}; LIST=${6:-}
 mkdir -p "$WORK"; WORK=$(cd "$WORK" && pwd)
 case $W1 in /*) ;; *) W1=$(pwd)/$W1 ;; esac
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-CC=${CC:-gcc}
-if [ "$TARGET" = native ] && { [ "$(uname -s)" != Linux ] || [ "$(uname -m)" != aarch64 ]; }; then
-    echo "native tests: skipped (not an aarch64 Linux host)"
-    exit 0
-fi
+if [ "$TARGET" = native ] && ! native_host "native tests"; then exit 0; fi
 if [ "$CONFIG" = c-asan ]; then
     ASAN_OPTIONS=detect_leaks=0:detect_stack_use_after_return=0
     export ASAN_OPTIONS

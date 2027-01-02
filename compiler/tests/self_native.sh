@@ -10,10 +10,8 @@ W1=$1; DIR=$2
 case $W1 in /*) ;; *) W1=$(pwd)/$W1 ;; esac
 mkdir -p "$DIR"; DIR=$(cd "$DIR" && pwd)
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-if [ "$(uname -s)" != Linux ] || [ "$(uname -m)" != aarch64 ]; then
-    echo "self-native: skipped (not an aarch64 Linux host)"
-    exit 0
-fi
+. "$HERE/../tools/lib.sh"
+native_host self-native || exit 0
 W_STD=$HERE/../std; export W_STD
 set -e
 cd "$HERE"

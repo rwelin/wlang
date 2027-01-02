@@ -214,7 +214,10 @@ W_CSELECT=CMD [W_CSYNTAX=1]                  W_BACKEND=c: only the programs CMD 
 ```
 
 The runner needs only a POSIX shell and standard tools (`awk`, `sed`,
-`cmp`, `diff`, `cp`, `mktemp`). It prints `FAIL` lines with diffs and a
+`cmp`, `diff`, `cp`, `mktemp`). It is `run.sh` and `lib.sh`, the shell
+functions that read a test's metadata, list the tests and set up a
+working directory; an implementation's own scripts that walk the suite
+can source `lib.sh` too (w1's `compiler/tests/check_valid.sh` does). It prints `FAIL` lines with diffs and a
 summary; the exit status is 0 iff no test failed.
 
 The suite is independent of any implementation: each implementation keeps

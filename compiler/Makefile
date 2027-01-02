@@ -52,8 +52,6 @@
 #   make self-native  build/w1n: w1 built natively by build/w1; w1n builds itself
 #                     (identical executable), writes the same C as build/w1, and
 #                     passes the conformance suite
-#   make bootstrap-fresh  ../bootstrap/w1.c is what build/w1 generates from src
-#                     and std (else run make bootstrap-update at the top level)
 #   make bench        lex+parse and check throughput of w1 (on the generated
 #                     programs of tests/bench/gen*.sh), the interpreter's (w1
 #                     run --stats on tests/bench/*.w), and the C target's
@@ -61,13 +59,13 @@
 #   make bench-native native executables vs the C target (gcc -O2); w1n vs w1
 #                     built by gcc -O2; native build time of w1 vs gcc -O2
 #
-# Variables: CC (default gcc), CFLAGS (default -O2), W1BOOT (the compiler
-# that builds build/w1), ASAN_CC (the C compiler of test-c-asan), JOBS
-# (programs built at a time by each backend suite, default 4).
+# Variables: CC (the C compiler: make's default, cc; the test scripts
+# default to it too, ../tools/lib.sh), CFLAGS (default -O2), W1BOOT (the
+# compiler that builds build/w1), ASAN_CC (the C compiler of test-c-asan),
+# JOBS (programs built at a time by each backend suite, default 4).
 
 ROOT    := ..
 W1BOOT  ?= $(ROOT)/build/bin/w1
-CC      ?= gcc
 CFLAGS  ?= -O2
 W1CFLAGS = -std=c89 -fno-omit-frame-pointer $(CFLAGS)
 SRC     := $(shell find src -name '*.w' | sort)
@@ -141,10 +139,6 @@ test-native: build/w1
 self-native: build/w1
 	W_CC="$(CCW)" sh tests/self_native.sh build/w1 build
 
-# bootstrap/w1.c must be what the current sources give (../Makefile: bootstrap-update)
-bootstrap-fresh: build/w1
-	sh $(ROOT)/bootstrap/check_fresh.sh build/w1
-
 bench: build/w1
 	sh tests/bench.sh build/w1
 	sh tests/interp_bench.sh build/w1
@@ -156,4 +150,4 @@ bench-native: self-native
 clean:
 	rm -rf build
 
-.PHONY: all unit conformance parse-all check-valid check-self golden test-c test-c-smoke test-c-emul test-c-asan test-native self-native bootstrap-fresh bench bench-native clean
+.PHONY: all unit conformance parse-all check-valid check-self golden test-c test-c-smoke test-c-emul test-c-asan test-native self-native bench bench-native clean
