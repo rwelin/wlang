@@ -654,14 +654,14 @@ tr_expr :: fn(l: *Lowerer, n: u32, st: TS) -> TS {
 // Is s a trap statement (ct.trap.stmt), which is lowered as its trap?
 // Then the path ends.
 tr_trapped :: fn(l: *Lowerer, s: u32) -> bool {
-    m, t := stmt_mark(l, s)
-    if !m || t == 0 || t == check.SEL_MARK { return false }
+    if trap_of(l, s) == 0 { return false }
     l.tr.reach = false
     return true
 }
 
 tr_stmt :: fn(l: *Lowerer, s: u32, st: TS) -> TS {
     nd := node(l, s)
+    if skipped(l, s) { return st }     // as stmt lowers them
     if tr_trapped(l, s) { return BOT_TS }
     switch nd.kind {
     case .const_decl:

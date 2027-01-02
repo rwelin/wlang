@@ -111,12 +111,27 @@ stmt_mark :: fn(l: *Lowerer, s: u32) -> (bool, u32) {
     return check.mark_at(l.c, l.file, s, ii)
 }
 
+// The trap of x when it is a trap statement, excluded operand or
+// contract clause (ct.trap.stmt), else 0.
+trap_of :: fn(l: *Lowerer, x: u32) -> u32 {
+    m, t := stmt_mark(l, x)
+    if !m || t == check.SEL_MARK { return 0 }
+    return t
+}
+
+// Is statement s left out: a disabled audit, even a trap statement? The
+// trace plan (tr_stmt) asks the same.
+skipped :: fn(l: *Lowerer, s: u32) -> bool {
+    nd := node(l, s)
+    return nd.kind == .assert_stmt && nd.flags & ast.AUDIT != 0 && !l.audits
+}
+
 // A statement, excluded operand or contract clause x whose own
 // evaluation traps (a trap statement, ct.trap.stmt): lowered as its trap;
 // true if so.
 trapped :: fn(l: *Lowerer, x: u32) -> bool {
-    m, t := stmt_mark(l, x)
-    if !m || t == 0 || t == check.SEL_MARK { return false }
+    t := trap_of(l, x)
+    if t == 0 { return false }
     sv := l.cnode
     l.cnode = x
     trap_stmt(l, x, t)
@@ -127,9 +142,7 @@ trapped :: fn(l: *Lowerer, x: u32) -> bool {
 // ---- statements ------------------------------------------------------------------------------------
 
 stmt :: fn(l: *Lowerer, s: u32) {
-    nd := node(l, s)
-    if nd.kind == .assert_stmt && nd.flags & ast.AUDIT != 0 && !l.audits { return }    // a disabled audit (even a trap statement)
-    if trapped(l, s) { return }
+    if skipped(l, s) || trapped(l, s) { return }
     sv := l.cnode
     l.cnode = s
     stmt_(l, s)
