@@ -271,6 +271,7 @@ stmt_ :: fn(c: *Checker, s: u32) -> bool {
         c.fc.defers += 1
         c.fc.cond += 1
         _ = stmt(c, nd.a)
+        c.fc.pterm = false
         c.fc.cond -= 1
         c.fc.defers -= 1
         c.fc.sdead = false
@@ -835,11 +836,22 @@ if_stmt :: fn(c: *Checker, nd: ast.Node) -> bool {
     if pend { c.fc.pend += 1 }
     t1 := if_branch(c, nd.b, sel, 1, nd.a)
     pop_block(c)
+    // pterm (definition checks, dc_pend_sel): whether the statement
+    // terminates for some binding. A block folds it into its own result;
+    // an `else if` is a statement, so it is read here and set anew.
     t2 := false
-    if nd.c != 0 { t2 = if_branch(c, nd.c, sel, 2, nd.b) }
+    p2 := false
+    if nd.c != 0 {
+        c.fc.pterm = false
+        t2 = if_branch(c, nd.c, sel, 2, nd.b)
+        p2 = t2 || c.fc.pterm
+    }
+    c.fc.pterm = false
     if pend {
         c.fc.pend -= 1
-        c.fc.pterm = t1 || t2
+        c.fc.pterm = t1 || p2
+    } else if nd.c != 0 {
+        c.fc.pterm = t1 && p2
     }
     if nd.c == 0 { return false }
     // stmt.term.def: both branches; an instance does not check the one
@@ -893,6 +905,7 @@ is_true_lit :: fn(c: *Checker, n: u32) -> bool {
 loop_stmt :: fn(c: *Checker, s: u32, nd: ast.Node, label: u32, label_tok: u32) -> bool {
     if nd.kind != .while_stmt && nd.kind != .for_stmt {
         _ = stmt(c, s)
+        c.fc.pterm = false
         return false
     }
     infinite := nd.kind == .while_stmt && is_true_lit(c, nd.a)

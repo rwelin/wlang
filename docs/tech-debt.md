@@ -426,9 +426,18 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   compile-error tests already expect the reported line.
 - **Not covered by M2a:**
   - a local generic declared in a generic's body that no instantiation
-    checks is not declared, so it gets no definition check;
+    checks is not declared, so it gets no definition check (in a generic
+    never instantiated, `inner :: fn($U: type) -> int` that uses the
+    enclosing `T` misses E0811);
   - reports located at a token that no node starts with (E0513 at `}`)
     print `pending={?}`;
+  - `generic.def.select` is conservative: a loop whose every `break` is
+    under a pending selection (`while true { if K { break } else
+    { break } }`) counts as never completing, so its E0513, which every
+    instantiation reports, is missed;
+  - a local function of the check is pending on every name, also when it
+    uses none (`four :: fn() -> int { return 4 }`, then `[four() - 5]u8`
+    misses E0408);
   - `generic.def.rtdep` under-reports: a constant whose value depends on
     a run-time parameter through a call (`K :: helper(y)` with `y: $T` a
     run-time parameter) is not reported, since the call's pending set

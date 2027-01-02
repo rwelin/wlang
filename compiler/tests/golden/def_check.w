@@ -77,7 +77,27 @@ ends_loop :: fn($K: bool) -> int {
         if K { break }
     }
 }
-// but one that is reachable for every binding is reported
+// ... through an else-if chain (K false, J true), in a pending switch
+// clause, and for the block of an else clause (E0527) ...
+a_elif :: fn($K: bool, $J: bool) -> int {
+    if K { x := 1 } else if J { return 2 }
+}
+deep :: fn($e: E, $K: bool, $J: bool) -> int {
+    switch e {
+    case .x:
+        if K { x := 1 } else if J { return 2 }
+    case .y:
+    }
+}
+leaves :: fn($K: bool, $J: bool, o: ?int) -> int {
+    v := o else { if K { x := 1 } else if J { return 0 } }
+    return v
+}
+// but an end that is reachable for every binding is reported, also when
+// the pending selection is the else-if of a run-time one
+b_stale :: fn($K: bool, rt: bool) -> int {
+    if rt { x := 1 } else if K { return 2 }
+}
 ends_always :: fn($K: bool) -> int {
     for i in 0..3 {
         if K { return i }

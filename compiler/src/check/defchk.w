@@ -156,8 +156,9 @@ dc_const_case :: fn(c: *Checker, cn: ast.Node) {
 }
 
 // Is n, the condition of an if or the operand of a switch, a pending
-// static selection of a definition check: comptime-known for every
-// binding, but not now? Then the checks that depend on the branch taken
+// selection of a definition check: it uses a pending name and does not
+// depend on a run-time value (ct_scan). That every binding makes it
+// comptime-known, or selects each branch, is not checked. Then the checks that depend on the branch taken
 // assume the one most favourable to the program (the M2a rule
 // adjustment, generic.def.select): a statement terminates if some branch
 // does (and then may end its block, FnCtx.pterm), and a break under it

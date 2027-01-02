@@ -981,6 +981,11 @@ results. Copy them into `tests/conformance` with a rules header, and use
     its block's termination is E0527, above;
   - `ct.must.exec`, `stmt.eval.own` and the E0502 read scan of skipped
     code are instantiation-only (`ibody`).
+
+  The adjustment is conservative, and misses some reports every
+  instantiation makes, recorded in TD-C40: an infinite loop whose every
+  `break` is under a pending selection (`while true { if K { break }
+  else { break } }`) counts as not completing, though it always does.
 - **Acceptance.**
   - Zero false positives in the corpus.
   - A report that is new in M2b is classified by the same procedure, and a new
