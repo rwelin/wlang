@@ -270,35 +270,36 @@ unfolded_in :: fn(c: *Checker, n: u32) -> u32 {
 }
 
 // Is node x in the subtree of node n (current file)?
-contains :: fn(c: *Checker, n: u32, x: u32) -> bool { return contains_in(c, c.t, c.file, cur_inst(c), n, x) }
+contains :: fn(c: *Checker, n: u32, x: u32) -> bool { return contains_in(c, c.t, c.file, cur_inst(c), n, x, none) }
 
 // The same in tree t of file f, with the expansions of instantiation ii
 // (the parser numbers a subtree's nodes before its root; an expansion's
-// nodes come later).
-pub contains_in :: fn(c: *Checker, t: *ast.Ast, f: int, ii: int, n: u32, x: u32) -> bool {
+// nodes come later); with path, the nodes from x up to n are added to it.
+pub contains_in :: fn(c: *Checker, t: *ast.Ast, f: int, ii: int, n: u32, x: u32, path: ?*vec.Vec(u32)) -> bool {
     if n == 0 { return false }
-    if n == x { return true }
+    found := n == x
     nd := t.nodes.items[n]
-    if nd.kind == .insert || nd.kind == .macro_call {
-        e := expansion(c, f, n, ii)
-        return e != 0 && contains_in(c, t, f, ii, e, x)
+    if !found && (nd.kind == .insert || nd.kind == .macro_call) {
+        found = contains_in(c, t, f, ii, expansion(c, f, n, ii), x, path)
+    } else if !found && x < n {
+        k := ast.kids(t, n)
+        while y := ast.next_kid(t, &k) {
+            if contains_in(c, t, f, ii, y, x, path) {
+                found = true
+                break
+            }
+        }
     }
-    if x > n { return false }
-    k := ast.kids(t, n)
-    while y := ast.next_kid(t, &k) {
-        if contains_in(c, t, f, ii, y, x) { return true }
-    }
-    return false
+    if found { if p := path { vec.push(p, c.a, n) } }
+    return found
 }
 
 // E0486 at n would be reported because an unfolded dependent fold in it has
 // no value, and n refers to no run-time local: the statement is a trap
-// statement instead (ct.trap.dep, I10).
-fold_needed :: fn(c: *Checker, n: u32) -> bool { return fold_needed_(c, n, false) }
-
-// The same for static selection (sel): only an expression with nothing to
-// execute at run time would be comptime-known (a call is run-time there).
-fold_needed_ :: fn(c: *Checker, n: u32, sel: bool) -> bool {
+// statement instead (ct.trap.dep, I10). For static selection (sel), only an
+// expression with nothing to execute at run time would be comptime-known (a
+// call is run-time there).
+fold_needed :: fn(c: *Checker, n: u32, sel: bool) -> bool {
     // an expression around the fold already executes at run time: so does
     // any expression around that one (checked later), so the walks are not
     // repeated (a long && chain)
@@ -321,7 +322,7 @@ fold_needed_ :: fn(c: *Checker, n: u32, sel: bool) -> bool {
 // (stmt.reach.static). The caller skips them.
 header_trap :: fn(c: *Checker, n: u32) -> bool {
     if !c.md.ibody { return false }
-    return c.fc.tpend != 0 || fold_needed_(c, n, true)
+    return c.fc.tpend != 0 || fold_needed(c, n, true)
 }
 
 // ---- captured evaluation traps (trap.report.eval) ------------------------------------------------
@@ -415,7 +416,7 @@ doomed :: fn(c: *Checker) {
         if !bc.evald || c.insts.items[bc.inst].fail != 2 { continue }
         for e in vec.view(&c.e901) {
             t := &c.prog.files.items[e.file].parsed.tree
-            if e.file == bc.file && (e.tok == bc.tok || e.node != 0 && e.ann == bc.ann && contains_in(c, t, e.file, e.ann, e.node, bc.node)) {
+            if e.file == bc.file && (e.tok == bc.tok || e.node != 0 && e.ann == bc.ann && contains_in(c, t, e.file, e.ann, e.node, bc.node, none)) {
                 c.insts.items[bc.inst].quiet = true
             }
         }

@@ -879,10 +879,10 @@ trap_stmt :: fn(l: *Lowerer, s: u32, ti: u32) {
         sp := l.tpath
         st := l.tpath_t
         l.tpath = vec.Vec(u32).{}
-        _ = path_to(l, s, r.node)
+        _ = check.contains_in(l.c, l.t, l.file, l.inst, s, r.node, &l.tpath)
         l.tpath_t = r.node
         _ = prefix_stmt(l, s, r.node)
-        vec.free(&l.tpath, l.a)
+        vec.free(&l.tpath, l.c.a)
         l.tpath = sp
         l.tpath_t = st
     }
@@ -971,31 +971,11 @@ effects :: fn(l: *Lowerer, n: u32) {
 
 // Is node x in the subtree of node n (the current file)?
 contains :: fn(l: *Lowerer, n: u32, x: u32) -> bool {
-    if x != l.tpath_t || x == 0 { return check.contains_in(l.c, l.t, l.file, l.inst, n, x) }
+    if x != l.tpath_t || x == 0 { return check.contains_in(l.c, l.t, l.file, l.inst, n, x, none) }
     for y in vec.view(&l.tpath) {
         if y == n { return true }
     }
     return false
-}
-
-// Adds the nodes from n down to x to l.tpath if x is in n's subtree; true if so.
-path_to :: fn(l: *Lowerer, n: u32, x: u32) -> bool {
-    if n == 0 { return false }
-    found := n == x
-    nd := node(l, n)
-    if !found && (nd.kind == .insert || nd.kind == .macro_call) {
-        found = path_to(l, check.expansion(l.c, l.file, n, l.inst), x)
-    } else if !found && x < n {
-        k := ast.kids(l.t, n)
-        while y := ast.next_kid(l.t, &k) {
-            if path_to(l, y, x) {
-                found = true
-                break
-            }
-        }
-    }
-    if found { vec.push(&l.tpath, l.a, n) }
-    return found
 }
 
 // The trapping operation of trap r: an unfolded fold traps by itself; a

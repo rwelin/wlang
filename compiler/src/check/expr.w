@@ -719,7 +719,7 @@ ct_value :: fn(c: *Checker, o: Opnd, n: u32, what: string) -> (u32, bool) {
         c.a_val[n] = v
         return v, true
     }
-    if c.md.ibody && fold_needed(c, n) { return 0, false }   // a trap statement (ct.trap.dep)
+    if c.md.ibody && fold_needed(c, n, false) { return 0, false }   // a trap statement (ct.trap.dep)
     err_at(c, 486, n, what)
     return 0, false
 }

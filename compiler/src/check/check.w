@@ -391,7 +391,7 @@ FnCtx :: struct {
 }
 
 pub Checker :: struct {
-    a:      *Allocator
+    pub a:  *Allocator          // (the lowerer frees what contains_in adds to its path with it)
     ma:     *Allocator          // messages
     pub prog:   *load.Program
     pub names:  *intern.Interner

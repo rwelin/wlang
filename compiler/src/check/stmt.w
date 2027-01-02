@@ -634,7 +634,7 @@ else_values :: fn(c: *Checker, v: u32, nl: int, exp: []u32, first_left: u32, oe:
         _ = declare_local(c, b)
     }
     c.fc.cond += 1
-    if !check_block(c, on.b) && !ends_in_jump(c, on.b) {
+    if !check_block(c, on.b) && !list_jumps(c, node(c, on.b).a) {
         err(c, 527, on.tok, "the else block must leave: end it with return, break, continue or a call of panic")
     }
     c.fc.cond -= 1
@@ -684,10 +684,8 @@ else_return :: fn(c: *Checker, on: ast.Node, v: u32, d: u32) -> bool {
     return false
 }
 
-// Is the last statement of block b a break or continue (stmt.else.leaves)?
-ends_in_jump :: fn(c: *Checker, b: u32) -> bool { return list_jumps(c, node(c, b).a) }
-
-// The same for statement list l.
+// Is the last statement of list l (a block's: node(c, b).a) a break or
+// continue (stmt.else.leaves)?
 list_jumps :: fn(c: *Checker, l: u32) -> bool {
     n := ast.list_len(c.t, l)
     if n == 0 { return false }
@@ -807,7 +805,7 @@ if_stmt :: fn(c: *Checker, nd: ast.Node) -> bool {
     // stmt.if.static: with a comptime-known condition the other branch is
     // statically unreachable, and so is what follows if the selected branch
     // cannot complete normally
-    sel := static_branch(c, nd.a)
+    sel := static_sel(c, c.a_val, nd.a, node(c, nd.a))
     if sel == 0 && header_trap(c, nd.a) {
         skip_reads(c, nd.a, if_last(nd))
         pop_block(c)
@@ -842,7 +840,7 @@ if_branch :: fn(c: *Checker, b: u32, sel: int, k: int, lo: u32) -> bool {
         c.fc.cond -= 1
         c.fc.sdead = false
     } else if !elif {
-        c.fc.sdead = c.fc.sdead || t || ends_in_jump(c, b)
+        c.fc.sdead = c.fc.sdead || t || list_jumps(c, node(c, b).a)
     }
     return t
 }
@@ -1569,12 +1567,9 @@ dead_block :: fn(c: *Checker, lo: u32, b: u32) -> bool {
     return t
 }
 
-// The branch a comptime-known condition n of an if selects (stmt.if.static,
-// and for `v := e` whether e holds a value): 1 the first, 2 the other, 0
-// when it is not comptime-known.
-static_branch :: fn(c: *Checker, n: u32) -> int { return static_sel(c, c.a_val, n, node(c, n)) }
-
-// static_branch for condition n (node nd), with the annotations a_val.
+// The branch a comptime-known condition n (node nd) of an if selects, with
+// the annotations a_val (stmt.if.static, and for `v := e` whether e holds a
+// value): 1 the first, 2 the other, 0 when it is not comptime-known.
 pub static_sel :: fn(c: *Checker, a_val: []u32, n: u32, nd: ast.Node) -> int {
     v := a_val[n]
     if nd.kind == .cond_bind { v = a_val[nd.a] }

@@ -612,7 +612,7 @@ dollar_arg :: fn(c: *Checker, g: *GenCtx, pn: ast.Node, arg: u32) -> bool {
                     gen_bind(c, g, i, o.val)
                     return true
                 }
-                if c.md.ibody && fold_needed(c, arg) { return false }
+                if c.md.ibody && fold_needed(c, arg, false) { return false }
                 if needs_ct(c, arg) {
                     // it refers to no run-time local: evaluated at compile
                     // time (generic.arg.eval)
@@ -818,14 +818,14 @@ invalid_call :: fn(c: *Checker, ii: u32, n: u32) {
     // failure makes it invalid in turn (ct.trap.fail)
     sig := !dep_ && c.md.capture > 0 && c.md.gen_sig > 0
     cp := inn.sigtrap
+    t := first_tok(c, n)        // a clause's report is called from the call; an evaluation's from its statement
     if !cp.set {
-        cp = Captured.{ set = true, code = 607, text = "the compile-time arguments violate a requires clause of the generic" }
-        if dep_ || sig { cp.rep = clause_report(c, ii, n) }
+        cp = Captured.{ set = true, code = 607, text = "the compile-time arguments violate a requires clause of the generic",
+            rep = clause_report(c, ii) }
     } else if dep_ {
-        cp.rep = called_from_stmt(c, cp.rep, first_tok(c, c.fc.tstmt))
-    } else if sig {
-        cp.rep = called_from_stmt(c, cp.rep, first_tok(c, n))
+        t = first_tok(c, c.fc.tstmt)
     }
+    if dep_ || sig { cp.rep = called_from_stmt(c, cp.rep, t) }
     if dep_ {
         i := new_trap(c, .invalid, n, cp.code, cp.text)
         c.traps.items[cast(int, i)].callee = ii
@@ -851,21 +851,15 @@ inst_call :: fn(c: *Checker, ii: u32, n: u32) {
         evald = c.md.ct_ctx > 0 || c.fc.ct })
 }
 
-// trap.report.clause for the call n of instantiation ii, whose clause
+// trap.report.clause for a call of instantiation ii, whose clause
 // bad_clause is violated.
-clause_report :: fn(c: *Checker, ii: u32, n: u32) -> TrapReport {
+clause_report :: fn(c: *Checker, ii: u32) -> TrapReport {
     inn := c.insts.items[ii]
     gf := c.fns.items[inn.gen]
-    k := inn.bad_clause
     fl := &c.prog.files.items[gf.file]
-    ft := ast.first_token(&fl.parsed.tree, k)
-    b := str.builder(c.ma)
-    _ = str.append(&b, "  called from ")
-    write_pos(c, c.file, first_tok(c, n), &b)
-    _ = str.append(&b, "\n")
+    ft := ast.first_token(&fl.parsed.tree, inn.bad_clause)
     return TrapReport.{ kind = .requires_, msg = "precondition failed", file = gf.file,
-        off = cast(int, fl.lexed.toks.items[ft].pos), func = fn_display(c, inn.fn_), cond = expr_text(c, gf.file, ft),
-        notes = str.finish(&b) }
+        off = cast(int, fl.lexed.toks.items[ft].pos), func = fn_display(c, inn.fn_), cond = expr_text(c, gf.file, ft) }
 }
 
 // Records where instantiation ii is needed (every use, not only the first:

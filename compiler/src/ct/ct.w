@@ -147,10 +147,10 @@ eval :: fn(x: *Ct, c: *check.Checker, q: *check.CtQuery) -> check.CtStatus {
     site := m.sites.items[cast(int, it.trap_site)]
     q.efile = site.file
     q.eoff = site.off
-    q.erep = check.TrapReport.{ kind = site.kind, file = site.file, off = site.off, func = it.rfunc,
-        msg = interp.bstr(q.report[it.rmsg..it.rmsg_end]), cond = interp.bstr(vec.view(&it.rcond)),
-        notes = interp.bstr(q.report[it.rframes..]) }
-    if it.rquery { q.erep.kind = .requires_ }
+    q.erep = check.TrapReport.{ kind = site.kind, file = site.file, off = site.off, func = it.rp.func,
+        msg = interp.bstr(q.report[it.rp.msg..it.rp.msg_end]), cond = interp.bstr(vec.view(&it.rp.cond)),
+        notes = interp.bstr(q.report[it.rp.frames..]) }
+    if it.rp.query { q.erep.kind = .requires_ }
     need := it.need
     interp.reset(it)
     if need != 0 && cast(int, need) < m.funcs.n {

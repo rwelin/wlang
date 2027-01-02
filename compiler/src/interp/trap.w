@@ -52,8 +52,8 @@ rep_write_str :: fn(data: any, s: string) -> Error { return rep_write(data, ir.s
 // The report's writer, the report emptied: the start of every trap.
 pub rep :: fn(it: *Interp) -> core.Writer {
     it.report.n = 0
-    it.rmsg = 0
-    it.rquery = false
+    it.rp.msg = 0
+    it.rp.query = false
     return rep_writer(it)
 }
 
@@ -61,7 +61,7 @@ pub rep :: fn(it: *Interp) -> core.Writer {
 pub rep_kind :: fn(it: *Interp, kind: string) -> core.Writer {
     w := rep(it)
     report.head(&w, kind)
-    it.rmsg = it.report.n
+    it.rp.msg = it.report.n
     return w
 }
 
@@ -108,11 +108,11 @@ user_call :: fn(it: *Interp) -> u32 {
 pub raise :: fn(it: *Interp, k: u32) -> bool {
     a := it.a
     w := rep_writer(it)
-    it.rmsg_end = it.report.n
-    it.rcond.n = 0
+    it.rp.msg_end = it.report.n
+    it.rp.cond.n = 0
     s := it.m.sites.items[cast(int, k)]
-    it.rfunc = it.m.funcs.items[cast(int, s.func)].name
-    if s.name.len > 0 { it.rfunc = bstr(ir.data_bytes(it.m, s.name.off, s.name.len)) }
+    it.rp.func = it.m.funcs.items[cast(int, s.func)].name
+    if s.name.len > 0 { it.rp.func = bstr(ir.data_bytes(it.m, s.name.off, s.name.len)) }
     cs0 := it.qcond
     it.qcond = ""
     loc := site_text(it, k)
@@ -129,15 +129,15 @@ pub raise :: fn(it: *Interp, k: u32) -> bool {
         }
         cs := bstr(cond)
         if len(cs0) > 0 { cs = cs0 }
-        vec.push_bytes(&it.rcond, a, ir.sbytes(cs))
-        report.location(&w, loc, it.rfunc, cs, caller)
-        it.rframes = it.report.n
+        vec.push_bytes(&it.rp.cond, a, ir.sbytes(cs))
+        report.location(&w, loc, it.rp.func, cs, caller)
+        it.rp.frames = it.report.n
         if s.notes.len > 0 { report.put(&w, bstr(ir.data_bytes(it.m, s.notes.off, s.notes.len))) }
         free_text(it, caller)
         free_text(it, loc)
     } else {
         report.location(&w, "", "", "", "")
-        it.rframes = it.report.n
+        it.rp.frames = it.report.n
         if it.frames.n > 0 { report.in_func(&w, it.m.funcs.items[cast(int, it.frames.items[it.frames.n - 1].f)].name) }
     }
     if it.ct && it.frames.n > 1 {
