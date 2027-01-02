@@ -933,12 +933,7 @@ cond_ :: fn(l: *Lowerer, n: u32, tb: u32, fb: u32) {
 // The right operand n of && or ||: an excluded operand that may be a trap
 // statement of its own (ct.trap.stmt).
 right :: fn(l: *Lowerer, n: u32, tb: u32, fb: u32) {
-    m, t := stmt_mark(l, n)
-    if m && t != 0 {
-        trap_stmt(l, n, t)
-        return
-    }
-    cond(l, n, tb, fb)
+    if !trapped(l, n) { cond(l, n, tb, fb) }
 }
 
 // ---- calls ----------------------------------------------------------------------------------------------------

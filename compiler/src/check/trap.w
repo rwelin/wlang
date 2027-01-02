@@ -72,8 +72,28 @@ pub BCall :: struct {
 // A trap captured by an evaluation of the current context (c.capture > 0).
 pub Captured :: struct {
     set:   bool
+    code:  int              // 901 (a trapping evaluation) or 607 (a violated clause)
     rep:   TrapReport
-    text:  string           // the compile-time report, for an E0901 message
+    text:  string           // the message of the error
+}
+
+// Captures trapping evaluations into c.cap until cap_end (with c.ibody
+// false if noib); returns the state to restore.
+cap_begin :: fn(c: *Checker, noib: bool) -> bool {
+    ib := c.ibody
+    if noib { c.ibody = false }
+    c.capture += 1
+    c.cap.set = false
+    return ib
+}
+
+// Ends the capture: what it captured (set: whether anything).
+cap_end :: fn(c: *Checker, ib: bool) -> Captured {
+    c.capture -= 1
+    c.ibody = ib
+    r := c.cap
+    c.cap.set = false
+    return r
 }
 
 // ---- the context of a site ---------------------------------------------------------------------
@@ -89,79 +109,49 @@ pub StmtCtx :: struct {
     unf:   u32
 }
 
-stmt_begin :: fn(c: *Checker, s: u32) -> StmtCtx {
+// The kinds of own evaluations (ct.trap.stmt): a statement; an excluded
+// operand (the right operand of && and ||, the message arguments of
+// assert, the detail operand of return), which does not must execute; a
+// contract clause, where a trap takes the place of the clause's check; an
+// audit clause, which does not must execute either (ct.must.exec).
+Own :: enum { stmt; excl; clause; audit_clause }
+
+// The own evaluation of x (of kind k) begins.
+own_begin :: fn(c: *Checker, x: u32, k: Own) -> StmtCtx {
     sv := StmtCtx.{ tstmt = c.fc.tstmt, tpend = c.fc.tpend, unf = c.fc.unf }
-    c.fc.tstmt = s
+    c.fc.tstmt = x
     c.fc.tpend = 0
     c.fc.unf = 0
-    c.fc.ord += 1
+    if k == .stmt { c.fc.ord += 1 }
+    if k == .excl || k == .audit_clause { c.fc.cond += 1 }
     return sv
+}
+
+// It ends: a trap in it marks x; returns whether there was one. A
+// trapping excluded operand has no value, and one with an unfolded fold
+// is not known: to its statement either is an unfolded fold, which a
+// comptime-required position or a static selection makes a trap
+// statement (fold_needed).
+own_end :: fn(c: *Checker, x: u32, sv: StmtCtx, k: Own) -> bool {
+    t := c.fc.tpend
+    u := c.fc.unf
+    if t != 0 { add_mark(c, x, t) }
+    if k == .excl || k == .audit_clause { c.fc.cond -= 1 }
+    c.fc.tstmt = sv.tstmt
+    c.fc.tpend = sv.tpend
+    c.fc.unf = sv.unf
+    if k == .excl && t != 0 { c.fc.unf = t }
+    if k == .excl && t == 0 && u != 0 { c.fc.unf = u }
+    return t != 0
 }
 
 // The statement s ends: if a trap was recorded in its own evaluation it is
 // a trap statement, which terminates (stmt.term.def) and ends the
 // reachable code (stmt.reach.static).
 stmt_end :: fn(c: *Checker, s: u32, sv: StmtCtx, term: bool) -> bool {
-    t := term
-    if c.fc.tpend != 0 {
-        add_mark(c, s, c.fc.tpend)
-        c.fc.sdead = true
-        t = true
-    }
-    c.fc.tstmt = sv.tstmt
-    c.fc.tpend = sv.tpend
-    c.fc.unf = sv.unf
-    return t
-}
-
-// An excluded operand x begins (the right operand of && and ||, the
-// message arguments of assert, the detail operand of return): it has its
-// own evaluation, which does not must execute.
-excl_begin :: fn(c: *Checker, x: u32) -> StmtCtx { return own_begin(c, x, 1) }
-
-excl_end :: fn(c: *Checker, x: u32, sv: StmtCtx) -> bool {
-    t := own_end(c, x, sv, 1)
-    // a trapping excluded operand has no value: to its statement it is as
-    // an unfolded fold, which a comptime-required position or a static
-    // selection makes a trap statement (fold_needed)
-    if t != 0 { c.fc.unf = t }
-    return t != 0
-}
-
-// A contract clause x (its expression) has its own evaluation: a trap in it
-// takes the place of the clause's check (ct.trap.stmt). It must execute,
-// except an audit clause (ct.must.exec).
-clause_begin :: fn(c: *Checker, x: u32, aud: bool) -> StmtCtx {
-    k := 0
-    if aud { k = 1 }
-    return own_begin(c, x, k)
-}
-
-clause_end :: fn(c: *Checker, x: u32, sv: StmtCtx, aud: bool) {
-    k := 0
-    if aud { k = 1 }
-    _ = own_end(c, x, sv, k)
-}
-
-// The own evaluation of x begins, conditional if cond is 1.
-own_begin :: fn(c: *Checker, x: u32, cond: int) -> StmtCtx {
-    sv := StmtCtx.{ tstmt = c.fc.tstmt, tpend = c.fc.tpend, unf = c.fc.unf }
-    c.fc.tstmt = x
-    c.fc.tpend = 0
-    c.fc.unf = 0
-    c.fc.cond += cond
-    return sv
-}
-
-// It ends: a trap in it marks x; returns the trap (0: none).
-own_end :: fn(c: *Checker, x: u32, sv: StmtCtx, cond: int) -> u32 {
-    t := c.fc.tpend
-    if t != 0 { add_mark(c, x, t) }
-    c.fc.cond -= cond
-    c.fc.tstmt = sv.tstmt
-    c.fc.tpend = sv.tpend
-    c.fc.unf = sv.unf
-    return t
+    if !own_end(c, s, sv, .stmt) { return term }
+    c.fc.sdead = true
+    return true
 }
 
 // ---- recording ---------------------------------------------------------------------------------
@@ -256,18 +246,12 @@ header_trap :: fn(c: *Checker, n: u32) -> bool {
 // Fills c.cap from the failed query q (status trap): the report of the
 // compile-time trap, as a trap statement reports it (trap.report.eval).
 capture_trap :: fn(c: *Checker, q: *CtQuery) {
-    r := TrapReport.{ kind = q.ekind, file = q.efile, off = q.eoff }
-    r.msg = double_pct(c, bytes_str(c, q.emsg))
-    r.func = clone(c, q.efunc)
-    r.cond = clone(c, q.econd)
-    r.notes = bytes_str(c, q.eframes)
-    c.cap = Captured.{ set = true, rep = r, text = ct_msg(c, "compile-time trap: ", q.report) }
-}
-
-bytes_str :: fn(c: *Checker, b: []u8) -> string {
-    r, e := str.from_bytes(c.ma, b)
-    if e != ok { panic("out of memory") }
-    return r
+    r := q.erep
+    r.msg = double_pct(c, r.msg)
+    r.func = clone(c, r.func)
+    r.cond = clone(c, r.cond)
+    r.notes = clone(c, r.notes)
+    c.cap = Captured.{ set = true, code = 901, rep = r, text = ct_msg(c, "compile-time trap: ", q.report) }
 }
 
 // The report rep, with a last line "called from" the statement at token t.
@@ -413,18 +397,8 @@ root_witness :: fn(c: *Checker, ii: u32) -> u32 {
 // in a unit of its own, with the chain of causes from the call.
 report_witness :: fn(c: *Checker, bc: BCall, w: u32) {
     r := c.traps.items[cast(int, w)]
-    code := r.code
-    msg := r.msg
-    if r.kind == .invalid {
-        code = 607
-        msg = "the compile-time arguments violate a requires clause of the generic"
-        if c.insts.items[r.callee].sigtrap.set {
-            code = 901
-            msg = c.insts.items[r.callee].sigtrap.text
-        }
-    }
     b := str.builder(c.ma)
-    _ = str.append(&b, msg)
+    _ = str.append(&b, r.msg)
     // the chain, from the root up to the boundary call
     chain: vec.Vec(u32)
     defer vec.free(&chain, c.a)
@@ -454,7 +428,7 @@ report_witness :: fn(c: *Checker, bc: BCall, w: u32) {
     set_file(c, r.file)
     c.unit = new_unit(c, r.file)
     c.cur_inst = -1
-    err(c, code, r.tok, str.finish(&b))
+    err(c, r.code, r.tok, str.finish(&b))
 }
 
 // The source text of the expression starting at token ft of file f (to the

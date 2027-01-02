@@ -95,6 +95,8 @@ pub Lowerer :: struct {
     f:      u32
     file:   int
     cnode:  u32         // the expression or statement being lowered (site_notes)
+    tpath:  vec.Vec(u32)    // trap_stmt: the nodes from its statement down to its trap, sorted
+    tpath_t: u32            //   the trap's node (0: none)
     t:      *ast.Ast
     lx:     *lex.Lexed
     nodes:  []ast.Node
@@ -945,7 +947,7 @@ lower_func :: fn(l: *Lowerer, f: u32) {
         if kn.flags & ast.ENSURES != 0 { continue }
         if kn.flags & ast.AUDIT != 0 && !l.audits { continue }
         l.stmt_tok = first_tok(l, kn.a)
-        if clause_trap(l, kn.a) { continue }
+        if trapped(l, kn.a) { continue }
         cv := expr_to(l, kn.a, T_BOOL)
         emit(l, Ins.{ op = .chk, ty = T_BOOL, a = cv, site = cond_site(l, .requires_, first_tok(l, kn.a), kn.a) })
     }
@@ -968,18 +970,6 @@ lower_func :: fn(l: *Lowerer, f: u32) {
     }
     epilogue(l, contracts)
     finish(l, f)
-}
-
-// A contract clause x whose evaluation traps (ct.trap.stmt): lowered as
-// its trap; true if so.
-clause_trap :: fn(l: *Lowerer, x: u32) -> bool {
-    m, t := stmt_mark(l, x)
-    if !m || t == 0 { return false }
-    sv := l.cnode
-    l.cnode = x
-    trap_stmt(l, x, t)
-    l.cnode = sv
-    return true
 }
 
 // The epilogue: ensures clauses (when the last result is an Error, only
@@ -1005,7 +995,7 @@ epilogue :: fn(l: *Lowerer, contracts: u32) {
             kn := node(l, k)
             if kn.flags & ast.ENSURES == 0 || kn.flags & ast.AUDIT != 0 && !l.audits { continue }
             l.stmt_tok = first_tok(l, kn.a)
-            if clause_trap(l, kn.a) { continue }
+            if trapped(l, kn.a) { continue }
             cv := expr_to(l, kn.a, T_BOOL)
             emit(l, Ins.{ op = .chk, ty = T_BOOL, a = cv, site = cond_site(l, .ensures_, first_tok(l, kn.a), kn.a) })
         }

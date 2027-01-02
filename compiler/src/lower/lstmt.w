@@ -69,17 +69,26 @@ stmt_mark :: fn(l: *Lowerer, s: u32) -> (bool, u32) {
     return check.mark_at(l.c, l.file, s, ii)
 }
 
+// A statement, excluded operand or contract clause x whose own
+// evaluation traps (a trap statement, ct.trap.stmt): lowered as its trap;
+// true if so.
+trapped :: fn(l: *Lowerer, x: u32) -> bool {
+    m, t := stmt_mark(l, x)
+    if !m || t == 0 || t == check.SEL_MARK { return false }
+    sv := l.cnode
+    l.cnode = x
+    trap_stmt(l, x, t)
+    l.cnode = sv
+    return true
+}
+
 // ---- statements ------------------------------------------------------------------------------------
 
 stmt :: fn(l: *Lowerer, s: u32) {
+    if trapped(l, s) { return }
     sv := l.cnode
     l.cnode = s
-    m, trap := stmt_mark(l, s)
-    if m && trap != 0 {
-        trap_stmt(l, s, trap)       // a trap statement (ct.trap.stmt)
-    } else {
-        stmt_(l, s)
-    }
+    stmt_(l, s)
     l.cnode = sv
 }
 
@@ -676,10 +685,7 @@ return_stmt :: fn(l: *Lowerer, nd: ast.Node) {
         set_block(l, bd)
         d := ldetail(l, l.ftype)
         dn := list_at(l, nd.a, l.nres)
-        dm, dt := stmt_mark(l, dn)
-        if dm && dt != 0 {
-            trap_stmt(l, dn, dt)            // a trapping excluded operand (ct.trap.stmt)
-        } else {
+        if !trapped(l, dn) {
             dv := expr_to(l, dn, d)
             if has_slot(l, l.ftype) { emit(l, Ins.{ op = .dstore, ty = d, a = dv }) }
             jmp(l, bj)
@@ -869,7 +875,20 @@ assert_stmt :: fn(l: *Lowerer, nd: ast.Node) {
 // trap (ir.md §5).
 trap_stmt :: fn(l: *Lowerer, s: u32, ti: u32) {
     r := check.trap_rec(l.c, ti)
-    if !r.ctop { _ = prefix_stmt(l, s, r.node) }
+    if !r.ctop {
+        // the path from s to the trap, once: prefix asks of each node on it
+        // (and of their siblings) whether it contains the trap
+        sp := l.tpath
+        st := l.tpath_t
+        l.tpath = vec.Vec(u32).{}
+        _ = path_to(l, s, r.node)
+        sort.sort(vec.view(&l.tpath), u32_less)
+        l.tpath_t = r.node
+        _ = prefix_stmt(l, s, r.node)
+        vec.free(&l.tpath, l.a)
+        l.tpath = sp
+        l.tpath_t = st
+    }
     if l.reach { trap_at(l, r) }
     if l.reach { emit(l, Ins.{ op = .unreachable }) }
 }
@@ -891,7 +910,9 @@ prefix_stmt :: fn(l: *Lowerer, s: u32, t: u32) -> bool {
     case .op_assign:
         // `p op= e` loads p first
         if contains(l, nd.a, t) { return prefix(l, nd.a, t) }
-        _ = expr(l, nd.a)
+        p := place(l, nd.a)
+        if p.kind == P_MEM && p.n > 0 { _ = resolve(l, &p) }
+        _ = load_place(l, p)
         return prefix(l, nd.b, t)
     case .or_else: return prefix_stmt(l, nd.a, t)
     case .return_stmt: return prefix_list(l, nd.a, t)
@@ -952,7 +973,39 @@ effects :: fn(l: *Lowerer, n: u32) {
 }
 
 // Is node x in the subtree of node n (the current file)?
-contains :: fn(l: *Lowerer, n: u32, x: u32) -> bool { return check.contains_in(l.c, l.t, l.file, l.inst, n, x) }
+contains :: fn(l: *Lowerer, n: u32, x: u32) -> bool {
+    if x != l.tpath_t || x == 0 { return check.contains_in(l.c, l.t, l.file, l.inst, n, x) }
+    p := vec.view(&l.tpath)
+    lo := 0
+    hi := len(p)
+    while lo < hi {
+        m := (lo + hi) / 2
+        if p[m] < n { lo = m + 1 } else { hi = m }
+    }
+    return lo < len(p) && p[lo] == n
+}
+
+u32_less :: fn(a: u32, b: u32) -> bool { return a < b }
+
+// Adds the nodes from n down to x to l.tpath if x is in n's subtree; true if so.
+path_to :: fn(l: *Lowerer, n: u32, x: u32) -> bool {
+    if n == 0 { return false }
+    found := n == x
+    nd := node(l, n)
+    if !found && (nd.kind == .insert || nd.kind == .macro_call) {
+        found = path_to(l, check.expansion(l.c, l.file, n, l.inst), x)
+    } else if !found && x < n {
+        k := ast.kids(l.t, n)
+        while y := ast.next_kid(l.t, &k) {
+            if path_to(l, y, x) {
+                found = true
+                break
+            }
+        }
+    }
+    if found { vec.push(&l.tpath, l.a, n) }
+    return found
+}
 
 // The trapping operation of trap r: an unfolded fold traps by itself; a
 // call of an invalid instantiation evaluates its arguments first; then the

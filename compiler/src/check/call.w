@@ -1059,7 +1059,6 @@ info_ready :: fn(c: *Checker, n: u32, b: B, t: u32, i: i64) -> bool {
     ty := types.get(&c.tt, t).*
     k := ty.kind
     if (k == .struct_t || k == .enum_t || k == .union_t || k == .distinct_t) && ty.flags & types.F_DEFINED == 0 {
-        if incomplete_query(c) { return false }
         err(c, 907, first_tok(c, n), "the type's definition is not complete: it depends on this evaluation")
         return false
     }
@@ -1072,7 +1071,6 @@ info_ready :: fn(c: *Checker, n: u32, b: B, t: u32, i: i64) -> bool {
             culprit: u32 = 0
             st := types.layout(&c.tt, t, &culprit)
             if st == .incomplete || st == .cycle {
-                if incomplete_query(c) { return false }
                 err(c, 907, first_tok(c, n), "the type's layout is not complete: it depends on this evaluation")
                 return false
             }
@@ -1104,15 +1102,6 @@ info_ready :: fn(c: *Checker, n: u32, b: B, t: u32, i: i64) -> bool {
         _ = trap_at(c, n, .other)
         return false
     }
-    return true
-}
-
-// A query of an incomplete type in an instantiation whose check an
-// evaluation needs: it is not folded, and the evaluation reports E0907 at
-// its own site (ct.typeinfo.known); true if so.
-incomplete_query :: fn(c: *Checker) -> bool {
-    if !c.ibody || c.cur_inst <= 0 || c.evals.n == 0 { return false }
-    c.insts.items[c.cur_inst].incomplete = true
     return true
 }
 

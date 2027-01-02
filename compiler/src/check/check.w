@@ -209,7 +209,6 @@ pub Inst :: struct {
     witness: u32            //   doomed: its witness (in Checker.traps)
     quiet:  bool            //   an evaluation reported it
     sigtrap: Captured       // invalid: the trap of its signature or type-function evaluation
-    incomplete: bool        // a query of its body met an incomplete type (ct.typeinfo.known): not lowered
     bad_clause: u32         // req_bad: the violated clause (its expression node, in the generic's file)
 }
 
@@ -254,11 +253,7 @@ pub CtQuery :: struct {
     pub efile: int          // foreign, whole: the location of the call
     pub eoff:  int
     pub report: []u8        // trap, steps: the trap report (valid until the next query)
-    pub ekind: ir.SiteKind  // trap: the kind of the trap's site, its function and condition
-    pub efunc: string
-    pub econd: string
-    pub emsg:  []u8         //   its message, and its compile-time call stack (views of report)
-    pub eframes: []u8
+    pub erep:  TrapReport   // trap: the parts of the report (strings valid until the next query)
     // for observers of evaluations (ct.Events)
     pub round: int          // 0, then 1, 2, ... when it runs again after need
     pub at_file: int        // the evaluation's position: an invocation, a #run, a constant, a call
@@ -384,7 +379,8 @@ FnCtx :: struct {
     module:     int
     sdead:      bool    // the statements that follow are statically unreachable (stmt.reach.static)
     cond:       int     // > 0: a site here does not must execute (ct.must.exec)
-    exited:     bool    //   a statement before it may leave (return, break, continue, else return)
+    exited:     bool    //   a statement before it, in its block or an enclosing one, may leave
+    jumped:     bool    //   the statement being checked contains return, break, continue or else return
     ord:        int     // the statement ordinal (ct.trap.fail's order key: ordinal, compile-time first, offset)
     tstmt:      u32     // the statement, or excluded operand, whose own evaluation is checked
     tpend:      u32     //   the trap that makes it a trap statement (ct.trap.stmt; 0: none)
@@ -475,6 +471,7 @@ pub Checker :: struct {
     loop_floor: int
     encl:   int                 // the local generic being checked (generic.local.scope), -1
     gen_sig: int                // > 0 in a generic context: `$T` in parameter types names the binding
+    sig_dep: bool               // the signature being evaluated is of an instantiation a dependent call creates (ct.trap.fail)
     pub encl_names: vec.Vec(u32)
     // generics
     pub insts: vec.Vec(Inst)

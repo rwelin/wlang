@@ -997,7 +997,6 @@ decode :: fn(b: []u8, i: int) -> (cp: int, size: int) {
     return ((c & 0x07) << 18) | ((cast(int, b[i + 1]) & 0x3F) << 12) | ((cast(int, b[i + 2]) & 0x3F) << 6) | (cast(int, b[i + 3]) & 0x3F), 4
 }
 
-// A short description of a token kind, for messages.
 // The last token of the expression starting at token ft: the token before
 // the first one at nesting depth 0 that cannot continue an expression
 // (`,` `)` `;` `{` `]` `}`, a contract keyword or the end).
@@ -1070,6 +1069,7 @@ pub spelling :: fn(k: Tok) -> string {
     return nm
 }
 
+// A short description of a token kind, for messages.
 pub kind_name :: fn(k: Tok) -> string {
     switch k {
     case .none_: return "nothing"

@@ -2,6 +2,15 @@
 
 // Checks the body of function fi (in the current file and unit): its
 // parameters, contracts and statements.
+// The dependence flags (ct.dep.param) of a parameter or named result of
+// function f with declared type ty: in an instantiation, it depends if its
+// type mentions a generic name.
+param_dep :: fn(c: *Checker, f: Func, ty: u32) -> u16 {
+    if f.flags & F_INST == 0 || !c.ibody { return 0 }
+    if mentions_inst_names(c, ty) { return S_DEPK | S_DEP }
+    return S_DEPK
+}
+
 fn_body :: fn(c: *Checker, fi: int) {
     f := c.fns.items[fi]
     fe := node(c, f.node)
@@ -45,10 +54,10 @@ fn_body :: fn(c: *Checker, fi: int) {
             v := inst_binding(c, f.inst, tok_name(c, pn.tok))
             if v > V_DEFER && c.vals.items[v].kind != .type_ { t = c.vals.items[v].ty }
             s = new_sym(c, Sym.{ kind = .const_, state = 2, name = tok_name(c, pn.tok), file = c.file, node = prm,
-                tok = pn.tok, ty = t, val = v, module = c.module, flags = S_LOCAL })
+                tok = pn.tok, ty = t, val = v, module = c.module, flags = S_LOCAL | S_DEPK | S_DEP })
         } else {
             s = new_sym(c, Sym.{ kind = .param, state = 2, name = tok_name(c, pn.tok), file = c.file, node = prm,
-                tok = pn.tok, ty = t, module = c.module, flags = S_LOCAL })
+                tok = pn.tok, ty = t, module = c.module, flags = S_LOCAL | param_dep(c, f, pn.a) })
         }
         c.a_sym[prm] = s
         if in_this_block(c, tok_name(c, pn.tok)) != 0 { continue }
@@ -64,7 +73,7 @@ fn_body :: fn(c: *Checker, fi: int) {
             t := T_UNKNOWN
             if known_sig { t = types.result(&c.tt, f.ty, i) }
             _ = new_sym(c, Sym.{ kind = .result_, state = 2, name = tok_name(c, rn.tok), file = c.file, node = r,
-                tok = rn.tok, ty = t, module = c.module, flags = S_LOCAL })
+                tok = rn.tok, ty = t, module = c.module, flags = S_LOCAL | param_dep(c, f, rn.a) })
         }
     }
     rend := c.syms.n
@@ -84,9 +93,11 @@ fn_body :: fn(c: *Checker, fi: int) {
         c.fc.pure_mode += 1
         c.fc.in_ensures = ens
         au := kn.flags & ast.AUDIT != 0
-        cs := clause_begin(c, kn.a, au)
+        ok_k := Own.clause
+        if au { ok_k = .audit_clause }
+        cs := own_begin(c, kn.a, ok_k)
         o := rvalue(c, expr(c, kn.a, T_BOOL), kn.a)
-        clause_end(c, kn.a, cs, au)
+        _ = own_end(c, kn.a, cs, ok_k)
         c.fc.in_ensures = false
         c.fc.pure_mode -= 1
         if ctc {
@@ -119,6 +130,10 @@ check_block :: fn(c: *Checker, b: u32) -> bool {
 }
 
 stmts :: fn(c: *Checker, l: u32) -> bool {
+    // ct.must.exec: a statement that leaves counts for the rest of its block
+    // and, through the statement containing the block, the blocks around it
+    ex := c.fc.exited
+    defer c.fc.exited = ex
     term := false
     dead := false
     prev: u32 = 0
@@ -128,6 +143,7 @@ stmts :: fn(c: *Checker, l: u32) -> bool {
             dead = true
             add_mark(c, s, 0)
             if c.ibody {
+                if prev == 0 { prev = first_node(c, s) - 1 }
                 skip_reads(c, prev, ast.list_at(c.t, l, ast.list_len(c.t, l) - 1))
                 break
             }
@@ -148,16 +164,20 @@ stmts :: fn(c: *Checker, l: u32) -> bool {
 }
 
 stmt :: fn(c: *Checker, s: u32) -> bool {
-    sv := stmt_begin(c, s)
+    sv := own_begin(c, s, .stmt)
+    j := c.fc.jumped
+    c.fc.jumped = false
     term := stmt_(c, s)
     term = stmt_end(c, s, sv, term)
     // ct.must.exec: after a statement that terminates, or contains return,
     // break, continue or else return, no site must execute
     nd := node(c, s)
-    if term || nd.kind == .return_stmt || nd.kind == .break_stmt || nd.kind == .continue_stmt ||
+    if nd.kind == .return_stmt || nd.kind == .break_stmt || nd.kind == .continue_stmt ||
         nd.kind == .or_else && nd.flags & ast.RETURN != 0 {
-        c.fc.exited = true
+        c.fc.jumped = true
     }
+    if term || c.fc.jumped { c.fc.exited = true }
+    c.fc.jumped = j || c.fc.jumped
     return term
 }
 
@@ -247,10 +267,10 @@ local_const :: fn(c: *Checker, s: u32, nd: ast.Node) {
         c.syms.items[sy].state = 2
         return
     }
-    set_dep(c, sy, nd.a, nd.b)
     vec.push(&c.resolving, c.a, sy)
     const_decl(c, sy, true)
     c.resolving.n -= 1
+    set_dep(c, sy, nd.a, nd.b)      // (its nodes are checked now)
     c.syms.items[sy].state = 2
 }
 
@@ -756,56 +776,45 @@ condition :: fn(c: *Checker, n: u32) {
 
 if_stmt :: fn(c: *Checker, nd: ast.Node) -> bool {
     condition(c, nd.a)
+    // stmt.if.static: with a comptime-known condition the other branch is
+    // statically unreachable, and so is what follows if the selected branch
+    // cannot complete normally
     sel := static_branch(c, nd.a)
-    if sel != 0 {
-        // stmt.if.static: the other branch is statically unreachable, and so
-        // is what follows if the selected branch cannot complete normally
-        t1 := false
-        if sel == 1 {
-            t1 = check_block(c, nd.b)
-            c.fc.sdead = c.fc.sdead || t1 || ends_in_jump(c, nd.b)
-        } else {
-            dead_block(c, nd.a, nd.b)
-        }
-        pop_block(c)
-        if nd.c == 0 { return false }
-        if sel == 2 {
-            t2 := false
-            if node(c, nd.c).kind == .if_stmt {
-                t2 = stmt(c, nd.c)          // an `else if`: a statement of its own (ct.trap.stmt)
-            } else {
-                t2 = check_block(c, nd.c)
-                c.fc.sdead = c.fc.sdead || t2 || ends_in_jump(c, nd.c)
-            }
-            return t2
-        }
-        sd := c.fc.sdead
-        dead_block(c, nd.b, nd.c)
-        c.fc.sdead = sd
-        return t1
-    }
-    if header_trap(c, nd.a) {
+    if sel == 0 && header_trap(c, nd.a) {
         skip_reads(c, nd.a, if_last(nd))
         pop_block(c)
         return false
     }
-    c.fc.cond += 1
-    t1 := check_block(c, nd.b)
+    t1 := if_branch(c, nd.b, sel, 1, nd.a)
     pop_block(c)
-    c.fc.sdead = false
-    if nd.c == 0 {
-        c.fc.cond -= 1
+    if nd.c == 0 { return false }
+    t2 := if_branch(c, nd.c, sel, 2, nd.b)
+    if sel == 1 { return t1 }
+    if sel == 2 { return t2 }
+    return t1 && t2
+}
+
+// Branch k (1 or 2; lo: the node before it) of an if whose condition
+// selects branch sel (0: not comptime-known). An `else if` is a statement
+// of its own (ct.trap.stmt).
+if_branch :: fn(c: *Checker, b: u32, sel: int, k: int, lo: u32) -> bool {
+    if sel != 0 && sel != k {
+        sd := c.fc.sdead
+        dead_block(c, lo, b)
+        c.fc.sdead = sd
         return false
     }
-    t2 := false
-    if node(c, nd.c).kind == .if_stmt {
-        t2 = stmt(c, nd.c)
-    } else {
-        t2 = check_block(c, nd.c)
+    elif := node(c, b).kind == .if_stmt
+    if sel == 0 { c.fc.cond += 1 }
+    t := false
+    if elif { t = stmt(c, b) } else { t = check_block(c, b) }
+    if sel == 0 {
+        c.fc.cond -= 1
+        c.fc.sdead = false
+    } else if !elif {
+        c.fc.sdead = c.fc.sdead || t || ends_in_jump(c, b)
     }
-    c.fc.cond -= 1
-    c.fc.sdead = false
-    return t1 && t2
+    return t
 }
 
 labeled :: fn(c: *Checker, nd: ast.Node) -> bool {
@@ -1063,9 +1072,9 @@ return_stmt :: fn(c: *Checker, nd: ast.Node) {
         }
         d := fn_detail(c, ft)
         if d != 0 {
-            sv := excl_begin(c, dv)         // an excluded operand (err.detail.eval)
+            sv := own_begin(c, dv, .excl)   // an excluded operand (err.detail.eval)
             _ = expr_to(c, dv, d)
-            _ = excl_end(c, dv, sv)
+            _ = own_end(c, dv, sv, .excl)
         }
     }
 }
@@ -1101,9 +1110,9 @@ assert_stmt :: fn(c: *Checker, nd: ast.Node) {
         // the message arguments are excluded operands (stmt.eval.own)
         x: u32 = 0
         if ast.list_len(c.t, nd.c) > 0 { x = ast.list_at(c.t, nd.c, 0) }
-        sv := excl_begin(c, x)
+        sv := own_begin(c, x, .excl)
         _ = format_args(c, nd.b, nd.c, 0)
-        _ = excl_end(c, x, sv)
+        _ = own_end(c, x, sv, .excl)
     }
     c.fc.pure_mode -= 1
 }
@@ -1501,6 +1510,18 @@ skip_reads :: fn(c: *Checker, lo: u32, hi: u32) {
         }
         k += 1
     }
+}
+
+// The first node of the subtree of n (the parser numbers a subtree's
+// nodes before its root, in order).
+first_node :: fn(c: *Checker, n: u32) -> u32 {
+    x := n
+    k := ast.kids(c.t, x)
+    while y := ast.next_kid(c.t, &k) {
+        x = y
+        k = ast.kids(c.t, x)
+    }
+    return x
 }
 
 // The last node of the subtree of if statement nd (its children come first).

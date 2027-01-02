@@ -103,14 +103,12 @@ ct_eval_expr :: fn(c: *Checker, n: u32, t: u32, at: u32) -> (u32, bool) {
     if c.ibody && c.cur_inst > 0 && c.dead == 0 && dep(c, n) {
         // a dependent trap of the instantiation (ct.trap.dep): the
         // statement is a trap statement with the evaluation's report
-        c.capture += 1
-        c.cap.set = false
+        ib := cap_begin(c, false)
         v, okv := ct_run(c, &q, at, false)
-        c.capture -= 1
-        if !okv && c.cap.set {
-            c.cap.set = false
-            i := new_trap(c, .eval, n, 901, c.cap.text)
-            c.traps.items[cast(int, i)].rep = called_from_stmt(c, c.cap.rep, first_tok(c, c.fc.tstmt))
+        cp := cap_end(c, ib)
+        if !okv && cp.set {
+            i := new_trap(c, .eval, n, cp.code, cp.text)
+            c.traps.items[cast(int, i)].rep = called_from_stmt(c, cp.rep, first_tok(c, c.fc.tstmt))
         }
         return v, okv
     }
@@ -163,15 +161,7 @@ ct_run :: fn(c: *Checker, q: *CtQuery, at: u32, clause: bool) -> (u32, bool) {
             rounds += 1
             check_body(c, f)
             if c.evals.items[fr].failed { return 0, false }
-            if c.fns.items[f].flags & F_DONE == 0 {
-                // an instantiation whose check met an incomplete type
-                // (ct.typeinfo.known): this evaluation needed it
-                fl2 := c.fns.items[f].flags
-                if fl2 & F_INST != 0 && c.insts.items[c.fns.items[f].inst].incomplete && !clause {
-                    err(c, 907, at, "the type's definition is not complete: it depends on this evaluation")
-                }
-                return 0, false
-            }
+            if c.fns.items[f].flags & F_DONE == 0 { return 0, false }
             continue
         case .trap:
             if c.capture > 0 && !clause {

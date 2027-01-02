@@ -967,9 +967,9 @@ binary :: fn(c: *Checker, n: u32, nd: ast.Node, expected: u32) -> Opnd {
             return value_opnd(x.ty, x.val)
         }
         // the right operand is an excluded operand (stmt.eval.own)
-        sv := excl_begin(c, nd.b)
+        sv := own_begin(c, nd.b, .excl)
         y := rvalue(c, expr(c, nd.b, T_BOOL), nd.b)
-        if excl_end(c, nd.b, sv) { return value_opnd(T_BOOL, 0) }   // it traps (ct.trap.stmt)
+        if own_end(c, nd.b, sv, .excl) { return value_opnd(T_BOOL, 0) }   // it traps (ct.trap.stmt)
         if y.mode == .err { return y }
         if absorbing(c, x.ty) || absorbing(c, y.ty) { return value_opnd(T_BOOL, 0) }
         if bkind(c, x.ty) != .boolean || bkind(c, y.ty) != .boolean {
