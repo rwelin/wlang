@@ -1,2 +1,2 @@
 trap: stale: reference expects generation G, heap header has generation G
-  at run_22_7.w:91:38 in main.main
+  at bump_alloc.w:91:38 in main.main

@@ -38,7 +38,7 @@
 18-library/fs_errors.w
 19-tests/basic.w
 20-driver/release_checks.w
-22-examples/run_22_7.w
+22-examples/bump_alloc.w
 23-instrumentation/zone_paths.w
 24-code/ast_roundtrip.w
 24-macro/hygiene.w

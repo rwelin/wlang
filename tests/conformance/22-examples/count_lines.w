@@ -1,6 +1,6 @@
 // rules: conf.impl.accept
 // kind: run
-// args: run_22_2.w
+// args: count_lines.w
 // Reading a file, explicit errors (complete program)
 io  :: import "std/io"
 fs  :: import "std/fs"

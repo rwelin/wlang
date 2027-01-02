@@ -145,7 +145,7 @@ All additions are pure unless marked. Spec §18 is amended for the Tier 0 additi
 | `draw` | software SDF renderer: binning, per-pixel shading, `parallel for` over pixels | gfx, sdf, ui, thread | ThreadPool (optional) | pure | — |
 | `wayland` | client wire protocol, hand-written for the ~12 interfaces needed (`wl_display`, registry, compositor, surface, `shm`, seat, pointer, keyboard, `xdg_wm_base`/surface/toplevel, data device later); keymap parsing for plain US/Latin keymaps (xkb subset) | net (unix + fd passing), bin | Net/Fs (via the runtime) | lib-over-cap; implements `UiPlatform` | `ProtocolError`, `Closed` + `Detail{interface, opcode}` |
 | `csv` | RFC 4180 reader (streaming, quotes) and writer | bufio, str | — | pure | `InvalidData` + `Detail{line, col}` |
-| `ini` | sections, keys and values (the `22-examples/run_22_12.w` conformance program, generalised) | str | — | pure | `InvalidSyntax` + `Detail{line}` |
+| `ini` | sections, keys and values (the `22-examples/ini.w` conformance program, generalised) | str | — | pure | `InvalidSyntax` + `Detail{line}` |
 | `regex` | RE2-style syntax without backreferences; Pike VM plus a lazy DFA cache; linear time; runtime compile | unicode | — | pure | `InvalidSyntax` + `Detail{offset}`, `LimitExceeded` |
 | `tz` | TZif parser and zone lookup from `/usr/share/zoneinfo` through `Fs` | time | Fs | pure | `NotFound`, `InvalidData` |
 | `wav` | RIFF WAVE PCM read/write (8/16/24/32-bit int, f32) | bin | — | pure | `InvalidData`, `Unsupported` |
