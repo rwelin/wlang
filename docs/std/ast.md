@@ -22,7 +22,15 @@ x := 3
 assert(@square(x + 1) == 16)
 ```
 
-Declarations: [`VERSION`](#version) · [`UnOp`](#unop) · [`BinOp`](#binop) · [`AssignOp`](#assignop) · [`Category`](#category) · [`Node`](#node) · [`Value`](#value) · [`Composite`](#composite) · [`FieldInit`](#fieldinit) · [`Unary`](#unary) · [`Binary`](#binary) · [`Call`](#call) · [`Index`](#index) · [`Slice`](#slice) · [`Select`](#select) · [`Fn`](#fn) · [`ArrayType`](#arraytype) · [`EnumType`](#enumtype) · [`Foreign`](#foreign) · [`MacroCall`](#macrocall) · [`If`](#if) · [`While`](#while) · [`For`](#for) · [`Switch`](#switch) · [`Case`](#case) · [`Labeled`](#labeled) · [`Parallel`](#parallel) · [`Assert`](#assert) · [`Assign`](#assign) · [`OrElse`](#orelse) · [`OpAssign`](#opassign) · [`VarDecl`](#vardecl) · [`ConstDecl`](#constdecl) · [`TestDecl`](#testdecl) · [`Param`](#param) · [`Result`](#result) · [`Contract`](#contract) · [`Field`](#field) · [`Member`](#member) · [`Variant`](#variant) · [`node`](#node-1) · [`make`](#make) · [`valid`](#valid) · [`category`](#category-1) · [`present`](#present) · [`absent`](#absent) · [`equal`](#equal) · [`children`](#children) · [`count`](#count) · [`at`](#at) · [`list`](#list) · [`push`](#push) · [`concat`](#concat) · [`is_name`](#is_name) · [`ident`](#ident) · [`fresh`](#fresh) · [`name`](#name) · [`value`](#value-1) · [`int_lit`](#int_lit) · [`float_lit`](#float_lit) · [`char_lit`](#char_lit) · [`string_lit`](#string_lit) · [`source`](#source) · [`format`](#format) · [`text`](#text) · [`join`](#join) · [`SyntaxError`](#syntaxerror) · [`ParseDetail`](#parsedetail) · [`parse_expr`](#parse_expr) · [`parse_list`](#parse_list) · [`with_pos`](#with_pos) · [`Failure`](#failure) · [`decl_of`](#decl_of) · [`doc`](#doc) · [`type_tag`](#type_tag) · [`field_tag`](#field_tag) · [`member_tag`](#member_tag) · [`variant_tag`](#variant_tag)
+Declarations: [`Writer`](#writer) · [`VERSION`](#version) · [`UnOp`](#unop) · [`BinOp`](#binop) · [`AssignOp`](#assignop) · [`Category`](#category) · [`Node`](#node) · [`Value`](#value) · [`Composite`](#composite) · [`FieldInit`](#fieldinit) · [`Unary`](#unary) · [`Binary`](#binary) · [`Call`](#call) · [`Index`](#index) · [`Slice`](#slice) · [`Select`](#select) · [`Fn`](#fn) · [`ArrayType`](#arraytype) · [`EnumType`](#enumtype) · [`Foreign`](#foreign) · [`MacroCall`](#macrocall) · [`If`](#if) · [`While`](#while) · [`For`](#for) · [`Switch`](#switch) · [`Case`](#case) · [`Labeled`](#labeled) · [`Parallel`](#parallel) · [`Assert`](#assert) · [`Assign`](#assign) · [`OrElse`](#orelse) · [`OpAssign`](#opassign) · [`VarDecl`](#vardecl) · [`ConstDecl`](#constdecl) · [`TestDecl`](#testdecl) · [`Param`](#param) · [`Result`](#result) · [`Contract`](#contract) · [`Field`](#field) · [`Member`](#member) · [`Variant`](#variant) · [`node`](#node-1) · [`make`](#make) · [`valid`](#valid) · [`category`](#category-1) · [`present`](#present) · [`absent`](#absent) · [`equal`](#equal) · [`children`](#children) · [`count`](#count) · [`at`](#at) · [`list`](#list) · [`push`](#push) · [`concat`](#concat) · [`is_name`](#is_name) · [`ident`](#ident) · [`fresh`](#fresh) · [`name`](#name) · [`value`](#value-1) · [`int_lit`](#int_lit) · [`float_lit`](#float_lit) · [`char_lit`](#char_lit) · [`string_lit`](#string_lit) · [`source`](#source) · [`format`](#format) · [`text`](#text) · [`join`](#join) · [`SyntaxError`](#syntaxerror) · [`ParseDetail`](#parsedetail) · [`show`](#show) · [`parse_expr`](#parse_expr) · [`parse_list`](#parse_list) · [`with_pos`](#with_pos) · [`Failure`](#failure) · [`decl_of`](#decl_of) · [`doc`](#doc) · [`type_tag`](#type_tag) · [`field_tag`](#field_tag) · [`member_tag`](#member_tag) · [`variant_tag`](#variant_tag)
+
+## `Writer`
+
+```w
+pub Writer :: core.Writer
+```
+
+A sink of bytes (`core.Writer`), for `show`.
 
 ## `VERSION`
 
@@ -751,6 +759,17 @@ pub ParseDetail :: struct { pub offset: int; pub message: string }
 ```
 
 The detail of `SyntaxError`: the byte offset in the text and a message.
+
+## `show`
+
+```w
+pub show :: fn(w: *Writer, err: Error, d: ParseDetail) -> Error
+```
+
+Writes a `SyntaxError`'s detail to w as "byte OFFSET: MESSAGE" (no
+newline).
+
+Errors: the writer's.
 
 ## `parse_expr`
 

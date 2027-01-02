@@ -11,9 +11,13 @@
 // are placeholders. The others are W on top of them.
 //
 // Errors: `SyntaxError` from `parse_expr` and `parse_list`.
-fmt :: import "std/fmt"
-str :: import "std/str"
-raw :: import "std/raw"
+core :: import "std/core"
+fmt  :: import "std/fmt"
+str  :: import "std/str"
+raw  :: import "std/raw"
+
+// A sink of bytes (`core.Writer`), for `show`.
+pub Writer :: core.Writer
 
 // The version of the node set (spec code.ast.normative).
 pub VERSION :: 5
@@ -434,7 +438,7 @@ join_write :: fn(data: any, b: []u8) -> Error {
 // Pure.
 pub join :: fn(parts: ..any) -> string {
     j := Joiner.{}
-    w := fmt.Writer.{ data = to_any(&j), write = join_write, write_str = join_write_str }
+    w := Writer.{ data = to_any(&j), write = join_write, write_str = join_write_str }
     for p in parts { _ = fmt.write_any(&w, p) }
     return j.s
 }
@@ -442,7 +446,16 @@ pub join :: fn(parts: ..any) -> string {
 // The text given to `parse_expr` or `parse_list` is not valid syntax.
 pub SyntaxError :: error "syntax error"
 // The detail of `SyntaxError`: the byte offset in the text and a message.
+#tag core.shown_by(ParseDetail, show)
 pub ParseDetail :: struct { pub offset: int; pub message: string }
+
+// Writes a `SyntaxError`'s detail to w as "byte OFFSET: MESSAGE" (no
+// newline).
+//
+// Errors: the writer's.
+pub show :: fn(w: *Writer, err: Error, d: ParseDetail) -> Error {
+    return fmt.print(w, "byte %: %", d.offset, d.message)
+}
 
 // The code of s parsed as an Expr (list false) or a QuoteList; absent and
 // the error's offset and message on failure.

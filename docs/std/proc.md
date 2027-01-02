@@ -14,7 +14,7 @@ not exist, `PermissionDenied`, …), with a `Detail` naming the operation
 and the program; `show` prints it. `run` also fails with
 `LimitExceeded`.
 
-Declarations: [`Process`](#process) · [`Command`](#command) · [`Stdio`](#stdio) · [`Child`](#child) · [`ExitStatus`](#exitstatus) · [`Detail`](#detail) · [`Op`](#op) · [`NotFound`](#notfound-notdirectory-permissiondenied-invalidargument-iofailure) · [`NotDirectory`](#notfound-notdirectory-permissiondenied-invalidargument-iofailure) · [`PermissionDenied`](#notfound-notdirectory-permissiondenied-invalidargument-iofailure) · [`InvalidArgument`](#notfound-notdirectory-permissiondenied-invalidargument-iofailure) · [`IoFailure`](#notfound-notdirectory-permissiondenied-invalidargument-iofailure) · [`LimitExceeded`](#limitexceeded) · [`Unsupported`](#unsupported) · [`env`](#env) · [`spawn`](#spawn) · [`wait`](#wait) · [`success`](#success) · [`Output`](#output) · [`run`](#run) · [`show`](#show) · [`unsupported`](#unsupported-1)
+Declarations: [`Process`](#process) · [`Command`](#command) · [`Stdio`](#stdio) · [`Child`](#child) · [`ExitStatus`](#exitstatus) · [`Detail`](#detail) · [`Op`](#op) · [`NotFound`](#notfound-notdirectory-permissiondenied-invalidargument-iofailure) · [`NotDirectory`](#notfound-notdirectory-permissiondenied-invalidargument-iofailure) · [`PermissionDenied`](#notfound-notdirectory-permissiondenied-invalidargument-iofailure) · [`InvalidArgument`](#notfound-notdirectory-permissiondenied-invalidargument-iofailure) · [`IoFailure`](#notfound-notdirectory-permissiondenied-invalidargument-iofailure) · [`LimitExceeded`](#limitexceeded) · [`Unsupported`](#unsupported) · [`Writer`](#writer) · [`env`](#env) · [`spawn`](#spawn) · [`wait`](#wait) · [`success`](#success) · [`Output`](#output) · [`run`](#run) · [`show`](#show) · [`unsupported`](#unsupported-1)
 
 ## `Process`
 
@@ -99,6 +99,14 @@ pub Unsupported      :: core.Unsupported
 ```
 
 The error of an absent optional member.
+
+## `Writer`
+
+```w
+pub Writer           :: core.Writer
+```
+
+A sink of bytes (`core.Writer`), for `show`.
 
 ## `env`
 

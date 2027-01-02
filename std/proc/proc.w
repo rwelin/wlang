@@ -14,7 +14,6 @@
 core :: import "std/core"
 fs :: import "std/fs"
 list :: import "std/list"
-fmt :: import "std/fmt"
 
 // The process capability (`core.Process`).
 pub Process    :: core.Process
@@ -40,7 +39,8 @@ pub IoFailure        :: core.IoFailure
 pub LimitExceeded    :: core.LimitExceeded
 // The error of an absent optional member.
 pub Unsupported      :: core.Unsupported
-Writer :: core.Writer
+// A sink of bytes (`core.Writer`), for `show`.
+pub Writer           :: core.Writer
 
 // Returns the value of the environment variable name, or none if it is
 // not set.

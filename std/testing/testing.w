@@ -18,6 +18,7 @@ raw  :: import "std/raw"
 list :: import "std/list"
 str  :: import "std/str"
 io   :: import "std/io"
+sort :: import "std/sort"
 
 // The error of a failing allocator.
 pub OutOfMemory :: core.OutOfMemory
@@ -388,16 +389,7 @@ mf_list_dir :: fn(data: any, a: *Allocator, path: string) -> ([]string, Error(Fs
             return _, core.OutOfMemory, d
         }
     }
-    xs := list.items(&names)
-    for i in 1..len(xs) {
-        x := xs[i]
-        j := i - 1
-        while j >= 0 && str.compare(xs[j], x) > 0 {
-            xs[j + 1] = xs[j]
-            j -= 1
-        }
-        xs[j + 1] = x
-    }
+    sort.sort(list.items(&names), sort.less_string)      // the order of core.fs.list_dir
     return list.take(&names), ok
 }
 
