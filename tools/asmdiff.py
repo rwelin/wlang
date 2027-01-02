@@ -251,22 +251,62 @@ def compare(name, a, b, f):
             continue
         if op != 'insert':
             bad.append((name, op, ta[i1:i2][:4], tb[j1:j2][:4])); continue
+        # an insertion next to instructions it repeats could have been
+        # aligned there instead: if one such place is in blocks only errors
+        # reach, it is error-path code
+        alt = None
+        for step in (1, -1):
+            k1, k2 = j1, j2
+            while True:
+                if step == 1 and k2 < js and tb[k1] == tb[k2]: k1 += 1; k2 += 1
+                elif step == -1 and k1 > 0 and tb[k1 - 1] == tb[k2 - 1]: k1 -= 1; k2 -= 1
+                else: break
+                if not any(on_success(f, bk[j][0] - e0) for j in range(k1, k2)): alt = (k1, k2); break
+            if alt: break
+        if alt:
+            for t in tb[j1:j2]: errpath[t.split()[0]] += 1
+            ft += sum(1 for t in tb[j1:j2] if re.match(r'^(cbnz|cbz)\s+w\d+, ADDR$', t))
+            continue
         for j in range(j1, j2):
             t = tb[j]
-            if not on_success(f, bk[j][0] - e0):
+            o = bk[j][0] - e0
+            if not on_success(f, o):
                 errpath[t.split()[0]] += 1
                 if re.match(r'^(cbnz|cbz)\s+w\d+, ADDR$', t): ft += 1
-            elif path_ok.match(t):
-                if t.startswith('cb'): tests += 1; ft += 1
-                else: where[name] += 1
-                kinds[t.split()[0]] += 1
+            elif t.startswith('cb') and path_ok.match(t):
+                tests += 1; ft += 1; kinds[t.split()[0]] += 1
+            elif t.startswith('ldr') and path_ok.match(t) and reload_ok(a, bk, j):
+                where[name] += 1; kinds['ldr'] += 1
+            elif copied_block(f, a, bk, j1, j2, j, e0):
+                kinds['(a block of OFF, copied)'] += 1
             else:
-                bad.append((name, 'success path', block_at(f, bk[j][0] - e0), [t]))
+                bad.append((name, 'success path', block_at(f, o), [t]))
     for t, c in (on_stub - off_stub).items():
         if not stub_ok.match(t): bad.append((name, 'stub', [], [t]))
     for t, c in (off_stub - on_stub).items():
         bad.append((name, 'stub removed', [t], []))
     return ft, fc
+
+# May ON's added ldr bk[j] be a tested op's reload: of a stack slot OFF
+# also stores to (a result spilled with traces off too), into the register
+# the next instruction tests?
+def reload_ok(a, bk, j):
+    m = re.match(r'^ldr\s+([wx])(\d+), (\[(?:sp|x29)(?:, #-?\w+)?\])$', bk[j][2])
+    if not m or j + 1 >= len(bk): return False
+    n = re.match(r'^(cbnz|cbz)\s+w(\d+), ADDR$', bk[j + 1][1])
+    if not n or n.group(2) != m.group(2): return False
+    return any(re.match(r'^(str|stp)\s.*' + re.escape(m.group(3)) + '$', x[2]) for x in a)
+
+# Is ON's inserted instruction bk[j] part of a whole block of ON, all of
+# it inserted (j1..j2), that is a copy of code of OFF: a success path
+# that runs it runs as many instructions as OFF's (a return block split
+# by the trace's release)?
+def copied_block(f, a, bk, j1, j2, j, e0):
+    blk = block_at(f, bk[j][0] - e0)
+    ks = [k for k in range(len(bk)) if block_at(f, bk[k][0] - e0) == blk]
+    if not ks or ks[0] < j1 or ks[-1] >= j2: return False
+    seq = [bk[k][2] for k in ks]; ra = [x[2] for x in a]
+    return any(ra[i:i + len(seq)] == seq for i in range(len(ra) - len(seq) + 1))
 
 if len(sys.argv) != 4:
     sys.exit('usage: asmdiff.py OFF ON IR')
