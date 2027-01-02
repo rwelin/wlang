@@ -78,6 +78,7 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 | 25 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
 | 27 | TD-S27 | C target: a failed flush of an unclosed `Fs` file at exit is lost | S | low | unscheduled |
 | 28 | TD-C38 | 215 `else`s in switches on enums and unions in compiler/src (a survey to triage) | M | low | unscheduled |
+| 29 | TD-C39 | a failing evaluation in a generic's parameter type is not reported at the boundary call | S–M | low | with ctfn M2 or M3 |
 
 ## C: compiler
 
@@ -325,6 +326,25 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   the module); then the survey shows only new `else`s.
 - **Size:** M (mechanical, many files). **Risk:** low. **Status:**
   unscheduled. **Source:** LX (2027-01-02).
+
+### TD-C39. Failures in a generic's parameter types do not reach the boundary call
+
+- **What:** a parameter type that calls an invalid instantiation, as in
+  `h :: fn($T: type, x: [g(T)]u8)` with `g(int)` failing its clause, is
+  evaluated while the arguments are bound (`gen_param_type`, called in
+  `bind_args` under `gen_enter`), before the instantiation exists. Its
+  failure is reported there, at `g(T)`, even for a dependent call of
+  `h(T)` under a run-time condition, which per `ct.trap.fail` should be
+  a run-time trap (or E0607 at a boundary call). Clauses and result
+  types already behave that way (ctfn M1). The pre-M0 compiler behaves
+  the same. Reproducer: `f3_sig6.w` of the M1 verification review.
+- **Fix:** capture the evaluation while binding (`cap_begin`), carry the
+  captured failure to `instantiate`, then mark the instantiation invalid
+  and call `invalid_call`. The binding happens before there is an
+  instantiation to mark, so this is not a local change.
+- **Size:** S–M. **Risk:** low. **Status:** unscheduled (with ctfn M2
+  or M3, which rework generic checking). **Source:** ctfn M1
+  verification review (2027-01-02).
 
 ## S: runtime and std
 
