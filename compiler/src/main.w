@@ -73,8 +73,9 @@ repeated :: fn(args: []string, i: int, name: string) -> bool {
 // May flag `name` be given to command cmd (build.driver.flags: a flag
 // marked with commands belongs to those; the others to every command)?
 flag_for :: fn(name: string, cmd: string) -> bool {
+    if name == "--def-check" { return cmd == "check" }     // (not the debugging commands either)
     if cmd != "check" && cmd != "run" && cmd != "test" && cmd != "build" { return true }   // debugging commands
-    if name == "--lib" || name == "--def-check" { return cmd == "check" }
+    if name == "--lib" { return cmd == "check" }
     if name == "--all" { return cmd == "test" || cmd == "build" }
     if name == "--test" || name == "--target" || name == "-o" || name == "--cc" { return cmd == "build" }
     return true
