@@ -110,11 +110,7 @@ ct_eval_expr :: fn(c: *Checker, n: u32, t: u32, at: u32) -> (u32, bool) {
         if !okv && c.cap.set {
             c.cap.set = false
             i := new_trap(c, .eval, n, 901, c.cap.text)
-            r := &c.traps.items[cast(int, i)]
-            r.ctop = true
-            r.ord = ord_key(c, r.tok)
-            r.rep = called_from_stmt(c, c.cap.rep, first_tok(c, c.fc.tstmt))
-            stmt_trap(c, i)
+            c.traps.items[cast(int, i)].rep = called_from_stmt(c, c.cap.rep, first_tok(c, c.fc.tstmt))
         }
         return v, okv
     }
@@ -171,7 +167,7 @@ ct_run :: fn(c: *Checker, q: *CtQuery, at: u32, clause: bool) -> (u32, bool) {
                 // an instantiation whose check met an incomplete type
                 // (ct.typeinfo.known): this evaluation needed it
                 fl2 := c.fns.items[f].flags
-                if fl2 & F_INST != 0 && c.insts.items[c.fns.items[f].inst].retried && !clause {
+                if fl2 & F_INST != 0 && c.insts.items[c.fns.items[f].inst].incomplete && !clause {
                     err(c, 907, at, "the type's definition is not complete: it depends on this evaluation")
                 }
                 return 0, false

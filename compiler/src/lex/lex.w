@@ -998,6 +998,33 @@ decode :: fn(b: []u8, i: int) -> (cp: int, size: int) {
 }
 
 // A short description of a token kind, for messages.
+// The last token of the expression starting at token ft: the token before
+// the first one at nesting depth 0 that cannot continue an expression
+// (`,` `)` `;` `{` `]` `}`, a contract keyword or the end).
+pub expr_last :: fn(toks: []Token, ft: u32) -> u32 {
+    depth := 0
+    k := cast(int, ft)
+    while k < len(toks) {
+        tk := toks[k].kind
+        if depth == 0 && k > cast(int, ft) {
+            if tk == .comma || tk == .rparen || tk == .semi || tk == .lbrace || tk == .rbrack || tk == .rbrace ||
+               tk == .kw_requires || tk == .kw_ensures || tk == .eof {
+                break
+            }
+        }
+        switch tk {
+        case .lparen, .lbrack, .lbrace, .dotbrace: depth += 1
+        case .rparen, .rbrack, .rbrace:
+            if depth == 0 { break }
+            depth -= 1
+        else:
+        }
+        k += 1
+    }
+    if k - 1 < cast(int, ft) { return ft }
+    return cast(u32, k - 1)
+}
+
 // The byte offset just after token tk in the bytes src of its file.
 pub token_end :: fn(src: []u8, tk: Token) -> int {
     p := cast(int, tk.pos)

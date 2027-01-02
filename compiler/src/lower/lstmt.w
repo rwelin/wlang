@@ -62,7 +62,7 @@ stmts :: fn(l: *Lowerer, li: u32) {
     }
 }
 
-// The checker's mark of statement s (check.Mark): (marked, trap).
+// The checker's mark of statement s (check.add_mark): (marked, trap).
 stmt_mark :: fn(l: *Lowerer, s: u32) -> (bool, u32) {
     ii: u32 = 0
     if l.inst > 0 { ii = cast(u32, l.inst) }
@@ -445,7 +445,7 @@ if_stmt :: fn(l: *Lowerer, nd: ast.Node) {
             lower_block(l, nd.b)
         } else if nd.c != 0 {
             en := node(l, nd.c)
-            if en.kind == .if_stmt { if_stmt(l, en) } else { lower_block(l, nd.c) }
+            if en.kind == .if_stmt { stmt(l, nd.c) } else { lower_block(l, nd.c) }
         }
         return
     }
@@ -459,7 +459,7 @@ if_stmt :: fn(l: *Lowerer, nd: ast.Node) {
     if nd.c != 0 {
         set_block(l, fb)
         en := node(l, nd.c)
-        if en.kind == .if_stmt { if_stmt(l, en) } else { lower_block(l, nd.c) }
+        if en.kind == .if_stmt { stmt(l, nd.c) } else { lower_block(l, nd.c) }
         if l.reach { jmp(l, join) }
     }
     set_block(l, join)
@@ -730,22 +730,20 @@ switch_stmt :: fn(l: *Lowerer, nd: ast.Node) {
     nc := list_len(l, nd.b)
     blocks := vec.make(u32, l.a, nc)
     defer vec.free_slice(l.a, blocks)
-    // stmt.switch.static: a comptime-known operand selects one clause
-    ov := l.a_val[nd.a]
-    static := known(ov) && k != .any && nc > 0 && node(l, list_at(l, nd.b, nc - 1)).flags & ast.ELSE != 0
-    if known(ov) && k != .any && nc > 0 && !static {
-        static = true
-        for ci in 0..nc {
-            if node(l, list_at(l, nd.b, ci)).flags & ast.ELSE != 0 { static = false }
+    // stmt.switch.static: the checker marks the clause that a comptime-known
+    // operand selects, the only one lowered
+    for ci in 0..nc {
+        cl := list_at(l, nd.b, ci)
+        m, mk := stmt_mark(l, cl)
+        if m && mk == check.SEL_MARK {
+            bk := new_block(l)
+            jmp(l, bk)
+            lower_clause(l, nd, cl, x, k, ub, bk)
+            if l.reach { jmp(l, join) }
+            set_block(l, join)
+            return
         }
     }
-    obits: u64 = 0
-    if static {
-        xv := l.c.vals.items[ov]
-        obits = xv.bits
-        if xv.kind == .err_ { obits = err_of(l, xv.bits) }
-    }
-    sel := -1
     for ci in 0..nc {
         cl := list_at(l, nd.b, ci)
         cn := node(l, cl)
@@ -778,20 +776,7 @@ switch_stmt :: fn(l: *Lowerer, nd: ast.Node) {
             }
             vec.push(&pairs, l.a, ir.add_const(l.m, bits))
             vec.push(&pairs, l.a, bk)
-            if static && sel < 0 && bits == obits { sel = ci }
         }
-    }
-    if static {
-        if sel < 0 {
-            for ci in 0..nc {
-                if node(l, list_at(l, nd.b, ci)).flags & ast.ELSE != 0 { sel = ci }
-            }
-        }
-        jmp(l, blocks[sel])
-        lower_clause(l, nd, list_at(l, nd.b, sel), x, k, ub, blocks[sel])
-        if l.reach { jmp(l, join) }
-        set_block(l, join)
-        return
     }
     if deflt == 0 {
         deflt = new_block(l)
@@ -945,16 +930,9 @@ prefix :: fn(l: *Lowerer, n: u32, t: u32) -> bool {
     }
     nd := node(l, n)
     if nd.kind == .insert || nd.kind == .macro_call { return prefix(l, check.expansion(l.c, l.file, n, l.inst), t) }
-    sh := ast.SHAPES[cast(int, nd.kind)]
-    vals := [3]u32.{ nd.a, nd.b, nd.c }
-    for i in 0..3 {
-        switch sh[i + 1] {
-        case 'n':
-            if prefix(l, vals[i], t) { return true }
-        case 'l':
-            if prefix_list(l, vals[i], t) { return true }
-        else:
-        }
+    k := ast.kids(l.t, n)
+    while x := ast.next_kid(l.t, &k) {
+        if prefix(l, x, t) { return true }
     }
     return true
 }
@@ -969,42 +947,12 @@ effects :: fn(l: *Lowerer, n: u32) {
         if nd.kind == .call { _ = call(l, n) } else { _ = expr(l, n) }
         return
     }
-    sh := ast.SHAPES[cast(int, nd.kind)]
-    vals := [3]u32.{ nd.a, nd.b, nd.c }
-    for i in 0..3 {
-        switch sh[i + 1] {
-        case 'n': effects(l, vals[i])
-        case 'l':
-            for x in list_items(l, vals[i]) { effects(l, x) }
-        else:
-        }
-    }
+    k := ast.kids(l.t, n)
+    while x := ast.next_kid(l.t, &k) { effects(l, x) }
 }
 
 // Is node x in the subtree of node n (the current file)?
-contains :: fn(l: *Lowerer, n: u32, x: u32) -> bool {
-    if n == 0 || x > n && node(l, n).kind != .insert && node(l, n).kind != .macro_call { return false }
-    if n == x { return true }
-    nd := node(l, n)
-    if nd.kind == .insert || nd.kind == .macro_call {
-        e := check.expansion(l.c, l.file, n, l.inst)
-        return e != 0 && contains(l, e, x)
-    }
-    sh := ast.SHAPES[cast(int, nd.kind)]
-    vals := [3]u32.{ nd.a, nd.b, nd.c }
-    for i in 0..3 {
-        switch sh[i + 1] {
-        case 'n':
-            if contains(l, vals[i], x) { return true }
-        case 'l':
-            for y in list_items(l, vals[i]) {
-                if contains(l, y, x) { return true }
-            }
-        else:
-        }
-    }
-    return false
-}
+contains :: fn(l: *Lowerer, n: u32, x: u32) -> bool { return check.contains_in(l.c, l.t, l.file, l.inst, n, x) }
 
 // The trapping operation of trap r: an unfolded fold traps by itself; a
 // call of an invalid instantiation evaluates its arguments first; then the

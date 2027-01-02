@@ -6,7 +6,9 @@
 type_expr :: fn(c: *Checker, n: u32) -> u32 {
     if n == 0 { return T_ERR }
     c.ct_ctx += 1               // a compile-time position (ct.where.positions)
+    c.tpos += 1
     o := expr(c, n, 0)
+    c.tpos -= 1
     c.ct_ctx -= 1
     switch o.mode {
     case .type_: return o.x
@@ -82,7 +84,9 @@ array_type :: fn(c: *Checker, n: u32, nd: ast.Node, infer: bool) -> Opnd {
         if types.is_absorbing(&c.tt, e) { return type_opnd(e) }
         return Opnd.{ mode = .type_, ty = T_TYPE, x = e, y = 1 }
     }
+    c.tpos += 1                 // a type position: its traps are compile-time operands (ct.trap.stmt)
     lo := expr(c, nd.a, T_INT)
+    c.tpos -= 1
     if lo.mode == .err { return type_opnd(T_ERR) }
     if !value_mode(lo) || !types.is_integer(&c.tt, lo.ty) {
         if lo.ty == T_UNKNOWN { return type_opnd(T_UNKNOWN) }

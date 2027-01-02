@@ -507,6 +507,16 @@ pub map_get :: fn(m: *Map, key: u64) -> u32 {
     return m.vals[i]
 }
 
+// Sets the value of key to v.
+pub map_set :: fn(m: *Map, a: *Allocator, key: u64, v: u32) {
+    i := map_slot(m.keys, key)
+    if m.keys[i] == 0 {
+        map_put(m, a, key, v)
+        return
+    }
+    m.vals[i] = v
+}
+
 // Adds key (not in m) with value v.
 pub map_put :: fn(m: *Map, a: *Allocator, key: u64, v: u32) {
     i := map_slot(m.keys, key)

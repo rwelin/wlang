@@ -218,6 +218,38 @@ pub add :: fn(t: *Ast, a: *Allocator, n: Node) -> u32 {
     return cast(u32, t.nodes.n - 1)
 }
 
+// The node children of a node ('n' and 'l' roles of SHAPES), in order:
+//     k := ast.kids(t, n)
+//     while x := ast.next_kid(t, &k) { … }
+pub Kids :: struct {
+    nd:   Node
+    slot: int       // 0..3: a, b, c
+    i:    int       // the next item of a list slot
+}
+
+pub kids :: fn(t: *Ast, n: u32) -> Kids { return Kids.{ nd = t.nodes.items[n] } }
+
+pub next_kid :: fn(t: *Ast, k: *Kids) -> ?u32 {
+    sh := SHAPES[cast(int, k.nd.kind)]
+    while k.slot < 3 {
+        v := k.nd.a
+        if k.slot == 1 { v = k.nd.b }
+        if k.slot == 2 { v = k.nd.c }
+        r := sh[k.slot + 1]
+        if r == 'n' {
+            k.slot += 1
+            if v != 0 { return v }
+        } else if r == 'l' && v != 0 && k.i < list_len(t, v) {
+            k.i += 1
+            return list_at(t, v, k.i - 1)
+        } else {
+            k.slot += 1
+            k.i = 0
+        }
+    }
+    return none
+}
+
 // The length of list L.
 pub list_len :: fn(t: *Ast, l: u32) -> int { return cast(int, t.extra.items[l]) }
 

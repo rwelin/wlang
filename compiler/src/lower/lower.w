@@ -745,30 +745,7 @@ cond_site :: fn(l: *Lowerer, kind: ir.SiteKind, at: u32, n: u32) -> u32 {
 // The byte offset just after the expression starting at token ft: the end
 // of the last token before the first token at nesting depth 0 that cannot
 // continue an expression (`,` `)` `;` `{` `]` `}` or a contract keyword).
-expr_end :: fn(l: *Lowerer, ft: u32) -> int {
-    depth := 0
-    k := cast(int, ft)
-    while k < len(l.toks) {
-        tk := l.toks[k].kind
-        if depth == 0 && k > cast(int, ft) {
-            if tk == .comma || tk == .rparen || tk == .semi || tk == .lbrace || tk == .rbrack || tk == .rbrace ||
-               tk == .kw_requires || tk == .kw_ensures || tk == .eof {
-                break
-            }
-        }
-        switch tk {
-        case .lparen, .lbrack, .lbrace, .dotbrace: depth += 1
-        case .rparen, .rbrack, .rbrace:
-            if depth == 0 { break }
-            depth -= 1
-        else:
-        }
-        k += 1
-    }
-    last := k - 1
-    if last < cast(int, ft) { last = cast(int, ft) }
-    return tok_end(l, cast(u32, last))
-}
+expr_end :: fn(l: *Lowerer, ft: u32) -> int { return tok_end(l, lex.expr_last(l.toks, ft)) }
 
 // The byte offset just after token t.
 tok_end :: fn(l: *Lowerer, t: u32) -> int { return lex.token_end(l.c.prog.files.items[l.file].src.bytes, l.toks[t]) }
@@ -968,6 +945,7 @@ lower_func :: fn(l: *Lowerer, f: u32) {
         if kn.flags & ast.ENSURES != 0 { continue }
         if kn.flags & ast.AUDIT != 0 && !l.audits { continue }
         l.stmt_tok = first_tok(l, kn.a)
+        if clause_trap(l, kn.a) { continue }
         cv := expr_to(l, kn.a, T_BOOL)
         emit(l, Ins.{ op = .chk, ty = T_BOOL, a = cv, site = cond_site(l, .requires_, first_tok(l, kn.a), kn.a) })
     }
@@ -990,6 +968,18 @@ lower_func :: fn(l: *Lowerer, f: u32) {
     }
     epilogue(l, contracts)
     finish(l, f)
+}
+
+// A contract clause x whose evaluation traps (ct.trap.stmt): lowered as
+// its trap; true if so.
+clause_trap :: fn(l: *Lowerer, x: u32) -> bool {
+    m, t := stmt_mark(l, x)
+    if !m || t == 0 { return false }
+    sv := l.cnode
+    l.cnode = x
+    trap_stmt(l, x, t)
+    l.cnode = sv
+    return true
 }
 
 // The epilogue: ensures clauses (when the last result is an Error, only
@@ -1015,6 +1005,7 @@ epilogue :: fn(l: *Lowerer, contracts: u32) {
             kn := node(l, k)
             if kn.flags & ast.ENSURES == 0 || kn.flags & ast.AUDIT != 0 && !l.audits { continue }
             l.stmt_tok = first_tok(l, kn.a)
+            if clause_trap(l, kn.a) { continue }
             cv := expr_to(l, kn.a, T_BOOL)
             emit(l, Ins.{ op = .chk, ty = T_BOOL, a = cv, site = cond_site(l, .ensures_, first_tok(l, kn.a), kn.a) })
         }

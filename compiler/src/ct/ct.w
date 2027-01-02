@@ -148,14 +148,11 @@ eval :: fn(x: *Ct, c: *check.Checker, q: *check.CtQuery) -> check.CtStatus {
     q.efile = site.file
     q.eoff = site.off
     q.ekind = site.kind
-    q.efunc = m.funcs.items[cast(int, site.func)].name
-    q.econd = ""
-    if site.file >= 0 {
-        cb := ir.site_cond(m, site, c.prog.files.items[site.file].src.bytes, x.a)
-        cs, e4 := str.from_bytes(x.a, cb)
-        if e4 == ok { q.econd = cs }
-        vec.free_slice(x.a, cb)
-    }
+    if it.rquery { q.ekind = .requires_ }
+    q.efunc = it.rfunc
+    q.econd = interp.bstr(vec.view(&it.rcond))
+    q.emsg = q.report[it.rmsg..it.rmsg_end]
+    q.eframes = q.report[it.rframes..]
     need := it.need
     interp.reset(it)
     if need != 0 && cast(int, need) < m.funcs.n {

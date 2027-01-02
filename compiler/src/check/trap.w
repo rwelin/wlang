@@ -29,19 +29,21 @@ pub TK :: enum u8 { fold; query; eval; invalid; call; constarg }
 pub TrapRec :: struct {
     pub kind:   TK
     pub inst:   u32         // the instantiation whose code contains it
-    pub unit:   int         // the unit of that check (a retry voids it)
+    pub unit:   int         // the unit of that check
     pub file:   int
     pub node:   u32         // the trapping expression, or the call
     pub tok:    u32         // its location
     pub stmt:   u32         // its trap statement or excluded operand (0: lowered in place)
     pub must:   bool        // ct.must.exec
-    pub ord:    int         // the order key: statement ordinal, compile-time operands first, offset
-    pub ctop:   bool
+    pub sno:    int         // the order key (ct.trap.fail): the statement ordinal,
+    pub ctop:   bool        //   compile-time operands first (also: it traps before the statement's run-time operands),
+    pub off:    int         //   the token offset
     pub code:   int         // its error as a witness (E0441–E0444, E0607, E0608, E0901)
     pub msg:    string
     pub callee: u32         // invalid, call: the instantiation called
     pub rep:    TrapReport  // a trap statement's report (trap.report.*)
     pub active: bool        // constarg: the clause is violated (decided after checking)
+    reported:   bool        // a root witness that was reported
 }
 
 // The report of a trap statement, fixed at check time (§17: trap.report.query,
@@ -79,8 +81,6 @@ pub Captured :: struct {
 // Is the site being checked one that must execute (ct.must.exec)?
 must_exec :: fn(c: *Checker) -> bool { return c.ibody && c.fc.cond == 0 && !c.fc.exited }
 
-// The order key of the site at token t (ct.trap.fail).
-ord_key :: fn(c: *Checker, t: u32) -> int { return c.fc.ord * 4000000 + tok_pos(c, t) }
 
 // A statement begins: its own evaluation (stmt.eval.own) is collected.
 pub StmtCtx :: struct {
@@ -117,23 +117,51 @@ stmt_end :: fn(c: *Checker, s: u32, sv: StmtCtx, term: bool) -> bool {
 // An excluded operand x begins (the right operand of && and ||, the
 // message arguments of assert, the detail operand of return): it has its
 // own evaluation, which does not must execute.
-excl_begin :: fn(c: *Checker, x: u32) -> StmtCtx {
+excl_begin :: fn(c: *Checker, x: u32) -> StmtCtx { return own_begin(c, x, 1) }
+
+excl_end :: fn(c: *Checker, x: u32, sv: StmtCtx) -> bool {
+    t := own_end(c, x, sv, 1)
+    // a trapping excluded operand has no value: to its statement it is as
+    // an unfolded fold, which a comptime-required position or a static
+    // selection makes a trap statement (fold_needed)
+    if t != 0 { c.fc.unf = t }
+    return t != 0
+}
+
+// A contract clause x (its expression) has its own evaluation: a trap in it
+// takes the place of the clause's check (ct.trap.stmt). It must execute,
+// except an audit clause (ct.must.exec).
+clause_begin :: fn(c: *Checker, x: u32, aud: bool) -> StmtCtx {
+    k := 0
+    if aud { k = 1 }
+    return own_begin(c, x, k)
+}
+
+clause_end :: fn(c: *Checker, x: u32, sv: StmtCtx, aud: bool) {
+    k := 0
+    if aud { k = 1 }
+    _ = own_end(c, x, sv, k)
+}
+
+// The own evaluation of x begins, conditional if cond is 1.
+own_begin :: fn(c: *Checker, x: u32, cond: int) -> StmtCtx {
     sv := StmtCtx.{ tstmt = c.fc.tstmt, tpend = c.fc.tpend, unf = c.fc.unf }
     c.fc.tstmt = x
     c.fc.tpend = 0
     c.fc.unf = 0
-    c.fc.cond += 1
+    c.fc.cond += cond
     return sv
 }
 
-excl_end :: fn(c: *Checker, x: u32, sv: StmtCtx) -> bool {
-    r := c.fc.tpend != 0
-    if r { add_mark(c, x, c.fc.tpend) }
-    c.fc.cond -= 1
+// It ends: a trap in it marks x; returns the trap (0: none).
+own_end :: fn(c: *Checker, x: u32, sv: StmtCtx, cond: int) -> u32 {
+    t := c.fc.tpend
+    if t != 0 { add_mark(c, x, t) }
+    c.fc.cond -= cond
     c.fc.tstmt = sv.tstmt
     c.fc.tpend = sv.tpend
     c.fc.unf = sv.unf
-    return r
+    return t
 }
 
 // ---- recording ---------------------------------------------------------------------------------
@@ -151,7 +179,8 @@ dep_trap :: fn(c: *Checker, k: TK, n: u32, code: int, msg: string) -> bool {
 new_trap :: fn(c: *Checker, k: TK, n: u32, code: int, msg: string) -> u32 {
     t := first_tok(c, n)
     vec.push(&c.traps, c.a, TrapRec.{ kind = k, inst = cast(u32, c.cur_inst), unit = c.unit, file = c.file, node = n,
-        tok = t, must = must_exec(c), ord = ord_key(c, t), ctop = c.ct_ctx > 0, code = code, msg = msg, active = k != .constarg })
+        tok = t, must = must_exec(c), sno = c.fc.ord, ctop = c.ct_ctx > 0 || c.tpos > 0 || k == .eval, off = tok_pos(c, t),
+        code = code, msg = msg, active = k != .constarg })
     i := cast(u32, c.traps.n - 1)
     if k == .fold {
         c.fc.unf = i
@@ -181,75 +210,64 @@ unfolded_in :: fn(c: *Checker, n: u32) -> u32 {
 }
 
 // Is node x in the subtree of node n (current file)?
-contains :: fn(c: *Checker, n: u32, x: u32) -> bool {
-    if n == 0 || x > n { return false }
+contains :: fn(c: *Checker, n: u32, x: u32) -> bool { return contains_in(c, c.t, c.file, cur_inst(c), n, x) }
+
+// The same in tree t of file f, with the expansions of instantiation ii
+// (the parser numbers a subtree's nodes before its root; an expansion's
+// nodes come later).
+pub contains_in :: fn(c: *Checker, t: *ast.Ast, f: int, ii: int, n: u32, x: u32) -> bool {
+    if n == 0 { return false }
     if n == x { return true }
-    nd := node(c, n)
+    nd := t.nodes.items[n]
     if nd.kind == .insert || nd.kind == .macro_call {
-        e := expansion(c, c.file, n, cur_inst(c))
-        if e != 0 && contains(c, e, x) { return true }
+        e := expansion(c, f, n, ii)
+        return e != 0 && contains_in(c, t, f, ii, e, x)
     }
-    sh := ast.SHAPES[cast(int, nd.kind)]
-    vals := [3]u32.{ nd.a, nd.b, nd.c }
-    for i in 0..3 {
-        switch sh[i + 1] {
-        case 'n':
-            if contains(c, vals[i], x) { return true }
-        case 'l':
-            for y in ast.list_items(c.t, vals[i]) {
-                if contains(c, y, x) { return true }
-            }
-        else:
-        }
+    if x > n { return false }
+    k := ast.kids(t, n)
+    while y := ast.next_kid(t, &k) {
+        if contains_in(c, t, f, ii, y, x) { return true }
     }
     return false
 }
 
 // E0486 at n would be reported because an unfolded dependent fold in it has
-// no value: the statement is a trap statement instead (ct.trap.dep, I10).
+// no value, and n refers to no run-time local: the statement is a trap
+// statement instead (ct.trap.dep, I10).
 fold_needed :: fn(c: *Checker, n: u32) -> bool {
     u := unfolded_in(c, n)
-    if u == 0 { return false }
+    if u == 0 || ct_scan(c, n) == 2 { return false }
     stmt_trap(c, u)
     return true
+}
+
+// The header n of a statement (a condition, a `for` head, a `switch`
+// operand, the left operand of && or ||) has no value because of a
+// dependent trap: the statement is a trap statement, and its branches,
+// body, clauses or right operand are statically unreachable
+// (stmt.reach.static). The caller skips them.
+header_trap :: fn(c: *Checker, n: u32) -> bool {
+    if !c.ibody { return false }
+    return c.fc.tpend != 0 || fold_needed(c, n)
 }
 
 // ---- captured evaluation traps (trap.report.eval) ------------------------------------------------
 
 // Fills c.cap from the failed query q (status trap): the report of the
-// compile-time trap, as a trap statement reports it, at token at.
+// compile-time trap, as a trap statement reports it (trap.report.eval).
 capture_trap :: fn(c: *Checker, q: *CtQuery) {
-    text := ct_msg(c, "", q.report)        // (a copy: the report is the interpreter's)
     r := TrapReport.{ kind = q.ekind, file = q.efile, off = q.eoff }
-    // the message: the first line, after "trap: KIND: "
-    lines := text
-    nl := index_byte(lines, '\n')
-    first := lines
-    if nl >= 0 { first = lines[..nl] }
-    if starts(first, "trap: ") { first = first[6..] }
-    k := ir.report_kind(q.ekind)
-    if starts(first, k) && starts(first[len(k)..], ": ") { first = first[len(k) + 2..] }
-    r.msg = double_pct(c, first)
+    r.msg = double_pct(c, bytes_str(c, q.emsg))
     r.func = clone(c, q.efunc)
     r.cond = clone(c, q.econd)
-    // the compile-time call stack
-    b := str.builder(c.ma)
-    i := 0
-    while nl >= 0 && i < len(lines) {
-        i = nl + 1
-        rest := lines[i..]
-        e := index_byte(rest, '\n')
-        ln := rest
-        if e >= 0 { ln = rest[..e] }
-        if starts(ln, "  called from ") {
-            _ = str.append(&b, ln)
-            _ = str.append(&b, "\n")
-        }
-        if e < 0 { break }
-        nl = i + e
-    }
-    r.notes = str.finish(&b)
+    r.notes = bytes_str(c, q.eframes)
     c.cap = Captured.{ set = true, rep = r, text = ct_msg(c, "compile-time trap: ", q.report) }
+}
+
+bytes_str :: fn(c: *Checker, b: []u8) -> string {
+    r, e := str.from_bytes(c.ma, b)
+    if e != ok { panic("out of memory") }
+    return r
 }
 
 // The report rep, with a last line "called from" the statement at token t.
@@ -263,15 +281,6 @@ called_from_stmt :: fn(c: *Checker, rep: TrapReport, t: u32) -> TrapReport {
     r.notes = str.finish(&b)
     return r
 }
-
-index_byte :: fn(s: string, ch: u8) -> int {
-    for i in 0..len(s) {
-        if s[i] == ch { return i }
-    }
-    return -1
-}
-
-starts :: fn(s: string, p: string) -> bool { return len(s) >= len(p) && s[..len(p)] == p }
 
 clone :: fn(c: *Checker, s: string) -> string {
     r, e := str.clone(c.ma, s)
@@ -311,7 +320,7 @@ doomed :: fn(c: *Checker) {
         changed = false
         for i in 1..c.traps.n {
             r := c.traps.items[i]
-            if !r.must || !r.active || c.units.items[r.unit].void { continue }
+            if !r.must || !r.active { continue }
             inn := &c.insts.items[r.inst]
             if inn.fail != 0 && inn.step < step { continue }
             cand := false
@@ -333,45 +342,47 @@ doomed :: fn(c: *Checker) {
         }
         step += 1
     }
-    // the reports, at the first boundary call of each root witness
-    sv := save(c)
-    done: vec.Vec(u32)
-    defer vec.free(&done, c.a)
-    for bi in 0..c.bcalls.n {
-        bc := c.bcalls.items[bi]
-        inn := c.insts.items[bc.inst]
-        if inn.fail != 2 || c.units.items[bc.unit].void { continue }
-        if bc.evald {
-            // the evaluation reports what it reaches; its report stands for
-            // the instantiation's
-            if c.units.items[bc.unit].err { c.insts.items[bc.inst].quiet = true }
-            continue
-        }
+    // an evaluated boundary call's report stands for its instantiation's
+    for bc in vec.view(&c.bcalls) {
+        if bc.evald && c.insts.items[bc.inst].fail == 2 && c.units.items[bc.unit].err { c.insts.items[bc.inst].quiet = true }
     }
+    // the other boundary calls of doomed instantiations, in (display path,
+    // position) order: each root witness is reported at the first
+    order: vec.Vec(int)
+    defer vec.free(&order, c.a)
     for bi in 0..c.bcalls.n {
         bc := c.bcalls.items[bi]
         inn := c.insts.items[bc.inst]
-        if inn.fail != 2 || bc.evald || inn.quiet || c.units.items[bc.unit].void { continue }
-        // the first boundary call of the same root witness, by position
+        if inn.fail != 2 || bc.evald || inn.quiet { continue }
+        vec.push(&order, c.a, bi)
+        k := order.n - 1
+        while k > 0 && bcall_before(c, bi, order.items[k - 1]) {
+            order.items[k] = order.items[k - 1]
+            k -= 1
+        }
+        order.items[k] = bi
+    }
+    sv := save(c)
+    for bi in vec.view(&order) {
+        bc := c.bcalls.items[bi]
         root := root_witness(c, bc.inst)
-        first := true
-        for bj in 0..c.bcalls.n {
-            o := c.bcalls.items[bj]
-            oi := c.insts.items[o.inst]
-            if bj == bi || oi.fail != 2 || o.evald || oi.quiet || c.units.items[o.unit].void { continue }
-            if root_witness(c, o.inst) != root { continue }
-            if o.file < bc.file || o.file == bc.file && o.tok < bc.tok || o.file == bc.file && o.tok == bc.tok && bj < bi { first = false }
-        }
-        if !first { continue }
-        skip := false
-        for d in vec.view(&done) {
-            if d == root { skip = true }
-        }
-        if skip { continue }
-        vec.push(&done, c.a, root)
+        if c.traps.items[cast(int, root)].reported { continue }
+        c.traps.items[cast(int, root)].reported = true
         report_witness(c, bc, root)
     }
     restore(c, sv)
+}
+
+// Is boundary call i before boundary call j in (display path, position)
+// order?
+bcall_before :: fn(c: *Checker, i: int, j: int) -> bool {
+    x := c.bcalls.items[i]
+    y := c.bcalls.items[j]
+    if x.file != y.file {
+        return str.compare(c.prog.files.items[x.file].src.display, c.prog.files.items[y.file].src.display) < 0
+    }
+    toks := c.prog.files.items[x.file].lexed.toks.items
+    return toks[x.tok].pos < toks[y.tok].pos
 }
 
 // Is trap a a better witness than trap b (ct.trap.fail's order)?
@@ -379,9 +390,9 @@ better :: fn(c: *Checker, a: TrapRec, b: TrapRec) -> bool {
     ca := a.kind == .call || a.kind == .invalid
     cb := b.kind == .call || b.kind == .invalid
     if ca != cb { return !ca }
-    if a.ord / 4000000 != b.ord / 4000000 { return a.ord < b.ord }
+    if a.sno != b.sno { return a.sno < b.sno }
     if a.ctop != b.ctop { return a.ctop }
-    return a.ord < b.ord
+    return a.off < b.off
 }
 
 // The root witness of doomed instantiation ii: the trap where its chain of
@@ -452,31 +463,9 @@ report_witness :: fn(c: *Checker, bc: BCall, w: u32) {
 expr_text :: fn(c: *Checker, f: int, ft: u32) -> string {
     fl := &c.prog.files.items[f]
     toks := vec.view(&fl.lexed.toks)
-    depth := 0
-    k := cast(int, ft)
-    while k < len(toks) {
-        tk := toks[k].kind
-        if depth == 0 && k > cast(int, ft) {
-            if tk == .comma || tk == .rparen || tk == .semi || tk == .lbrace || tk == .rbrack || tk == .rbrace ||
-               tk == .kw_requires || tk == .kw_ensures || tk == .eof {
-                break
-            }
-        }
-        switch tk {
-        case .lparen, .lbrack, .lbrace, .dotbrace: depth += 1
-        case .rparen, .rbrack, .rbrace:
-            if depth == 0 { break }
-            depth -= 1
-        else:
-        }
-        k += 1
-    }
-    last := k - 1
-    if last < cast(int, ft) { last = cast(int, ft) }
     src := fl.src.bytes
-    a := cast(int, toks[cast(int, ft)].pos)
-    e := lex.token_end(src, toks[last])
-    r, err_ := str.from_bytes(c.ma, src[a..e])
+    e := lex.token_end(src, toks[cast(int, lex.expr_last(toks, ft))])
+    r, err_ := str.from_bytes(c.ma, src[cast(int, toks[cast(int, ft)].pos)..e])
     if err_ != ok { return "" }
     return r
 }

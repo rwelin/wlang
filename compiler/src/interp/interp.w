@@ -111,6 +111,15 @@ pub Status :: enum u8 { ok; trap; unsupported; step_limit }
 
 pub Interp :: struct {
     qcond: string           // the condition line of the next report, if not the site's (ctinfo.req_trap)
+    // the parts of the last trap report, for a trap statement's copy of it
+    // (trap.report.eval): the message, the compile-time call stack, the
+    // condition line and the function shown
+    pub rmsg:    int
+    pub rmsg_end: int
+    pub rframes: int
+    pub rquery:  bool       //   a query's (its head is "requires", not its site's kind)
+    pub rcond:   vec.Vec(u8)
+    pub rfunc:   string
     pub a:     *Allocator
     pub m:     *ir.Module
     pub tt:    *types.Table
@@ -226,6 +235,7 @@ pub release :: fn(it: *Interp) {
     vec.free(&it.frames, a)
     vec.free(&it.res, a)
     vec.free(&it.report, a)
+    vec.free(&it.rcond, a)
     host_release(it)
     rec_release(it)
 }

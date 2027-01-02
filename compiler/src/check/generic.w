@@ -813,7 +813,7 @@ instantiate :: fn(c: *Checker, fi: int, g: *GenCtx, n: u32) -> u32 {
 // E0607 for a violated clause, E0901 for a trapping evaluation.
 invalid_call :: fn(c: *Checker, ii: u32, n: u32) {
     inn := c.insts.items[ii]
-    if c.ibody && c.cur_inst > 0 && c.dead == 0 && dep(c, n) {
+    if c.ibody && c.cur_inst > 0 && c.dead == 0 && call_dep(c, inn.gen, n) {
         i := new_trap(c, .invalid, n, 607, "the compile-time arguments violate a requires clause of the generic")
         r := &c.traps.items[cast(int, i)]
         r.callee = ii
@@ -837,7 +837,7 @@ invalid_call :: fn(c: *Checker, ii: u32, n: u32) {
 // dependent call that may turn out doomed (ct.trap.fail).
 inst_call :: fn(c: *Checker, ii: u32, n: u32) {
     if c.dead > 0 || c.insts.items[ii].fn_ < 0 || c.cur_inst > 0 && !c.ibody { return }
-    if c.ibody && c.cur_inst > 0 && dep(c, n) {
+    if c.ibody && c.cur_inst > 0 && call_dep(c, c.insts.items[ii].gen, n) {
         i := new_trap(c, .call, n, 0, "")
         c.traps.items[cast(int, i)].callee = ii
         return
@@ -1004,7 +1004,7 @@ check_inst_body :: fn(c: *Checker, fi: int) {
     if f.flags & (F_DONE | F_BUSY) != 0 { return }
     ii := f.inst
     inn := c.insts.items[ii]
-    if inn.state != IS_READY { return }
+    if inn.state != IS_READY || inn.incomplete { return }
     gen := inn.gen
     c.fns.items[fi].flags |= F_BUSY
     c.fns.items[fi].ebase = c.evals.n
@@ -1036,37 +1036,11 @@ check_inst_body :: fn(c: *Checker, fi: int) {
     if did { inst_leave(c, ii) }
     c.fns.items[fi].flags &= ~F_BUSY
     if c.insts.items[ii].incomplete {
-        // a query met an incomplete type: this check does not count, and
-        // the instantiation is checked again once the types are complete
-        // (ct.typeinfo.known)
-        c.units.items[c.unit].void = true
+        // a query met an incomplete type: the check does not count, and the
+        // evaluation that needed it reports E0907 (ct.typeinfo.known)
         c.fns.items[fi].flags &= ~F_DONE
-        c.insts.items[ii].incomplete = false
-        c.insts.items[ii].retried = true
-        drop_marks(c, ii)
-        vec.push(&c.retry, c.a, fi)
     }
     restore(c, sv)
-}
-
-// The instantiations to check again (ct.typeinfo.known), then the jobs
-// they queue; returns the next job.
-retry_insts :: fn(c: *Checker, k0: int) -> int {
-    k := k0
-    i := 0
-    while i < c.retry.n {
-        check_body(c, c.retry.items[i])
-        k = run_jobs(c, k)
-        i += 1
-    }
-    return k
-}
-
-// The marks of instantiation ii no longer count (a retry refills them).
-drop_marks :: fn(c: *Checker, ii: u32) {
-    for i in 1..c.marks.n {
-        if c.marks.items[i].inst == ii { c.marks.items[i].inst = 0xFFFFFFFF }
-    }
 }
 
 // The binding of name in instantiation ii (0: none).
@@ -1249,72 +1223,94 @@ pub ct_only :: fn(c: *Checker, fi: int) -> bool { return c.fns.items[fi].flags &
 
 // ---- dependence on compile-time parameters (ct.dep.param) --------------------------------------
 
-// Does expression n of the current file, in the code of the instantiation
-// being checked, depend on its compile-time parameters?  Parameters and
-// results depend on the names their types mention, locals on their
-// declarations (a local without a declaration to read counts as
-// dependent).
+// ct.dep.param: does expression n (current file) of the instantiation
+// being checked depend on its compile-time parameters? Names decide: a
+// compile-time parameter or inferred name, or a local whose declaration
+// depends on them (S_DEP, set by set_dep when it is declared).
 dep :: fn(c: *Checker, n: u32) -> bool {
     if !c.ibody || c.cur_inst <= 0 { return false }
-    return dep_node(c, n, 0)
+    return dep_node(c, n)
 }
 
-dep_node :: fn(c: *Checker, n: u32, depth: int) -> bool {
+dep_node :: fn(c: *Checker, n: u32) -> bool {
     if n == 0 { return false }
-    if depth > 64 { return true }
     nd := node(c, n)
     switch nd.kind {
-    case .ident: return dep_sym(c, c.a_sym[n], nd.tok, depth)
+    case .ident: return dep_sym(c, c.a_sym[n], nd.tok)
     case .fn_expr, .quote: return false
     case .insert, .macro_call:
         e := expansion(c, c.file, n, cur_inst(c))
         if e == 0 { return true }
-        return dep_node(c, e, depth + 1)
+        return dep_node(c, e)
     else:
     }
-    sh := ast.SHAPES[cast(int, nd.kind)]
-    vals := [3]u32.{ nd.a, nd.b, nd.c }
-    for i in 0..3 {
-        switch sh[i + 1] {
-        case 'n':
-            if dep_node(c, vals[i], depth + 1) { return true }
-        case 'l':
-            for x in ast.list_items(c.t, vals[i]) {
-                if dep_node(c, x, depth + 1) { return true }
-            }
-        else:
-        }
+    k := ast.kids(c.t, n)
+    while x := ast.next_kid(c.t, &k) {
+        if dep_node(c, x) { return true }
     }
     return false
 }
 
 // Does a name denoting symbol s (0: unresolved; named at token tok) depend
 // on the compile-time parameters?
-dep_sym :: fn(c: *Checker, s: u32, tok: u32, depth: int) -> bool {
+dep_sym :: fn(c: *Checker, s: u32, tok: u32) -> bool {
     if s == 0 { return is_inst_name(c, tok_name(c, tok)) }
     sy := c.syms.items[s]
     if sy.flags & S_LOCAL == 0 || sy.file != c.file { return false }
+    if sy.flags & S_DEPK != 0 { return sy.flags & S_DEP != 0 }
     if sy.node == 0 { return sy.kind == .const_ }                  // an inferred name
     d := node(c, sy.node)
     switch sy.kind {
     case .const_:
-        if d.kind == .param { return true }                          // a $ parameter
-        if d.kind == .const_decl { return dep_node(c, d.a, depth + 1) || dep_node(c, d.b, depth + 1) }
-        if d.kind == .cond_bind { return dep_node(c, d.a, depth + 1) }
-        return true
+        return d.kind == .param                                      // a $ parameter
     case .param, .result_:
         if d.kind == .param || d.kind == .result { return mentions_inst_names(c, d.a) }
         return mentions_inst_names(c, sy.node)
-    case .var_:
-        if d.kind == .var_decl { return dep_node(c, d.a, depth + 1) || dep_node(c, d.b, depth + 1) }
-        return true
-    case .binding:
-        if d.kind == .cond_bind { return dep_node(c, d.a, depth + 1) }
-        if d.kind == .for_head { return dep_node(c, d.b, depth + 1) || dep_node(c, d.c, depth + 1) }
-        return true
     else:
-        return false
+        return false                                                 // declared outside the instance's check
     }
+}
+
+// Records whether local s depends on the compile-time parameters, from the
+// nodes its declaration takes its type and value from (0: none).
+set_dep :: fn(c: *Checker, s: u32, a: u32, b: u32) {
+    if !c.ibody || c.cur_inst <= 0 || s == 0 { return }
+    f := S_DEPK
+    if dep_node(c, a) || dep_node(c, b) { f |= S_DEP }
+    c.syms.items[s].flags |= f
+}
+
+// Does call n (current file) of generic fi depend on the caller's
+// compile-time parameters: through an argument for a `$` parameter, or for
+// a parameter whose type is a pattern (ct.dep.param)? A macro invocation
+// depends through any argument.
+call_dep :: fn(c: *Checker, fi: int, n: u32) -> bool {
+    if !c.ibody || c.cur_inst <= 0 { return false }
+    nd := node(c, n)
+    if nd.kind != .call { return dep_node(c, n) }
+    gf := c.fns.items[fi]
+    gt := &c.prog.files.items[gf.file].parsed.tree
+    fe := gt.nodes.items[gf.node]
+    np := ast.list_len(gt, fe.a)
+    for i in 0..ast.list_len(c.t, nd.b) {
+        if np == 0 { break }
+        pi := i
+        if pi >= np { pi = np - 1 }
+        pn := gt.nodes.items[ast.list_at(gt, fe.a, pi)]
+        if (pn.flags & ast.DOLLAR != 0 || pattern_in(gt, pn.a)) && dep_node(c, ast.list_at(c.t, nd.b, i)) { return true }
+    }
+    return false
+}
+
+// Does the type expression n of tree t contain a `$` (a pattern)?
+pattern_in :: fn(t: *ast.Ast, n: u32) -> bool {
+    if n == 0 { return false }
+    if t.nodes.items[n].kind == .dollar { return true }
+    k := ast.kids(t, n)
+    while x := ast.next_kid(t, &k) {
+        if pattern_in(t, x) { return true }
+    }
+    return false
 }
 
 // Is name a generic name of the instantiation being checked?
@@ -1328,18 +1324,9 @@ mentions_inst_names :: fn(c: *Checker, n: u32) -> bool {
     nd := node(c, n)
     if nd.kind == .ident { return is_inst_name(c, tok_name(c, nd.tok)) }
     if nd.kind == .dollar { return true }
-    sh := ast.SHAPES[cast(int, nd.kind)]
-    vals := [3]u32.{ nd.a, nd.b, nd.c }
-    for i in 0..3 {
-        switch sh[i + 1] {
-        case 'n':
-            if mentions_inst_names(c, vals[i]) { return true }
-        case 'l':
-            for x in ast.list_items(c.t, vals[i]) {
-                if mentions_inst_names(c, x) { return true }
-            }
-        else:
-        }
+    k := ast.kids(c.t, n)
+    while x := ast.next_kid(c.t, &k) {
+        if mentions_inst_names(c, x) { return true }
     }
     return false
 }

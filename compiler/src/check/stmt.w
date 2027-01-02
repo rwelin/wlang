@@ -83,7 +83,10 @@ fn_body :: fn(c: *Checker, fi: int) {
         if ctc { c.ct_ctx += 1 }
         c.fc.pure_mode += 1
         c.fc.in_ensures = ens
+        au := kn.flags & ast.AUDIT != 0
+        cs := clause_begin(c, kn.a, au)
         o := rvalue(c, expr(c, kn.a, T_BOOL), kn.a)
+        clause_end(c, kn.a, cs, au)
         c.fc.in_ensures = false
         c.fc.pure_mode -= 1
         if ctc {
@@ -137,10 +140,10 @@ stmts :: fn(c: *Checker, l: u32) -> bool {
     if dead {
         if !c.ibody { c.dead -= 1 }
         c.fc.sdead = true
-        // its end cannot be reached: no E0513 from the skipped code of an
-        // instantiation
-        if c.ibody { return true }
     }
+    // in an instantiation, a block whose end is statically unreachable
+    // cannot complete normally (no E0513 whatever follows)
+    if c.ibody { return term || c.fc.sdead }
     return term
 }
 
@@ -244,6 +247,7 @@ local_const :: fn(c: *Checker, s: u32, nd: ast.Node) {
         c.syms.items[sy].state = 2
         return
     }
+    set_dep(c, sy, nd.a, nd.b)
     vec.push(&c.resolving, c.a, sy)
     const_decl(c, sy, true)
     c.resolving.n -= 1
@@ -271,6 +275,7 @@ var_decl :: fn(c: *Checker, s: u32, nd: ast.Node) {
         }
     }
     v := new_var(c, s, nd.tok, t)
+    set_dep(c, v, nd.a, nd.b)
     c.a_sym[s] = v
     _ = declare_local(c, v)
 }
@@ -435,6 +440,9 @@ define :: fn(c: *Checker, s: u32, nd: ast.Node, oe: u32) {
         if ok_ { t = c.scratch.items[start + i] }
         if t != T_ERR && !runtime_ok(c, t, ln.tok, true) { t = T_ERR }
         v := new_var(c, ast.list_at(c.t, nd.a, i), ln.tok, t)
+        rv := ast.list_at(c.t, nd.b, 0)
+        if ast.list_len(c.t, nd.b) == nl { rv = ast.list_at(c.t, nd.b, i) }
+        set_dep(c, v, rv, 0)
         c.a_sym[ast.list_at(c.t, nd.a, i)] = v
         vec.push(&c.locals, c.a, Local.{ name = name, sym = v })
     }
@@ -576,6 +584,7 @@ else_values :: fn(c: *Checker, v: u32, nl: int, exp: []u32, first_left: u32, oe:
         t := et
         if i == 1 { t = dt }
         b := new_var(c, n, node(c, n).tok, t)
+        set_dep(c, b, v, 0)
         c.a_sym[n] = b
         _ = declare_local(c, b)
     }
@@ -729,6 +738,7 @@ condition :: fn(c: *Checker, n: u32) {
         s := new_sym(c, Sym.{ kind = .binding, state = 2, name = tok_name(c, nd.tok), file = c.file, node = n,
             tok = nd.tok, ty = t, module = c.module, flags = S_LOCAL })
         if t == T_ERR { c.syms.items[s].flags |= S_ERR }
+        set_dep(c, s, nd.a, 0)
         if known(o.val) && c.vals.items[o.val].kind == .opt_some && dep(c, nd.a) {
             // a constant binding (stmt.if.static)
             c.syms.items[s].kind = .const_
@@ -762,7 +772,7 @@ if_stmt :: fn(c: *Checker, nd: ast.Node) -> bool {
         if sel == 2 {
             t2 := false
             if node(c, nd.c).kind == .if_stmt {
-                t2 = if_stmt(c, node(c, nd.c))
+                t2 = stmt(c, nd.c)          // an `else if`: a statement of its own (ct.trap.stmt)
             } else {
                 t2 = check_block(c, nd.c)
                 c.fc.sdead = c.fc.sdead || t2 || ends_in_jump(c, nd.c)
@@ -774,11 +784,7 @@ if_stmt :: fn(c: *Checker, nd: ast.Node) -> bool {
         c.fc.sdead = sd
         return t1
     }
-    if unfolded_in(c, nd.a) != 0 && c.ibody {
-        // the condition has no value only because of an unfolded dependent
-        // fold: the `if` is a trap statement and its branches are
-        // statically unreachable (ct.trap.dep)
-        _ = fold_needed(c, nd.a)
+    if header_trap(c, nd.a) {
         skip_reads(c, nd.a, if_last(nd))
         pop_block(c)
         return false
@@ -793,7 +799,7 @@ if_stmt :: fn(c: *Checker, nd: ast.Node) -> bool {
     }
     t2 := false
     if node(c, nd.c).kind == .if_stmt {
-        t2 = if_stmt(c, node(c, nd.c))
+        t2 = stmt(c, nd.c)
     } else {
         t2 = check_block(c, nd.c)
     }
@@ -831,18 +837,18 @@ loop_stmt :: fn(c: *Checker, s: u32, nd: ast.Node, label: u32, label_tok: u32) -
     // every loop body counts as conditional (ct.must.exec)
     if nd.kind == .while_stmt {
         condition(c, nd.a)
-        c.fc.cond += 1
-        _ = check_block(c, nd.b)
-        c.fc.cond -= 1
-        pop_block(c)
     } else {
         push_block(c)
         for_head(c, nd.a)
+    }
+    if header_trap(c, nd.a) {
+        skip_reads(c, nd.a, nd.b)
+    } else {
         c.fc.cond += 1
         _ = check_block(c, nd.b)
         c.fc.cond -= 1
-        pop_block(c)
     }
+    pop_block(c)
     broken := c.loops.items[li].broken
     c.loops.n = li
     c.fc.sdead = false
@@ -854,6 +860,7 @@ for_binding :: fn(c: *Checker, h: u32, t: u32, ty: u32) {
     s := new_sym(c, Sym.{ kind = .binding, state = 2, name = tok_name(c, t), file = c.file, node = h,
         tok = t, ty = ty, module = c.module, flags = S_LOCAL })
     if ty == T_ERR { c.syms.items[s].flags |= S_ERR }
+    set_dep(c, s, node(c, h).b, node(c, h).c)
     _ = declare_local(c, s)
 }
 
@@ -1123,9 +1130,7 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
             t = T_ERR
         }
     }
-    if c.ibody && o.val == 0 && fold_needed(c, nd.a) {
-        // the operand has no value only because of an unfolded dependent
-        // fold: a trap statement, whose clauses are statically unreachable
+    if o.val == 0 && header_trap(c, nd.a) {
         nc := ast.list_len(c.t, nd.b)
         if nc > 0 { skip_reads(c, nd.a, ast.list_at(c.t, nd.b, nc - 1)) }
         return false
@@ -1178,9 +1183,9 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
         } else if !bad {
             ok_ := true
             if k == .union_t {
-                ok_ = union_case(c, cn, bt, &seen)
+                ok_ = union_case(c, cn, bt, &seen, nd.a)
             } else if k == .any {
-                ok_ = any_case(c, cn, &seen)
+                ok_ = any_case(c, cn, &seen, nd.a)
             } else {
                 ok_ = value_case(c, cn, t, &seen)
             }
@@ -1195,6 +1200,7 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
             }
             if sel && !matched {
                 matched = true
+                add_mark(c, cl, SEL_MARK)       // the lowerer lowers this clause only
                 if k == .union_t && cn.flags & ast.ELSE == 0 && dep(c, nd.a) { const_payload(c, cn, o.val) }
                 ts := stmts(c, cn.b)
                 if !ts { all_term = false }
@@ -1360,7 +1366,7 @@ variant_tok :: fn(c: *Checker, n: u32) -> u32 {
     return 0
 }
 
-union_case :: fn(c: *Checker, cn: ast.Node, ut: u32, seen: *vec.Vec(u64)) -> bool {
+union_case :: fn(c: *Checker, cn: ast.Node, ut: u32, seen: *vec.Vec(u64), op: u32) -> bool {
     nv := ast.list_len(c.t, cn.a)
     for v in ast.list_items(c.t, cn.a) {
         vn := node(c, v)
@@ -1404,6 +1410,7 @@ union_case :: fn(c: *Checker, cn: ast.Node, ut: u32, seen: *vec.Vec(u64)) -> boo
         if bind != 0 {
             s := new_sym(c, Sym.{ kind = .binding, state = 2, name = tok_name(c, bind), file = c.file, node = v,
                 tok = bind, ty = pt, module = c.module, flags = S_LOCAL })
+            set_dep(c, s, op, 0)
             c.a_sym[v] = s
             _ = declare_local(c, s)
         }
@@ -1411,7 +1418,7 @@ union_case :: fn(c: *Checker, cn: ast.Node, ut: u32, seen: *vec.Vec(u64)) -> boo
     return true
 }
 
-any_case :: fn(c: *Checker, cn: ast.Node, seen: *vec.Vec(u64)) -> bool {
+any_case :: fn(c: *Checker, cn: ast.Node, seen: *vec.Vec(u64), op: u32) -> bool {
     nv := ast.list_len(c.t, cn.a)
     for v in ast.list_items(c.t, cn.a) {
         vn := node(c, v)
@@ -1440,6 +1447,7 @@ any_case :: fn(c: *Checker, cn: ast.Node, seen: *vec.Vec(u64)) -> bool {
         if bind != 0 {
             s := new_sym(c, Sym.{ kind = .binding, state = 2, name = tok_name(c, bind), file = c.file, node = v,
                 tok = bind, ty = o.x, module = c.module, flags = S_LOCAL })
+            set_dep(c, s, op, 0)
             c.a_sym[v] = s
             _ = declare_local(c, s)
         }
@@ -1449,41 +1457,27 @@ any_case :: fn(c: *Checker, cn: ast.Node, seen: *vec.Vec(u64)) -> bool {
 
 // ---- static reachability (stmt.reach.static) --------------------------------------------
 
-// The instantiation whose code is being checked (0: none).
-mark_inst :: fn(c: *Checker) -> u32 {
-    if c.cur_inst > 0 { return cast(u32, c.cur_inst) }
-    return 0
+// A mark on a statement of a function body, for lowering, per
+// instantiation: the rest of the block is statically unreachable (trap 0),
+// the statement is a trap statement (trap: its index in Checker.traps), or
+// the clause is the one a static switch selects (SEL_MARK).
+pub SEL_MARK : u32 : 0xFFFFFFFE
+
+mark_key :: fn(f: int, s: u32, ii: u32) -> u64 {
+    if f >= 1 << 16 || ii >= 1 << 20 || s >= 1 << 28 { panic("w1: too many files, instantiations or nodes for a mark") }
+    return cast(u64, f) << 48 | cast(u64, ii) << 28 | cast(u64, s)
 }
 
-// Marks statement s of the current file for lowering (trap: see Mark);
-// a retry of the same instantiation finds its mark again.
+// Marks statement s of the current file for lowering.
 add_mark :: fn(c: *Checker, s: u32, trap: u32) {
-    h := &c.markhead[c.file]
-    while h.n <= cast(int, s) { vec.push(h, c.a, 0) }
-    ii := mark_inst(c)
-    m := h.items[cast(int, s)]
-    while m != 0 {
-        if c.marks.items[cast(int, m)].inst == ii {
-            c.marks.items[cast(int, m)].trap = trap
-            return
-        }
-        m = c.marks.items[cast(int, m)].next
-    }
-    vec.push(&c.marks, c.a, Mark.{ inst = ii, trap = trap, next = h.items[cast(int, s)] })
-    h.items[cast(int, s)] = cast(u32, c.marks.n - 1)
+    syn.map_set(&c.marks, c.a, mark_key(c.file, s, cast(u32, cur_inst(c))), trap + 1)
 }
 
 // The mark of statement s of file f in instantiation ii: (marked, trap).
 pub mark_at :: fn(c: *Checker, f: int, s: u32, ii: u32) -> (bool, u32) {
-    h := &c.markhead[f]
-    if cast(int, s) >= h.n { return false, 0 }
-    m := h.items[cast(int, s)]
-    while m != 0 {
-        mk := c.marks.items[cast(int, m)]
-        if mk.inst == ii { return true, mk.trap }
-        m = mk.next
-    }
-    return false, 0
+    v := syn.map_get(&c.marks, mark_key(f, s, ii))
+    if v == 0 { return false, 0 }
+    return true, v - 1
 }
 
 // The nodes lo + 1 ..= hi (a subtree or a run of sibling subtrees, which

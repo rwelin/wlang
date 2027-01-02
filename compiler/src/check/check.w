@@ -96,6 +96,8 @@ pub S_GENERIC : u16 : 8      // a generic function or type function
 pub S_LOCAL   : u16 : 16     // block scope
 pub S_BOXED   : u16 : 32     // a local whose address is taken (mem.box.def)
 pub S_TAGS    : u16 : 128    // its tags are being evaluated (decl.tag.value)
+pub S_DEPK    : u16 : 256    // a local of an instantiation whose dependence is recorded (set_dep)
+pub S_DEP     : u16 : 512    //   it depends on the compile-time parameters (ct.dep.param)
 
 pub Sym :: struct {
     pub kind:   SymKind
@@ -207,8 +209,7 @@ pub Inst :: struct {
     witness: u32            //   doomed: its witness (in Checker.traps)
     quiet:  bool            //   an evaluation reported it
     sigtrap: Captured       // invalid: the trap of its signature or type-function evaluation
-    incomplete: bool        // a query of its body needs an incomplete type (ct.typeinfo.known): retried
-    retried: bool           //   its check is the retry: it reports E0907
+    incomplete: bool        // a query of its body met an incomplete type (ct.typeinfo.known): not lowered
     bad_clause: u32         // req_bad: the violated clause (its expression node, in the generic's file)
 }
 
@@ -220,15 +221,6 @@ pub InstUse :: struct {
     pub to:   u32
 }
 
-// A mark on a statement of a function body, for lowering (the statement
-// node's entry of Checker.markhead, per instantiation): the rest of the
-// block is statically unreachable (trap 0), or the statement is a trap
-// statement (trap: its index in Checker.traps).
-pub Mark :: struct {
-    pub inst: u32           // the instantiation (0: none)
-    pub trap: u32
-    pub next: u32
-}
 
 IS_SIG   : u8 : 1      // the signature is being evaluated (generic.inst.cycle)
 IS_READY : u8 : 2
@@ -265,6 +257,8 @@ pub CtQuery :: struct {
     pub ekind: ir.SiteKind  // trap: the kind of the trap's site, its function and condition
     pub efunc: string
     pub econd: string
+    pub emsg:  []u8         //   its message, and its compile-time call stack (views of report)
+    pub eframes: []u8
     // for observers of evaluations (ct.Events)
     pub round: int          // 0, then 1, 2, ... when it runs again after need
     pub at_file: int        // the evaluation's position: an invocation, a #run, a constant, a call
@@ -346,7 +340,6 @@ Unit :: struct {
     soft:  bool     // every error recorded so far leaves the checking intact (soft_code)
     nerr:  int      // the errors reported
     node:  u32      // a declaration's, body's or invocation's node (0: not recorded), for exp_notes
-    void:  bool     // an instantiation's check that is retried: its records do not count
 }
 
 // ---- per-file annotations ---------------------------------------------------
@@ -392,7 +385,7 @@ FnCtx :: struct {
     sdead:      bool    // the statements that follow are statically unreachable (stmt.reach.static)
     cond:       int     // > 0: a site here does not must execute (ct.must.exec)
     exited:     bool    //   a statement before it may leave (return, break, continue, else return)
-    ord:        int     // the statement ordinal (ct.trap.fail's order key)
+    ord:        int     // the statement ordinal (ct.trap.fail's order key: ordinal, compile-time first, offset)
     tstmt:      u32     // the statement, or excluded operand, whose own evaluation is checked
     tpend:      u32     //   the trap that makes it a trap statement (ct.trap.stmt; 0: none)
     unf:        u32     //   its last unfolded fold (0: none)
@@ -468,12 +461,13 @@ pub Checker :: struct {
     ct_ctx: int                 // > 0 while checking an expression evaluated at compile time
     dead: int                   // > 0 in statically unreachable code of a non-generic body (stmt.reach.static)
     ibody: bool                 // checking the body of an instantiation (generic.body.reach)
-    marks: vec.Vec(Mark)        // statement marks (skipped code, trap statements); 0 unused
-    markhead: []vec.Vec(u32)    // per file, per node: its first mark (0: none)
+    // the marks of statements for lowering, by (file, node, instantiation):
+    // 1 + the trap (add_mark)
+    marks:  syn.Map
     traps: vec.Vec(TrapRec)     // the dependent traps of instantiations (trap.w); 0 unused
     bcalls: vec.Vec(BCall)      // the boundary calls of instantiations
     capture: int                // > 0: a trapping evaluation is captured into cap, not reported
-    retry:  vec.Vec(int)        // the instantiations whose check met an incomplete type (ct.typeinfo.known)
+    tpos:   int                 // > 0: in a type position (its traps are compile-time operands)
     cap: Captured
     // nested contexts (see enter)
     loc_floor: int
@@ -569,9 +563,7 @@ run :: fn(c: *Checker) {
     c.encl = -1
     c.cur_inst = -1
     vec.push(&c.insts, a, Inst.{ gen = -1, fn_ = -1 })
-    vec.push(&c.marks, a, Mark.{})
     vec.push(&c.traps, a, TrapRec.{})
-    c.markhead = vec.make(vec.Vec(u32), a, p.files.n)
     c.orig_nodes = vec.make(u32, a, p.files.n)
     c.fexps = vec.make(vec.Vec(u32), a, p.files.n)
     c.litems_m = -1
@@ -591,6 +583,7 @@ run :: fn(c: *Checker) {
     c.pbad = vec.make(bool, a, p.modules.n)
     c.ninv = vec.make(u32, a, p.modules.n)
     c.hidden = syn.map_init(a)
+    c.marks = syn.map_init(a)
     c.hidden_names = syn.map_init(a)
     c.tag_first = syn.map_init(a)
     declare_universe(c)
@@ -612,7 +605,6 @@ run :: fn(c: *Checker) {
     purity(c)
     const_calls(c)
     k = run_jobs(c, k)
-    k = retry_insts(c, k)
     doomed(c)
     check_main(c)
     ct_only_fixpoint(c)
@@ -644,6 +636,7 @@ pub release :: fn(c: *Checker) {
     vec.free_slice(a, c.pbad)
     vec.free_slice(a, c.ninv)
     syn.map_release(&c.hidden, a)
+    syn.map_release(&c.marks, a)
     syn.map_release(&c.hidden_names, a)
     vec.free(&c.kpaths, a)
     vec.free(&c.tags, a)

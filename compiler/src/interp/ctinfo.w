@@ -85,6 +85,7 @@ type_query :: unsafe fn(it: *Interp, k: ir.Intrin, x: XIns, fp: rawptr) -> bool 
 
 query_trap :: fn(it: *Interp, x: XIns, what: string) -> bool {
     w := rep_kind(it, "requires")
+    it.rquery = true
     report.put(&w, what)
     return raise(it, x.e)
 }
