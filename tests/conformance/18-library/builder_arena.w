@@ -20,10 +20,5 @@ main :: fn(sys: *System) -> int {
     _ = fmt.print(w, "%\n", str.finish(&b2))
     sink := diag.writer_sink(w)
     diag.report(&sink, Parse, diag.Loc.{ file = "in.txt", line = 3, col = 7 }, "unexpected token")
-    c := diag.collector(sys.alloc)
-    cs := diag.collector_sink(&c)
-    diag.report(&cs, Parse, diag.Loc.{ file = "a", line = 1, col = 1 }, "one")
-    diag.report(&cs, Parse, diag.Loc.{ file = "b", line = 2, col = 2 }, "two")
-    diag.collector_release(&c)
     return 0
 }
