@@ -53,10 +53,7 @@ progress when AU6 ran.
 
 | # | id | item | size | risk | status |
 |---|---|---|---|---|---|
-| 1 | TD-C42 | a `none` of `?string`/`?[]T` in a tag value reads back as `some("")` (bug) | S | low | CL26 |
 | 2 | TD-C43 | the instantiation cache treats `0.0` and `-0.0` as one argument (bug) | S | low | CL26 |
-| 3 | TD-S29 | `str.builder_writer` rejects UTF-8 split across writes (bug) | S | low | CL26 |
-| 4 | TD-C23 (bugs), S32 | `--depth` overflow trap; exit 2 for I/O errors; `bufio`'s line limit | S | low | CL26 |
 | 5 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with ctfn M3, else CL26 |
 | 6 | TD-B11, B12 | check stamps depend on docs and unused tools; `bootstrap-fresh` repeats `boot-fixpoint` | S | low | CL29 |
 | 7 | TD-C44, C45 | dead fields, functions, aliases; the IR op `inserti` and `RELOC_POISON_FN` | S | none | CL27 |
@@ -244,17 +241,11 @@ progress when AU6 ran.
 
 - **Where:** `main.w`: what a flag is lives in `takes_value` (44),
   `flag_for` (75) and the `if name == …` chain (about 136–223); `flag_name`
-  repeats the `=` split. Two small bugs there (both reproduced at AU6;
-  CL26 fixes them ahead of the rest): `--depth` is parsed without an
-  overflow guard (`w1 run --depth=99999999999999999999999 x.w` traps w1
-  at `main.w:215`; `--ct-steps` has one), so a long digit string traps
-  w1; and `driver/driver.w:104–108` exits with 2 (usage) for every
-  `load.find_root` error, also for I/O errors such as permission denied
-  (`w1: cannot load d: permission denied`, status 2).
+  repeats the `=` split. (CL26 gave `--ct-steps` and `--depth` one
+  saturating `count`; the exit status 2 for an unreadable `<prog>` is
+  spec `build.driver.prog`, which makes it a usage error.)
 - **Fix.** One table of rows `{name, takes_value, commands}` driving all
-  three, one `split_flag`, one saturating `parse_count` for both numeric
-  flags; exit 2 only for `NoFiles`, `NotFound` and `NotDirectory` (the set
-  `load.find_module` tests). With TD-C16 (the `Cmd` enum).
+  three, one `split_flag`. With TD-C16 (the `Cmd` enum).
 - **Also (AU5): option values are normalised twice.**
   `driver.w:81 instrument_option` maps `""` to `"off"` and
   `check/call.w:1124` maps it again; `driver.w:91 build_target` returns
@@ -509,33 +500,6 @@ progress when AU6 ran.
   stay before building more.
 - **Size:** M. **Risk:** low. **Status:** scheduled, CL25. **Source:**
   ER3 (2027-01-02).
-
-### TD-C42. A `none` of a slice-like optional in a tag value reads back as `some("")`
-
-- **Where:** `ct/ct.w:305 tag` (at 336, `if v != 0 {…}` with the comment
-  "none: zero bytes (the niches of ?T are zero too)"); `ct/ct.w:465
-  put_val`: `.opt_none` writes nothing, and `v == 0` and `agg` with
-  `val.b == 0` leave zero bytes. The niche rule is also written twice:
-  `types/types.w:615 has_niche` (pub, one use at 539) and `ir/ir.w:470
-  opt_niche` (0/1/2, 16 uses).
-- **Problem.** The comment is wrong for the optionals whose niche is the
-  length (`?string`, `?[]T`): their `none` is length `0xFFFF…`
-  (`type.zero.bits`), which `lower/lexpr.w write_zero` gets right. Zero
-  bytes read back as an empty `some`. Reproduced: `ast.type_tag(Other,
-  string)` on a type with no tag is `some("")`, not `none`; `#tag
-  Info.{ n = 1, name = none }` with `name: ?string` reads back with
-  `name` set, both at compile time and at run time. `?int` and a plain
-  constant `Info.{…, name = none}` are right. `lint.tag` reads the same
-  encoding.
-- **Fix.** One zero/none writer that follows the niche rule, used by
-  `put_val` (`opt_none`, zero values, zero aggregates) and by `tag` for an
-  absent tag; better, share the value encoder with `lower/lexpr.w
-  write_val`/`write_zero` (the same walk into another sink). One
-  `types.niche(t) -> 0|1|2` for layout, ir and ct. A conformance test for
-  both forms.
-- **Size:** S (+10 lines, or about −40 if shared with the lowerer).
-  **Risk:** low. **Confidence:** high (reproduced with w1). **Status:**
-  bug; scheduled, CL26. **Source:** AU6.
 
 ### TD-C43. The instantiation cache treats `0.0` and `-0.0` as the same argument
 
@@ -843,10 +807,10 @@ progress when AU6 ran.
   used by STYLE §12's allocation-failure sweep; `bufio.read_until`
   (`bufio.w:129`) and `bufio.input_reader` (163): used only inside bufio,
   untested (AU6: `log.level_name`, listed here by AU5, is tested,
-  `log_test.w:23`, and stays).
-- **Fix.** Drop `attempts` (or use it in the sweep's example); tests or
-  examples for the two bufio functions (TD-S32 found their line limit
-  documented wrongly).
+  `log_test.w:23`, and stays; CL26 added a test of `read_until`'s line
+  limit).
+- **Fix.** Drop `attempts` (or use it in the sweep's example); a test or
+  an example for `input_reader`.
 - **Size:** S. **Risk:** low. **Status:** CL24. **Source:** AU5.
 
 ### TD-S26. The macro modules' error declarations
@@ -899,25 +863,6 @@ progress when AU6 ran.
 - **Size:** S. **Risk:** low. **Status:** scheduled, CL25. **Source:** ER3
   (2027-01-02).
 
-### TD-S29. `str.builder_writer` rejects valid UTF-8 split across writes
-
-- **Where:** `std/str/str.w:374–380` (`builder_write` checks each chunk
-  with `valid_utf8`); spec `docs/spec.md:2257` documents the per-write
-  check.
-- **Problem.** Any writer that cuts bytes at arbitrary points fails on
-  non-ASCII text: `io.copy` of `"héllo"` into a `builder_writer` with a
-  2-byte buffer returns `copied 0`, `InvalidUtf8` (reproduced), and so
-  does a `bufio.Output` flushing at its buffer boundary. A `Builder` is
-  not usable as a general `Writer` sink.
-- **Fix.** Keep an incomplete trailing sequence (at most 3 bytes), check
-  it with the next write, and fail only on bytes that are invalid
-  whatever follows; `finish` needs a rule for a pending tail (an error or
-  a trap). Or state the restriction and point to `io.list_writer` +
-  `str.from_bytes` for byte streams. Recommended: the first.
-- **Size:** S, about +15 lines. **Risk:** low (a spec rule changes).
-  **Confidence:** high on the behaviour, medium on the preferred fix.
-  **Status:** bug; scheduled, CL26. **Source:** AU6.
-
 ### TD-S30. Three UTF-8 encoders and three integer writers
 
 - **Where:** UTF-8: `str.encode_rune` (`std/str/str.w:301–326`),
@@ -961,19 +906,6 @@ progress when AU6 ran.
   implementation-defined except its header). **Confidence:** high for the
   duplication, medium for where the reader goes. **Status:** scheduled,
   CL28. **Source:** AU6 (std and back-end surveys).
-
-### TD-S32. `bufio.read_until`'s line limit is off by one from its doc
-
-- **Where:** `std/bufio/bufio.w:36` ("A line is at most len(buf) bytes
-  long") and 129–147.
-- **Problem.** With a 16-byte buffer (reproduced): a 15-byte line with
-  LF is read; a 16-byte line with LF is `LimitExceeded`; a 16-byte last
-  line without LF is `LimitExceeded` too, though the last piece "need not
-  end with delim": `fill` refuses a full buffer before it sees the end.
-- **Fix.** State "a line and its delimiter fit in `len(buf)`" (the
-  function is untested, TD-S25; add the test).
-- **Size:** S. **Risk:** none. **Confidence:** high. **Status:**
-  scheduled, CL26. **Source:** AU6.
 
 ### TD-S33. Small std inconsistencies
 

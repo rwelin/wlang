@@ -62,13 +62,11 @@ check time (CL29) and the cheap removals (CL27).
    TD-C36 if the model covers it). M4: drop `$` on `type` parameters in
    std, the tutorial, the compiler and the spec. Each milestone deletes
    its sections of the plan (TD-L23) and is judged before the next starts.
-2. **CL26: bugs found by AU6** (`docs/tech-debt.md`; the cleanup slot
-   after ctfn M2b, which edits `check/generic.w`): TD-C42 (a `none` of
-   `?string`/`?[]T` in tag values, and one niche rule), TD-C43 (the
-   instantiation cache and `-0.0`), TD-S29 (`str.builder_writer` and
-   split UTF-8), TD-S32 (`bufio`'s line limit), TD-C23's two bugs
-   (`--depth` overflow; exit 2 for I/O errors), and TD-C36 if ctfn M3 has
-   not fixed it by then.
+2. **CL26: bugs found by AU6** (`docs/tech-debt.md`; part 1, TD-C42,
+   TD-S29, TD-S32 and the `--depth` overflow of TD-C23, is done). Left,
+   after ctfn M2b, which edits `check/generic.w`: TD-C43 (the
+   instantiation cache and `-0.0`), and TD-C36 if ctfn M3 has not fixed
+   it by then.
 3. **AU7: tech-debt survey** (the seventh; read-only) after three more
    merged milestones: ctfn M2b, CL26 and ctfn M3. It writes no report of
    its own, and places AU8 three milestones later.
