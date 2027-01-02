@@ -1,20 +1,16 @@
 $ w1 run error_trace.w
 trap: panic: no configuration
-  at error_trace.w:11:30 in main.main
-  trace of the error being handled (std/core.NotFound):
-    main.load  error_trace.w:7:5  std/core.NotFound
-    std/fs.read_all  std/fs/fs.w:121:20
-    std/fs.open  std/fs/fs.w:49:5
-    std/core.Fs.open  std/core/core.w:123:9  (origin)
+  at error_trace.w:14:27 in main.main
+  trace of the error being handled (main.Missing):
+    main.load  error_trace.w:11:32  main.Missing
+    main.find  error_trace.w:7:20  (origin)
 [exit status 134]
 $ w1 test error_trace.w
 test "a failing check while an error is handled" ... FAIL
 trap: panic: cannot load
-  at error_trace.w:17:26 in test "a failing check while an error is handled"
-  trace of the error being handled (std/core.NotFound):
-    main.load  error_trace.w:7:5  std/core.NotFound
-    std/fs.read_all  std/fs/fs.w:121:20
-    std/fs.open  std/fs/fs.w:49:5
-    std/core.Fs.open  std/core/core.w:123:9  (origin)
+  at error_trace.w:19:23 in test "a failing check while an error is handled"
+  trace of the error being handled (main.Missing):
+    main.load  error_trace.w:11:32  main.Missing
+    main.find  error_trace.w:7:20  (origin)
 0 passed, 1 failed
 [exit status 1]

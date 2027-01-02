@@ -527,36 +527,44 @@ handle the error:
 <!-- example: 08-details/trace.w -->
 ```w
 errors :: import "std/errors"
-fs     :: import "std/fs"
 io     :: import "std/io"
 
+NoSetting  :: error "no such setting"
 Unreadable :: error "cannot read the settings"
 
-read_settings :: fn(sys: *System, path: string) -> (string, Error(fs.Detail)) {
-    return fs.read_text(sys.fs, sys.alloc, path)
+find :: fn(settings: []string, key: string) -> (int, Error) {
+    for i in 0..len(settings) {
+        if settings[i] == key { return i, ok }
+    }
+    return _, NoSetting
 }
 
-load :: fn(sys: *System) -> (string, Error) {
-    text := read_settings(sys, "settings.ini") else return
-    return text, ok
+port :: fn(settings: []string) -> (int, Error) {
+    return find(settings, "port")
+}
+
+load :: fn(settings: []string) -> (int, Error) {
+    i := port(settings) else return
+    return i, ok
 }
 
 // a fallback that fails too: a new error while the first is handled
-load_or_default :: fn(sys: *System) -> (string, Error) {
-    text := load(sys) else {
-        t := read_settings(sys, "default.ini") else { return _, Unreadable }
-        return t, ok
+load_or_default :: fn(settings: []string, defaults: []string) -> (int, Error) {
+    i := load(settings) else {
+        j := port(defaults) else { return _, Unreadable }
+        return j, ok
     }
-    return text, ok
+    return i, ok
 }
 
 main :: fn(sys: *System) -> int {
-    _, err := load(sys)
+    settings := [2]string.{ "host", "name" }
+    _, err := load(settings[..])
     if err != ok {
         _ = io.write_str(sys.stdout, "load failed:\n")
         _ = errors.write_trace(sys.stdout)      // the error being handled
     }
-    _ = load_or_default(sys) else {
+    _ = load_or_default(settings[..], settings[..]) else {
         _ = io.write_str(sys.stdout, "load_or_default failed:\n")
         _ = errors.write_trace(sys.stdout)
         return 1
@@ -569,33 +577,26 @@ main :: fn(sys: *System) -> int {
 ```console
 $ w1 run trace.w
 load failed:
-    main.load  trace.w:12:53  std/core.NotFound
-    main.read_settings  trace.w:8:5
-    std/fs.read_text  std/fs/fs.w:167:36
-    std/fs.read_all  std/fs/fs.w:121:20
-    std/fs.open  std/fs/fs.w:49:5
-    std/core.Fs.open  std/core/core.w:123:9  (origin)
+    main.load  trace.w:19:30  main.NoSetting
+    main.port  trace.w:15:5
+    main.find  trace.w:11:5  (origin)
 load_or_default failed:
-    main.load_or_default  trace.w:19:55  main.Unreadable
+    main.load_or_default  trace.w:26:36  main.Unreadable
     while handling:
-    main.read_settings  trace.w:8:5  std/core.NotFound
-    std/fs.read_text  std/fs/fs.w:167:36
-    std/fs.read_all  std/fs/fs.w:121:20
-    std/fs.open  std/fs/fs.w:49:5
-    std/core.Fs.open  std/core/core.w:123:9
+    main.port  trace.w:15:5  main.NoSetting
+    main.find  trace.w:11:5
     while handling:
-    main.load  trace.w:12:53
-    main.read_settings  trace.w:8:5
-    std/fs.read_text  std/fs/fs.w:167:36
-    std/fs.read_all  std/fs/fs.w:121:20
-    std/fs.open  std/fs/fs.w:49:5
-    std/core.Fs.open  std/core/core.w:123:9  (origin)
+    main.load  trace.w:19:30
+    main.port  trace.w:15:5
+    main.find  trace.w:11:5  (origin)
 [exit status 1]
 ```
 
 - Each line is a `return` the error passed through: the function, the
   place and, when it changes, the code. The last is the `origin`, where
-  the error was created; here the runtime's `Fs.open` failed.
+  the error was created, here in `find`. An error of the runtime, such
+  as a file that `fs.open` cannot find, begins at the capability member
+  that failed: `std/core.Fs.open`.
 - `else return`, `return f()` and `if err != ok { return _, err }` right
   after the call keep the path. An error that waited in a variable while
   other calls ran, or was stored somewhere, starts a new trace where it

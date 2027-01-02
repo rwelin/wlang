@@ -1,18 +1,20 @@
 // A trap while an error is handled: the report ends with its trace
 // (trap.report.backtrace, spec §10.4), in a test too. An event-free
 // handler (`if err != ok { assert(false) }`) holds nothing.
-fs :: import "std/fs"
+Missing :: error "missing"
 
-load :: fn(sys: *System) -> ([]u8, Error(fs.Detail)) {
-    return fs.read_all(sys.fs, sys.alloc, "missing.ini")
+find :: fn(key: string) -> (int, Error) {
+    if key != "" { return _, Missing }
+    return 0, ok
 }
 
+load :: fn() -> (int, Error) { return find("port") }
+
 main :: fn(sys: *System) -> int {
-    data := load(sys) else { panic("no configuration") }
-    _ = data
-    return 0
+    port := load() else { panic("no configuration") }
+    return port
 }
 
 test "a failing check while an error is handled" (sys: *System) {
-    _ = load(sys) else { panic("cannot load") }
+    _ = load() else { panic("cannot load") }
 }
