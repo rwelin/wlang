@@ -892,6 +892,31 @@ results. Copy them into `tests/conformance` with a rules header, and use
 - **Tests:** a report-mode driver test, covering the format and the exit
   status.
 - **Docs:** `docs/tech-debt.md` (the M2a record).
+- **As built** (recorded after M2a):
+  - **The record** is TD-C40 in `docs/tech-debt.md`: 0 false positives
+    and 16 latent reports, with the witness tests
+    `12-generics/defchk_witness_*`; 2.2% of check time for w1 and under
+    6% for small programs. The stop point was not reached.
+  - **The pseudo-instance** is an `Inst` outside its generic's list, with
+    every compile-time name bound to V_DEFER: a `type` name and a `$T`
+    pattern name are unknown types (T_UNKNOWN), `[$N]` is an `int`, an
+    argument `F($x)` of a type function is of unknown type, a `$`
+    parameter has its declared type. It is checked with `ibody` off.
+  - **Pending sets** are bit sets over the generic's names, one per local
+    of the check (`dc_set`, where `set_dep` and the parameters are
+    declared), and an expression's is the union over the names it uses
+    (`pend_mask`). A pending evaluation is not run: `ct_run` gives
+    V_DEFER (or fails silently for code and calls).
+  - **The 22 sites** need no code of their own: pending values are
+    V_DEFER and pending types T_UNKNOWN, which every site already
+    absorbs; three sites that read a value's bits (`build_option`,
+    `static_id` keys, `#insert`) treat V_DEFER as unknown.
+  - **Side effects** (I15): the channels are truncated after the checks,
+    and the instantiations and functions made during them dropped. The
+    flag belongs to `w1 check` only, so nothing is lowered afterwards.
+  - **Rule adjustments:** none. D8 (pending constant bindings of `if v :=`
+    and union switch clauses) was implemented for definition checks
+    after the first corpus run.
 
 ### 5.4 M2b: the definition check enabled (≈ +70, plus the rule adjustments from M2a)
 

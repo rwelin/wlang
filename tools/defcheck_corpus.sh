@@ -18,7 +18,10 @@
 #                    both pending sets are empty) or "open" (steps 3 and 4:
 #                    a witness is looked for by hand)
 #   OUT/timing       NAME CHECK_MS DEFCHECK_US per program
-# and prints the tally.
+#   OUT/targets      the timing targets: for w1 and two small programs, the
+#                    medians over 7 runs of the check time without the flag,
+#                    with it, and of the definition checks' own time
+# and prints the tally and the targets.
 set -u
 if [ $# -ne 2 ]; then
     echo "usage: $0 W1 OUT" >&2
@@ -82,3 +85,22 @@ echo "distinct reports: $(wc -l < "$OUT/reports")"
 for c in unknown latent open; do
     echo "  $c: $(grep -c "^$c " "$OUT/reports")"
 done
+
+# the timing targets (plan §4: under 5% of check time for w1, under 15% for
+# a small program): medians of 7 runs
+median() { LC_ALL=C sort -n | awk '{ v[NR] = $1 } END { print v[int((NR + 1) / 2)] }'; }
+for path in compiler/src tests/conformance/22-examples/hello.w tests/conformance/22-examples/stack_generic.w; do
+    rm -f "$OUT/t.off" "$OUT/t.on" "$OUT/t.dc"
+    for i in 1 2 3 4 5 6 7; do
+        "$W" check --stats "$path" 2> /dev/null | sed -n 's/^check   \([0-9]*\) ms.*/\1/p' >> "$OUT/t.off"
+        "$W" check --stats --def-check=report "$path" 2> /dev/null > "$OUT/t.run"
+        sed -n 's/^check   \([0-9]*\) ms.*/\1/p' "$OUT/t.run" >> "$OUT/t.on"
+        sed -n 's/^check: definition checks \([0-9]*\) us.*/\1/p' "$OUT/t.run" >> "$OUT/t.dc"
+    done
+    off=$(median < "$OUT/t.off")
+    on=$(median < "$OUT/t.on")
+    dc=$(median < "$OUT/t.dc")
+    echo "$path: check $off ms, with the flag $on ms, definition checks $dc us ($(awk -v d="$dc" -v o="$off" 'BEGIN { if (o > 0) printf "%.1f", d / 10 / o; else print "-" }')% of check)"
+done > "$OUT/targets"
+rm -f "$OUT/t.off" "$OUT/t.on" "$OUT/t.dc" "$OUT/t.run"
+cat "$OUT/targets"
