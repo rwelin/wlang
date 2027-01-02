@@ -173,9 +173,11 @@ host_call :: unsafe fn(it: *Interp, k: u32, x: XIns, fp: rawptr) -> bool {
     ds := host_slot(it, x, fp)
     if !host_call0(it, k, x, fp) { return false }
     if ds >= 0 { put_detail(it, k, x, fp, ds) }
-    // a failing capability call (its last result a nonzero Error) traces
+    // a failing capability call (its Error result nonzero) traces; a
+    // received detail is the last result, after the Error (prep DFWD)
     nd := cast(int, it.xl.items[cast(int, x.c)])
-    if nd != 0 {
+    if x.f != 0 && x.f != DFWD { nd -= 1 }
+    if nd > 0 {
         code := truncate(u32, r64(fp, dst(it, x, nd - 1)))
         if code != 0 { host_trace(it, k, code) }
     }

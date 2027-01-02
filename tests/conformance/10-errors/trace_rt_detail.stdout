@@ -1,0 +1,6 @@
+[define] 1
+  origin std/core.NotFound std/core.Fs.open
+op open
+[else] 1
+  origin std/core.NotFound std/core.Fs.open
+std/core.NotFound op open
