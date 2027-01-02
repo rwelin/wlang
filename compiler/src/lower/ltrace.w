@@ -184,26 +184,14 @@ handled :: fn(st: TS, i: int) -> u32 {
     return 0
 }
 
-drop_var :: fn(st: TS, i: int) -> TS {
+// Drops the handled pairs of tracked local i (-1: none) and of handler
+// key (0: none).
+drop :: fn(st: TS, i: int, key: u32) -> TS {
+    if st.bot { return st }
     s := st
     j := 0
     for k in 0..st.nh {
-        if cast(int, st.hv[k]) != i {
-            s.hv[j] = st.hv[k]
-            s.hn[j] = st.hn[k]
-            j += 1
-        }
-    }
-    s.nh = j
-    return s
-}
-
-drop_h :: fn(st: TS, key: u32) -> TS {
-    if key == 0 || st.bot { return st }
-    s := st
-    j := 0
-    for k in 0..st.nh {
-        if st.hn[k] != key {
+        if cast(int, st.hv[k]) != i && (key == 0 || st.hn[k] != key) {
             s.hv[j] = st.hv[k]
             s.hn[j] = st.hn[k]
             j += 1
@@ -221,7 +209,7 @@ drop_all_h :: fn(st: TS) -> TS {
 
 set_h :: fn(st: TS, i: int, key: u32) -> TS {
     if i < 0 || st.bot { return st }
-    s := drop_var(st, i)
+    s := drop(st, i, 0)
     if s.nh < 8 {
         s.hv[s.nh] = cast(u8, i)
         s.hn[s.nh] = key
@@ -233,7 +221,7 @@ set_h :: fn(st: TS, i: int, key: u32) -> TS {
 // An assignment to tracked local i; direct: it stores an error call's result.
 assign_t :: fn(st: TS, i: int, direct: bool) -> TS {
     if i < 0 || st.bot { return st }
-    s := drop_var(st, i)
+    s := drop(st, i, 0)
     if direct { s.dir |= bit(i) } else { s.dir &= ~bit(i) }
     return s
 }
@@ -310,64 +298,56 @@ err_call :: fn(l: *Lowerer, n: u32) -> bool {
     return nr > 0 && types.result(l.tt, ft, nr - 1) == T_ERROR
 }
 
-// Does expression n contain a trace-relevant call (or a panic)?
-has_event :: fn(l: *Lowerer, n: u32) -> bool {
-    if n == 0 || known(l.a_val[n]) { return false }
-    nd := node(l, n)
-    switch nd.kind {
-    case .paren, .unary, .deref, .select, .cond_bind, .spread, .field_init:
-        return has_event(l, nd.a)
-    case .insert, .macro_call:
-        return has_event(l, expansion(l, n))
-    case .binary, .index:
-        return has_event(l, nd.a) || has_event(l, nd.b)
-    case .slice_expr:
-        return has_event(l, nd.a) || has_event(l, nd.b) || has_event(l, nd.c)
-    case .composite:
-        for e in list_items(l, nd.b) {
-            if has_event(l, e) { return true }
-        }
-        return false
-    case .call:
-        if event_call(l, n) { return true }
-        if has_event(l, nd.a) { return true }
-        for e in list_items(l, nd.b) {
-            if has_event(l, e) { return true }
-        }
-        return false
-    else:
-        return false
-    }
+// What evaluating expression n does: its trace-relevant calls (a panic
+// included) in evaluation order, and whether it ends the path as
+// lowering finds (a panic, or at compile time a builtin that lowers to a
+// trap: type_id, static_count, static_at; ct.type_id, ct.registry.ct).
+Scan :: struct {
+    calls: int
+    first: u32      // the first call
+    ends:  bool
 }
 
-// The trace-relevant calls of expression n in evaluation order: their
-// number added to *count, the first one found stored in *first if 0.
-calls_in :: fn(l: *Lowerer, n: u32, count: *int, first: *u32) {
+scan :: fn(l: *Lowerer, n: u32) -> Scan {
+    r := Scan.{}
+    scan_in(l, n, &r, true)
+    return r
+}
+
+has_event :: fn(l: *Lowerer, n: u32) -> bool { return scan(l, n).calls > 0 }
+
+// must: n is evaluated whenever its statement is (not the right operand of && or ||).
+scan_in :: fn(l: *Lowerer, n: u32, r: *Scan, must: bool) {
     if n == 0 || known(l.a_val[n]) { return }
     nd := node(l, n)
     switch nd.kind {
     case .paren, .unary, .deref, .select, .cond_bind, .spread, .field_init:
-        calls_in(l, nd.a, count, first)
+        scan_in(l, nd.a, r, must)
     case .insert, .macro_call:
-        calls_in(l, expansion(l, n), count, first)
-    case .binary, .index:
-        calls_in(l, nd.a, count, first)
-        calls_in(l, nd.b, count, first)
-    case .slice_expr:
-        calls_in(l, nd.a, count, first)
-        calls_in(l, nd.b, count, first)
-        calls_in(l, nd.c, count, first)
+        scan_in(l, expansion(l, n), r, must)
+    case .binary, .index, .slice_expr:
+        scan_in(l, nd.a, r, must)
+        scan_in(l, nd.b, r, must && (nd.kind != .binary || nd.op != .andand && nd.op != .oror))
+        if nd.kind == .slice_expr { scan_in(l, nd.c, r, must) }
     case .composite:
-        for e in list_items(l, nd.b) { calls_in(l, e, count, first) }
+        for e in list_items(l, nd.b) { scan_in(l, e, r, must) }
     case .call:
-        calls_in(l, nd.a, count, first)
-        for e in list_items(l, nd.b) { calls_in(l, e, count, first) }
+        scan_in(l, nd.a, r, must)
+        for e in list_items(l, nd.b) { scan_in(l, e, r, must) }
         if event_call(l, n) {
-            count.* += 1
-            if first.* == 0 { first.* = n }
+            r.calls += 1
+            if r.first == 0 { r.first = n }
         }
+        if must && (is_panic(l, n) || l.ct && ct_trap(l, n)) { r.ends = true }
     else:
     }
+}
+
+ct_trap :: fn(l: *Lowerer, n: u32) -> bool {
+    cs := l.a_sym[node(l, n).a]
+    if cs == 0 || l.c.syms.items[cs].kind != .builtin { return false }
+    b := cast(check.B, l.c.syms.items[cs].aux)
+    return b == .type_id || b == .static_count || b == .static_at
 }
 
 // Is the block (statement list owner) b event-free (err.trace.source)?
@@ -457,8 +437,9 @@ Subj :: struct {
 }
 
 Subjs :: struct {
-    n: int
-    s: [4]Subj
+    is_test: bool   // an error test, whatever its subject (a field, an untracked local)
+    n:    int
+    s:    [4]Subj
 }
 
 is_known_err :: fn(l: *Lowerer, n: u32, want_ok: bool) -> bool {
@@ -475,11 +456,13 @@ strip :: fn(l: *Lowerer, n: u32) -> u32 {
     return k
 }
 
-// The subject of operand s of an error test (none: n = 0).
+// The subject of operand s of an error test (none: n = 0; not an Error
+// operand: is_test false).
 subj_of :: fn(l: *Lowerer, s: u32) -> Subjs {
     r := Subjs.{}
     u := unparen(l, s)
     if types.base(l.tt, l.a_ty[u]) != T_ERROR || known(l.a_val[u]) { return r }
+    r.is_test = true
     un := node(l, u)
     if un.kind == .ident {
         i := tvar(l, l.a_sym[u])
@@ -505,6 +488,7 @@ test_subjects :: fn(l: *Lowerer, n: u32) -> Subjs {
         r := Subjs.{}
         if nd.op == .andand {
             r = a
+            r.is_test = a.is_test || b.is_test
             for j in 0..b.n {
                 if r.n < 4 && !has_subj(r, b.s[j]) {
                     r.s[r.n] = b.s[j]
@@ -512,6 +496,7 @@ test_subjects :: fn(l: *Lowerer, n: u32) -> Subjs {
                 }
             }
         } else {
+            r.is_test = a.is_test && b.is_test
             for j in 0..a.n {
                 if has_subj(b, a.s[j]) {
                     r.s[r.n] = a.s[j]
@@ -536,28 +521,9 @@ has_subj :: fn(r: Subjs, x: Subj) -> bool {
 }
 
 // Is the guarded block after condition n an error test (err.trace.handler)?
+// One whose test has no subject is never a handler.
 is_guard :: fn(l: *Lowerer, n: u32) -> bool {
-    if node(l, n).kind == .cond_bind { return false }
-    return test_subjects(l, n).n > 0 || is_err_test(l, n)
-}
-
-// Is condition n an error test, whatever its subject (a field, an
-// untracked local)?  Such a guarded block is never a handler.
-is_err_test :: fn(l: *Lowerer, n: u32) -> bool {
-    k := strip(l, n)
-    nd := node(l, k)
-    if nd.kind != .binary { return false }
-    if nd.op == .andand { return is_err_test(l, nd.a) || is_err_test(l, nd.b) }
-    if nd.op == .oror { return is_err_test(l, nd.a) && is_err_test(l, nd.b) }
-    if nd.op != .eq && nd.op != .ne { return false }
-    want_ok := nd.op == .ne
-    if is_known_err(l, strip(l, nd.b), want_ok) { return err_operand(l, nd.a) }
-    if is_known_err(l, strip(l, nd.a), want_ok) { return err_operand(l, nd.b) }
-    return false
-}
-
-err_operand :: fn(l: *Lowerer, n: u32) -> bool {
-    return types.base(l.tt, l.a_ty[n]) == T_ERROR && !known(l.a_val[n])
+    return node(l, n).kind != .cond_bind && test_subjects(l, n).is_test
 }
 
 // The subject of an if chain's final else when its first condition is
@@ -567,9 +533,9 @@ else_subject :: fn(l: *Lowerer, first: u32) -> (bool, Subjs) {
     k := strip(l, first)
     nd := node(l, k)
     if nd.kind != .binary || nd.op != .eq { return false, Subjs.{} }
-    if is_known_err(l, strip(l, nd.b), true) && err_operand(l, nd.a) { return true, subj_of(l, nd.a) }
-    if is_known_err(l, strip(l, nd.a), true) && err_operand(l, nd.b) { return true, subj_of(l, nd.b) }
-    return false, Subjs.{}
+    r := Subjs.{}
+    if is_known_err(l, strip(l, nd.b), true) { r = subj_of(l, nd.a) } else if is_known_err(l, strip(l, nd.a), true) { r = subj_of(l, nd.b) }
+    return r.is_test, r
 }
 
 // The state of an if chain up to a block (err.trace.handler 2).
@@ -594,12 +560,11 @@ pick :: fn(l: *Lowerer, ss: Subjs, ch: Chain) -> int {
     return -1
 }
 
-// Entering guarded block b (key: its node) tested by subjects ss, whose
-// source is ss.s[src] (-1: not a handler): the entry event (A′), the
-// handled error, and the decision.
-enter_guarded :: fn(l: *Lowerer, st: TS, b: u32, key: u32, ss: Subjs, src: int) -> TS {
+// Entering a guarded block or switch clause (key: its node; ef: it is
+// event-free) tested by subjects ss, whose source is ss.s[src] (-1: not
+// a handler): the entry event (A′), the handled error, and the decision.
+enter_guarded :: fn(l: *Lowerer, st: TS, ef: bool, key: u32, ss: Subjs, src: int) -> TS {
     s := st
-    ef := event_free(l, b)
     if !ef {
         for j in 0..ss.n {
             if ss.s[j].i >= 0 && !s.bot { s.dir &= ~bit(ss.s[j].i) }
@@ -634,7 +599,7 @@ tr_pop :: fn(l: *Lowerer, st: TS, exit: u32) -> TS {
     }
     t.defers.n = sc.first
     t.scopes.n -= 1
-    return drop_h(s, sc.hkey)
+    return drop(s, -1, sc.hkey)
 }
 
 tr_defers_to :: fn(l: *Lowerer, depth: int, st: TS, exit: u32) -> TS {
@@ -652,7 +617,7 @@ tr_defers_to :: fn(l: *Lowerer, depth: int, st: TS, exit: u32) -> TS {
             s = tr_stmt(l, t.defers.items[i], s)
             i -= 1
         }
-        s = drop_h(s, t.scopes.items[si].hkey)
+        s = drop(s, -1, t.scopes.items[si].hkey)
         si -= 1
     }
     return s
@@ -674,50 +639,16 @@ tr_stmts :: fn(l: *Lowerer, li: u32, st: TS) -> TS {
     return s
 }
 
-// The state after evaluating expression n (a panic ends the path).
+// The state after evaluating expression n.
 tr_expr :: fn(l: *Lowerer, n: u32, st: TS) -> TS {
     if n == 0 || st.bot { return st }
-    if ends(l, n) {
+    r := scan(l, n)
+    if r.ends {
         l.tr.reach = false
         return BOT_TS
     }
-    if !has_event(l, n) { return st }
+    if r.calls == 0 { return st }
     return kill(st)
-}
-
-// Does evaluating n end the path, as lowering finds: a panic, or at
-// compile time a builtin that lowers to a trap there (type_id,
-// static_count, static_at: ct.type_id, ct.registry.ct)?
-ends :: fn(l: *Lowerer, n: u32) -> bool {
-    if n == 0 || known(l.a_val[n]) { return false }
-    nd := node(l, n)
-    switch nd.kind {
-    case .paren, .unary, .deref, .select, .cond_bind, .spread, .field_init:
-        return ends(l, nd.a)
-    case .insert, .macro_call:
-        return ends(l, expansion(l, n))
-    case .binary:
-        if nd.op == .andand || nd.op == .oror { return ends(l, nd.a) }
-        return ends(l, nd.a) || ends(l, nd.b)
-    case .index:
-        return ends(l, nd.a) || ends(l, nd.b)
-    case .call:
-        if is_panic(l, n) || l.ct && ct_trap(l, n) { return true }
-        if ends(l, nd.a) { return true }
-        for e in list_items(l, nd.b) {
-            if ends(l, e) { return true }
-        }
-        return false
-    else:
-        return false
-    }
-}
-
-ct_trap :: fn(l: *Lowerer, n: u32) -> bool {
-    cs := l.a_sym[node(l, n).a]
-    if cs == 0 || l.c.syms.items[cs].kind != .builtin { return false }
-    b := cast(check.B, l.c.syms.items[cs].aux)
-    return b == .type_id || b == .static_count || b == .static_at
 }
 
 tr_stmt :: fn(l: *Lowerer, s: u32, st: TS) -> TS {
@@ -878,13 +809,15 @@ tr_if :: fn(l: *Lowerer, nd: ast.Node, st: TS, ch0: Chain) -> TS {
         return st
     }
     ch := ch0
-    calls_in(l, nd.a, &ch.ncalls, &ch.call1)
+    r := scan(l, nd.a)
+    if ch.call1 == 0 { ch.call1 = r.first }
+    ch.ncalls += r.calls
     sc := tr_expr(l, nd.a, st)
     l.tr.reach = true
     o := BOT_TS
     if is_guard(l, nd.a) {
         ss := test_subjects(l, nd.a)
-        bst := enter_guarded(l, sc, nd.b, nd.b, ss, pick(l, ss, ch))
+        bst := enter_guarded(l, sc, event_free(l, nd.b), nd.b, ss, pick(l, ss, ch))
         o = tr_block(l, nd.b, bst, nd.b)
     } else {
         o = tr_block(l, nd.b, sc, 0)
@@ -901,7 +834,7 @@ tr_if :: fn(l: *Lowerer, nd: ast.Node, st: TS, ch0: Chain) -> TS {
         } else {
             g, ss := else_subject(l, ch.first)
             if g {
-                bst := enter_guarded(l, sc, nd.c, nd.c, ss, pick(l, ss, ch))
+                bst := enter_guarded(l, sc, event_free(l, nd.c), nd.c, ss, pick(l, ss, ch))
                 e = tr_block(l, nd.c, bst, nd.c)
             } else {
                 e = tr_block(l, nd.c, sc, 0)
@@ -955,7 +888,7 @@ tr_switch :: fn(l: *Lowerer, nd: ast.Node, st: TS) -> TS {
         if is_err_switch(l, nd) && clause_guarded(l, nd, cl) {
             src := -1
             if direct { src = 0 }
-            bst = enter_clause(l, s1, cl, cn.b, ss, src)
+            bst = enter_guarded(l, s1, !ev_list(l, cn.b), cl, ss, src)
             key = cl
         }
         tr_push(l, key)
@@ -965,24 +898,6 @@ tr_switch :: fn(l: *Lowerer, nd: ast.Node, st: TS) -> TS {
     }
     l.tr.reach = true
     return out
-}
-
-// enter_guarded for a switch clause, whose statements are list li.
-enter_clause :: fn(l: *Lowerer, st: TS, key: u32, li: u32, ss: Subjs, src: int) -> TS {
-    s := st
-    ef := !ev_list(l, li)
-    if !ef {
-        for j in 0..ss.n {
-            if ss.s[j].i >= 0 && !s.bot { s.dir &= ~bit(ss.s[j].i) }
-        }
-    }
-    hold: u32 = 0
-    if src >= 0 {
-        if ss.s[src].i >= 0 { s = set_h(s, ss.s[src].i, key) }
-        if !ef { hold = 1 }
-    }
-    record(l, TDec.{ node = key, v = hold })
-    return s
 }
 
 tr_loop :: fn(l: *Lowerer, s: u32, nd: ast.Node, label: u32, st: TS) -> TS {
