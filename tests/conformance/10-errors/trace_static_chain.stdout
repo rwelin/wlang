@@ -1,0 +1,3 @@
+static_first: propagate main.static_first origin main.fa
+static_false: propagate main.static_false origin main.fa
+static_true: propagate main.static_true origin main.fa

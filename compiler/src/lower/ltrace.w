@@ -387,11 +387,9 @@ ev_stmt :: fn(l: *Lowerer, s: u32) -> bool {
         }
         return has_event(l, nd.a)
     case .if_stmt:
-        cv := l.a_val[nd.a]
-        if node(l, nd.a).kind != .cond_bind && known(cv) {
-            if l.c.vals.items[cv].bits != 0 { return ev_stmt(l, nd.b) }
-            return ev_stmt(l, nd.c)
-        }
+        sel := check.static_sel(l.c, l.a_val, nd.a, node(l, nd.a))
+        if sel == 1 { return ev_stmt(l, nd.b) }
+        if sel == 2 { return ev_stmt(l, nd.c) }
         return has_event(l, nd.a) || ev_stmt(l, nd.b) || ev_stmt(l, nd.c)
     case .while_stmt: return has_event(l, nd.a) || ev_stmt(l, nd.b)
     case .for_stmt:
@@ -540,7 +538,7 @@ else_subject :: fn(l: *Lowerer, first: u32) -> (bool, Subjs) {
 
 // The state of an if chain up to a block (err.trace.handler 2).
 Chain :: struct {
-    first:  u32         // the first condition
+    first:  u32         // the first condition that is not comptime-known (0: none yet)
     st0:    TS          // the state before it
     ncalls: int         // trace-relevant calls in the conditions so far
     call1:  u32         // the first of them
@@ -679,7 +677,7 @@ tr_stmt :: fn(l: *Lowerer, s: u32, st: TS) -> TS {
         if nd.flags & ast.NOSCOPE != 0 { return tr_stmts(l, nd.a, st) }
         return tr_block(l, s, st, 0)
     case .if_stmt:
-        return tr_if(l, nd, st, Chain.{ first = nd.a, st0 = st })
+        return tr_if(l, nd, st, Chain.{})
     case .while_stmt, .for_stmt:
         return tr_loop(l, s, nd, 0, st)
     case .labeled:
@@ -797,18 +795,23 @@ tr_else :: fn(l: *Lowerer, s: u32, on: ast.Node, st: TS) -> TS {
 }
 
 tr_if :: fn(l: *Lowerer, nd: ast.Node, st: TS, ch0: Chain) -> TS {
-    cv := l.a_val[nd.a]
-    if node(l, nd.a).kind != .cond_bind && known(cv) {
-        // stmt.if.static: only the selected branch
-        if l.c.vals.items[cv].bits != 0 { return tr_block(l, nd.b, st, 0) }
+    sel := check.static_sel(l.c, l.a_val, nd.a, node(l, nd.a))
+    if sel != 0 {
+        // stmt.if.static: only the selected branch, which after the
+        // removal ends the chain as its final else
+        if sel == 1 { return tr_final(l, nd.b, st, ch0) }
         if nd.c != 0 {
             en := node(l, nd.c)
             if en.kind == .if_stmt { return tr_if(l, en, st, ch0) }
-            return tr_block(l, nd.c, st, 0)
+            return tr_final(l, nd.c, st, ch0)
         }
         return st
     }
     ch := ch0
+    if ch.first == 0 {
+        ch.first = nd.a
+        ch.st0 = st
+    }
     r := scan(l, nd.a)
     if ch.call1 == 0 { ch.call1 = r.first }
     ch.ncalls += r.calls
@@ -829,21 +832,21 @@ tr_if :: fn(l: *Lowerer, nd: ast.Node, st: TS, ch0: Chain) -> TS {
         l.tr.reach = true
         en := node(l, nd.c)
         e := BOT_TS
-        if en.kind == .if_stmt {
-            e = tr_if(l, en, sc, ch)
-        } else {
-            g, ss := else_subject(l, ch.first)
-            if g {
-                bst := enter_guarded(l, sc, event_free(l, nd.c), nd.c, ss, pick(l, ss, ch))
-                e = tr_block(l, nd.c, bst, nd.c)
-            } else {
-                e = tr_block(l, nd.c, sc, 0)
-            }
-        }
+        if en.kind == .if_stmt { e = tr_if(l, en, sc, ch) } else { e = tr_final(l, nd.c, sc, ch) }
         out = join(o, e)
     }
     l.tr.reach = true
     return out
+}
+
+// The final else block b of an if chain (after stmt.if.static), guarded
+// when the chain's first condition is `s == ok`.
+tr_final :: fn(l: *Lowerer, b: u32, st: TS, ch: Chain) -> TS {
+    if ch.first != 0 {
+        g, ss := else_subject(l, ch.first)
+        if g { return tr_block(l, b, enter_guarded(l, st, event_free(l, b), b, ss, pick(l, ss, ch)), b) }
+    }
+    return tr_block(l, b, st, 0)
 }
 
 // Does some clause of switch nd list a value equal to ok?

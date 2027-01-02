@@ -181,7 +181,7 @@ stmt_ :: fn(l: *Lowerer, s: u32) {
     case .block:
         if nd.flags & ast.NOSCOPE != 0 { stmts(l, nd.a) } else { lower_block(l, s) }
     case .if_stmt:
-        if_stmt(l, nd, nd.a)
+        if_stmt(l, nd, 0)
     case .while_stmt, .for_stmt:
         loop(l, s, nd, 0)
     case .labeled:
@@ -502,10 +502,11 @@ condition :: fn(l: *Lowerer, n: u32, tb: u32, fb: u32) {
     set_block(l, tb)
 }
 
-// An if statement of a chain whose first condition is first.
-if_stmt :: fn(l: *Lowerer, nd: ast.Node, first: u32) {
+// An if statement of a chain whose first condition that is not
+// comptime-known is first (0: none yet).
+if_stmt :: fn(l: *Lowerer, nd: ast.Node, first0: u32) {
     // stmt.if.static: with a comptime-known condition only the selected
-    // branch is part of the program
+    // branch is part of the program, and ends the chain as its final else
     sel := check.static_sel(l.c, l.a_val, nd.a, node(l, nd.a))
     if sel != 0 {
         if sel == 1 {
@@ -522,13 +523,15 @@ if_stmt :: fn(l: *Lowerer, nd: ast.Node, first: u32) {
                 mark_var(l, pv)
                 l.symreg.items[cast(int, l.a_sym[nd.a])] = pv
             }
-            lower_block(l, nd.b)
+            final_else(l, nd.b, first0)
         } else if nd.c != 0 {
             en := node(l, nd.c)
-            if en.kind == .if_stmt { else_if(l, nd.c, first) } else { lower_block(l, nd.c) }
+            if en.kind == .if_stmt { else_if(l, nd.c, first0) } else { final_else(l, nd.c, first0) }
         }
         return
     }
+    first := first0
+    if first == 0 { first = nd.a }
     tb := new_block(l)
     fb := new_block(l)
     join := new_block(l)
@@ -542,19 +545,22 @@ if_stmt :: fn(l: *Lowerer, nd: ast.Node, first: u32) {
     if nd.c != 0 {
         set_block(l, fb)
         en := node(l, nd.c)
-        if en.kind == .if_stmt {
-            else_if(l, nd.c, first)
-        } else {
-            eh := false
-            if l.trm == TRM_ON {
-                g, _ := else_subject(l, first)
-                if g { eh = trace_take(l, nd.c).v != 0 }
-            }
-            lower_hblock(l, nd.c, nd.c, eh)
-        }
+        if en.kind == .if_stmt { else_if(l, nd.c, first) } else { final_else(l, nd.c, first) }
         if l.reach { jmp(l, join) }
     }
     set_block(l, join)
+}
+
+// The final else block b of an if chain (after stmt.if.static): a
+// handler that holds as the plan says when the chain's first condition
+// is `s == ok` (err.trace.handler).
+final_else :: fn(l: *Lowerer, b: u32, first: u32) {
+    hold := false
+    if l.trm == TRM_ON && first != 0 {
+        g, _ := else_subject(l, first)
+        if g { hold = trace_take(l, b).v != 0 }
+    }
+    lower_hblock(l, b, b, hold)
 }
 
 loop :: fn(l: *Lowerer, s: u32, nd: ast.Node, label: u32) {
