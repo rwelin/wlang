@@ -352,43 +352,10 @@ consequential edits.
 
 ### 3.5 §12.5 The definition *(new section)*
 
-- [generic.def.check] The signature and body of every generic function and
-  type function are checked once, independently of their instantiations. This
-  is the **definition check**.
-  - It runs before the first instantiation body of its generic is checked, and
-    an instantiation proceeds if the check is in progress.
-  - Its errors have no instantiation chain.
-  - A generic with an error in its definition check is **erroneous**: its
-    calls, late calls and value uses make no instantiation and report nothing
-    further.
-- [generic.def.pending] In the definition check, an expression is **pending
-  on** the compile-time parameters it depends on (`ct.dep.param`). A pending
-  expression is never evaluated. A type expression pending on a non-empty set
-  is an **unknown type**:
-  - it has no structure, and no type is created for it;
-  - it matches every pattern, and binds the pattern's names to unknown types;
-  - no rule reports an error about it or about its values;
-  - an operation whose comptime-knownness depends on an unknown type (`len`,
-    selection, indexing of a value of it) is pending.
-- [generic.def.rtdep] *(new)* An expression has **run-time dependence** if it
-  is not comptime-known (`ct.known.def`) for any binding of the compile-time
-  parameters and pending local constants. In the definition check, an
-  expression with run-time dependence in a comptime-required position
-  (`ct.required.pos`) is E0486.
-- [generic.def.select] *(new, from M2a)* In the definition check, an `if`
-  condition or a `switch` operand that is pending and has no run-time
-  dependence is a **pending selection**: some binding selects each of its
-  branches. The checks that depend on the branch taken assume the most
-  favourable one:
-  - termination (`stmt.term.def`): the `if` or `switch` terminates if one
-    of its branches, or clauses, does, and a block whose statement
-    terminates in that sense terminates; so `stmt.term.missing` (E0513)
-    and `stmt.else.leaves` (E0527) are not reported for an end that is
-    reachable only through a pending selection;
-  - a `break` under a pending selection inside its loop does not make the
-    loop one that can complete (`stmt.term.def`).
+The definition check (`generic.def.check`, `generic.def.pending`,
+`generic.def.rtdep`, `generic.def.select`) is in the spec, §12.4.2, since
+M2b. The sharing rules follow; M3 adds them to the spec.
 
-  Instantiations are unaffected: they check the selected branch only.
 - [generic.def.static] A **static use** of a compile-time parameter `p` is one
   of these:
   - (a) an expression pending on `p` in a comptime-required position. The
@@ -1003,6 +970,52 @@ results. Copy them into `tests/conformance` with a rules header, and use
   - a registry key in an unreachable branch.
 - **Docs:** `docs/spec.md` (§3.5 without the sharing rules);
   `compiler/README.md` (the definition check).
+- **As built** (recorded after M2b):
+  - **The check** (`check/defchk.w`): `def_check` makes the
+    pseudo-instance (`Inst.def`) and checks its signature and body with
+    `check_inst_body`, at the top of the first real `check_inst_body` of
+    its generic, and `def_checks` after the test and constant-call phases
+    for the generics nothing instantiated. A generic with an error is
+    `DEF_BAD`: `instantiate` gives an erroneous use, and the bodies of its
+    instances made before are not checked. The chain of a check's error
+    stops at the pseudo-instance, so it has none (`inst_chain`); the same
+    error of a nested instantiation is then merged with it.
+  - **Side effects,** without truncation (which is wrong inside compiles):
+    the check's code is flagged `F_DEFCODE` (the pseudo-instance, its
+    local functions and their instantiations) and is never lowered, run or
+    queued; it records no call edges, preqs, compile-time-only uses,
+    material uses or constant calls; its function literals are not checked;
+    its local nominal types are pending on every name (`dc_decl_mask`), so
+    they get no ids; case tags pending on a name are skipped. The rest is
+    the program's, as D12 wants: the real instantiations it makes with
+    known arguments, its registry keys (`13-comptime/registry_def_check`)
+    and the ids of the types its annotation set names (`Inst.prog`).
+    Expansions and marks are keyed by the pseudo-instance's id.
+  - **`generic.def.rtdep`** (`dc_rtdep`, `ct_value`, the array length and
+    local constant sites): a pending value where a comptime-known one is
+    required is E0486 if `ct_scan` finds a read of a run-time local;
+    `type_of`, and `len` of a value of unknown type (which is pending, not
+    run-time), read only types. This also closes M2a's miss `K ::
+    helper(y)`.
+  - **The four fixes M2a gated on definition checks** are ungated (no
+    output of the suites changed): an unknown expected type binds a result
+    pattern (`infer_expected`); an unknown binding has an unknown type
+    (`gen_bind`); a pending type name is a type (`sym_opnd`); a variant
+    query of a V_DEFER value is V_DEFER (`select`).
+  - **`--def-check=report`** is removed, with its golden test and
+    `DcSnap`/`dc_rollback`: the check is always on, and
+    `tools/defcheck_corpus.sh` now compares the diagnostics of a compiler
+    without the check and one with it.
+  - **Lint views** (`std/lint` `expr_type` of code in generic bodies) are
+    not given the definition checks' types: they are moved to M3, since
+    they change `24-lint/view_expr_type` and `switch_else`, which are not
+    allowed outputs of M2b.
+  - **Tests:** `12-generics/def_check_error`, `def_check_recursive`,
+    `def_check_reports`, `def_check_accepts` (the report-mode golden,
+    converted), `const_loop_var`, `rtdep_len`, `rtdep_check`,
+    `len_pending`; `13-comptime/registry_def_check`; the golden
+    transcript `compiler/tests/golden/def_check`.
+  - **The corpus run and the timing:** TD-C40.
 
 ### 5.5 M3: the model (≈ +790)
 

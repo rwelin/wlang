@@ -89,7 +89,7 @@ progress when AU6 ran.
 | 42 | TD-C38 | 223 `else`s in switches on enums and unions in compiler/src (a survey to triage) | M | low | unscheduled |
 | 43 | TD-C39 | a failing evaluation in a generic's parameter type is not reported at the boundary call | S–M | low | with ctfn M3 |
 | 44 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
-| 45 | TD-C40 | the latent errors the definition check finds (the ctfn M2a record) | S | low | ctfn M2b |
+| 45 | TD-C40 | the definition check's record (ctfn M2a, M2b) and its known misses | S | low | ctfn M3 |
 
 ## C: compiler
 
@@ -367,15 +367,15 @@ progress when AU6 ran.
   or M3, which rework generic checking). **Source:** ctfn M1
   verification review (2027-01-02).
 
-### TD-C40. The latent errors found by the definition check (ctfn M2a record)
+### TD-C40. The definition check: its corpus record (ctfn M2a, M2b) and known misses
 
-- **What:** the record of milestone M2a of `docs/plans/ct-functions.md`
-  (§5.3, §6): the definition check of every generic, run in report mode
-  (`w1 check --def-check=report`, `check/defchk.w`) over the corpus, and
-  the latent errors it found, which M2b must fix before it enables the
-  check.
-- **Corpus run** (2027-01-02, `tools/defcheck_corpus.sh`, under the lock,
-  rerun after the M2a review): 1569 programs: every std module (through a
+- **What:** the record of milestones M2a and M2b of
+  `docs/plans/ct-functions.md` (§5.3, §5.4, §6): the definition check of
+  every generic (`check/defchk.w`), run over the corpus in M2a in a
+  report mode that M2b removed, the latent errors it found, which M2b
+  fixed, and what the check still misses.
+- **M2a corpus run** (2027-01-02, under the lock, rerun after the M2a
+  review): 1569 programs: every std module (through a
   program that imports it), w1 (`compiler/src`), and every conformance
   program, the witness tests below included. Each is checked with and
   without the flag; the flag changed nothing but the report lines (no
@@ -434,36 +434,45 @@ progress when AU6 ran.
   `22-examples/stack_generic` 1.4 ms of 22 ms (6.6%). All met.
 - **Stop point** (§6): not reached. No false positive is left, and the
   timing targets are met.
-- **For M2b:** the step 2 and 3 reports are errors once the check is on.
-  Three of the tests are `kind: run` tests that pass today
-  (`reach_static_switch`, `dep_trap_bindings`, `dep_trap_if_binding`):
-  `reach_static_switch` tests that an instantiation does not check what
-  it does not select, with code that is invalid for every binding, which
-  the definition check rejects. Their fix changes those tests.
-  `24-macro/cascade_bad_type_arg.diag` gains its two lines; the other
-  compile-error tests already expect the reported line.
-- **Not covered by M2a:**
-  - a local generic declared in a generic's body that no instantiation
-    checks is not declared, so it gets no definition check (in a generic
-    never instantiated, `inner :: fn($U: type) -> int` that uses the
+- **M2b** (the check enabled, spec §12.4.2): the fixed tests are
+  `12-generics/reach_static_switch` (its unselected code is now valid for
+  some binding), `13-comptime/dep_trap_bindings` and
+  `dep_trap_if_binding` (their latent errors fixed; they still run with
+  the old compiler); `24-macro/cascade_bad_type_arg.diag` gained its two
+  E0453s. The other step 2 and 3 reports are in compile-error tests whose
+  instantiations already report the same line (merged). Corpus rerun
+  (2027-01-02, `tools/defcheck_corpus.sh`, which now compares a compiler
+  without the check, the main of M2a, with M2b's): 1610 programs; the
+  diagnostics added are the two of `cascade_bad_type_arg` and those of the
+  new tests `12-generics/def_check_error` and `def_check_reports`; dropped
+  are two of `def_check_error` (the instances of erroneous generics are
+  not checked); exit status changed only for `def_check_reports` (a
+  `--lib` program without instantiations). False positives: 0. Timing
+  (check time, medians of 7 runs, -O2 builds, under the lock; targets
+  under 5% for w1, 15% for a small program): w1 132 → 134 ms (+1.5%);
+  `22-examples/hello` 15 → 16 ms (+6.7%); `22-examples/stack_generic` 21
+  → 20 ms (noise). The stop point was not reached.
+- **Known misses** (the definition check reports less than it could; each
+  instantiation still reports these):
+  - a local generic declared in a generic's body is not declared by the
+    check, so it gets no definition check (in a generic never
+    instantiated, `inner :: fn($U: type) -> int` that uses the
     enclosing `T` misses E0811);
-  - reports located at a token that no node starts with (E0513 at `}`)
-    print `pending={?}`;
   - `generic.def.select` is conservative: a loop whose every `break` is
     under a pending selection (`while true { if K { break } else
-    { break } }`) counts as never completing, so its E0513, which every
-    instantiation reports, is missed;
+    { break } }`) counts as never completing, so its E0513 is missed;
   - a local function of the check is pending on every name, also when it
     uses none (`four :: fn() -> int { return 4 }`, then `[four() - 5]u8`
     misses E0408);
-  - `generic.def.rtdep` under-reports: a constant whose value depends on
-    a run-time parameter through a call (`K :: helper(y)` with `y: $T` a
-    run-time parameter) is not reported, since the call's pending set
-    tracks compile-time names only; its instantiations report E0486. M2b
-    must track run-time dependence in the pending sets, or leave these to
-    the instantiations.
-- **Size:** S (the test changes of M2b). **Risk:** low. **Status:**
-  scheduled (ctfn M2b). **Source:** ctfn M2a corpus run (2027-01-02).
+  - the check's function literals are not checked, and the purity,
+    compile-time-only and constant-call checks, which read the edges,
+    uses and calls the check does not record, are not run on its code;
+  - `std/lint`'s views give no types for generic bodies (moved to M3,
+    plan §5.4 As built).
+  M2a's other miss, a constant that depends on a run-time parameter
+  through a call (`K :: helper(y)`), is reported since M2b.
+- **Size:** S. **Risk:** low. **Status:** the misses are open, to review
+  with ctfn M3. **Source:** ctfn M2a and M2b corpus runs (2027-01-02).
 
 ### TD-C41. ER3's unbuilt parts: the trace lints and the rest of its gate
 

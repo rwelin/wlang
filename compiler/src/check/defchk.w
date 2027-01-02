@@ -1,4 +1,4 @@
-// check/defchk.w: the definition check of every generic (spec §12.5:
+// check/defchk.w: the definition check of every generic (spec §12.4.2:
 // generic.def.check, generic.def.pending, generic.def.rtdep,
 // generic.def.select).
 //
@@ -32,7 +32,12 @@
 //   instantiations it makes, its registry keys (ct.registry.def), and the
 //   types it gives ids (generic.any.ids: the lowerer's number_types reads
 //   the pseudo-instance's annotation set, which counts as the program's,
-//   Inst.prog).
+//   Inst.prog). The types it declares are pending (dc_decl_mask): they
+//   get no ids. Pending case tags are skipped (clause_tags).
+// - Run-time dependence (generic.def.rtdep, dc_rtdep): a pending value
+//   where a comptime-known one is required is E0486 if it reads a
+//   run-time local (ct_scan); type_of, and len of a value of unknown type,
+//   read only types.
 
 // The definition check of a generic (Func.def).
 pub DEF_NONE : u8 : 0       // not yet checked

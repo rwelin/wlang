@@ -42,8 +42,9 @@ Planning documents and what retires them:
 - The compile-time functions redesign (spec §13.9, `check/generic.w`):
   in its own worktree. M0 (TD-C25), M1 (static reachability and
   dependent traps for `$` generics, spec §8 `stmt.reach.static` and
-  §12.4.1) and M2a (the definition check, report-only; its record is
-  TD-C40) are done; M2b (the check enabled) is in progress.
+  §12.4.1), M2a (the definition check, report-only; its record is
+  TD-C40) and M2b (the check enabled, spec §12.4.2) are done; M3 (the
+  model) is next.
 
 ## Next
 
@@ -56,8 +57,8 @@ check time (CL29, done) and the cheap removals (CL27).
    the user as the best long-term design; its six decisions accepted
    2027-01-01). A `type` parameter is a compile-time parameter with or
    without `$`; a call with a constant type is specialised, a call with a
-   type held in a variable runs the generic's shared body. M2b: enable
-   the definition check (TD-C40). M3: the model itself (with TD-C39, and
+   type held in a variable runs the generic's shared body. M2b, the
+   definition check enabled, is done (TD-C40 records its known misses). M3: the model itself (with TD-C39, and
    TD-C36 if the model covers it). M4: drop `$` on `type` parameters in
    std, the tutorial, the compiler and the spec. Each milestone deletes
    its sections of the plan (TD-L23) and is judged before the next starts.

@@ -329,6 +329,29 @@ Errors in an instance body get the instantiation chain in human output
 enclosing block's names; any reference to one of them from inside the
 generic is E0811.
 
+**The definition check** (`check/defchk.w`, spec §12.4.2). Every generic
+is checked once as a *pseudo-instance*, an `Inst` with `def` set whose
+compile-time names are bound to V_DEFER: they are pending, and types
+that mention them are T_UNKNOWN. It runs at the top of the first
+`check_inst_body` of its generic, or at the end (`def_checks`) for the
+generics nothing instantiates:
+
+    generic g ──def_check──▶ pseudo-instance: names pending, all code checked
+                 │  an error ──▶ DEF_BAD: instances' bodies not checked,
+                 │               later calls make none (instantiate)
+                 └ no error ──▶ DEF_OK: each instance checks its reachable code
+
+Each local of the check has a pending set over the names (`dc_set`,
+`pend_mask`); a pending evaluation is not run (V_DEFER), and a pending
+value with run-time dependence where a comptime-known one is required is
+E0486 (`dc_rtdep`). Under a pending selection, termination assumes the
+most favourable branch (`dc_pend_sel`). The check's code (`F_DEFCODE`)
+is never lowered or run: it records no purity edges, compile-time-only
+uses or constant calls, and its local types and pending case tags are
+pending. What it reaches with known arguments is the program's: the
+instantiations it makes, its registry keys and its types' ids
+(`Inst.prog`). Its errors have no instantiation chain.
+
 **Reachability and dependent traps** (`check/stmt.w`, `check/trap.w`).
 An instance body is checked with `c.md.ibody`: a static `if`/`switch` checks
 only the selected branch, and the rest of a block after a branch that
@@ -451,7 +474,7 @@ silent in the checker but leaves the body unannotated.
   are taken at entry.
 - Error ids and type ids are numbered at `lower.init` (`err.id`,
   `generic.any.ids`) from the files' annotations plus every
-  instantiation's annotation set. Display names follow `fn.name.display`.
+  instantiation's annotation set (the definition checks' included). Display names follow `fn.name.display`.
   `type` values never reach runtime IR (E0485 in the checker); the
   compile-time lowerer materialises them as `u32` type indices.
 - Cleanup: jump threading, `br` with equal targets, unreachable blocks,
