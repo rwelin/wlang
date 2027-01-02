@@ -356,17 +356,24 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   (`w1 check --def-check=report`, `check/defchk.w`) over the corpus, and
   the latent errors it found, which M2b must fix before it enables the
   check.
-- **Corpus run** (2027-01-02, `tools/defcheck_corpus.sh`, under the lock):
-  1569 programs: every std module (through a program that imports it),
-  w1 (`compiler/src`), and every conformance program, the four witness
-  tests below included.
+- **Corpus run** (2027-01-02, `tools/defcheck_corpus.sh`, under the lock,
+  rerun after the M2a review): 1569 programs: every std module (through a
+  program that imports it), w1 (`compiler/src`), and every conformance
+  program, the witness tests below included. Each is checked with and
+  without the flag; the flag changed nothing but the report lines (no
+  crash, the same stderr and exit status). The first run had hidden three
+  aborts of the lowerer on valid programs (`13-comptime/
+  dep_trap_guard_test`, `12-generics/tpos_fn_literal`, `23-instrumentation/
+  ok_zone_names`: 92 generics unchecked), since its script kept neither
+  stderr nor exit status.
 - **Procedure** (§6, in order, first match wins): (1) *w1 bug*: the report
   names `<unknown>`, or its expected type is pending; (2) *latent*: the
   reported node's pending set and its expected type's are empty; (3)
-  *latent with a witness*: an instantiation reproduces the same code at
-  the same line and column; (4) *false positive*: everything else. Steps
-  1 and 2 are automatic in the script; step 3 was done by hand.
-- **Tally** of the final run: 22 distinct reports. std: 0. w1: 0.
+  *latent with a witness*: the error holds for every binding, and an
+  instantiation reproduces the same code at the same line and column;
+  (4) *false positive*: everything else. Steps 1 and 2 are automatic in
+  the script; step 3 was done by hand.
+- **Tally** of the rerun: 18 distinct reports. std: 0. w1: 0.
   - Step 1, w1 bugs: 0 (three kinds were found on std before the corpus
     runs and fixed in M2a: an unknown expected type did not bind a
     result pattern, E0806 in `vec.make`; a pending type name was a value,
@@ -375,45 +382,59 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   - Step 2, latent: 8, all in conformance tests: `12-generics/dollar_result`
     (7:8), `local_scope` (5:36), `local_scope_const` (9:36),
     `reach_static_switch` (12:13 and 23:13, `[-1]int` in a clause no
-    instantiation selects), `13-comptime/dep_clause_pattern` (11:22),
+    instantiation selects: invalid for every binding),
+    `13-comptime/dep_clause_pattern` (11:22),
     `incomplete_query_eval_errors` (8:10), `query_runtime_arg` (6:62).
-  - Step 3, latent with a witness: 8 reports, with 6 more in the witness
+  - Step 3, latent with a witness: 6 reports, with 4 more in the witness
     tests themselves:
     - `13-comptime/dep_trap_bindings` 16:35 (E0453, `MemberInfo` has no
       `value`): `12-generics/defchk_witness_member_value`;
     - `13-comptime/dep_trap_if_binding` 6:44 (E0453, `FieldInfo` has no
       `ty`): `12-generics/defchk_witness_field_ty`;
-    - `13-comptime/reach_static_return` 7:1 and 11:1 (E0513 with `K`
-      false): `12-generics/defchk_witness_missing_return`;
     - `24-macro/cascade_bad_type_arg` 14:65 and 16:48 (E0453, `TypeInfo`
       has no variant `size`): `12-generics/defchk_witness_info_size`;
     - `13-comptime/fold_runtime_local` 9:13 and
       `while_binding_not_const` 16:14 (E0486): the tests themselves,
       whose instantiations report the same.
-  - Step 4, false positives: 0. The first run had 5 (E0486 in
+  - Step 4, false positives: 0 left. The first run had 5 (E0486 in
     `reach_static_switch`, `reach_static_switch_kinds` and
     `while_binding_not_const` 9:14): the binding of `if v := e` and of a
     union switch clause with a pending operand was a variable. D8 already
-    makes it a constant; w1 now does so in definition checks (no rule
-    adjustment was needed).
+    makes it a constant; w1 now does so in definition checks. It also
+    counted 2 as latent that are false positives: E0513 at 7:1 and 11:1
+    of `13-comptime/reach_static_return`, whose ends are unreachable for
+    `K` true (its "witness" with `K` false is now the ordinary test
+    `12-generics/term_missing_per_inst`). The review found the same in
+    `if` and `switch` forms. They are removed by the one rule adjustment
+    of M2a, `generic.def.select` (plan §3.5 and §5.4): under a pending
+    selection, termination assumes the most favourable branch, and a
+    `break` there does not make its loop complete. The plan records the
+    survey of the other branch-dependent checks (none needed one).
 - **Timing** (medians of 7 runs, under the lock; plan §4
   targets: under 5% of check time for w1, under 15% for a small program):
-  w1 5.7 ms of 259 ms (2.2%); `22-examples/hello` 1.5 ms of 27 ms (5.7%);
-  `22-examples/stack_generic` 2.0 ms of 34 ms (5.8%). All met.
+  w1 4.1 ms of 183 ms (2.2%); `22-examples/hello` 1.1 ms of 19 ms (5.7%);
+  `22-examples/stack_generic` 1.4 ms of 22 ms (6.6%). All met.
 - **Stop point** (§6): not reached. No false positive is left, and the
   timing targets are met.
 - **For M2b:** the step 2 and 3 reports are errors once the check is on.
-  Four of the tests are `kind: run` tests that pass today
-  (`reach_static_switch`, `reach_static_return`, `dep_trap_bindings`,
-  `dep_trap_if_binding`): two of them test that an instantiation does not
-  check what it does not select, with code that is invalid for every
-  binding, which the definition check rejects. Their fix changes those
-  tests. `24-macro/cascade_bad_type_arg.diag` gains its two lines; the
-  other compile-error tests already expect the reported line.
-- **Not covered by M2a:** a local generic declared in a generic's body
-  that no instantiation checks is not declared, so it gets no definition
-  check; reports located at a token that no node starts with (E0513 at
-  `}`) print `pending={?}`.
+  Three of the tests are `kind: run` tests that pass today
+  (`reach_static_switch`, `dep_trap_bindings`, `dep_trap_if_binding`):
+  `reach_static_switch` tests that an instantiation does not check what
+  it does not select, with code that is invalid for every binding, which
+  the definition check rejects. Their fix changes those tests.
+  `24-macro/cascade_bad_type_arg.diag` gains its two lines; the other
+  compile-error tests already expect the reported line.
+- **Not covered by M2a:**
+  - a local generic declared in a generic's body that no instantiation
+    checks is not declared, so it gets no definition check;
+  - reports located at a token that no node starts with (E0513 at `}`)
+    print `pending={?}`;
+  - `generic.def.rtdep` under-reports: a constant whose value depends on
+    a run-time parameter through a call (`K :: helper(y)` with `y: $T` a
+    run-time parameter) is not reported, since the call's pending set
+    tracks compile-time names only; its instantiations report E0486. M2b
+    must track run-time dependence in the pending sets, or leave these to
+    the instantiations.
 - **Size:** S (the test changes of M2b). **Risk:** low. **Status:**
   scheduled (ctfn M2b). **Source:** ctfn M2a corpus run (2027-01-02).
 

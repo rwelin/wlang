@@ -375,6 +375,20 @@ consequential edits.
   parameters and pending local constants. In the definition check, an
   expression with run-time dependence in a comptime-required position
   (`ct.required.pos`) is E0486.
+- [generic.def.select] *(new, from M2a)* In the definition check, an `if`
+  condition or a `switch` operand that is pending and has no run-time
+  dependence is a **pending selection**: some binding selects each of its
+  branches. The checks that depend on the branch taken assume the most
+  favourable one:
+  - termination (`stmt.term.def`): the `if` or `switch` terminates if one
+    of its branches, or clauses, does, and a block whose statement
+    terminates in that sense terminates; so `stmt.term.missing` (E0513)
+    and `stmt.else.leaves` (E0527) are not reported for an end that is
+    reachable only through a pending selection;
+  - a `break` under a pending selection inside its loop does not make the
+    loop one that can complete (`stmt.term.def`).
+
+  Instantiations are unaffected: they check the selected branch only.
 - [generic.def.static] A **static use** of a compile-time parameter `p` is one
   of these:
   - (a) an expression pending on `p` in a comptime-required position. The
@@ -893,39 +907,80 @@ results. Copy them into `tests/conformance` with a rules header, and use
   status.
 - **Docs:** `docs/tech-debt.md` (the M2a record).
 - **As built** (recorded after M2a):
-  - **The record** is TD-C40 in `docs/tech-debt.md`: 0 false positives
-    and 16 latent reports, with the witness tests
-    `12-generics/defchk_witness_*`; 2.2% of check time for w1 and under
-    6% for small programs. The stop point was not reached.
-  - **The pseudo-instance** is an `Inst` outside its generic's list, with
-    every compile-time name bound to V_DEFER: a `type` name and a `$T`
-    pattern name are unknown types (T_UNKNOWN), `[$N]` is an `int`, an
-    argument `F($x)` of a type function is of unknown type, a `$`
-    parameter has its declared type. It is checked with `ibody` off.
+  - **The record** is TD-C40 in `docs/tech-debt.md`. The first corpus run
+    was incomplete: three valid programs aborted in the lowerer with the
+    flag (hiding the checks of 92 generics) and the script discarded
+    stderr and exit status; it also counted two false positives (E0513 in
+    `13-comptime/reach_static_return`) as latent. The rerun after the
+    review: 1569 programs, none changed by the flag but for its report
+    lines, 18 distinct reports, all latent (8 without a pending name, 10
+    with a witness test, `12-generics/defchk_witness_*`), 0 false
+    positives after the rule adjustment below; 2.2% of check time for w1
+    and under 7% for small programs. The stop point was not reached.
+  - **The pseudo-instance** is an `Inst` outside its generic's list (made
+    by `new_inst`, shared with `instantiate`), with every compile-time
+    name bound to V_DEFER: a `type` name and a `$T` pattern name are
+    unknown types (T_UNKNOWN), `[$N]` is an `int`, an argument `F($x)` of
+    a type function is of unknown type, a `$` parameter has its declared
+    type. Its body is checked by `check_inst_body` with `ibody` off.
   - **Pending sets** are bit sets over the generic's names, one per local
     of the check (`dc_set`, where `set_dep` and the parameters are
-    declared), and an expression's is the union over the names it uses
-    (`pend_mask`). A pending evaluation is not run: `ct_run` gives
-    V_DEFER (or fails silently for code and calls).
-  - **The 22 sites** need no code of their own: pending values are
-    V_DEFER and pending types T_UNKNOWN, which every site already
-    absorbs; three sites that read a value's bits (`build_option`,
-    `static_id` keys, `#insert`) treat V_DEFER as unknown.
-  - **Side effects** (I15): the channels are truncated after the checks,
-    and the instantiations and functions made during them dropped. The
-    flag belongs to `w1 check` only, so nothing is lowered afterwards.
-  - **Rule adjustments:** none. D8 (pending constant bindings of `if v :=`
-    and union switch clauses) was implemented for definition checks
-    after the first corpus run.
+    declared; a compile-time local of the check without one is pending on
+    every name), and an expression's is the union over the names it uses
+    (`pend_mask`; a function literal is pending on every name). A pending
+    evaluation is not run: `ct_run` gives V_DEFER (or fails silently for
+    code and calls).
+  - **The sites** mostly absorb pending values (V_DEFER) and types
+    (T_UNKNOWN) as they are, but some needed code: three sites that read
+    a value's bits (`build_option`, `static_id` keys, `#insert`) treat
+    V_DEFER as unknown; a macro or constant call whose function, or an
+    argument, is a function of the check (a local function, a function
+    literal) is pending (`dc_pending`, `dc_local_fn`), and such a function
+    binds a generic's parameter to V_DEFER (`gen_bind`); inference and
+    binding in the generic context of a call made by the check know it
+    (`dc_here`, `CkMode.dc_gen`); an unknown expected type binds a result
+    pattern (`infer_expected`).
+  - **Side effects** (I15): `DcSnap` records the channels' lengths before
+    the checks and `dc_rollback` truncates them after; the instantiations
+    made during the checks are detached from their generics and retired,
+    not reused, so the expansions, marks and constant-call cache keyed by
+    their ids stay apart. Not rolled back: new types (`c.tt`, `ctonly`;
+    `type_inst` is detached), symbols, values, expansions, marks, lints
+    and tags. The flag belongs to `w1 check` only, so nothing is lowered
+    or expanded afterwards. M2b, which runs the check inside compiles,
+    must roll these back too or key them by the pseudo-instance.
+  - **Rule adjustments:** one, `generic.def.select` (§3.5, §5.4), after
+    the review of the first run. D8 (pending constant bindings of
+    `if v :=` and union switch clauses) was implemented for definition
+    checks after the first corpus run; it needed no rule adjustment.
 
 ### 5.4 M2b: the definition check enabled (≈ +70, plus the rule adjustments from M2a)
 
 - **Scope.**
-  - The rule adjustments decided at M2a.
+  - The rule adjustments decided at M2a (below).
   - Fixes for the latent errors, in code the old `bootstrap/w1.c` accepts.
   - Erroneous generics are silent.
   - The check runs at the top of `check_inst_body`.
   - Registry keys and ids from definition checks, and lint views.
+- **The rule adjustments from M2a.** One, `generic.def.select` (§3.5):
+  in the definition check, the checks that depend on which branch a
+  pending `if` or `switch` takes assume the most favourable branch. It is
+  implemented, report-only, in M2a (`dc_pend_sel`, `FnCtx.pend` and
+  `pterm`, `Loop.pend`). The survey of the branch-dependent checks:
+  - termination (`stmt.term.def`, E0513 `stmt.term.missing`, E0527
+    `stmt.else.leaves`): adjusted, as above;
+  - a loop's completion through `break` (`stmt.term.def`): adjusted;
+  - E0502 (`stmt.error.unread_var`): not affected; a definition check
+    checks every branch, so it counts more reads than an instantiation,
+    never fewer;
+  - unreachable code: W reports none, and a pending selection never makes
+    code statically unreachable (`stmt.reach.static`);
+  - definite assignment: W has none (a variable without an initialiser
+    is zero, `decl.init.zeroable_var`);
+  - `else return` (`stmt.else.return`): it does not depend on a branch;
+    its block's termination is E0527, above;
+  - `ct.must.exec`, `stmt.eval.own` and the E0502 read scan of skipped
+    code are instantiation-only (`ibody`).
 - **Acceptance.**
   - Zero false positives in the corpus.
   - A report that is new in M2b is classified by the same procedure, and a new
@@ -1042,9 +1097,13 @@ expected type's pending set.
    It does not count towards stop-and-ask.
 2. **Latent.** The reported node's pending set, and its expected type's
    pending set, are empty.
-3. **Latent, with a witness.** A concrete instantiation reproduces the same
-   code at the same place with M2a's compiler. It is written as a test, kept
-   for M2b, and its path goes into the tally.
+3. **Latent, with a witness.** The error holds for every binding of the
+   pending names: no binding makes the reported code valid. A concrete
+   instantiation that reproduces the same code at the same place with
+   M2a's compiler is the witness. It is written as a test, kept for M2b,
+   and its path goes into the tally. A report that some binding avoids
+   (the end of a body that one static branch reaches, say) is not latent,
+   even with a witness: it falls to step 4.
 4. **False positive.** Everything else. Only these lead to a rule adjustment,
    or to stop-and-ask. If no witness is found, the report falls here, which
    errs on the safe side.
