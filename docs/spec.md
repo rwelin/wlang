@@ -1598,6 +1598,7 @@ The `c` backend is a general-purpose backend: its output is portable **strict C8
 - [ctarget.no_c_ub] No C undefined behaviour is reachable from safe W code: every implicit W check is performed before the operation it guards, so C signed overflow, invalid shifts, out-of-range float conversions and out-of-object pointer arithmetic never happen.
 - [ctarget.foreign] `#foreign` functions are called as ordinary C functions; the C toolchain resolves the symbol.
 - [ctarget.threads] The `c` target runs parallel-loop chunks and tasks in order on the calling thread (§15). [later] An optional threads backend.
+- [ctarget.std_caller] An executable of the `c` target built without `--test` (`build.driver.test`) writes no `called from` line under `trap.report.std_caller`: finding that call needs a record of the current call site kept before every call outside `std`, a cost the `c` target pays only in test builds. Built with `--test`, it writes the line as every backend does.
 - [ctarget.stack] C stack exhaustion need not be detected (C offers no portable way): on the `c` target, exceeding the C stack is outside this specification. Native targets detect it (trap `stack overflow`).
 - *Note:* the prelude, macro layer, 64-bit integer emulation and runtime of the `c` target are described in `design.md` §13.1.
 
@@ -1745,7 +1746,16 @@ audit(is_sorted(xs))
 
   - [trap.report.at] `<path>` is the display path (`diag.loc.path`), `<line>:<col>` the trap location (§17.3), `<function>` the display name (§9.9) of the function containing that location (for `requires`, the callee).
   - [trap.report.condition] The `condition:` line is present exactly for `assert` (including audits), `requires` and `ensures`; the source text is the condition's source from the first byte of its first token to the last byte of its last token, with each line break and the indentation after it replaced by one space. For a condition in spliced code whose first token's position is not direct (`macro.loc.direct`), the text is `ast.format` of the condition (§24.3).
-  - [trap.report.called_from] The `called from` line is present exactly for `requires`, unless the function was called by the runtime (`main`, a test); it gives the location of the first token of the call expression in the caller. It is required on every backend (`opt.inline.reports`).
+  - [trap.report.called_from] The `called from` line is present exactly in the two cases below. It gives the location of the first token of a call expression. It is required on every backend (`opt.inline.reports`), except under `ctarget.std_caller`.
+    - For `requires`, unless the function was called by the runtime (`main`, a test): the call in the caller.
+    - [trap.report.std_caller] For any other trap whose location (§17.3) is in a function of a `std` module, if a function outside `std` on the call chain of the trap made a call: the innermost such call, the same call site as a leak report's (`test.output.format`). A function outside `std` called by std code (a function value passed to `sort.sort`) is on the chain like any other:
+
+      ```
+      main (user) --call A--> sort.sort (std) --> ... --> less (user) --call B--> list.reserve (std)
+                                                                              trap: "called from" B
+      ```
+
+      A trap located outside `std` has no `called from` line, even when std code called its function.
   - [trap.report.backtrace] An implementation may append a backtrace: a line `  backtrace:` followed by lines that each begin with four spaces. The backtrace is not observable behaviour (§7.12).
   - [trap.report.expansion] For a trap in spliced code (§24.6), an implementation may write, after the lines above and before any backtrace, lines that each begin with `  in the expansion of `, `  written by the quote at ` or `  written at `, saying where the code came from. These lines are not observable behaviour (§7.12).
 - [trap.ct.error] At compile time, a trap is a compile error (E0901, `ct.trap.error`).

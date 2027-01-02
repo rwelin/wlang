@@ -1,0 +1,9 @@
+test "a trap in std" ... FAIL
+trap: overflow: result of + does not fit in i64
+  at std/list/list.w:LINE:COL in std/list.reserve(i64)
+  called from std_called_from_test.w:10:9
+test "a trap in a function std calls" ... FAIL
+trap: assert: assertion failed
+  at std_called_from_test.w:20:5 in main.no_less
+  condition: a == b
+0 passed, 2 failed

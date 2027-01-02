@@ -536,14 +536,15 @@ $ w1 test --all wf
 test "words are runs of letters" ... ok
 test "counting ignores case" ... FAIL
 trap: stale: reference expects generation 1, heap header has generation 2
-  at std/map/map.w:91:28 in std/map.hash_string
+  at std/map/map.w:93:28 in std/map.hash_string
+  called from words/words.w:100:16
 ```
 
 The trap is in the standard library, where the stale string was first
-read, and the report doesn't yet name the call in your code that led
-there (a leak report does, chapter 11). But it names the kind of bug
-exactly: a string was used after it was freed, and `add` has only one
-`str.free`. The version above, in which the list owns the words, is the
+read, so the report adds the call in your code that led there: the
+`map.put` in `add`, as a leak report does (chapter 11). And it names the
+kind of bug exactly: a string was used after it was freed, and `add`
+has only one `str.free`. The version above, in which the list owns the words, is the
 fix.
 
 ## Where to go from here

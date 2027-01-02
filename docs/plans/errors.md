@@ -82,8 +82,9 @@ They share one answer, summarised in §8:
   return of a declared constant *clears* the buffer.
 - **Idioms, showing, causes, lists**: landed in ER1 (the note after
   `err.detail.unobservable`, §18.4 `std.errors.*`, decision 87).
-- **Traps**: `called from` only for `requires` (`trap.report.called_from`);
-  CL11 adds it for traps located in std (`docs/tech-debt.md` TD-S17).
+- **Traps**: `called from` for `requires` and, since CL22, for traps
+  located in std (`trap.report.std_caller`; on the `c` target only in
+  test builds, decision 90).
 
 How much code propagated when this plan was written (just after E1): in
 `compiler/src`, `std`, `tests` and the tutorial there were about 233

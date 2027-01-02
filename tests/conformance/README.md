@@ -43,6 +43,7 @@ Next to the test, with the same base name `S/NAME`:
 |---|---|---|
 | `NAME.stdout` | expected standard output | must be empty |
 | `NAME.stderr` | expected standard error (not for `compile-error`) | must be empty |
+| `NAME.c.stderr` | expected standard error of an executable of the `c` target built without `--test` (`c-run`, and `W_BACKEND=c` for every kind but `test`), where the spec lets it differ: a trap located in std has no `called from` line there (`trap.report.called_from`) | `NAME.stderr` |
 | `NAME.diag` | expected standard error of a `compile-error` test: the `--diag-format=codes` lines (§0.4) | (required) |
 | `NAME.code` | expected exit status, one decimal number | the kind's default |
 | `NAME.summary` | expected `--profile-summary` file of an `instr` test | (required for `instr`) |
@@ -108,7 +109,8 @@ tests, and the instrumentation flags for `instr` tests, which are fixed at
 build time, `instr.flag.build`), then `$W_CC -std=c89 -pedantic-errors
 $W_CFLAGS`, then the executable, run in the working directory under the
 name `PROG` (so `sys.args[0]` is the same as with `w run`). The expected
-results are the same files. A failing build step counts like a failing
+results are the same files, except that an executable built without
+`--test` is compared with `NAME.c.stderr` when it exists. A failing build step counts like a failing
 run. `JOBS=N` (default 4) builds N programs in parallel. `W_CC` may be a
 command with arguments (it is split at spaces): this repository's
 Makefiles pass `sh tools/cc_cached.sh gcc`, which reuses the executable of

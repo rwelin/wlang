@@ -620,13 +620,16 @@ pub site :: fn(p: *Prog, k: u32) -> u32 {
 
 // The texts of the site with table index i (≥ 1) as static data spans:
 // kind, location (FILE:LINE:COL), function, condition source and notes
-// ("" for none).  The runtimes' trap reports print them (spec §17.3).
+// ("" for none), and whether the function is in std (its traps get a
+// "called from" line, trap.report.std_caller).  The runtimes' trap
+// reports print them (spec §17.3).
 pub SiteText :: struct {
     pub kind: ir.Span
     pub loc:  ir.Span
     pub func: ir.Span
     pub cond: ir.Span
     pub notes: ir.Span      // trap.report.expansion
+    pub std:  bool
 }
 
 pub site_text :: fn(p: *Prog, i: int) -> SiteText {
@@ -641,7 +644,9 @@ pub site_text :: fn(p: *Prog, i: int) -> SiteText {
     l := str.finish(&loc)
     r.loc = text(p, l)
     str.free(a, l)
-    r.func = text(p, m.funcs.items[cast(int, st.func)].name)
+    fu := m.funcs.items[cast(int, st.func)]
+    r.func = text(p, fu.name)
+    r.std = fu.flags & ir.IRF_STD != 0
     r.notes = st.notes
     t := ir.site_cond(m, st, f.src.bytes, a)
     if len(t) > 0 { r.cond = ir.Span.{ off = ir.data_str(m, t), len = cast(u32, len(t)) } }

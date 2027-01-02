@@ -1,2 +1,3 @@
 trap: bad free: free of static data
   at std/str/str.w:LINE:COL in std/str.free
+  called from bad_free_static.w:5:5

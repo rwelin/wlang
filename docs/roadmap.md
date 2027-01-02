@@ -45,11 +45,6 @@ Planning documents and what retires them:
 
 ## Next
 
-9. **CL22: `called from` in std** (`docs/tech-debt.md`; approved
-    2026-12-31, stopped in CL11 as compiler work): TD-S17 (a `called from`
-    line for traps inside std). C cost decided (user, 2027-01-01): C
-    builds give the line only in test builds, where `w_us` is already
-    kept; native and the interpreter always give it.
 10b. **ctfn M0–M4: compile-time functions without colour**
     (`docs/plans/ct-functions.md`, the final design; model AS, chosen by
     the user as the best long-term design; its six decisions accepted
@@ -130,8 +125,8 @@ Planning documents and what retires them:
 19. **CL19: enums for the compiler's numbered constants**
     (`docs/tech-debt.md` TD-C11, its first part): `RT_*` and `INFO_*`
     become enums (CL10 did `OP_*` and `L_*`); the name arrays wait for
-    M6. With them TD-C31 (the error id 0 as an ordinary entry) and, after
-    CL22, TD-C32 (one back-end setup and one info-field list for cgen and
+    M6. With them TD-C31 (the error id 0 as an ordinary entry) and
+    TD-C32 (one back-end setup and one info-field list for cgen and
     native).
 20. **Debugger D4–D8**: traps, contracts and memory; C `-g`; DAP; native
     debug info; `wdb` for native programs (needs a `Tracee` capability).
@@ -174,8 +169,7 @@ milestone from `docs/tech-debt.md` (TD-C15, the `Checker` side channels,
 stays opportunistic).
 
 **Tech debt waiting for a user decision** (`docs/tech-debt.md`, status
-"needs decision"): TD-S17's C cost (in CL22),
-TD-L16 (the future of `bytes`, after S4) and TD-L17 (one ordering
+"needs decision"): TD-L16 (the future of `bytes`, after S4) and TD-L17 (one ordering
 principle, when the next ordering gap appears). Once decided, an item
 joins a CL group.
 

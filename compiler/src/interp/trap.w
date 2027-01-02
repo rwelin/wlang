@@ -88,6 +88,17 @@ call_site :: fn(it: *Interp, i: int) -> u32 {
     return it.code.items[cpc].e
 }
 
+// The site of the innermost call made by a function outside std (0: none):
+// the "called from" of a trap located in std (trap.report.std_caller).
+user_call :: fn(it: *Interp) -> u32 {
+    i := it.frames.n - 1
+    while i > 0 {
+        if it.m.funcs.items[cast(int, it.frames.items[i - 1].f)].flags & ir.IRF_STD == 0 { return call_site(it, i) }
+        i -= 1
+    }
+    return 0
+}
+
 // Ends the report of a trap at site k (its first line is written): the
 // location lines (and the compile-time call stack, ct.trap.error); closes
 // the open zones (instr.zone.trap).
@@ -100,7 +111,11 @@ pub raise :: fn(it: *Interp, k: u32) -> bool {
         cond := ir.site_cond(it.m, s, it.prog.files.items[s.file].src.bytes, a)
         defer vec.free_slice(a, cond)
         caller := ""
-        if s.kind == .requires_ && it.frames.n > 0 { caller = site_text(it, call_site(it, it.frames.n - 1)) }
+        if s.kind == .requires_ && it.frames.n > 0 {
+            caller = site_text(it, call_site(it, it.frames.n - 1))
+        } else if !it.ct && it.m.funcs.items[cast(int, s.func)].flags & ir.IRF_STD != 0 {
+            caller = site_text(it, user_call(it))
+        }
         report.location(&w, loc, it.m.funcs.items[cast(int, s.func)].name, bstr(cond), caller)
         if s.notes.len > 0 { report.put(&w, bstr(ir.data_bytes(it.m, s.notes.off, s.notes.len))) }
         free_text(it, caller)

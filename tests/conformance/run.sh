@@ -29,7 +29,8 @@
 #                   $W_CC -std=c89 -pedantic-errors $W_CFLAGS (W_CC
 #                   defaults to cc), then the executable, named PROG so that
 #                   its argv[0] is PROG as with `w run`.  The expected
-#                   results are the same.
+#                   results are the same, except NAME.c.stderr, if it
+#                   exists, for the executables built without --test.
 #   W_BACKEND=native  the same through the native target: w build
 #                   --target=linux-aarch64 -o PROG FLAGS [--test] PROG, then
 #                   the executable.
@@ -293,6 +294,10 @@ for T in $tests; do
     normalise "$TMP/err.raw" > "$TMP/err"
     errfile=$base.stderr
     [ "$kind" = compile-error ] && errfile=$base.diag
+    # an executable of the c target built without --test (README "Backends")
+    if [ -f "$base.c.stderr" ] && { [ "$kind" = c-run ] || { [ "$BACKEND" = c ] && [ "$kind" != test ]; }; }; then
+        errfile=$base.c.stderr
+    fi
     if [ "${UPDATE:-}" = 1 ]; then
         if [ -s "$TMP/out" ]; then cp "$TMP/out" "$base.stdout"; else rm -f "$base.stdout"; fi
         if [ "$stderr_mode" != ignore ]; then

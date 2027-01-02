@@ -1,0 +1,3 @@
+trap: overflow: result of + does not fit in i64
+  at std/list/list.w:LINE:COL in std/list.reserve(i64)
+  called from std_called_from.w:11:9

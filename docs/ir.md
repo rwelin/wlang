@@ -112,7 +112,8 @@ ir.Module m
   the format string (`fmt`), and for arithmetic the operator token (`op`).
   Every trapping instruction has a site; the success path carries nothing
   else. Call instructions have a `call` site too (the "called from" line of
-  a `requires` report and the allocation sites of leak reports).
+  a `requires` report or of a trap located in std, and the allocation
+  sites of leak reports).
 
 ## 4. Instructions
 
@@ -456,7 +457,7 @@ protected call (a test, a compile-time evaluation or `main`):
 trap: <kind>: <message>
   at <file>:<line>:<col> in <function>
   condition: <source text>          (assert, audit, requires, ensures)
-  called from <file>:<line>:<col>   (requires)
+  called from <file>:<line>:<col>   (requires; a trap located in std)
 ```
 
 Files of std modules print as `std/<module>/<file>.w`. `w run` writes the

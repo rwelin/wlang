@@ -79,9 +79,12 @@ rep_kind :: fn(st: *State, k: u32) -> *core.Writer {
 }
 
 // Ends the report of a trap at site k (cs: the call site of a failed
-// precondition) and delivers it.
+// precondition) and delivers it.  A trap located in std is "called from"
+// the innermost call in non-std code (c: only test builds keep it, w_us).
 rep_end :: fn(st: *State, k: u32, cs: u32) {
-    report.location(&st.repw, site_text(st, k, 2), site_text(st, k, 4), site_text(st, k, 6), site_text(st, cs, 2))
+    c := cs
+    if c == 0 && k != 0 && site_field(st, k, report.SITE_STD) != 0 { c = user_site(st, fp()) }
+    report.location(&st.repw, site_text(st, k, 2), site_text(st, k, 4), site_text(st, k, 6), site_text(st, c, 2))
     report.put(&st.repw, site_text(st, k, 8))
     deliver(st)
 }

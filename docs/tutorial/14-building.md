@@ -97,6 +97,12 @@ compiler with no 64-bit integer type works too
 (`-DW_EMULATE_I64`). This is how w1 itself is distributed:
 `bootstrap/w1.c` is w1 translated by itself.
 
+One thing the C target leaves out: for a trap inside std, the
+`called from` line that names your call (chapter 15). Finding that call
+needs a record of the current call site, one store before each call
+your code makes,
+which the C target pays only in test builds (`w1 build --test`).
+
 Without `--target`, `w1 build -o primes primes.w` does both steps for
 you: it writes `primes.c`, runs the C compiler on it (the one `--cc=`
 names, else `$CC`, else `cc`), and removes the C file. w1 starts the C

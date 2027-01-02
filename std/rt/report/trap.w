@@ -11,9 +11,11 @@
 raw :: import "std/raw"
 
 // The u32 fields of a row of a program's site table: the spans (offset,
-// length) of the kind, location, function, condition and notes texts. The
-// compiler writes the table (its backend's site_text); std/rt reads it.
-pub SITE_FIELDS :: 10
+// length) of the kind, location, function, condition and notes texts, and
+// 1 if the function is in std (SITE_STD), else 0. The compiler writes the
+// table (its backend's site_text); std/rt reads it.
+pub SITE_FIELDS :: 11
+pub SITE_STD    :: 10
 
 // "trap: KIND: " (the message follows).
 pub head :: fn(w: *Writer, kind: string) {
@@ -24,8 +26,8 @@ pub head :: fn(w: *Writer, kind: string) {
 
 // Ends the message line, then the location lines of a trap at loc in
 // func, with the condition text cond and the location `caller` of the
-// call whose precondition failed (each "" when absent; no lines without
-// loc).
+// call whose precondition failed, or for a trap in std of the innermost
+// call in non-std code (each "" when absent; no lines without loc).
 pub location :: fn(w: *Writer, loc: string, func: string, cond: string, caller: string) {
     put(w, "\n")
     if len(loc) == 0 { return }

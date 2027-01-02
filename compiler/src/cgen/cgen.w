@@ -487,7 +487,7 @@ site_table :: fn(g: *Gen) {
         span(g, t.cond)
         s(g, ", ")
         span(g, t.notes)
-        s(g, " },\n")
+        if t.std { s(g, ", 1 },\n") } else { s(g, ", 0 },\n") }
     }
     s(g, "};\n")
 }

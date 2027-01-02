@@ -196,8 +196,8 @@ Four tests, three kinds of failure:
   test returns, anything still allocated fails it, and the report names
   the size and the call that allocated it: the `mem.make` on line 25.
   The location is the innermost call outside `std`, which is the one you
-  can do something about. (Trap reports don't do this yet: a trap
-  inside std shows only the std position, as chapter 15 shows.)
+  can do something about. A trap inside std gets the same help: after
+  the std position, a `called from` line names that call (chapter 15).
 - **A broken contract.** `average` requires a non-empty slice, and the
   test broke the contract. A trapping test fails without stopping the
   run: the next test starts with a fresh stack.

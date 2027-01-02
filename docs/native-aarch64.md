@@ -251,10 +251,11 @@ pair: `buf` receives sp, x29, a resume address, x19–x28, d8–d15;
 `ctx_save` returns 0, and 1… when resumed; the register allocator treats
 it as a call).
 
-**Sites.** A site is an index into the site table (10 `u32` per site:
+**Sites.** A site is an index into the site table (11 `u32` per site:
 kind, location `PATH:LINE:COL`, function display name, condition text and
 the expansion notes of a site in spliced code (`trap.report.expansion`),
-each an offset/length pair into the static data's texts). Generated code
+each an offset/length pair into the static data's texts, then 1 if the
+function is in std, else 0). Generated code
 passes site indices as immediates.
 
 **Call table.** For every call instruction in generated code: the word
@@ -267,9 +268,10 @@ address (functions are emitted in order). The runtime finds:
   (`caller_site`); calls from the runtime (of `main`, of tests) have none;
 - the location of `bad free` and of capability traps: the call into the
   runtime function itself;
-- the leak-report location of an allocation by the test allocator: the
-  innermost call outside std on the frame-pointer chain (`user_call`,
-  `test.output.format`).
+- the leak-report location of an allocation by the test allocator, and
+  the `called from` line of a trap located in std: the innermost call
+  outside std on the frame-pointer chain (`user_call`,
+  `test.output.format`, `trap.report.std_caller`).
 
 These walks are the platform layer's (`std/rt/os.w` `entry_site`,
 `call_site`, `user_site`); the C target, which has no frame-pointer

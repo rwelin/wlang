@@ -47,7 +47,7 @@ Value over cost and risk, as ranked by AU5 (2027-01-01, after CL7, CL10,
 CL11 and CL15); the next survey re-ranks. Bugs first, then the cheap
 removals and the duplicates with the most lines behind them. The last rows
 are the large or optional items. ER1 (`std/errors`, `log.failed`) and CL22
-(one value-formatting rule, done since, and TD-S17) were in progress when AU5 ran; the compile-time functions
+(one value-formatting rule and TD-S17, both done since) were in progress when AU5 ran; the compile-time functions
 redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 
 | # | id | item | size | risk | status |
@@ -74,17 +74,16 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 | 20 | TD-C33 | the compiler re-implements std helpers (FNV-1a four times, …) | S | low | CL24 |
 | 21 | TD-S24, S25 | `testing.mem_files` paths; pub functions without users | S | low | CL24 |
 | 22 | TD-L20, L21 | stale std-plan rows; the closed `compiler/SPEC-GAPS.md` | S | none | CL12 |
-| 23 | TD-S17 | traps inside std have no user location | S–M | low | approved; CL22; C cost decided (line only in C test builds) |
-| 24 | TD-L6 | the same thing described in several places | M | none | CL12 |
-| 25 | TD-L4 | §18 restates std | M | low | CL13 |
-| 26 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
-| 27 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
-| 28 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
-| 29 | TD-S26 | the macro modules' error declarations | S | low | CL24 (approved) |
-| 30 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
-| 31 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
-| 32 | TD-C37 | a compile-time evaluation in a generic's signature is stale in later instantiations (bug) | S–M | medium | with the compile-time functions milestone |
-| 33 | TD-S27 | C target: a failed flush of an unclosed `Fs` file at exit is lost | S | low | unscheduled |
+| 23 | TD-L6 | the same thing described in several places | M | none | CL12 |
+| 24 | TD-L4 | §18 restates std | M | low | CL13 |
+| 25 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
+| 26 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
+| 27 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
+| 28 | TD-S26 | the macro modules' error declarations | S | low | CL24 (approved) |
+| 29 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
+| 30 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
+| 31 | TD-C37 | a compile-time evaluation in a generic's signature is stale in later instantiations (bug) | S–M | medium | with the compile-time functions milestone |
+| 32 | TD-S27 | C target: a failed flush of an unclosed `Fs` file at exit is lost | S | low | unscheduled |
 
 ## C: compiler
 
@@ -429,35 +428,6 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 - **Size:** S. **Risk:** low. **Status:** scheduled, CL21 (optional:
   drop it if the measurement shows no gain). **Source:** audit 3 (S,
   optional).
-
-### TD-S17. Traps inside std have no user location
-
-- **Where:** `trap.report.*`; the tutorial's notes.
-- **Fix (approved, user 2026-12-31).** A `called from` line with the
-  innermost non-std call site for every trap located in std, generalising
-  what leak reports do. On native the frame-pointer walk makes it free; on
-  C it needs `w_us` outside test builds too.
-- **Found in CL11 (stopped there).** The work is in the back ends, not
-  in std, and it has a cost decision in it:
-  - native: the call table already marks each call as user or std
-    (`std/rt/trap.w`, `CALL_USER`); the trap path would walk the
-    frame-pointer chain to the innermost user call (in `std/rt`, about +20
-    lines, free until a trap).
-  - C: `w_us`, the current user call site, is kept only in test builds
-    and only by non-std functions (`cgen/cfunc.w:409`, `g.usesw`). Keeping
-    it in every build is one store before each call of user code that
-    calls, in every C program: a run-time cost to decide, not a detail.
-  - interpreter: the frames are known (`interp/trap.w`); about +15 lines.
-  - spec: `trap.report.called_from` says the line is present exactly for
-    `requires`; it changes to add traps located in std, with a test per
-    backend.
-  That is `compiler/src` work (cgen, interp) beside CL15's, and the C
-  cost needs a user decision: keep `w_us` in every build (one store per
-  user call), or give C builds the line only in test builds.
-- **Size:** S–M, about +60 lines. **Risk:** low. **Status:** approved;
-  scheduled, CL22. C cost decided (user, 2027-01-01): C builds give
-  the line only in test builds; native and the interpreter always.
-  **Source:** audit 2 L9.
 
 ### TD-S24. `testing.mem_files` treats paths differently from `Fs`
 

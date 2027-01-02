@@ -557,6 +557,7 @@ site_table :: fn(g: *Gen) {
         ro_u32(g, t.cond.len)
         ro_u32(g, t.notes.off)
         ro_u32(g, t.notes.len)
+        if t.std { ro_u32(g, 1) } else { ro_u32(g, 0) }
     }
 }
 
