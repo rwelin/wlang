@@ -987,6 +987,13 @@ divide :: fn(g: *Gen, x: ir.Ins) {
     ind(g)
     reg(g, x.dst)
     s(g, " = ")
+    // A constant zero divisor has trapped above: C compilers reject the
+    // division itself (-Werror=div-by-zero), so the unreachable result is 0.
+    if is_zero(g, x.b) {
+        lit(g, t, 0)
+        s(g, ";\n")
+        return
+    }
     if is64 {
         if x.op == .div { s(g, "W_DIV_") } else { s(g, "W_REM_") }
         if sg { s(g, "S(") } else { s(g, "U(") }
