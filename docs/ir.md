@@ -341,13 +341,15 @@ fixed point), which guarded blocks are handlers that hold, and what each
 
 | Op | Meaning |
 |---|---|
-| `trace_ret_if a, b, c` | if Error register a is not `ok`: the return of `ret` below; b packs k (bits 0-7), i (8-15), the case (16-17: top, handled, new) and hold (20); c its `trace` site |
-| `trace_ret a, b, c` | the same without the test (a is known not `ok`) |
-| `trace_exit_if a` / `trace_exit` | after the defers of a return that holds: cut above its record, end its hold |
+| `trace_ret a, b, c` | the push of the return of `ret` below, of Error register a; b packs k (bits 0-7), i (8-15), the case (16-17: top, handled, new) and hold (20); c its `trace` site |
+| `trace_exit a` | after the defers of a return that holds: cut above its record, end its hold |
 | `trace_enter` | at the entry of a handler that does work: hold the record on top |
 | `trace_release` | on every exit of such a handler, after its defers |
 | `trace_release_ok a` | on an exit of a handler by a `return` whose error a may be `ok`: release only if a is `ok` (a non-`ok` return ended the hold itself) |
 
+- `trace_ret` and `trace_exit` are **tested** (flag `IRI_TESTED`, dumped
+  `trace_ret_if`, `trace_exit_if`) when a may be `ok`: they happen only if
+  it is not; untested, a is known not `ok`.
 - A `return` ends the k innermost holds, cuts the stack (`top`: the source's
   record is on top; `handled`: above handler i's record; `new`: above the
   held record), pushes `propagate`, `during` or `origin`, and holds the

@@ -1220,26 +1220,28 @@ cleanup :: fn(l: *Lowerer) {
 }
 
 // Is b a bare return: `[frame_exit] ret`, or after the pre-pass of
-// cleanup `trace_exit_if r [frame_exit] ret`?
+// cleanup a tested `trace_exit r [frame_exit] ret`?
 bare_ret :: fn(b: InsVec) -> bool {
     if b.n < 1 || b.n > 3 || b.items[b.n - 1].op != .ret { return false }
     i := 0
-    if b.n == 3 || b.n == 2 && b.items[0].op == .trace_exit_if {
-        if b.items[0].op != .trace_exit_if { return false }
+    if b.n == 3 || b.n == 2 && exit_if(b.items[0]) {
+        if !exit_if(b.items[0]) { return false }
         i = 1
     }
     return i == b.n - 1 || b.items[i].op == .frame_exit
 }
 
-// The pre-pass of cleanup: a block ending `trace_exit_if r; jmp t`, t a
+exit_if :: fn(x: Ins) -> bool { return x.op == .trace_exit && x.flags & ir.IRI_TESTED != 0 }
+
+// The pre-pass of cleanup: a block ending a tested `trace_exit r; jmp t`, t a
 // bare `[frame_exit] ret`, gets t's instructions instead of the jump, so
 // that the blocks are those of a build without traces (docs/ir.md §4.10).
 exit_prepass :: fn(l: *Lowerer) {
     for k in 0..l.bins.n {
         bl := &l.bins.items[k]
-        if bl.n < 2 || bl.items[bl.n - 1].op != .jmp || bl.items[bl.n - 2].op != .trace_exit_if { continue }
+        if bl.n < 2 || bl.items[bl.n - 1].op != .jmp || !exit_if(bl.items[bl.n - 2]) { continue }
         tb := l.bins.items[cast(int, bl.items[bl.n - 1].a)]
-        if !bare_ret(tb) || tb.items[0].op == .trace_exit_if { continue }
+        if !bare_ret(tb) || exit_if(tb.items[0]) { continue }
         bl.n -= 1
         for i in 0..tb.n { vec.push(bl, l.a, tb.items[i]) }
     }

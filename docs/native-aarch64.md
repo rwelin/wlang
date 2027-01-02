@@ -241,7 +241,7 @@ arguments (site index and the values in scratch registers) and calls the
 runtime function, which never returns. The success path carries nothing
 but the compare and branch.
 
-**Error-trace ops.** A tested trace op (`trace_ret_if`, `trace_exit_if`,
+**Error-trace ops.** A tested trace op (`trace_ret` or `trace_exit` with `IRI_TESTED`,
 `trace_release_ok`) is one `cbnz`/`cbz` on the 32-bit error register to an
 after-body stub of kind `ST_TRACE`; the stub calls a trace wrapper and
 branches back. The untested ops call the wrapper inline.

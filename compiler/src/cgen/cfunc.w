@@ -770,7 +770,7 @@ ins :: fn(g: *Gen, x: ir.Ins, k: int) -> bool {
         rtcall(g, backend.RT_UNREACHABLE)
         u(g, cast(u64, site(g, x.site)))
         s(g, ");\n")
-    case .trace_ret_if, .trace_exit_if, .trace_release_ok, .trace_ret, .trace_exit, .trace_enter, .trace_release:
+    case .trace_ret, .trace_exit, .trace_enter, .trace_release, .trace_release_ok:
         trace_op(g, x)
     else:
     }
@@ -2709,19 +2709,17 @@ intrinsic :: fn(g: *Gen, x: ir.Ins) {
 // their register.
 trace_op :: fn(g: *Gen, x: ir.Ins) {
     s(g, "    ")
-    switch x.op {
-    case .trace_ret_if, .trace_exit_if:
+    if x.flags & ir.IRI_TESTED != 0 {
         s(g, "if (W_UNLIKELY(")
         op(g, x.a)
         s(g, " != 0U)) ")
-    case .trace_release_ok:
+    } else if x.op == .trace_release_ok {
         s(g, "if (")
         op(g, x.a)
         s(g, " == 0U) ")
-    else:
     }
     switch x.op {
-    case .trace_ret_if, .trace_ret:
+    case .trace_ret:
         rtcall(g, backend.RT_TR_RET)
         s(g, "W_KU(")                  // site << 32 | packed, as a 64-bit constant (W_EMULATE_I64 too)
         bhex(g.out, g.a, site(g, x.site))
@@ -2729,7 +2727,7 @@ trace_op :: fn(g: *Gen, x: ir.Ins) {
         bhex(g.out, g.a, x.b)
         s(g, "), ")
         op(g, x.a)
-    case .trace_exit_if, .trace_exit: rtcall(g, backend.RT_TR_EXIT)
+    case .trace_exit: rtcall(g, backend.RT_TR_EXIT)
     case .trace_enter: rtcall(g, backend.RT_TR_ENTER)
     else: rtcall(g, backend.RT_TR_RELEASE)
     }

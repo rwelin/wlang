@@ -40,10 +40,10 @@ pub Op :: enum u8 {
     // frames and control flow (§4.9)
     frame_enter; frame_exit; jmp; br; switch_; ret; unreachable
     // the error trace (§4.10)
-    trace_ret_if; trace_ret; trace_exit_if; trace_exit; trace_enter; trace_release; trace_release_ok
+    trace_ret; trace_exit; trace_enter; trace_release; trace_release_ok
 }
 
-pub OP_NAMES :: [75]string.{
+pub OP_NAMES :: [73]string.{
     "nop", "const", "blob", "str", "zero", "func", "mov",
     "add", "sub", "mul", "div", "rem", "neg", "abs", "addw", "subw", "mulw",
     "and", "or", "xor", "not", "shl", "shr", "lnot", "min", "max", "addc", "subc", "mulc",
@@ -54,13 +54,13 @@ pub OP_NAMES :: [75]string.{
     "chkbounds", "chkslice", "chkstrb", "chk", "chktid", "trap",
     "call", "calli", "callf", "intrin", "dstore",
     "frame_enter", "frame_exit", "jmp", "br", "switch", "ret", "unreachable",
-    "trace_ret_if", "trace_ret", "trace_exit_if", "trace_exit", "trace_enter", "trace_release", "trace_release_ok",
+    "trace_ret", "trace_exit", "trace_enter", "trace_release", "trace_release_ok",
 }
 
 // Is op an operation of the error trace (§4.10)?
-pub is_trace :: fn(op: Op) -> bool { return cast(u8, op) >= cast(u8, Op.trace_ret_if) }
+pub is_trace :: fn(op: Op) -> bool { return cast(u8, op) >= cast(u8, Op.trace_ret) }
 
-// The operand b of trace_ret_if and trace_ret (§4.10): the holds the
+// The operand b of trace_ret (§4.10): the holds the
 // return ends (k), the case of its push, for the handled-error case the
 // holds above the handler's (i), and whether it holds its record while
 // its detail operand and defers run.
@@ -103,6 +103,10 @@ pub Ins :: struct {
 // Ins.flags of call / calli (spec §10.5, docs/ir.md §4.7).
 pub IRI_DETAIL : u8 : 1    // the last dst register receives the detail result
 pub IRI_DFWD   : u8 : 2    // the callee gets this invocation's detail slot
+
+// Ins.flags of trace_ret and trace_exit (§4.10): tested, the operation
+// happens only if Error register a is not ok.
+pub IRI_TESTED : u8 : 1
 // Ins.flags of the intrinsics block_of and utf8_decode (ir.clean): the
 // generation check is dominated by an earlier one, so it is omitted.
 pub IRI_CHECKED : u8 : 4

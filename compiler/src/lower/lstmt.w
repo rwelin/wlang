@@ -79,6 +79,11 @@ defers_to :: fn(l: *Lowerer, depth: int, rel: u32, exit: u32) {
     }
 }
 
+tested :: fn(t: bool) -> u8 {
+    if t { return ir.IRI_TESTED }
+    return 0
+}
+
 run_deferred :: fn(l: *Lowerer, d: Deferred) {
     saved := l.stmt_tok
     stmt(l, d.node)
@@ -782,19 +787,15 @@ return_stmt :: fn(l: *Lowerer, s: u32, nd: ast.Node) {
     rel: u32 = 0
     if tr.push {
         r := l.res.items[l.nres - 1]
-        if tr.tested {
-            if !detail { emit(l, Ins.{ op = .trace_ret_if, a = r, b = tr.b, site = tr.site }) }
-            rel = r
-        } else {
-            if !detail { emit(l, Ins.{ op = .trace_ret, a = r, b = tr.b, site = tr.site }) }
-            rel = REL_NONE
-        }
+        if !detail { emit(l, Ins.{ op = .trace_ret, flags = tested(tr.tested), a = r, b = tr.b, site = tr.site }) }
+        rel = REL_NONE
+        if tr.tested { rel = r }
         // with a detail, the push happened in its branch: the holds end there if the error is not ok
     }
     defers_to(l, 0, rel, nd.tok)
     if tr.push && l.defers.n > 0 {
         r := l.res.items[l.nres - 1]
-        if tr.tested { emit(l, Ins.{ op = .trace_exit_if, a = r }) } else { emit(l, Ins.{ op = .trace_exit, a = r }) }
+        emit(l, Ins.{ op = .trace_exit, flags = tested(tr.tested), a = r })
     }
     to_epilogue(l)
 }

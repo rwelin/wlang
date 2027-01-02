@@ -211,7 +211,8 @@ dump_ins :: fn(m: *Module, f: u32, x: Ins, srcs: []source.Source, b: *str.Builde
         _ = str.append(b, " ")
         _ = str.append(b, m.funcs.items[cast(int, x.a)].name)
     case .zero, .frame_exit, .unreachable, .nop, .trace_enter, .trace_release:
-    case .trace_ret_if, .trace_ret:
+    case .trace_ret:
+        if x.flags & IRI_TESTED != 0 { _ = str.append(b, "_if") }
         _ = str.append(b, " ")
         reg(b, x.a)
         _ = str.append(b, ", k=")
@@ -222,7 +223,8 @@ dump_ins :: fn(m: *Module, f: u32, x: Ins, srcs: []source.Source, b: *str.Builde
             num(b, cast(u32, tr_i(x.b)))
         }
         if tr_hold(x.b) { _ = str.append(b, " hold") }
-    case .trace_exit_if, .trace_exit, .trace_release_ok:
+    case .trace_exit, .trace_release_ok:
+        if x.flags & IRI_TESTED != 0 { _ = str.append(b, "_if") }
         _ = str.append(b, " ")
         reg(b, x.a)
     case .mov, .neg, .abs, .not, .lnot, .cast_, .trunc, .bitcast_, .chkgen, .chk:

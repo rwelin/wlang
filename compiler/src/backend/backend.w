@@ -305,9 +305,8 @@ rt_calls :: fn(p: *Prog, f: u32, x: ir.Ins) {
     case .frame_exit: need(p, RT_FRAME_EXIT)
     case .func:
         if x.a == 0 { need(p, RT_POISON_FN) }
-    case .trace_ret_if, .trace_ret: need(p, RT_TR_RET)
-    case .trace_exit_if, .trace_exit:
-        need(p, RT_TR_EXIT)
+    case .trace_ret: need(p, RT_TR_RET)
+    case .trace_exit: need(p, RT_TR_EXIT)
     case .trace_enter: need(p, RT_TR_ENTER)
     case .trace_release, .trace_release_ok: need(p, RT_TR_RELEASE)
     case .intrin:
