@@ -644,5 +644,4 @@ reuses the DAP-shaped session API.
   lowering runs per instantiation. Breakpoints by line arm every
   instantiation, and `bt` shows instantiation display names.
 - **Interpreter slowdown under `--debug`** (about 5–15% estimated). It
-  should be measured once on the machine, outside the heavy lock rules,
-  with one small benchmark.
+  should be measured once, with one small benchmark.

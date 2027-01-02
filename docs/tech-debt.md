@@ -63,7 +63,7 @@ progress when AU6 ran.
 | 8 | TD-L7 | remove `#insert` | S–M | low | CL17 |
 | 9 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
 | 10 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 |
-| 11 | TD-L22 | `docs/macros-decision.md` and design.md §16: documents no milestone reads | L (−1 350 doc lines) | none | needs decision, then CL12 |
+| 11 | TD-L22 | `docs/macros-decision.md` and design.md §16: documents no milestone reads | L (−1 350 doc lines) | none | CL12 (decided) |
 | 12 | TD-L23 | the ctfn plan keeps landed text and cites machine-local rules | M | low | ctfn M2b–M4; the machine-local lines at once |
 | 13 | TD-C46 | trap-message formatting written three times (cgen, native, interp) | M | low–med | CL28 |
 | 14 | TD-C47, C48 | intrinsic facts in four switches; five trace ops, three numberings | M | low | CL19 |
@@ -80,9 +80,9 @@ progress when AU6 ran.
 | 25 | TD-C33 | the compiler re-implements std helpers (FNV-1a five times, …) | S | low | CL24 |
 | 26 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 |
 | 27 | TD-C23, C16 | the command line: flag facts in three lists; flags against spec §20.2 | S | low | CL20 |
-| 28 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | M | low–med | needs decision, then CL18 |
+| 28 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | M | low–med | CL18 (decided: two files) |
 | 29 | TD-B15, B16, B5 | the native `#foreign` check as a golden; bench scripts; IR goldens | S | none | CL29 |
-| 30 | TD-B17 | `check-valid` may repeat the conformance run | S | low–med | needs decision (in CL29) |
+| 30 | TD-B17 | `check-valid` may repeat the conformance run | S | low–med | CL29 (decided: delete) |
 | 31 | TD-L20, L21 | stale std-plan rows; the closed `compiler/SPEC-GAPS.md` | S | none | CL12 |
 | 32 | TD-L6 | the same thing described in several places | M | none | CL12 |
 | 33 | TD-L4 | §18 restates std | M | low | CL13 |
@@ -156,11 +156,11 @@ progress when AU6 ran.
   7 % faster gcc per small test program when the shim object is reused.
   **Risk:** low–medium: `--target=c`'s one-file output is visible
   (`ctarget.*`); the `#foreign` tests exist. Confidence medium: decide
-  the output shape first. **Status:** needs decision: the options, with
-  measurements, are in `docs/plans/c-shim-unit.md` (two files or one; the
-  list today lacks POSIX names such as `pipe`, whose `#foreign` fails to
-  compile); scheduled in CL18 once decided (CL10 moved the shim to
-  `std/rt/c`). **Source:** audit 3 C6; AU4 (after CL6c).
+  the output shape first. **Status:** decided (user, 2027-01-02): two
+  files, option A of `docs/plans/c-shim-unit.md` (the program with 4
+  headers, and the runtime shim as its own file); scheduled, CL18. Today's
+  list lacks POSIX names such as `pipe`, whose `#foreign` fails to
+  compile. **Source:** audit 3 C6; AU4 (after CL6c).
 
 ### TD-C13. `syn.decode` and `syn.make`: hand mappings between two tree shapes; large functions
 
@@ -1082,9 +1082,9 @@ progress when AU6 ran.
   M2b's to edit). Update TD-C41 with the outcome.
 - **Size:** S–M, −40 (pmu_count) to −545 lines (all four). **Risk:** low
   (a manual gate becomes no gate, or an automatic one). **Confidence:**
-  high (grep of both Makefiles and every script). **Status:** scheduled,
-  CL29; keeping the gate as a check would be a user call (recommended:
-  delete, the numbers are recorded). **Source:** AU6.
+  high (grep of both Makefiles and every script). **Status:** decided
+  (user, 2027-01-02): delete the gate tools, as their numbers are recorded
+  in decision 91; scheduled, CL29. **Source:** AU6.
 
 ### TD-B14. `untestable.txt` lists rules the suite tests
 
@@ -1147,9 +1147,9 @@ progress when AU6 ran.
   in every `make check`; if not, delete the script and the target, or
   keep only its `test`-block part.
 - **Size:** S, about −60 lines and one check. **Risk:** low–medium.
-  **Confidence:** medium (no diverging program tried). **Status:** needs
-  decision (in CL29; recommended: delete unless a test that only `check`
-  catches is found). **Source:** AU6.
+  **Confidence:** medium (no diverging program tried). **Status:** decided
+  (user, 2027-01-02): delete, unless a test that only `check-valid`
+  catches turns up; scheduled, CL29. **Source:** AU6.
 
 ## L: language, spec and documentation
 
@@ -1409,8 +1409,8 @@ progress when AU6 ran.
   instead.
 - **Size:** L in lines (about −1 350 doc lines), S in work. **Risk:** none
   (docs). **Confidence:** high (every reference grepped). **Status:**
-  needs decision (it retires an approved design record before M6, the
-  point the roadmap names; recommended: delete), then CL12. **Source:**
+  decided (user, 2027-01-02): delete now, moving M5/M6's scope into the
+  roadmap; scheduled, CL12. **Source:**
   AU6.
 
 ### TD-L23. The ctfn plan keeps what M0 and M1 landed, and cites machine-local rules

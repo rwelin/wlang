@@ -70,7 +70,7 @@ globals (`w_tp`, `w_cs`, `w_us`, `w_stack_lim`), its `w_os_*` functions
 emulation `w_e_*`, `w_ck64*`, `w_ck_n`). In one unit gcc -O2 can inline
 those helpers; in two it cannot. The float helpers are rare, and the
 emulation only matters for `c-emul`, which tests correctness, but `make
-bench` (under the lock) has to confirm that nothing slows down. If
+bench` has to confirm that nothing slows down. If
 something does, those helpers move into the program's prelude as static
 functions (they need no system header), referenced as the runtime's entry
 points are since TD-C21 so that no compiler reports them unused.

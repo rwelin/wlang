@@ -35,7 +35,7 @@ Planning documents and what retires them:
 | `docs/plans/ct-functions.md` | sections as ctfn M0–M4 land (M0 and M1 still to delete, TD-L23); the file after M4 |
 | `docs/plans/c-shim-unit.md` | the user's decision on TD-C12 makes it CL18's plan; CL18 deletes it |
 | `docs/tech-debt.md` | never: the living list (each CL milestone deletes its items) |
-| `docs/macros-decision.md` | M6, or CL12 if the user accepts TD-L22; what stays true moves to design.md, the rest is already the spec (§24) |
+| `docs/macros-decision.md` | CL12 (TD-L22, user 2027-01-02); what stays true moves to design.md, the rest is already the spec (§24) |
 | `docs/std-plan.md` | its conventions (§2) are already `std/STYLE.md`; CL12 removes them here; the file after the last S milestone it plans |
 
 ## In progress
@@ -74,15 +74,14 @@ check time (CL29) and the cheap removals (CL27).
    its own, and places AU8 three milestones later.
 4. **CL25: ER3's lints and gate tools** (`docs/tech-debt.md`; the cleanup
    slot after ctfn M3): TD-C41 (the lints `errors.trace_lost` and
-   `errors.trace_unheld`; the rest of the gate only after TD-B13 decides
-   whether the gate tools stay) and TD-S28 (std's write chains that start
+   `errors.trace_unheld`; the gate tools themselves are deleted, TD-B13) and TD-S28 (std's write chains that start
    new traces). Optional: TD-C44's `lint.unused_private`.
 5. **CL29: build and tests** (`docs/tech-debt.md`; the cleanup slot
    after ctfn M4): TD-B11 (stamps that depend on docs and unused tools),
    TD-B12 (`bootstrap-fresh`), TD-B13 (ER3's gate tools and the one-off
    scripts), TD-B14 (`untestable.txt`), TD-B15 (the native `#foreign`
    check as a golden), TD-B16 (the bench scripts), TD-B5 (IR goldens),
-   and TD-B17 (`check-valid`) once the user has decided.
+   and TD-B17 (delete `check-valid`; user, 2027-01-02).
 6. **Type parameters inferred from function-type arguments** (user,
    2027-01-01; after ctfn M3; TD-C37, which blocked it, was fixed in M1):
    `#tag errors.shown_by(show)` replaces `errors.shown_by(Detail, show)`
@@ -107,9 +106,9 @@ check time (CL29) and the cheap removals (CL27).
     macro stepping (`break @m`, `#run`, step into macro bodies); values,
     path expressions, conditional breakpoints and watches.
 11. **CL18: the C target's system headers** (`docs/tech-debt.md`):
-    TD-C12 (the generated C's system headers and `HEADER_FUNCS`), which
-    needs a user decision on the output shape first
-    (`docs/plans/c-shim-unit.md`: two files or one).
+    TD-C12 (the generated C's system headers and `HEADER_FUNCS`): two
+    files, the program and the runtime shim (user, 2027-01-02; option A
+    of `docs/plans/c-shim-unit.md`).
 12. **DX: full expressions in watches and conditions**, in every mode (user
     decision 2026-12-31): checked in an isolated checker context, evaluated
     by the IR interpreter over a MemView (for `wdb`, the debugged process's
@@ -133,12 +132,12 @@ check time (CL29) and the cheap removals (CL27).
 16. **CL12: documentation consolidation; CL13: §18 signatures to std; CL14:
     `std/rt` in the interpreter spike** (`docs/tech-debt.md` TD-L6 with
     TD-L20 (std-plan's S0–S2 rows), TD-L21 (delete
-    `compiler/SPEC-GAPS.md`), TD-L22 (macros-decision.md and design.md
-    §16, if the user agrees) and TD-L25 (rule ids in prose); TD-L4;
+    `compiler/SPEC-GAPS.md`), TD-L22 (delete macros-decision.md and design.md
+    §16; user, 2027-01-02) and TD-L25 (rule ids in prose); TD-L4;
     TD-C17).
 17. **M5: macro tooling; M6: w1's own sources use macros** (scope in
-    design.md §16.1, which moves here if TD-L22 deletes §16;
-    `docs/macros-decision.md`). M6 also generates the compiler's name
+    design.md §16.1 until CL12 moves it here and deletes §16 and
+    `docs/macros-decision.md`, TD-L22). M6 also generates the compiler's name
     tables (TD-C11, its second part).
 18. **CL20: tree mappings** (`docs/tech-debt.md`): TD-C13 (`syn.decode`
     and `make` driven by per-kind rows), TD-C16 and TD-C23 (the driver's
@@ -177,10 +176,7 @@ milestone from `docs/tech-debt.md` (TD-C15, the `Checker` side channels,
 stays opportunistic; TD-C38, TD-S27 and TD-C39 wait for a slot).
 
 **Tech debt waiting for a user decision** (`docs/tech-debt.md`, status
-"needs decision"): TD-C12 (the C target's output shape,
-`docs/plans/c-shim-unit.md`), TD-L22 (delete `docs/macros-decision.md`
-and design.md §16 now rather than at M6), TD-B17 (whether `check-valid`
-stays), TD-L16 (the future of `bytes`, after S4) and TD-L17 (one ordering
+"needs decision"): TD-L16 (the future of `bytes`, after S4) and TD-L17 (one ordering
 principle, when the next ordering gap appears). Once decided, an item
 joins a CL group.
 
