@@ -1222,13 +1222,10 @@ cleanup :: fn(l: *Lowerer) {
 // Is b a bare return: `[frame_exit] ret`, or after the pre-pass of
 // cleanup a tested `trace_exit r [frame_exit] ret`?
 bare_ret :: fn(b: InsVec) -> bool {
-    if b.n < 1 || b.n > 3 || b.items[b.n - 1].op != .ret { return false }
     i := 0
-    if b.n == 3 || b.n == 2 && exit_if(b.items[0]) {
-        if !exit_if(b.items[0]) { return false }
-        i = 1
-    }
-    return i == b.n - 1 || b.items[i].op == .frame_exit
+    if i < b.n && exit_if(b.items[i]) { i += 1 }
+    if i < b.n && b.items[i].op == .frame_exit { i += 1 }
+    return i == b.n - 1 && b.items[i].op == .ret
 }
 
 exit_if :: fn(x: Ins) -> bool { return x.op == .trace_exit && x.flags & ir.IRI_TESTED != 0 }
