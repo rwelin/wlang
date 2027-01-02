@@ -1,0 +1,6 @@
+$ w1 run trace_lost.w
+trap: panic: lost
+  at trace_lost.w:18:9 in main.main
+  trace of the error being handled:
+    … earlier entries lost
+[exit status 134]
