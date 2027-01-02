@@ -78,12 +78,14 @@ Gen :: struct {
     out:    *Buf
     sub:    vec.Vec(string)     // per register: substituted constant expression ("" none)
     issub:  vec.Vec(u8)         // per register: 1 if substituted (sub, or pend until first use)
+    seen:   vec.Vec(u8)         // per register: 1 if the body names it (it is declared)
     pend:   vec.Vec(u32)        // per register: 1 + the block-0 instruction of a global made on first use
     cst:    vec.Vec(u8)         // per register: 1 if a substituted integer constant
     cbits:  vec.Vec(u64)        // its value (zero- or sign-extended to 64 bits)
     ndef:   []u32               // per register: definitions (ir.clean)
     nuse:   []u32               // per register: reads (ir.clean)
     lbl:    vec.Vec(u8)         // per block: label needed
+    csv:    bool                // the body reads w_csv (a `requires` check)
     usesw:  bool                // test build: maintains w_us
     in_rt:  bool                // it belongs to the runtime (std/rt)
     in_trap: bool               // it is one of the runtime's traps (rt_trap)
@@ -265,6 +267,18 @@ pub generate :: fn(prog: *load.Program, c: *check.Checker, o: *Options, a: *Allo
         s(&g, "}};\n")
     }
     vec.push_bytes(&r, a, vec.view(&g.globs))
+    // the runtime's entry points are emitted whether the program calls them
+    // or not (backend.rt_calls makes a superset roots): referenced here, so
+    // that no C compiler reports them unused
+    g.out = &g.inits
+    for f in vec.view(&p.funcs) {
+        if rt_entry(&g, f) {
+            s(&g, "    (void)")
+            s(&g, g.fname.items[cast(int, f)])
+            s(&g, ";\n")
+        }
+    }
+    g.out = &r
     s(&g, "static void w_init_consts(void) {\n")
     vec.push_bytes(&r, a, vec.view(&g.inits))
     s(&g, "}\n\n/* ---- functions ---- */\n")
@@ -351,6 +365,7 @@ release :: fn(g: *Gen) {
     vec.free(&g.sub, a)
     vec.free(&g.cst, a)
     vec.free(&g.issub, a)
+    vec.free(&g.seen, a)
     vec.free(&g.pend, a)
     vec.free(&g.cbits, a)
     vec.free(&g.lbl, a)

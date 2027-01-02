@@ -207,7 +207,7 @@ int w_ck64u(w_u64 *d, int op, w_u64 a, w_u64 b) {
     return a != 0 && *d / a != b;
 }
 #endif
-#if !((defined(__GNUC__) && __GNUC__ >= 5) || defined(__clang__))
+#ifndef W_BUILTIN_CK
 int w_ck_n(void *d, int t, int op, long a, long b) {
     w_i64 x = W_IS(a), y = W_IS(b), r;
     w_u64 ux = W_IU((unsigned long)a), uy = W_IU((unsigned long)b), ur;
@@ -256,7 +256,7 @@ double w_fmax(double a, double b) {
 float w_f64_to_f32(double d) {
     double a = d < 0 ? -d : d;
     if (a != a) return (float)d;
-    if (a >= 3.4028235677973366e38) return d < 0 ? -(float)HUGE_VAL : (float)HUGE_VAL;
+    if (a >= 3.4028235677973366e38) return w_f32_of(d < 0 ? 0xFF800000U : 0x7F800000U);  /* infinity */
     return (float)d;
 }
 double w_f64_of(w_u32 hi, w_u32 lo) {
@@ -418,7 +418,6 @@ long w_os_error(void) { return w_read_err; }
 long w_os_open(void *path, long mode) {
     const char *p = (const char *)path;
     FILE *f;
-    size_t i;
     errno = 0;
     f = fopen(p, mode == 0 ? "rb" : mode == 2 ? "ab" : "wb");
     if (!f) return w_os_errno(errno);

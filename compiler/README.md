@@ -503,6 +503,14 @@ from the std directory (`--std`, `$W_STD`, as for std's W sources) and
 copies around the program. The generated C compiles warning-free under `gcc -std=c89
 -pedantic-errors -Wall -Wextra -Werror` (and clang with the same flags) at -O0…-O3, natively and with
 `-DW_EMULATE_I64` and `-DW_NO_POSIX`, and is clean under ASan + UBSan.
+That guarantee is for GNU C and clang: other compilers get C89 fallbacks
+for the GNU extensions (`noreturn`, `cold`, `__builtin_expect`, the
+overflow builtins, the stack probe's frame address; the prelude's
+`#pragma GCC diagnostic` lines keep gcc and clang quiet about
+maybe-uninitialised locals and the like), which compile and run
+correctly but may warn. `-DW_NO_GNU` selects the fallbacks under gcc and
+clang too, to test them (no check runs it; with gcc's warning flags above
+the programs tried were warning-free).
 
 - **Files.** `cgen.w`: driver of the translation, names and mangling (`wf_`
   + display name sanitised and made unique), static data (the poison header

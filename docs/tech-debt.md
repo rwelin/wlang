@@ -64,7 +64,6 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 | 11 | TD-S5, S6 | std written as if it could not import | S | low | CL16 |
 | 12 | TD-L8, L12, L13 | decisions and naming (decided 2027-01-01) | — | — | CL17 |
 | 13 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
-| 14 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
 | 15 | TD-C33 | the compiler re-implements std helpers (FNV-1a four times, …) | S | low | CL24 |
 | 16 | TD-S24, S25 | `testing.mem_files` paths; pub functions without users | S | low | CL24 |
 | 17 | TD-L20, L21 | stale std-plan rows; the closed `compiler/SPEC-GAPS.md` | S | none | CL12 |
@@ -208,30 +207,6 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 - **Size:** S. **Risk:** low (`build.driver.run_foreign`). **Status:**
   scheduled, CL21. **Source:** first audit (appendix), still open at
   audit 2.
-
-### TD-C21. The generated C without GNU C is not warning-clean
-
-- **Where:** `std/rt/c/head.h:36–60`: without `__GNUC__`/`__clang__`,
-  `W_RT` (the `unused` attribute on runtime entry points,
-  `cgen/cfunc.w:25`), `W_NORET` and the `#pragma GCC diagnostic` lines
-  are empty.
-- **Problem.** Verified on a trivial program with the GNU branch forced
-  off: 8 `-Wunused-function` (the `wr_mb_*` runtime functions it does not
-  use), 19 `-Wunused-variable` (the pragma hid them) and 1 `-Wreturn-type`
-  (`wf_std_raw_syscall`, a stub after a noreturn call) under `-Wall
-  -Wextra -Werror`. compiler/README "The C target" claims warning-free
-  output only for gcc, and a non-GNU compiler does not take these flags,
-  so no check fails; but the fallback path is untested for warnings
-  (error-design cost review r5 N5).
-- **Fix.** Emit only the runtime functions the program reaches (as for
-  W functions), or reference the rest; end stub bodies with a return the
-  compiler can see; and state in compiler/README (and
-  `mem.target.c_requirements` if it says more) that the warning-clean
-  guarantee is for GNU C and clang. Not worth more: the wlang toolchain
-  is what matters (user, 2027-01-01).
-- **Size:** S. **Risk:** none. **Status:** scheduled, CL18 (with TD-C12,
-  which changes the same prelude). **Source:** error-design cost review
-  r5 N5; verified AU4.
 
 ### TD-C23. The command line: flag facts in three lists, two name splitters
 

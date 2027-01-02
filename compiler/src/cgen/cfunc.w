@@ -20,9 +20,8 @@ res_type :: fn(g: *Gen, f: u32, i: int) -> u32 {
 proto :: fn(g: *Gen, f: u32) {
     fu := g.m.funcs.items[cast(int, f)]
     s(g, "static ")
-    // (the runtime's entry points are emitted whether the program uses them
-    // or not; its traps do not return)
-    if rt_trap(g, f) { s(g, "W_RT W_NORET W_COLD ") } else if rt_entry(g, f) { s(g, "W_RT ") }
+    // (the runtime's traps do not return)
+    if rt_trap(g, f) { s(g, "W_NORET W_COLD ") }
     if fu.nres == 0 { s(g, "void") } else { s(g, ctype(g, res_type(g, f, 0))) }
     s(g, " ")
     s(g, g.fname.items[cast(int, f)])
@@ -68,6 +67,7 @@ pub slot_type :: fn(g: *Gen, ft: u32) -> u32 {
 rt :: fn(g: *Gen, r: u32) -> u32 { return ir.reg_type(g.m, g.f, r) }
 
 reg :: fn(g: *Gen, r: u32) {
+    g.seen.items[cast(int, r)] = 1
     s(g, "r")
     u(g, cast(u64, r))
 }
@@ -347,12 +347,14 @@ translate :: fn(g: *Gen, f: u32) {
     nr := fu.nregs + 1
     vec.clear(&g.sub)
     vec.clear(&g.issub)
+    vec.clear(&g.seen)
     vec.clear(&g.pend)
     vec.clear(&g.cst)
     vec.clear(&g.cbits)
     for i in 0..nr {
         vec.push(&g.sub, a, "")
         vec.push(&g.issub, a, 0)
+        vec.push(&g.seen, a, 0)
         vec.push(&g.pend, a, 0)
         vec.push(&g.cst, a, 0)
         vec.push(&g.cbits, a, 0)
@@ -432,6 +434,7 @@ translate :: fn(g: *Gen, f: u32) {
     defer vec.free(&fb, a)
     g.out = &fb
     probes := false
+    g.csv = false
     for k in 0..fu.nblocks {
         if g.lbl.items[k] != 0 {
             s(g, "b")
@@ -443,14 +446,26 @@ translate :: fn(g: *Gen, f: u32) {
             if ins(g, m.ins.items[j], k) { probes = true }
         }
     }
+    // a body that ends in a trap: a return the C compiler sees, for when it
+    // does not know that the trap does not return (no W_NORET)
+    if fu.nres != 0 && fu.nblocks > 0 {
+        bl := m.blocks.items[fu.block0 + fu.nblocks - 1]
+        if bl.n > 0 {
+            last := m.ins.items[bl.first + bl.n - 1].op
+            if last == .trap || last == .unreachable {
+                s(g, "    { ")
+                s(g, ctype(g, res_type(g, f, 0)))
+                s(g, " w_r; memset(&w_r, 0, sizeof w_r); return w_r; }\n")
+            }
+        }
+    }
     // the function
     g.out = &g.body
     s(g, "\n")
     proto(g, f)
     s(g, " {\n")
     for r in fu.nparams + 1..nr {
-        if g.issub.items[r] != 0 { continue }
-        if g.ndef[r] == 0 && g.nuse[r] == 0 { continue }
+        if g.seen.items[r] == 0 { continue }
         ind(g)
         s(g, ctype(g, rt(g, cast(u32, r))))
         s(g, " r")
@@ -459,7 +474,7 @@ translate :: fn(g: *Gen, f: u32) {
     }
     if fu.flags & ir.IRF_FRAME != 0 { s(g, "    w_rawptr w_fb;\n    w_u32 w_fg, w_fh;\n") }
     if probes { s(g, "    W_SPDECL\n") }
-    if g.fcs.items[cast(int, f)] != 0 { s(g, "    w_u32 w_csv = w_cs;\n") }
+    if g.csv { s(g, "    w_u32 w_csv = w_cs;\n") }
     if g.usesw { s(g, "    w_u32 w_us0 = w_us;\n") }
     for r in 1..fu.nparams + 1 {
         s(g, "    (void)r")
@@ -2012,6 +2027,7 @@ check_op :: fn(g: *Gen, x: ir.Ins) {
     op(g, x.a)
     if st.kind == .requires_ {
         // the report's "called from": the call site this function was entered by
+        g.csv = true
         s(g, ")) { w_cs = w_csv; ")
         rtcall(g, backend.RT_TRAP_REQ)
         u(g, cast(u64, k))

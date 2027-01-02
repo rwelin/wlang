@@ -4,7 +4,9 @@
  * this prelude and the platform shim (part 2, std/rt/c/body.c) are the
  * C around it.  User options: W_EMULATE_I64
  * (64-bit integers as two 32-bit halves), W_NATIVE_I64 (force a native
- * 64-bit type), W_NO_POSIX (C89 fallbacks instead of the POSIX hooks).
+ * 64-bit type), W_NO_POSIX (C89 fallbacks instead of the POSIX hooks),
+ * W_NO_GNU (the C89 fallbacks of the GNU C extensions that gcc and clang
+ * get: for testing them).
  *
  * Every identifier defined here and in part 2 begins with w_ or W_ (the
  * generated program's functions begin with "wf" and an underscore, the
@@ -33,10 +35,10 @@
 #include <unistd.h>
 #endif
 
-#if defined(__GNUC__) || defined(__clang__)
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(W_NO_GNU)
+#define W_GNU 1
 #define W_NORET __attribute__((noreturn))
 #define W_COLD __attribute__((cold, noinline))
-#define W_RT __attribute__((unused))
 #define W_LIKELY(x) __builtin_expect(!!(x), 1)
 #define W_UNLIKELY(x) __builtin_expect(!!(x), 0)
 #pragma GCC diagnostic ignored "-Wunused-variable"
@@ -53,9 +55,11 @@
 #else
 #define W_NORET
 #define W_COLD
-#define W_RT
 #define W_LIKELY(x) (x)
 #define W_UNLIKELY(x) (x)
+#endif
+#if defined(W_GNU) && (__GNUC__ >= 5 || defined(__clang__))
+#define W_BUILTIN_CK 1      /* __builtin_add_overflow and friends */
 #endif
 
 /* ---- assumptions (mem.target.c_requirements) ---- */
@@ -93,7 +97,7 @@ typedef void (*w_fnptr)(void);
 /* ---- 64-bit integers ----
  * native: long (when it has 64 bits) or __extension__ long long;
  * emulated (W_EMULATE_I64, or no native type): two 32-bit halves. */
-#if !defined(W_EMULATE_I64) && (defined(W_NATIVE_I64) || defined(__GNUC__) || (LONG_MAX >> 31 >> 31) == 1)
+#if !defined(W_EMULATE_I64) && (defined(W_NATIVE_I64) || defined(W_GNU) || (LONG_MAX >> 31 >> 31) == 1)
 #define W_NATIVE 1
 #if (LONG_MAX >> 31 >> 31) == 1
 typedef long w_i64;
@@ -154,8 +158,7 @@ __extension__ typedef unsigned long long w_u64;
 #define W_PDS(z) ((w_i64)(z))
 #define W_P2U(p) ((w_u64)(size_t)(p))
 #define W_U2P(a) ((w_rawptr)(size_t)(a))
-#if (defined(__GNUC__) && __GNUC__ >= 5) || defined(__clang__)
-#define W_BUILTIN_CK 1
+#ifdef W_BUILTIN_CK
 #define W_CK_ADD_S(d, a, b) __builtin_add_overflow((a), (b), &(d))
 #define W_CK_SUB_S(d, a, b) __builtin_sub_overflow((a), (b), &(d))
 #define W_CK_MUL_S(d, a, b) __builtin_mul_overflow((a), (b), &(d))
@@ -280,7 +283,7 @@ w_e64 w_e_ofl(unsigned long x);
 
 /* checked arithmetic on the narrower integer types: nonzero on overflow,
  * d gets the wrapped result */
-#if (defined(__GNUC__) && __GNUC__ >= 5) || defined(__clang__)
+#ifdef W_BUILTIN_CK
 #define W_CK_ADD_N(T, d, a, b) __builtin_add_overflow((a), (b), &(d))
 #define W_CK_SUB_N(T, d, a, b) __builtin_sub_overflow((a), (b), &(d))
 #define W_CK_MUL_N(T, d, a, b) __builtin_mul_overflow((a), (b), &(d))
@@ -327,7 +330,7 @@ void w_rel_str(void *p, w_u32 at, w_u32 off, w_u32 len);
 void w_rel_fn(void *p, w_u32 at, w_fnptr f);
 void w_rel_poison(void *p, w_u32 at);
 /* stack budget probe at calls that may recurse (W_SPDECL at the start of the function) */
-#if defined(__GNUC__) || defined(__clang__)
+#ifdef W_GNU
 #define W_SPDECL
 #define W_DEEP() ((size_t)__builtin_frame_address(0) < w_stack_lim)
 #else
