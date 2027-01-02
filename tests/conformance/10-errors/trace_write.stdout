@@ -1,0 +1,85 @@
+--
+E
+info   trace of the error being handled (main.Missing):
+E
+--
+E
+E
+E
+    while handling:
+E
+info   trace of the error being handled (main.Deep):
+E
+E
+E
+    while handling:
+E
+--
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+    … earlier entries lost
+info   trace of the error being handled (main.Deep):
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+E
+    … earlier entries lost
+--

@@ -12,6 +12,7 @@ opt.byref.hidden       an optimisation permission; programs cannot distinguish w
 opt.result.location    an optimisation permission; programs cannot distinguish whether it is used
 opt.inline.allowed     an optimisation permission; programs cannot distinguish whether it is used
 opt.inline.reports     whether a call is inlined is not observable; the trap tests check the reports that an inlined call must preserve
+opt.trace              an optimisation constraint: a program cannot tell whether an optimisation ran; the trace tests check what errors.trace returns
 opt.trap.motion        an optimisation permission; the report and the effects before it are tested by the trap tests
 opt.assert.facts       an optimisation permission; programs cannot distinguish whether it is used
 opt.check.dominated    an optimisation permission; programs cannot distinguish whether it is used

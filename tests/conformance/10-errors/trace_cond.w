@@ -1,4 +1,4 @@
-// rules: err.trace.cond
+// rules: err.trace.cond err.trace.effect
 // kind: run
 // calls in contract conditions, including failing ones, change neither
 // the trace nor the held record
