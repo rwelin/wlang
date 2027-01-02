@@ -328,12 +328,16 @@ generic is E0811.
 An instance body is checked with `c.ibody`: a static `if`/`switch` checks
 only the selected branch, and the rest of a block after a branch that
 cannot complete is skipped (`skip_reads` counts its E0502 reads by a
-name scan of the node range). Skips and trap statements are *marks*, per
-file and node, keyed by the instance (`add_mark`, `mark_at`); the lowerer
-reads them in `stmt` and at the excluded operands. A failing fold, query,
-evaluation or call whose expression depends on the instance's
-compile-time parameters (`dep`, in `generic.w`) becomes a `TrapRec`
-instead of an error; after checking, `doomed` computes the failing
+name scan of the node range). Skips, trap statements and the clause a
+static switch selects are *marks*, in one map keyed by (file, node,
+instance) (`add_mark`, `mark_at`); the lowerer reads them in `stmt`, at
+the excluded operands, at contract clauses and in `switch_stmt`. Each
+statement, excluded operand and contract clause has its own evaluation
+context (`stmt_begin`, `own_begin`). A failing fold, query, evaluation
+or call whose expression depends on the instance's compile-time
+parameters (`dep`, in `generic.w`: a flag set on each local at its
+declaration, and `call_dep` for the arguments of calls) becomes a
+`TrapRec` instead of an error; after checking, `doomed` computes the failing
 instances and reports each root witness once at its first boundary call
 (`BCall`). Dead code of non-generic bodies is checked with `c.dead > 0`,
 where `err` drops trap codes (`dead_silent`).

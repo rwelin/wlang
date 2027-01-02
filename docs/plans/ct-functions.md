@@ -806,22 +806,33 @@ results. Copy them into `tests/conformance` with a rules header, and use
   - `compiler/tests/c_smoke.txt` (2 lines);
   - `docs/roadmap.md`.
 - **As built** (recorded after M1):
-  - **Size:** +1615 / −108 lines in `compiler/src` (1324 added lines
-    without comments and blanks), against ≈ +700; tests and docs +918.
+  - **Size:** +1650 / −143 lines in `compiler/src` (1312 added lines
+    without comments and blanks), against ≈ +700, after the review's fixes
+    and simplifications (before them +1615 / −108); tests and docs +1973.
   - **Moved to M3:** the `stmt.switch.static` bullet "the operand may have a
     compile-time-only type". It would drop `type_info_runtime`'s E0485 at
     13:12, which M1 may not change; M3 rewrites that test anyway.
   - **D10** (`generic.arg.eval`) applies to `$` type arguments only (E0486
     on a trap). A `$` value argument that traps stays E0901, as today: D4
     leaves computed `$n: int` arguments out of scope.
-  - **I2:** marks live in a per-file, per-node table keyed by the instance
-    (`Checker.marks`, `markhead`), not in the instance's `a_val`: `a_ty[s]`
-    of an `or_else` statement is already in use. A retry drops the
-    instance's marks.
-  - **I5** is partial: a retry voids the unit (its trap records, boundary
-    calls and constant-argument calls are ignored) and drops its marks.
-    Edges and compile-time uses of the first attempt stay (duplicates), and
-    diagnostics already emitted in the voided unit are not retracted.
+  - **I2:** marks live in one map keyed by (file, node, instance)
+    (`Checker.marks`), not in the instance's `a_val`: `a_ty[s]` of an
+    `or_else` statement is already in use. The map also records the clause
+    that a static switch selects, which the lowerer reads.
+  - **I5** is not needed: there are no retries. Only an evaluation checks
+    an instantiation before every type is complete, and it needs what it
+    checks, so a query of an incomplete type there reports E0907 at the
+    evaluation (`ct.typeinfo.known`, reworded) and the instantiation is
+    never lowered. No program was found where checking it again later
+    would have succeeded.
+  - **Dependence** (`ct.dep.param`) is decided per local at its
+    declaration (a symbol flag), so finding it is linear in the body; a
+    call depends on the instantiation only through its arguments for `$`
+    parameters or parameters whose type is a pattern, and a failing
+    constant-argument clause only through its known arguments.
+  - **Contract clauses** each have their own evaluation context: a
+    dependent trap in a run-time `requires` or `ensures` clause becomes a
+    trap statement in place of the clause's check.
   - **Tests** differ from the list above:
     - the std/meta cases (`clause_guard`, `constarg_clause_guard`,
       `helper_constarg`, `helper_clause`) cannot trap at run time while
