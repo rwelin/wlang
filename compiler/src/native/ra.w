@@ -17,6 +17,12 @@
 //
 // A register keeps its machine register for its whole interval, across
 // blocks, so no moves are needed at block boundaries.
+//
+// Trace operations (ir.is_trace) take no position: they read their
+// operand at the next instruction's, define nothing and are no calls (the
+// wrappers save every register), so the intervals, and with them the
+// allocation, are those of the same function built with
+// --error-trace=off (decision 91; tools/asmdiff.py checks it).
 
 // Allocatable registers: x19-x28 and d8-d15 callee-saved; x13-x15 and
 // d20-d31 caller-saved.  Floats are numbered 64 + n in the save list.
@@ -155,7 +161,7 @@ ra_allocate :: fn(g: *Gen) {
             }
             if is_call(g, x) { vec.push(&r.calls, a, pos + 1) }
             if x.op == .intrin && cast(ir.Intrin, truncate(u8, x.a)) == .ctx_save { setjmp = true }
-            pos += 2
+            if !ir.is_trace(x.op) { pos += 2 }
         }
         vec.push(&r.bend, a, pos)
     }
@@ -216,7 +222,7 @@ ra_allocate :: fn(g: *Gen) {
             for d in vec.view(&r.ops) {
                 if r.cand.items[cast(int, d)] { extend(r, d, pos + 1) }
             }
-            pos += 2
+            if !ir.is_trace(x.op) { pos += 2 }
         }
     }
     // parameters are defined at entry

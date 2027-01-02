@@ -47,7 +47,12 @@ pub check_message :: fn(k: SiteKind) -> string {
 
 // Appends the dump of function f to b.  srcs are the program's sources
 // (for site positions).
-pub dump_func :: fn(m: *Module, f: u32, srcs: []source.Source, b: *str.Builder) {
+pub dump_func :: fn(m: *Module, f: u32, srcs: []source.Source, b: *str.Builder) { dump_func_at(m, f, srcs, []i64.{}, b) }
+
+// dump_func, and with at (a code generator's: per block the byte offset of
+// its code in the function's, then that of the out-of-line code after the
+// blocks) `bK: @OFF` and a last `stubs: @OFF`.
+pub dump_func_at :: fn(m: *Module, f: u32, srcs: []source.Source, at: []i64, b: *str.Builder) {
     fu := m.funcs.items[cast(int, f)]
     _ = str.append(b, "func ")
     _ = str.append(b, fu.name)
@@ -68,10 +73,20 @@ pub dump_func :: fn(m: *Module, f: u32, srcs: []source.Source, b: *str.Builder) 
         bl := m.blocks.items[fu.block0 + k]
         _ = str.append(b, "  b")
         _ = str.append_int(b, cast(i64, k))
-        _ = str.append(b, ":\n")
+        _ = str.append(b, ":")
+        if len(at) > 0 {
+            _ = str.append(b, " @")
+            _ = str.append_int(b, at[k])
+        }
+        _ = str.append(b, "\n")
         for i in bl.first..bl.first + bl.n {
             dump_ins(m, f, m.ins.items[i], srcs, b)
         }
+    }
+    if len(at) > 0 {
+        _ = str.append(b, "  stubs: @")
+        _ = str.append_int(b, at[cast(int, fu.nblocks)])
+        _ = str.append(b, "\n")
     }
 }
 
@@ -169,7 +184,14 @@ dump_ins :: fn(m: *Module, f: u32, x: Ins, srcs: []source.Source, b: *str.Builde
     case .call, .calli, .callf, .intrin:
         if x.dst != 0 {
             _ = str.append(b, "(")
-            regs_list(m, x.dst, b)
+            n := list_len(m, x.dst)
+            for i in 0..n {
+                if i > 0 { _ = str.append(b, ", ") }
+                r := list_at(m, x.dst, i)
+                reg(b, r)
+                _ = str.append(b, " ")
+                types.write_name(m.tt, reg_type(m, f, r), b)
+            }
             _ = str.append(b, ") = ")
         }
     case .addc, .subc, .mulc:

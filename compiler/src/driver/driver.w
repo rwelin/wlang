@@ -32,6 +32,7 @@ ct     :: import "ct"
 interp :: import "interp"
 cgen   :: import "cgen"
 native :: import "native"
+bk     :: import "backend"
 
 // A command and its flags (build.driver.flags).
 pub Options :: struct {
@@ -85,9 +86,9 @@ instrument_option :: fn(o: *Options) -> string {
 pub instrumented :: fn(o: *Options) -> bool { return instrument_option(o) != "off" }
 
 // build_option("target") (ct.build.target): the build's target, "" when
-// the program is interpreted (run, test, check, dump-ir).
+// the program is interpreted (run, test, check, dump-ir without --target).
 build_target :: fn(o: *Options) -> string {
-    if o.cmd == "build" { return o.target }
+    if o.cmd == "build" || o.cmd == "dump-ir" { return o.target }
     return ""
 }
 
@@ -105,7 +106,7 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
         _ = fmt.print(sys.stderr, "w1: cannot load %: %\n", o.prog, error_message(err))
         return 2
     }
-    root.runtime = o.cmd == "build"
+    root.runtime = o.cmd == "build" || o.cmd == "dump-ir" && o.target != ""   // dump-ir --target: as built
     if do_check { root.lint_add = o.lint_add }
 
     names := intern.init(a)

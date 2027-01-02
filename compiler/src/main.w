@@ -7,7 +7,8 @@
 //                                an executable: by default the C file (cgen,
 //                                design.md §13.1) compiled by cc; --target=c
 //                                the C89 file only; linux-aarch64 native code
-//   w1 dump-ir [--all] <prog>    the IR of the root module's functions (ir.md §6)
+//   w1 dump-ir [--all] [--target=T] <prog>    the IR of the root module's functions (ir.md §6);
+//                                --target: every function a build for T emits
 //   w1 lex <file.w>              token dump (debugging)
 //   w1 parse [--stats] <prog>    lex and parse only (benchmarks, tests)
 //   w1 dump-ast <file.w>         the syntax tree as an s-expression

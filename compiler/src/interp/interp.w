@@ -178,7 +178,7 @@ pub Interp :: struct {
     tblk:   u64
     tb:     u64
     pub tracing: bool           // host capabilities push records (err.trace.off)
-    hsites: [23]u32             // per host function: the site of its member (0: not yet)
+    hsites: [len(HOST_MEMBERS)]u32   // per host function: the site of its member (0: not yet)
     // host
     host:   HostState
     // instrumentation

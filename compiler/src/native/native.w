@@ -29,6 +29,7 @@ types  :: import "types"
 ir     :: import "ir"
 backend :: import "backend"
 report :: import "std/rt/report"
+source :: import "source"
 
 Op :: ir.Op
 
@@ -38,11 +39,14 @@ pub Options :: struct {
     pub trace_out:   string
     pub summary_out: string
     pub tests:       bool       // the test runner instead of main
+    pub dump_ir:     bool       // Result.ir: the IR of the functions with their blocks' code offsets
+    pub srcs:        []source.Source   // for dump_ir
 }
 
 pub Result :: struct {
     pub bin: []u8       // the executable (allocated with the generator's allocator)
     pub msg: string     // "" or why the program cannot be built
+    pub ir:  string     // with Options.dump_ir: w dump-ir --target=linux-aarch64 (allocated with a)
 }
 
 // Addresses: one PT_LOAD segment (read + execute) at BASE holding the ELF
@@ -130,6 +134,10 @@ Gen :: struct {
     s_res:  i64                 // the result buffer of calls with memory results
     saves:  vec.Vec(u32)        // callee-saved registers used (x19..x28; 64 + n for d8..d15)
     s_save: i64                 // their save area
+    dpos:   vec.Vec(i64)        // with dump_ir: per function emitted, its blocks' byte offsets and its stubs'
+    lset:   i64                 // the last spill store gset wrote: word index after it (-1: none)
+    lset_r: u32                 // its register and the machine register it stored
+    lset_p: u32
     // register allocation (ra.w)
     ra:     RA
 }
@@ -245,7 +253,18 @@ pub generate :: fn(prog: *load.Program, c: *check.Checker, o: *Options, a: *Allo
     }
     // the tables (they add texts, so before the static data is final)
     tables := build_tables(&g, p.main_f, vec.view(&p.tests))
-    return link(&g, tables)
+    r := link(&g, tables)
+    if o.dump_ir && r.msg == "" {
+        b := str.builder(a)
+        k := 0
+        for f in vec.view(&p.funcs) {
+            n := p.m.funcs.items[cast(int, f)].nblocks
+            ir.dump_func_at(p.m, f, o.srcs, g.dpos.items[k..k + n + 1], &b)
+            k += n + 1
+        }
+        r.ir = str.finish(&b)
+    }
+    return r
 }
 
 release :: fn(g: *Gen) {
@@ -266,6 +285,7 @@ release :: fn(g: *Gen) {
     vec.free(&g.rcon, a)
     vec.free(&g.rbits, a)
     vec.free(&g.bpos, a)
+    vec.free(&g.dpos, a)
     vec.free(&g.fix, a)
     vec.free(&g.stubs, a)
     vec.free(&g.saves, a)

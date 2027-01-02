@@ -9,6 +9,7 @@ sources :: fn(prog: *load.Program, a: *Allocator) -> []source.Source {
 // w dump-ir: the root module's functions and tests (--all: every module's
 // functions and the selected tests, test.decl.selected).
 pub dump_ir :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options) -> int {
+    if o.target != "" { return dump_built(sys, prog, c, o) }
     a := sys.alloc
     m := ir.init(a, &c.tt)
     defer ir.release(&m)
@@ -23,7 +24,7 @@ pub dump_ir :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Opti
         f := c.fns.items[fi]
         if !o.all && f.module != 0 { continue }
         if f.flags & (check.F_GENERIC | check.F_FOREIGN) != 0 || f.flags & check.F_DONE == 0 { continue }
-        if check.ct_only(c, fi) { continue }     // compile-time only (type functions)
+        if check.ct_only(c, fi) || f.code != .none_ { continue }     // compile-time only (type functions, macros)
         g := lower.func_of(&lw, fi)
         _ = lower.lower(&lw, g)
         b := str.builder(&ma)
@@ -35,6 +36,48 @@ pub dump_ir :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Opti
         _ = lower.lower(&lw, g)
         b := str.builder(&ma)
         ir.dump_func(&m, g, srcs, &b)
+        _ = io.write_str(sys.stdout, str.finish(&b))
+    }
+    return 0
+}
+
+// w dump-ir --target=T: every function a build for T emits, std/rt's,
+// instances and trace-free variants included, as the code generators get
+// them (lowered and cleaned); for linux-aarch64 with the code offset of
+// each block (tools/asmdiff.py checks native code against it).
+dump_built :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options) -> int {
+    a := sys.alloc
+    if o.target == "linux-aarch64" {
+        // with each block's code offset
+        srcs := sources(prog, a)
+        defer vec.free_slice(a, srcs)
+        no := native.Options.{ audits = audits(o), instrument = instrumented(o), dump_ir = true, srcs = srcs }
+        r := native.generate(prog, c, &no, a)
+        if r.msg != "" {
+            _ = fmt.print(sys.stderr, "w1: cannot build %: %\n", o.prog, r.msg)
+            return 1
+        }
+        vec.free_slice(a, r.bin)
+        _ = io.write_str(sys.stdout, r.ir)
+        str.free(a, r.ir)
+        return 0
+    }
+    p := bk.init(prog, c, audits(o), instrumented(o), a)
+    defer bk.release(&p)
+    msg := bk.roots(&p, false)
+    if msg == "" { msg = bk.close(&p, "") }
+    if msg != "" {
+        _ = fmt.print(sys.stderr, "w1: cannot build %: %\n", o.prog, msg)
+        return 1
+    }
+    srcs := sources(prog, a)
+    defer vec.free_slice(a, srcs)
+    ar := mem.arena(a, 65536)
+    ma := mem.arena_allocator(&ar)
+    defer mem.arena_release(&ar)
+    for f in vec.view(&p.funcs) {
+        b := str.builder(&ma)
+        ir.dump_func(p.m, f, srcs, &b)
         _ = io.write_str(sys.stdout, str.finish(&b))
     }
     return 0

@@ -76,6 +76,9 @@ gset :: fn(g: *Gen, r: u32, p: u32) {
     }
     if g.rslot.items[ri] < 0 { return }
     ls(g, STRX, p, SP, g.rslot.items[ri])
+    g.lset = cast(i64, g.code.n)
+    g.lset_r = r
+    g.lset_p = p
 }
 
 // Loads integer register r into machine register p.
@@ -663,6 +666,7 @@ translate :: fn(g: *Gen, f: u32) {
     // the body
     for k in 0..fu.nblocks {
         g.bpos.items[k] = cast(i64, g.code.n)
+        g.lset = -1
         bl_ := m.blocks.items[fu.block0 + k]
         j := bl_.first
         while j < bl_.first + bl_.n {
@@ -688,6 +692,11 @@ translate :: fn(g: *Gen, f: u32) {
         at := cast(int, fx >> 24)
         k := cast(int, fx & 0xFF_FFFF)
         g.code.items[at] = patch_branch(g.code.items[at], g.bpos.items[k] - cast(i64, at))
+    }
+    if g.o.dump_ir {
+        e := g.fentry.items[cast(int, f)]
+        for k in 0..fu.nblocks { vec.push(&g.dpos, a, 4 * (g.bpos.items[k] - e)) }
+        vec.push(&g.dpos, a, 4 * (cast(i64, g.code.n) - e))
     }
     emit_stubs(g)
 }
@@ -995,7 +1004,11 @@ trace_op :: fn(g: *Gen, x: ir.Ins) {
     xb: u64 = 0
     if w == TW_RET { xb = cast(u64, site(g, x.site)) << 32 | cast(u64, x.b) }
     p: u32 = 0
-    if x.a != 0 && x.op != .trace_enter && x.op != .trace_release { p = gpr(g, x.a, 9) }
+    if x.a != 0 && x.op != .trace_enter && x.op != .trace_release {
+        // a result gset just spilled is still in the register it stored
+        // from: test that, without reloading it (decision 91)
+        if g.lset == cast(i64, g.code.n) && g.lset_r == x.a { p = g.lset_p } else { p = gpr(g, x.a, 9) }
+    }
     if x.flags & ir.IRI_TESTED != 0 {
         stub(g, cbnz(0, p, 0), Stub.{ kind = ST_TRACE, r1 = p, a = cast(u64, w), b = xb })
     } else if x.op == .trace_release_ok {
