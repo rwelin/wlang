@@ -443,7 +443,7 @@ progress when AU6 ran.
   instantiations already report the same line (merged). Corpus rerun
   (2027-01-02, `tools/defcheck_corpus.sh`, rewritten to compare a
   compiler without the check, the main of M2a, with M2b's, and deleted
-  after this run: it is in M2b's history): 1610 programs; the
+  after this run: it is in M2b's git history): 1610 programs; the
   diagnostics added are the two of `cascade_bad_type_arg` and those of the
   new tests `12-generics/def_check_error` and `def_check_reports`; dropped
   are two of `def_check_error` (the instances of erroneous generics are
