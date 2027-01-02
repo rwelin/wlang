@@ -255,7 +255,7 @@ declare_var :: fn(l: *Lowerer, s: u32, v: u32) {
         }
         fr := kframe(l, ptr_to(l, t), bo - 1)
         val := v
-        if val == 0 && needs_zero_fill(l, t) { val = kzero(l, t) }
+        if val == 0 && ir.needs_fill(l.tt, t) { val = kzero(l, t) }
         emit(l, Ins.{ op = .store, ty = t, a = fr, b = 0, c = val })
         return
     }

@@ -211,7 +211,7 @@ to_val :: fn(x: *Ct, c: *check.Checker, b: []u8, at: int, t: u32) -> (u32, bool)
         return check.mk_str(c, t, bytes), true
     case .opt:
         et := types.get(tt, bt).elem
-        switch ir.opt_niche(tt, bt) {
+        switch types.niche(tt, bt) {
         case 1:
             if get(b, at, 8) == 0 { return check.mk_val(c, check.Val.{ kind = .opt_none, ty = t }), true }
         case 2:
@@ -333,9 +333,11 @@ tag :: fn(x: *Ct, c: *check.Checker, op: syn.Op, q: *interp.Call) -> string {
     }
     out := vec.make(u8, x.a, cast(int, ir.size(tt, ot)))
     defer vec.free_slice(x.a, out)
-    if v != 0 {                     // none: zero bytes (the niches of ?T are zero too)
+    if v == 0 {
+        ir.fill_zero(tt, ot, out, x.a)          // none
+    } else {
         put_val(x, c, v, et, out, 0)
-        if ir.opt_niche(tt, ot) == 0 { out[cast(int, ir.size(tt, et))] = 1 }
+        if types.niche(tt, ot) == 0 { out[cast(int, ir.size(tt, et))] = 1 }
     }
     interp.set_bytes(q, 0, out)
     return ""
@@ -460,13 +462,16 @@ put :: fn(b: []u8, at: int, v: u64, n: int) {
     for i in 0..n { b[at + i] = truncate(u8, v >> cast(u64, 8 * i)) }
 }
 
-// Writes checker value v of type t at b[at] in the layout of the
-// compile-time module (the inverse of to_val).
+// Writes checker value v of type t at b[at], which holds zero bytes, in
+// the layout of the compile-time module (the inverse of to_val).
 put_val :: fn(x: *Ct, c: *check.Checker, v: u32, t: u32, b: []u8, at: int) {
-    if v == 0 { return }
     tt := &c.tt
-    m := unwrap(x.m)
+    if v == 0 || c.vals.items[v].kind == .opt_none || c.vals.items[v].kind == .agg && c.vals.items[v].b == 0 {
+        ir.fill_zero(tt, t, b[at..at + cast(int, ir.size(tt, t))], x.a)
+        return
+    }
     val := c.vals.items[v]
+    m := unwrap(x.m)
     bt := types.base(tt, t)
     switch val.kind {
     case .int_:
@@ -492,9 +497,8 @@ put_val :: fn(x: *Ct, c: *check.Checker, v: u32, t: u32, b: []u8, at: int) {
     case .opt_some:
         et := types.get(tt, bt).elem
         put_val(x, c, val.a, et, b, at)
-        if ir.opt_niche(tt, bt) == 0 { b[at + cast(int, ir.size(tt, et))] = 1 }
+        if types.niche(tt, bt) == 0 { b[at + cast(int, ir.size(tt, et))] = 1 }
     case .agg:
-        if val.b == 0 { return }
         if types.kind(tt, bt) == .struct_t {
             for i in 0..types.count(tt, bt) {
                 fd := types.field(tt, bt, i).*

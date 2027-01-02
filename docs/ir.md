@@ -62,7 +62,7 @@ Fixed layouts used by instructions (spec §14.2): a reference has
 `addr` u64 @0, `gen` u32 @8, `hoff` u32 @12; slices and strings add
 `len` u64 @16; `any` adds the type id u32 @16.
 
-Optionals (`ir.opt_niche`): `?*T`, `?any`, `?fn` are *niche* optionals
+Optionals (`types.niche`): `?*T`, `?any`, `?fn` are *niche* optionals
 (none = `addr` 0; 1), `?[]T`, `?string` are niche on `len` (none = len
 `0xFFFF_FFFF_FFFF_FFFF`; 2); all others are *flag* optionals: the payload
 at offset 0 and a `bool` "present" at offset `size_of(T)` (0). Unions: the

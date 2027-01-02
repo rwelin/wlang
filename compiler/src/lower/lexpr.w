@@ -120,7 +120,7 @@ write_val :: fn(l: *Lowerer, at: int, v: u32, t: u32) {
     case .opt_some:
         et := types.get(l.tt, bt).elem
         write_val(l, at, x.a, et)
-        if ir.opt_niche(l.tt, bt) == 0 { put(l, at + cast(int, tsize(l, et)), 1, 1) }
+        if types.niche(l.tt, bt) == 0 { put(l, at + cast(int, tsize(l, et)), 1, 1) }
     case .agg:
         if k == .struct_t {
             for i in 0..types.count(l.tt, bt) {
@@ -150,40 +150,9 @@ write_val :: fn(l: *Lowerer, at: int, v: u32, t: u32) {
     }
 }
 
-// The zero value of t at blob offset at (all zero bytes except the none
-// length of ?[]T / ?string, type.zero.bits).
+// The zero value of t at blob offset at (type.zero.bits).
 write_zero :: fn(l: *Lowerer, at: int, t: u32) {
-    bt := types.base(l.tt, t)
-    switch types.kind(l.tt, bt) {
-    case .opt:
-        if ir.opt_niche(l.tt, bt) == 2 { put(l, at + 16, 0xFFFF_FFFF_FFFF_FFFF, 8) }
-    case .struct_t:
-        for i in 0..types.count(l.tt, bt) {
-            fd := types.field(l.tt, bt, i).*
-            write_zero(l, at + cast(int, fd.off), fd.ty)
-        }
-    case .array:
-        et := types.get(l.tt, bt).elem
-        if !needs_zero_fill(l, et) { return }
-        es := cast(int, tsize(l, et))
-        for i in 0..cast(int, types.get(l.tt, bt).len) { write_zero(l, at + i * es, et) }
-    else:
-    }
-}
-
-// Does the zero value of t contain non-zero bytes?
-needs_zero_fill :: fn(l: *Lowerer, t: u32) -> bool {
-    bt := types.base(l.tt, t)
-    switch types.kind(l.tt, bt) {
-    case .opt: return ir.opt_niche(l.tt, bt) == 2
-    case .struct_t:
-        for i in 0..types.count(l.tt, bt) {
-            if needs_zero_fill(l, types.field(l.tt, bt, i).ty) { return true }
-        }
-        return false
-    case .array: return needs_zero_fill(l, types.get(l.tt, bt).elem)
-    else: return false
-    }
+    ir.fill_zero(l.tt, t, l.m.bbytes.items[at..at + cast(int, tsize(l, t))], l.a)
 }
 
 // The poison value of t (type.poison.def).
@@ -260,7 +229,7 @@ retype :: fn(l: *Lowerer, r: u32, t: u32) -> u32 {
 
 // T -> ?T.
 wrap :: fn(l: *Lowerer, r: u32, ot: u32) -> u32 {
-    if ir.opt_niche(l.tt, ot) != 0 { return retype(l, r, ot) }
+    if types.niche(l.tt, ot) != 0 { return retype(l, r, ot) }
     d := fresh_zero(l, ot)
     et := elem(l, ot)
     insert(l, d, 0, r)
@@ -308,7 +277,7 @@ pub const_to :: fn(l: *Lowerer, v: u32, t: u32) -> u32 {
 
 // bool: is optional r (type ot) present?
 opt_present :: fn(l: *Lowerer, r: u32, ot: u32) -> u32 {
-    switch ir.opt_niche(l.tt, ot) {
+    switch types.niche(l.tt, ot) {
     case 1:
         a := extract(l, r, 0, T_U64)
         return op2(l, .ne, T_BOOL, T_U64, a, kint(l, T_U64, 0), 0)
@@ -322,7 +291,7 @@ opt_present :: fn(l: *Lowerer, r: u32, ot: u32) -> u32 {
 
 opt_payload :: fn(l: *Lowerer, r: u32, ot: u32) -> u32 {
     et := elem(l, ot)
-    if ir.opt_niche(l.tt, ot) != 0 { return retype(l, r, et) }
+    if types.niche(l.tt, ot) != 0 { return retype(l, r, et) }
     return extract(l, r, 0, et)
 }
 

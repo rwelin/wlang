@@ -480,12 +480,7 @@ zero_off :: fn(g: *Gen, t: u32) -> i64 {
     at := g.ro.n
     sz := ir.size(g.tt, t)
     for i in 0..sz { vec.push(&g.ro, g.a, 0) }
-    ones: vec.Vec(i64)
-    defer vec.free(&ones, g.a)
-    ir.zero_ones(g.tt, t, 0, &ones, g.a)
-    for o in vec.view(&ones) {
-        for i in 0..8 { g.ro.items[at + cast(int, o) + i] = 0xFF }
-    }
+    ir.fill_zero(g.tt, t, g.ro.items[at..at + cast(int, sz)], g.a)
     g.zoff.items[cast(int, t)] = cast(i64, at) + 1
     return cast(i64, at)
 }

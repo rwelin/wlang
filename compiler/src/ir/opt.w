@@ -205,7 +205,7 @@ pub cast_checks :: fn(tt: *types.Table, st: u32, dt: u32) -> bool {
 pub needs_fill :: fn(tt: *types.Table, t: u32) -> bool {
     bt := types.base(tt, t)
     switch types.kind(tt, bt) {
-    case .opt: return opt_niche(tt, bt) == 2
+    case .opt: return types.niche(tt, bt) == 2
     case .struct_t:
         for i in 0..types.count(tt, bt) {
             if needs_fill(tt, types.field(tt, bt, i).ty) { return true }
@@ -222,7 +222,7 @@ pub zero_ones :: fn(tt: *types.Table, t: u32, at: i64, o: *vec.Vec(i64), a: *All
     bt := types.base(tt, t)
     switch types.kind(tt, bt) {
     case .opt:
-        if opt_niche(tt, bt) == 2 { vec.push(o, a, at + 16) }
+        if types.niche(tt, bt) == 2 { vec.push(o, a, at + 16) }
     case .struct_t:
         for i in 0..types.count(tt, bt) {
             fd := types.field(tt, bt, i).*
@@ -236,6 +236,18 @@ pub zero_ones :: fn(tt: *types.Table, t: u32, at: i64, o: *vec.Vec(i64), a: *All
             for i in 0..n { zero_ones(tt, et, at + i * es, o, a) }
         }
     else:
+    }
+}
+
+// Writes the zero value of type t into b, which holds zero bytes: the
+// all-ones words of zero_ones.
+pub fill_zero :: fn(tt: *types.Table, t: u32, b: []u8, a: *Allocator) {
+    if !needs_fill(tt, t) { return }
+    ones: vec.Vec(i64)
+    defer vec.free(&ones, a)
+    zero_ones(tt, t, 0, &ones, a)
+    for o in vec.view(&ones) {
+        for i in 0..8 { b[cast(int, o) + i] = 0xFF }
     }
 }
 

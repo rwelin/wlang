@@ -1,0 +1,6 @@
+n=1 name=none inner=none
+n=2 name=p inner=none
+none
+n=1 name=none inner=none
+n=2 name=p inner=none
+run none

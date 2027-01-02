@@ -485,7 +485,7 @@ write_value :: unsafe fn(it: *Interp, w: *core.Writer, p: rawptr, t: u32, nested
     case .opt:
         e := types.get(tt, bt).elem
         there := false
-        switch ir.opt_niche(tt, bt) {
+        switch types.niche(tt, bt) {
         case 0: there = raw.load(u8, raw.offset(p, cast(int, ir.size(tt, e)))) != 0
         case 1: there = raw.load(u64, p) != 0
         else: there = raw.load(u64, raw.offset(p, 16)) != 0xFFFF_FFFF_FFFF_FFFF

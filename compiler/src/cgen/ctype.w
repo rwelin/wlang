@@ -86,7 +86,7 @@ ctype :: fn(g: *Gen, t: u32) -> string {
         r = REP_ANY
     case .opt:
         e := types.get(tt, bt).elem
-        if ir.opt_niche(tt, bt) != 0 {
+        if types.niche(tt, bt) != 0 {
             nm = ctype(g, e)
             r = rep(g, e)
         } else {

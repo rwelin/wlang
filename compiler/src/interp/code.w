@@ -262,7 +262,7 @@ code_slice :: unsafe fn(it: *Interp, fp: rawptr, r: u32) -> ([]u32, bool) {
 
 // The absent value of optional type ot at d (zeroed).
 opt_none :: unsafe fn(it: *Interp, d: rawptr, ot: u32) {
-    switch ir.opt_niche(it.tt, ot) {
+    switch types.niche(it.tt, ot) {
     case 1:
     case 2: raw.store(raw.offset(d, 16), ~cast(u64, 0))
     else:

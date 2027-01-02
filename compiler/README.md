@@ -408,7 +408,7 @@ kind, file, offset, function, condition span, panic/assert format), `data`
 error and type-id name tables. A function's blocks and instructions are
 contiguous; it is appended once lowered as a whole, so functions can be
 lowered on demand in any order. Classes, sizes and the optional/union
-layouts are the target layout of spec §14.2 (`ir.class`, `opt_niche`,
+layouts are the target layout of spec §14.2 (`ir.class`, `types.niche`,
 `union_payload_off`).
 
 **Lowering** (`src/lower/`: `lower.w` functions, numbering, cleanup;

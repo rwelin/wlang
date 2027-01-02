@@ -465,17 +465,6 @@ pub align :: fn(tt: *types.Table, t: u32) -> i64 {
     return types.talign(tt, t)
 }
 
-// Optional layout: 1 niche on addr (?*T, ?any, ?fn), 2 niche on len
-// (?[]T, ?string), 0 a flag optional.
-pub opt_niche :: fn(tt: *types.Table, opt: u32) -> int {
-    e := types.get(tt, types.base(tt, opt)).elem
-    switch types.kind(tt, types.base(tt, e)) {
-    case .ptr, .any, .func: return 1
-    case .slice, .string: return 2
-    else: return 0
-    }
-}
-
 // The payload offset of union type u.
 pub union_payload_off :: fn(tt: *types.Table, u: u32) -> i64 {
     b := types.base(tt, u)

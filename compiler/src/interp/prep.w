@@ -335,10 +335,7 @@ prep_ins :: fn(it: *Interp, f: u32, x: ir.Ins, starts: []u32) -> XIns {
             // the zero value (type.zero.bits): zero bytes with all-ones words
             n := cast(int, msize(it, t))
             at := pool_space(it, n)
-            ones: vec.Vec(i64)
-            defer vec.free(&ones, it.a)
-            ir.zero_ones(tt, t, 0, &ones, it.a)
-            for w in vec.view(&ones) { put_le(it.pool.items[cast(int, at)..cast(int, at) + n], cast(int, w), 0xFFFF_FFFF_FFFF_FFFF, 8) }
+            ir.fill_zero(tt, t, it.pool.items[cast(int, at)..cast(int, at) + n], it.a)
             o.op = .copyblob
             o.b = at
             o.c = cast(u32, n)

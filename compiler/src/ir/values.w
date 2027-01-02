@@ -91,7 +91,7 @@ pub value_node :: fn(v: *Values, t: u32) -> u32 {
         e := types.get(tt, t).elem
         sz := size(tt, e)
         if !fits(sz) { return named(v, t) }
-        k := reserve(v, t, VK_OPT | cast(u32, opt_niche(tt, t)) << 8, 2)
+        k := reserve(v, t, VK_OPT | cast(u32, types.niche(tt, t)) << 8, 2)
         v.words.items[k + 2] = cast(u32, sz)
         nd := value_node(v, e)
         v.words.items[k + 1] = nd

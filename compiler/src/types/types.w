@@ -536,7 +536,7 @@ compute :: fn(t: *Table, id: u32, culprit: *u32) -> Status {
         st := layout(t, ty.elem, culprit)
         if st != .ok_ { return st }
         e := t.types.items[ty.elem]
-        if has_niche(t, ty.elem) {
+        if niche(t, id) != 0 {
             set_layout(t, id, e.size, e.align, true)
         } else {
             set_layout(t, id, align_up(e.size + 1, e.align), e.align, true)
@@ -611,10 +611,15 @@ compute :: fn(t: *Table, id: u32, culprit: *u32) -> Status {
     }
 }
 
-// Does ?T use the niche layout (type.opt.niche)?
-pub has_niche :: fn(t: *Table, id: u32) -> bool {
-    k := kind(t, base(t, id))
-    return k == .ptr || k == .any || k == .func || k == .slice || k == .string
+// The layout of optional type opt (type.opt.niche): 1 a niche on the
+// address (?*T, ?any, ?fn), 2 a niche on the length (?[]T, ?string: none
+// has an all-ones length), 0 a flag after the payload.
+pub niche :: fn(t: *Table, opt: u32) -> int {
+    switch kind(t, base(t, get(t, base(t, opt)).elem)) {
+    case .ptr, .any, .func: return 1
+    case .slice, .string: return 2
+    else: return 0
+    }
 }
 
 // Size, alignment and zeroability; the layout must be computable (callers
