@@ -484,7 +484,11 @@ progress when AU6 ran.
     reported even where every binding that selects the branch has them
     (`if K { return size_at(1) }` with `size_at` requiring `N > 1`);
   - `std/lint`'s views give no types for generic bodies (moved to M3,
-    plan §5.4 As built).
+    plan §5.4 As built);
+  - a doomed trap of an instantiation that only a definition check makes
+    is not reported (`h :: fn($T: type) -> int { return g(7) }` with
+    `g` indexing `[3]int` at `N`, h never instantiated; main does not
+    report it either: the check is not a boundary of dependent traps).
   M2a's other miss, a constant that depends on a run-time parameter
   through a call (`K :: helper(y)`), is reported since M2b.
 - **Size:** S. **Risk:** low. **Status:** the misses are open, to review

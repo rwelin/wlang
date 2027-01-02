@@ -941,10 +941,14 @@ results. Copy them into `tests/conformance` with a rules header, and use
     (`dead_silent`: E0441–E0444, E0607, E0608, E0901): missed by the M2a
     survey, adjusted in M2b; under a pending selection a binding that
     does not select them avoids them, so the check does not report them
-    (`err_added`), and the construct absorbs as in dead code;
+    (`err_added`, `CkMode.psel`, which, like `dead`, reaches the local
+    functions and function literals declared there), and the construct
+    absorbs as in dead code;
   - exhaustiveness (E0516, `stmt.switch.exhaustive`): a pending case
-    value may be any member, so a `switch` with one is exhaustive in the
-    check (adjusted in M2b); duplicate cases skip pending values;
+    value may be any one member, so a `switch` on an enum, union or `bool`
+    is exhaustive in the check if its pending values are as many as the
+    members its known ones leave (adjusted in M2b); an integer switch
+    never is; duplicate cases skip pending values;
   - unreachable code: W reports none, and a pending selection never makes
     code statically unreachable (`stmt.reach.static`);
   - definite assignment: W has none (a variable without an initialiser
@@ -1035,7 +1039,8 @@ results. Copy them into `tests/conformance` with a rules header, and use
     `len_pending`; the M2b review's reproducers `def_code_*` (values
     holding the check's functions), `def_sel_*` (traps and clauses under a
     pending selection; `def_sel_literal` is still an error),
-    `def_rtdep_len_*`, `def_unread_macro*`, `def_case_pending`;
+    `def_rtdep_len_*`, `def_unread_macro*`, `def_case_pending`,
+    `def_case_pending_short`;
     `13-comptime/registry_def_check`; the golden transcripts
     `compiler/tests/golden/def_check` and `def_check_expand`.
   - **The corpus run and the timing:** TD-C40.

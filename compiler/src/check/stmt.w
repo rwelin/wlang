@@ -18,10 +18,10 @@ fn_body :: fn(c: *Checker, fi: int) {
     if f.ty == T_ERR || f.ty == 0 { return }
     outer := c.fc
     // a body is run-time code (or compile-time-only code, c.fc.ct), in no
-    // type position or capture; it is in an instantiation's code, or dead
-    // code, if its declaration is
+    // type position or capture; it is in an instantiation's code, dead
+    // code, or under a pending selection, if its declaration is
     md := c.md
-    c.md = CkMode.{ ibody = md.ibody, dead = md.dead }
+    c.md = CkMode.{ ibody = md.ibody, dead = md.dead, psel = md.psel }
     c.fc = FnCtx.{ fn_ = fi, ty = f.ty, locals = c.locals.n, loops = c.loops.n, module = c.module }
     // a function literal in an instantiation's code is not executed by it
     // (ct.must.exec)
@@ -833,7 +833,10 @@ if_stmt :: fn(c: *Checker, nd: ast.Node) -> bool {
     cn := nd.a
     if node(c, cn).kind == .cond_bind { cn = node(c, cn).a }
     pend := sel == 0 && dc_pend_sel(c, cn)
-    if pend { c.fc.pend += 1 }
+    if pend {
+        c.fc.pend += 1
+        c.md.psel += 1
+    }
     t1 := if_branch(c, nd.b, sel, 1, nd.a)
     pop_block(c)
     // pterm (definition checks, dc_pend_sel): whether the statement
@@ -849,6 +852,7 @@ if_stmt :: fn(c: *Checker, nd: ast.Node) -> bool {
     c.fc.pterm = false
     if pend {
         c.fc.pend -= 1
+        c.md.psel -= 1
         c.fc.pterm = t1 || p2
     } else if nd.c != 0 {
         c.fc.pterm = t1 && p2
@@ -1221,7 +1225,10 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
         all := true
         pend := dc_pend_sel(c, nd.a)
         anyt := false
-        if pend { c.fc.pend += 1 }
+        if pend {
+            c.fc.pend += 1
+            c.md.psel += 1
+        }
         for cl in ast.list_items(c.t, nd.b) {
             push_block(c)
             if absorbing(c, t) && node(c, cl).flags & ast.ELSE == 0 {
@@ -1235,6 +1242,7 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
         }
         if pend {
             c.fc.pend -= 1
+            c.md.psel -= 1
             c.fc.pterm = anyt
         }
         return all && t != T_ERR
@@ -1243,7 +1251,7 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
     if types.get(&c.tt, bt).flags & types.F_BAD != 0 { return false }
     seen: vec.Vec(u64)
     defer vec.free(&seen, c.a)
-    pcase := false      // a case value is pending (definition checks)
+    npend := 0          // the pending case values (definition checks)
     has_else := false
     all_term := true
     bad := false
@@ -1261,7 +1269,10 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
     prev := nd.a
     pend := !static && dc_pend_sel(c, nd.a)
     anyt := false
-    if pend { c.fc.pend += 1 }
+    if pend {
+        c.fc.pend += 1
+        c.md.psel += 1
+    }
     for cl in ast.list_items(c.t, nd.b) {
         cn := node(c, cl)
         push_block(c)
@@ -1278,7 +1289,7 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
             } else if k == .any {
                 ok_ = any_case(c, cn, &seen, nd.a)
             } else {
-                ok_ = value_case(c, cn, t, &seen, &pcase)
+                ok_ = value_case(c, cn, t, &seen, &npend)
             }
             if !ok_ { bad = true }
             if !bad && o.val == V_DEFER && dc_active(c) && pend_mask(c, nd.a) != 0 { dc_const_case(c, cn) }
@@ -1318,17 +1329,19 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
     }
     if pend {
         c.fc.pend -= 1
+        c.md.psel -= 1
         c.fc.pterm = anyt
     }
     if bad { return false }
     c.fc.sdead = static && matched && sdead
-    // a pending case value may be any member (generic.def.pending)
-    exhaustive := has_else || pcase && dc_active(c)
+    // a pending case value may be any member (generic.def.pending): the
+    // switch is exhaustive if the members left are as few as they are
+    exhaustive := has_else
     if !exhaustive {
         switch k {
-        case .enum_t: exhaustive = seen.n == types.count(&c.tt, bt)
-        case .union_t: exhaustive = seen.n == types.count(&c.tt, bt)
-        case .boolean: exhaustive = seen.n == 2
+        case .enum_t: exhaustive = seen.n + npend >= types.count(&c.tt, bt)
+        case .union_t: exhaustive = seen.n + npend >= types.count(&c.tt, bt)
+        case .boolean: exhaustive = seen.n + npend >= 2
         else:
         }
         if !exhaustive {
@@ -1432,14 +1445,14 @@ seen_add :: fn(c: *Checker, seen: *vec.Vec(u64), x: u64) -> bool {
     return true
 }
 
-value_case :: fn(c: *Checker, cn: ast.Node, t: u32, seen: *vec.Vec(u64), pcase: *bool) -> bool {
+value_case :: fn(c: *Checker, cn: ast.Node, t: u32, seen: *vec.Vec(u64), npend: *int) -> bool {
     for v in ast.list_items(c.t, cn.a) {
         o := expr_to(c, v, t)
         if o.mode == .err { return false }
         val, ok_ := ct_value(c, o, v, "a case value must be known at compile time")
         if !ok_ { return false }
         if !known(val) {
-            if val == V_DEFER { pcase.* = true }
+            if val == V_DEFER && dc_active(c) { npend.* += 1 }
             continue
         }
         if !seen_add(c, seen, c.vals.items[val].bits) {

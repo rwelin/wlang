@@ -117,6 +117,7 @@ cap_end :: fn(c: *Checker, sv: CapSave) -> Captured {
 //     tpos           s r     s r     s r     -        -      -       -       s
 //     dead           s r     s r     s =     -        -      -       -       s
 //     dc_gen         s r     s r     s r     -        -      -       -       s
+//     psel           s r     s r     s =     + pend.  -      -       -       s
 //   c.cap            -       -       -       -        -      -       -       s r
 //   c.cur_inst       s r     s set   -       -        -      -       -       -
 //   c.unit           s set   s set   -       -        -      -       -       -
@@ -142,9 +143,10 @@ cap_end :: fn(c: *Checker, sv: CapSave) -> Captured {
 //   failures make it invalid, and are not traps of the caller's body.
 //   check_body sets cur_inst (and ibody) for an instantiation's body and
 //   the functions nested in it; report_witness sets it to -1.
-// - fn_body saves and restores the whole CkMode, and carries only ibody and
-//   dead into the body (= above): a body is run-time code, in no type
-//   position or capture. It sets cond = 1 for a function literal or local
+// - fn_body saves and restores the whole CkMode, and carries only ibody,
+//   dead and psel into the body (= above): a body is run-time code, in no
+//   type position or capture. (FnCtx.pend, the pending selections of the
+//   function's own statements, is per body, as termination and loops are.) It sets cond = 1 for a function literal or local
 //   function in an instantiation's code, which the instantiation does not
 //   execute.
 // - A nested statement sets exited only by its own outcome (it terminates,
@@ -175,6 +177,8 @@ pub CkMode :: struct {
     pub tpos:    int        // > 0: in a type position (its traps are compile-time operands)
     pub dead:    int        // > 0 in statically unreachable code of a non-generic body (stmt.reach.static)
     pub dc_gen:  bool       // in the generic context of a call in a definition check's code (defchk.w)
+    pub psel:    int        // > 0 under a pending selection of a definition check, also in the
+                            // functions declared there (generic.def.select: traps are silent)
 }
 
 // Is the site being checked one that must execute (ct.must.exec)?

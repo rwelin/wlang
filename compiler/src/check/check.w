@@ -837,7 +837,7 @@ err :: fn(c: *Checker, code: int, t: u32, msg: string) { _ = err_added(c, code, 
 err_added :: fn(c: *Checker, code: int, t: u32, msg: string) -> bool {
     // (also under a pending selection of a definition check, which some
     // binding does not select: generic.def.select)
-    if (c.md.dead > 0 || dc_active(c) && c.fc.pend > 0) && dead_silent(code) { return false }
+    if (c.md.dead > 0 || c.md.psel > 0) && dead_silent(code) { return false }
     u := &c.units.items[c.unit]
     // after errors that cannot cascade (soft_code), the unit's later errors
     // are reported too, up to MAX_UNIT_ERRORS (diag.report.soft)

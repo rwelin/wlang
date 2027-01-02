@@ -40,8 +40,8 @@
 //   run-time local (ct_scan); type_of, len of a value of unknown type and
 //   a subexpression already comptime-known read none.
 // - Under a pending selection (generic.def.select), traps and violated
-//   clauses are silent as in dead code (err_added); a pending case value
-//   makes a switch exhaustive; a pending invocation left unexpanded reads
+//   clauses are silent as in dead code (err_added, CkMode.psel); a
+//   pending case value counts as one member for exhaustiveness; a pending invocation left unexpanded reads
 //   its operands' locals (expand).
 
 // The definition check of a generic (Func.def).
