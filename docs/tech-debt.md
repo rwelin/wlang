@@ -84,6 +84,7 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 | 30 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
 | 31 | TD-C37 | a compile-time evaluation in a generic's signature is stale in later instantiations (bug) | S–M | medium | with the compile-time functions milestone |
 | 32 | TD-S27 | C target: a failed flush of an unclosed `Fs` file at exit is lost | S | low | unscheduled |
+| 33 | TD-C38 | 215 `else`s in switches on enums and unions in compiler/src (a survey to triage) | M | low | unscheduled |
 
 ## C: compiler
 
@@ -355,6 +356,20 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 - **Size:** S–M. **Risk:** medium (instantiation). **Status:** bug;
   unscheduled (with the compile-time functions milestone). **Source:**
   ER1 (2027-01-01).
+
+### TD-C38. `else` clauses in the compiler's enum and union switches
+
+- **What:** `w1 check --lint-add=lint.switch_else compiler/src` reports
+  215 `else` clauses in switches on enums and unions (LX, design.md
+  decision 92). It is a survey to triage, not 215 bugs: many are intended
+  (a switch over `ast.Kind` or `Tok` that handles a few kinds), and some
+  may hide a member added later that should have been handled.
+- **Fix:** go through the reports module by module: list the members
+  where the switch should be exhaustive, and tag the intended ones
+  `#tag lint.intended_else` (which needs `lint :: import "std/lint"` in
+  the module); then the survey shows only new `else`s.
+- **Size:** M (mechanical, many files). **Risk:** low. **Status:**
+  unscheduled. **Source:** LX (2027-01-02).
 
 ## S: runtime and std
 
