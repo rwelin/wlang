@@ -1,0 +1,8 @@
+origin main.pass(i64)
+--
+propagate main.pass(bool)
+origin main.leaf
+--
+propagate main.through
+origin main.leaf
+--

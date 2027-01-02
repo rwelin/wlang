@@ -1,0 +1,16 @@
+no_ok Bad:
+  during main.no_ok 32
+  origin main.f 22
+no_ok else:
+  origin main.no_ok 33
+with_ok Bad:
+  during main.with_ok 43
+  origin main.f 22
+with_ok ok, Other:
+  origin main.with_ok 42
+with_ok else:
+  during main.with_ok 44
+  origin main.f 24
+on_call:
+  during main.on_call 51
+  origin main.f 22

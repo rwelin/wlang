@@ -1,7 +1,9 @@
-// rules: err.trace.push err.trace.handler
+// rules: err.trace.push err.trace.handler err.trace.cond err.detail.trace
 // kind: run
 // a return holds its record while its defers and its detail operand run:
-// a failing call in a defer and a handler there leave the record on top
+// a failing call in a defer and a handler there leave the record on top,
+// also with an ensures condition that calls, and while a detail operand
+// of a forwarding return fails inside
 errors :: import "std/errors"
 fmt :: import "std/fmt"
 
@@ -45,6 +47,24 @@ ensured :: fn(x: int) -> Error
     return inner()
 }
 
+closed :: fn() -> bool { return close() != ok }
+
+// the ensures condition calls a failing function (err.trace.cond) after
+// the defer ran
+ensured_call :: fn() -> Error
+    ensures closed()
+{
+    defer _ = close()
+    return inner()
+}
+
+// err.detail.trace: the error operand is a direct read, so the return
+// propagates, while a failing call computes the detail
+forwarded_detail :: fn() -> Error(D) {
+    e := inner()
+    return e, D.{ n = detail_of() }
+}
+
 main :: fn(sys: *System) -> int {
     e := with_defer()
     if e != ok { show(sys.stdout) }
@@ -55,5 +75,12 @@ main :: fn(sys: *System) -> int {
     }
     e3 := ensured(1)
     if e3 != ok { show(sys.stdout) }
+    e4 := ensured_call()
+    if e4 != ok { show(sys.stdout) }
+    e5, d5 := forwarded_detail()
+    if e5 != ok {
+        _ = fmt.print(sys.stdout, "%\n", d5.n)
+        show(sys.stdout)
+    }
     return 0
 }

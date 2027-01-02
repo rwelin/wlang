@@ -1,0 +1,14 @@
+$ cp -r "$W_STD" s && for f in missing misnamed wrong_type taken; do cp rt_tags/$f.w s/rt/extra.w; w1 build --target=c --std s -o m.c rt_tags/main.w; done
+std/rt/extra.w:3:5: error[E0427]: a function of the runtime that returns an Error and is pub or used as a value needs #tag implements("Type.member"), the capability member it implements
+    pub rt_untagged :: fn() -> Error { return ok }
+        ^
+std/rt/extra.w:4:5: error[E0427]: the member that #tag implements names must be a field of a capability type of std/core with this function's type
+    pub rt_misnamed :: fn() -> Error { return ok }
+        ^
+std/rt/extra.w:4:5: error[E0427]: the member that #tag implements names must be a field of a capability type of std/core with this function's type
+    pub rt_wrong_type :: fn() -> Error { return ok }
+        ^
+std/rt/extra.w:3:1: error[E0427]: a function of the runtime that returns an Error and is pub or used as a value needs #tag implements("Type.member"), the capability member it implements
+    rt_taken :: fn() -> Error { return ok }
+    ^
+[exit status 1]

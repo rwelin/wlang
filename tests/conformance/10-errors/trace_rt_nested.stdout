@@ -1,0 +1,11 @@
+during std/core.NotFound std/core.Fs.open
+origin main.Missing main.lookup
+--
+during std/core.NotFound std/core.Fs.open
+during std/core.NotFound std/core.Fs.open
+origin main.Missing main.lookup
+--
+propagate std/core.NotFound main.fallback
+during std/core.NotFound std/core.Fs.open
+origin main.Missing main.lookup
+--

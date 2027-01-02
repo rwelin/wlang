@@ -1,0 +1,20 @@
+k_ne:
+  during main.k_ne 27
+  origin main.f 22
+eq_k:
+  during main.eq_k 33
+  origin main.f 22
+and:
+  during main.and_test 39
+  origin main.f 22
+or:
+  during main.or_test 45
+  origin main.f 22
+else_if:
+  during main.else_if 54
+  origin main.f 22
+final_else:
+  during main.final_else 64
+  origin main.f 22
+called_first:
+  origin main.called_first 70

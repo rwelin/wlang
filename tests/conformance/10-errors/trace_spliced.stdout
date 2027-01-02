@@ -1,0 +1,6 @@
+propagate main.quoted 17:16
+origin main.f 11:22
+--
+propagate main.placed 22:28
+origin main.f 11:22
+--
