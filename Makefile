@@ -128,6 +128,9 @@ PAR        = $(MAKE) -j$(CHECK_JOBS) --output-sync=target --no-print-directory
 
 # What the checks read (a check runs again when one of these changes).
 W1_DEPS   := $(shell find compiler -path compiler/build -prune -o -type f -print)
+# (sources, never remade: make's built-in rules would make
+# compiler/tests/golden/rt_tags.out from the directory rt_tags)
+$(W1_DEPS): ;
 CONF_DEPS := $(shell find tests -type f)
 STD_DEPS  := $(shell find std -type f)
 TOOL_DEPS := $(wildcard tools/*.sh)
