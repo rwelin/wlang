@@ -31,7 +31,7 @@ history; everything they found that is still open is here).
   - **L**: language, spec and documentation (`docs/`, READMEs).
 
   Give a new item the next number of its area. Highest ids used so far:
-  C35, S26, B10, L21.
+  C41, S28, B10, L21.
 - **Fields.** Each item gives its area (the letter), **where** (locations,
   as of `main` 2027-01-01; compiler paths are relative to
   `compiler/src`; line numbers drift, names do not), the
@@ -79,6 +79,8 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 | 27 | TD-S27 | C target: a failed flush of an unclosed `Fs` file at exit is lost | S | low | unscheduled |
 | 28 | TD-C38 | 215 `else`s in switches on enums and unions in compiler/src (a survey to triage) | M | low | unscheduled |
 | 29 | TD-C39 | a failing evaluation in a generic's parameter type is not reported at the boundary call | S–M | low | with ctfn M2 or M3 |
+| 30 | TD-C41 | ER3's unbuilt parts: the trace lints and the rest of its gate | M | low | CL25 (next cleanup slot after ER3) |
+| 31 | TD-S28 | std's `if e == ok { e = … }` chains start new traces | S | low | CL25 |
 
 ## C: compiler
 
@@ -346,6 +348,31 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   or M3, which rework generic checking). **Source:** ctfn M1
   verification review (2027-01-02).
 
+### TD-C41. ER3's unbuilt parts: the trace lints and the rest of its gate
+
+- **What:** ER3 (design.md decision 91) landed without the two lints of
+  its design and without part of its acceptance gate: `errors.trace_lost`
+  (a `return` of a new error whose operand came from a call on some path,
+  "test it in that block" when a guarded block lies between) and
+  `errors.trace_unheld` (a trace read inside an `if`/`switch` on an `Error`
+  local that is not a handler); of the gate, `w1 dump-alloc` (register
+  allocation identical with `--error-trace=off` and on),
+  `--trace-test-twice` and `--trace-count` (splitting a self-compile's
+  ON − OFF into success-path tests and error-path work), `--pad-text`,
+  and the stub-contract programs. What was measured instead:
+  `tools/asmdiff.py` over w1 (the bodies gain only 75 `cbnz` and one
+  `ldr`), and `tools/pmu_count.c` (a self-compile retires 225 569 more
+  instructions with traces on, of 4.125 × 10⁹, 0.005 %). On the C target
+  the ops are plain calls of the runtime's W functions, without the
+  design's `W_OPAQUE`/`W_NONZERO` and cold functions (C costs were
+  informational). Also open from the design: E-a (re-emitting a return's
+  defers in the stub area, so a forwarding return with defers pays one
+  test, not two).
+- **Fix:** the lints (~80 lines, `std/lint`), run over std and w1 (TD-S28);
+  the gate tools (~135 lines) if a profile ever points at the trace.
+- **Size:** M. **Risk:** low. **Status:** scheduled, CL25 (the next
+  cleanup slot after ER3). **Source:** ER3 (2027-01-02).
+
 ## S: runtime and std
 
 ### TD-S1. `std/diag`'s `Collector` is write-only
@@ -475,6 +502,20 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   or make `w_os_open` unbuffered (`setvbuf(f, 0, _IONBF, 0)`), as the
   native runtime is, so every write's error reaches the program.
 - **Size:** S. **Risk:** low. **Status:** unscheduled. **Source:** CL23.
+
+
+### TD-S28. std's `if e == ok { e = … }` chains start new traces
+
+- **Where:** `std/errors/errors.w` (`show_list`, the generated `show`),
+  `std/core/core.w:276`, `std/testing/testing.w:370–455`.
+- **Problem:** a chain of writes kept in one `Error` variable
+  (`if e == ok { e = w.write_str(…) }`) returns an error that is not an
+  error source (spec `err.trace.source`), so a failing write starts a new
+  trace at the `return` instead of continuing the writer's.
+- **Fix:** `w.write_str(…) else return` per write, or `fmt.Out`; find the
+  cases with `errors.trace_lost` (TD-C41).
+- **Size:** S. **Risk:** low. **Status:** scheduled, CL25. **Source:** ER3
+  (2027-01-02).
 
 ## B: build and tests
 

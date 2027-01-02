@@ -115,7 +115,9 @@ Macro diagnosis (spec §24.7; `tests/golden` has an example of each):
   module instead of its own.
 
 `run` and `test` take the flags of `check` plus `--instrument=zones`,
-`--trace-out=PATH` and `--profile-summary=PATH|-` (spec §23). `run` exits
+`--trace-out=PATH` and `--profile-summary=PATH|-` (spec §23), and
+`--error-trace=off` (no error-return trace at run time, spec §10.4; also
+for `build`). `run` exits
 with main's status, 1 after compile errors (diagnostics on stderr), 134
 after a trap (the §17.2 report on stderr after the program's output). `test`
 prints `test "NAME" ... ok|FAIL` per test of the root module, the trap or
@@ -199,7 +201,7 @@ shared with the native runtime).
 | `check` | declarations, name resolution, typing, constants, contracts and purity, statements; generics (`generic.w`); compile-time execution from the checker's side (`ctexec.w`); macro expansion and tags (`macro.w`); lints (`lint.w`) |
 | `syn` | the code store of `code` values (spec §24): views of program text, synthetic nodes, lists, decoding, canonical text, splicing, the origin of each synthetic token (where a quote wrote it) |
 | `ir` | the IR of docs/ir.md: module tables, instructions, sites, blobs; `dump.w` (§6); `opt.w`: operand tables, integer helpers, the cleanup `ir.clean` (§9.1) |
-| `lower` | checked tree → IR (ir.md §5), on demand per function |
+| `lower` | checked tree → IR (ir.md §5), on demand per function; `ltrace.w` plans the error trace's ops (ir.md §4.10) |
 | `interp` | IR interpreter (ir.md §7): `w1 run`, `w1 test`, compile-time execution |
 | `ct` | compile-time execution behind `check.CtHooks`: the compile-time IR module, thunks, results → checker values, the event hook `ct.Events` (`--trace-ct`) |
 | `driver` | the commands (§20.2): `driver.w` options, front end (load, parse, check) and dispatch; `run.w` `run`, `test`, `dump-ir`; `build.w` `build`; `debug.w` `lex`, `dump-ast`, `--stats`; `expand.w` `expand`, `--trace-ct` |

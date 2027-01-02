@@ -32,8 +32,6 @@ Planning documents and what retires them:
 |---|---|
 | `docs/plans/debugger.md` | sections as D1–D8 land; the file after D8 |
 | `docs/plans/concurrency.md` | sections as T1–T3 land; the file after T3 |
-| `docs/plans/errors.md` | sections as ER1–ER3 land; the file after ER3 |
-| `docs/plans/error-trace.md` | ER3 |
 | `docs/plans/ct-functions.md` | sections as ctfn M0–M4 land; the file after M4 |
 | `docs/tech-debt.md` | never: the living list (each CL milestone deletes its items) |
 | `docs/macros-decision.md` | M6; what stays true moves to design.md, the rest is already the spec (§24) |
@@ -65,21 +63,10 @@ Planning documents and what retires them:
     2027-01-01; after ctfn M3): with TD-C37 fixed first, so that
     `#tag errors.shown_by(show)` replaces `errors.shown_by(Detail, show)`
     in std and the docs.
-11. **ER3: the error trace** (`docs/plans/error-trace.md`, the final
-    design): a stack of the last 32 error records per thread of execution
-    (per task from T1), held by handlers and cut by new errors, so records
-    are dropped when their error is handled; origin/during/propagate/spawn
-    kinds decided statically; in every build (`--error-trace=off`);
-    `errors.trace`, `errors.write_trace`, `log.trace`, trap and test
-    reports; contents normative and tested (spec §10.4 rewritten). Decided
-    2027-01-01: A′ (an earlier test whose block calls nothing and returns
-    no error keeps the trace), the limit B (an error not returned straight
-    from its call starts a new trace), C-1 (`log.failed` plus `log.trace`),
-    D-b (one test at every forwarding return, no delegation), E-b (two at a
-    forwarding return with defers); zero success-path cost is required on
-    native and the interpreter only, C is reported. Before it, on their
-    own: the native `cbz`/`cbnz` fusion and the interpreter's 64-bit `br`.
-    The gate is `error-trace.md` §7. Before D4, which adds `break error`.
+11. **CL25: ER3's lints and gate tools** (`docs/tech-debt.md`; the next
+    cleanup slot after ER3): TD-C41 (the lints `errors.trace_lost` and
+    `errors.trace_unheld`, the rest of the trace's gate) and TD-S28 (std's
+    write chains that start new traces).
 12. **AU6: tech-debt survey** (the sixth; read-only; after ER1, CL22 and
     ER3). The whole tree against `docs/tech-debt.md`: verify the open
     items, drop those that no longer hold, add new findings, re-rank, and
@@ -130,7 +117,9 @@ Planning documents and what retires them:
 24. **T1: tasks in the runtime** (`docs/plans/concurrency.md` §12.3 steps
     1–3; design.md decision 81): stacks and frame regions per task, the
     switch on native, the interpreter's call stack per task, the C shim's
-    switch; per-task limits with their own spec minimums. TD-L12 (§15.4
+    switch; per-task limits with their own spec minimums; a trace block per
+    task (spec §10.4 `err.trace.stack`; the copy at `wait`,
+    `err.trace.task`, comes with T2). TD-L12 (§15.4
     renamed "parallel blocks") lands in CL17, before T2 specifies tasks.
 25. **CL21: small leftovers** (`docs/tech-debt.md`): TD-C18 (the
     interpreter's `#foreign` table), TD-B5 (IR goldens), TD-S16
