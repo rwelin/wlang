@@ -1,7 +1,7 @@
 // rules: generic.body.per_inst expr.select.kinds
 // kind: compile-error
-// A witness of the M2a definition check (docs/tech-debt.md): g(E, false) reports E0453
-// at the place the definition check of 13-comptime/dep_trap_bindings.w reports it.
+// A witness of the definition check (TD-C40): g(E, false) reports E0453 at the
+// place the definition check of 13-comptime/dep_trap_bindings.w did before M2b.
 f :: fn($T: type, deep: bool) -> int {
     if deep {
         if n := type_info(T).record {

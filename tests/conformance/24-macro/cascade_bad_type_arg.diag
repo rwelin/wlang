@@ -1,2 +1,4 @@
 cascade_bad_type_arg.w:10:10: E0413
 cascade_bad_type_arg.w:11:18: E0403
+cascade_bad_type_arg.w:14:65: E0453
+cascade_bad_type_arg.w:16:48: E0453

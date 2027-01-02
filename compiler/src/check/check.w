@@ -76,7 +76,6 @@ pub Options :: struct {
     pub explain: bool       // --explain-expansion: the notes of a diagnostic show the expansion's code
     pub lint_trace: string  // --lint-trace=NAME: the view queries and reports of lint NAME, to lint_out
     pub lint_out: ?*io.Writer
-    pub def_check: bool     // --def-check=report: the definition check of every generic, as reports (defchk.w)
 }
 
 // Phase times in nanoseconds (with Options.clock).
@@ -155,6 +154,8 @@ pub F_CTSIG     : u16 : 4096    // a type function, or its signature is compile-
 pub F_CTONLY    : u16 : 8192    // compile-time-only (ct.only.fn; set by the fixpoint after all bodies)
 pub F_ERRUSE    : u16 : 16384   // the body uses an erroneous declaration (its error is reported in
                                 // another unit): never lowered, like a body with errors
+pub F_DEFCODE   : u16 : 32768   // code of a definition check (defchk.w): its pseudo-instance, the
+                                // functions declared in it and their instantiations; never lowered
 
 pub Func :: struct {
     pub sym:    u32         // the constant naming it (0: an anonymous literal)
@@ -178,6 +179,7 @@ pub Func :: struct {
     pub ebase:  int         // F_BUSY: c.evals.n when its checking started (ct.cycle)
     pub intrin: ir.Intrin   // a function of std the compiler supplies (supplied.w): its intrinsic,
     pub code:   syn.Op      //   or its operation on code values
+    pub def:    u8          // F_GENERIC: its definition check (DEF_*, defchk.w)
 }
 
 // An instantiation of a generic function or type function (spec §12):
@@ -205,6 +207,7 @@ pub Inst :: struct {
     pub site_tok: u32
     pub parent: int         // the instantiation being checked there (-1: none)
     pub prog:   bool        // needed outside instantiations in a file of the program (not the runtime's)
+    pub def:    bool        // a definition check's pseudo-instance (defchk.w)
     fail:   u8              // ct.trap.fail: 1 invalid, 2 doomed (0: neither)
     step:   int             //   the step of the fixed point at which it failed (invalid: 0)
     witness: u32            //   doomed: its witness (in Checker.traps)
@@ -511,11 +514,7 @@ pub Checker :: struct {
     lrun:   LintRun
     litems: vec.Vec(u32)        // the items of module litems_m: (file, node) pairs
     litems_m: int
-    // the definition checks (defchk.w)
-    dc:     DefChk
-    pub defreps: vec.Vec(DefRep)    // their reports
-    pub def_ns: i64                 // their time
-    pub n_defs: int                 // the generics checked
+    dc:     DefChk              // the definition check in progress (defchk.w)
 }
 
 // The store of code values.
@@ -606,10 +605,13 @@ run :: fn(c: *Checker) {
     k := run_jobs(c, 0)
     for t in vec.view(&c.tests) { check_test_body(c, t.file, t.decl) }
     k = run_jobs(c, k)
+    // the generics that no instantiation body has checked yet
+    k = def_checks(c, k)
     t2 := now(c)
     purity(c)
     const_calls(c)
     k = run_jobs(c, k)
+    k = def_checks(c, k)
     doomed(c)
     check_main(c)
     ct_only_fixpoint(c)
@@ -617,7 +619,6 @@ run :: fn(c: *Checker) {
     clear_generic_ranges(c)
     run_lints(c)
     c.times = Times.{ decls = t1 - t0, bodies = t2 - t1, rest = now(c) - t2 }
-    def_checks(c)
 }
 
 // err.trace.runtime: a function of the runtime's modules (std/rt,
@@ -840,10 +841,6 @@ err_added :: fn(c: *Checker, code: int, t: u32, msg: string) -> bool {
     u.soft = (!u.err || u.soft) && soft_code(code)
     u.err = true
     u.nerr += 1
-    if c.dc.on {
-        dc_report(c, code, c.file, tok_pos(c, t), t, msg)
-        return true
-    }
     m := msg
     if c.cur_inst > 0 { m = inst_chain(c, msg) }
     diag.add(c.ds, c.a, c.file, tok_pos(c, t), code, m)
@@ -874,11 +871,7 @@ soft_code :: fn(code: int) -> bool {
 }
 
 // The same at node n's first token.
-err_at :: fn(c: *Checker, code: int, n: u32, msg: string) {
-    if c.dc.on { c.dc.rnode = n }
-    err(c, code, first_tok(c, n), msg)
-    c.dc.rnode = 0
-}
+err_at :: fn(c: *Checker, code: int, n: u32, msg: string) { err(c, code, first_tok(c, n), msg) }
 
 // A message "PREFIX 'NAME' SUFFIX".
 msg_name :: fn(c: *Checker, prefix: string, id: u32, suffix: string) -> string {
@@ -1670,7 +1663,8 @@ const_decl :: fn(c: *Checker, s: u32, local: bool) {
         set_err(c, s)
         return
     }
-    if o.val == 0 && !types.is_absorbing(&c.tt, ty) {
+    // (in a definition check, a pending value too: generic.def.rtdep)
+    if o.val == 0 && !types.is_absorbing(&c.tt, ty) || dc_active(c) && (o.val == V_DEFER || ty == T_UNKNOWN) {
         cv, okv := ct_value(c, o, v, "a constant's value must be known at compile time")
         if !okv {
             set_err(c, s)
@@ -1865,15 +1859,17 @@ valid_pattern :: fn(c: *Checker, n: u32) -> bool {
 new_func :: fn(c: *Checker, s: u32, n: u32, outer: int) -> int {
     ictx: u32 = 0
     if c.cur_inst > 0 { ictx = cast(u32, c.cur_inst) }
+    fl: u16 = 0
+    if dc_active(c) { fl = F_DEFCODE }
     vec.push(&c.fns, c.a, Func.{ sym = s, file = c.file, node = n, module = c.module, outer = outer, unit = c.unit,
-        ictx = ictx })
+        ictx = ictx, flags = fl })
     if s != 0 && c.syms.items[s].flags & S_LOCAL == 0 && c.prog.modules.items[c.module].std { supply(c, &c.fns.items[c.fns.n - 1]) }
     return c.fns.n - 1
 }
 
 queue_body :: fn(c: *Checker, fi: int) {
     f := &c.fns.items[fi]
-    if f.flags & F_QUEUED != 0 { return }
+    if f.flags & (F_QUEUED | F_DEFCODE) != 0 { return }     // (the code of a definition check is never run)
     f.flags |= F_QUEUED
     vec.push(&c.jobs, c.a, fi)
 }
@@ -2002,6 +1998,7 @@ check_body :: fn(c: *Checker, fi: int) {
         check_inst_body(c, fi)
         return
     }
+    if f.flags & F_DEFCODE != 0 { return }      // a function literal of a definition check
     sv := enter(c, f.file, new_unit(c, f.file), f.module)
     c.fns.items[fi].unit = c.unit
     c.units.items[c.unit].node = f.node
@@ -2178,7 +2175,9 @@ pub sig_ct_only :: fn(c: *Checker, ft: u32) -> bool {
 // with a compile-time-only signature) at token tok, unless in a
 // compile-time position.
 ct_use :: fn(c: *Checker, to: int, tok: u32) {
-    if c.md.ct_ctx > 0 || c.md.dead > 0 { return }       // (statically unreachable code does not count)
+    // (statically unreachable code does not count, nor does a definition
+    // check's: its instantiations record their uses)
+    if c.md.ct_ctx > 0 || c.md.dead > 0 || dc_active(c) { return }
     from := c.fc.fn_
     if c.fc.in_test { from = FROM_TEST }
     if from < 0 && from != FROM_TEST { return }
@@ -2188,7 +2187,7 @@ ct_use :: fn(c: *Checker, to: int, tok: u32) {
 // Records that value v, computed at compile time, is used at run time at
 // token tok (E0906 if it contains a compile-time-only function value).
 mat_use :: fn(c: *Checker, v: u32, tok: u32) {
-    if c.md.ct_ctx > 0 || !val_has_fn(c, v) { return }
+    if c.md.ct_ctx > 0 || !val_has_fn(c, v) || dc_active(c) { return }
     from := c.fc.fn_
     if c.fc.in_test { from = FROM_TEST }
     if from < 0 && from != FROM_TEST { return }

@@ -57,7 +57,7 @@ takes_value :: fn(name: string) -> bool {
         name == "--target" || name == "-o" || name == "--instrument" || name == "--trace-out" || name == "--error-trace" ||
         name == "--profile-summary" || name == "--profile" || name == "--profile-compiler" || name == "--std" ||
         name == "--cc" || name == "--lint" || name == "--at" || name == "--depth" || name == "--lint-trace" ||
-        name == "--lint-add" || name == "--def-check"
+        name == "--lint-add"
 }
 
 // The name of flag argument a (before any `=`).
@@ -84,7 +84,6 @@ repeated :: fn(args: []string, i: int, name: string) -> bool {
 // May flag `name` be given to command cmd (build.driver.flags: a flag
 // marked with commands belongs to those; the others to every command)?
 flag_for :: fn(name: string, cmd: string) -> bool {
-    if name == "--def-check" { return cmd == "check" }     // (not the debugging commands either)
     if cmd != "check" && cmd != "run" && cmd != "test" && cmd != "build" { return true }   // debugging commands
     if name == "--lib" { return cmd == "check" }
     if name == "--all" { return cmd == "test" || cmd == "build" }
@@ -155,14 +154,6 @@ main :: fn(sys: *System) -> int {
             }
         } else if name == "--lib" {
             o.lib = true
-        } else if name == "--def-check" {
-            // the definition check of every generic, as reports (not in USAGE:
-            // a measurement of docs/plans/ct-functions.md M2a)
-            if value != "report" {
-                _ = fmt.print(sys.stderr, "w1: invalid value '%' for %\n", value, name)
-                return 2
-            }
-            o.def_check = true
         } else if name == "--stats" {
             o.stats = true
         } else if name == "--std" {

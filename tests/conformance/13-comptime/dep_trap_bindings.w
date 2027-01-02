@@ -13,11 +13,15 @@ f :: fn($T: type, deep: bool) -> int {
 E :: enum { a; b }
 g :: fn($T: type, deep: bool) -> int {
     if deep {
-        if v := member_info(T, 0).value > 0 {
-            return 1
+        if v := nonzero(member_info(T, 0).pattern) {
+            return cast(int, v)
         }
     }
     return 0
+}
+nonzero :: fn(x: u64) -> ?u64 {
+    if x == 0 { return none }
+    return x
 }
 h :: fn($T: type, deep: bool) -> int {
     if deep {
@@ -26,4 +30,4 @@ h :: fn($T: type, deep: bool) -> int {
     }
     return 0
 }
-main :: fn(sys: *System) -> int { return f(int, false) + h(int, false) }
+main :: fn(sys: *System) -> int { return f(int, false) + g(int, false) + g(E, false) + h(int, false) }

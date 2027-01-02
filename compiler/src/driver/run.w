@@ -23,7 +23,7 @@ pub dump_ir :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Opti
     for fi in 0..c.fns.n {
         f := c.fns.items[fi]
         if !o.all && f.module != 0 { continue }
-        if f.flags & (check.F_GENERIC | check.F_FOREIGN) != 0 || f.flags & check.F_DONE == 0 { continue }
+        if f.flags & (check.F_GENERIC | check.F_FOREIGN | check.F_DEFCODE) != 0 || f.flags & check.F_DONE == 0 { continue }
         if check.ct_only(c, fi) || f.code != .none_ { continue }     // compile-time only (type functions, macros)
         g := lower.func_of(&lw, fi)
         _ = lower.lower(&lw, g)

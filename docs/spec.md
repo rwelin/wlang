@@ -948,7 +948,7 @@ Discard explicitly with `_` (`_ = io.write_str(w, s)`, `n, _ := f()`).
 
   Statically unreachable code is never executed. How it is checked depends on where it is:
   - **In instantiations** it is not checked (`generic.body.reach`).
-  - **In non-generic bodies** it is checked as any code is, compile-time evaluations included, with one exception: a trapping fold, a trapping evaluation or a violated clause in it is not reported; the affected expression or declaration absorbs without further errors.
+  - **In non-generic bodies and definition checks** (`generic.def.check`) it is checked as any code is, compile-time evaluations included, with one exception: a trapping fold, a trapping evaluation or a violated clause in it is not reported; the affected expression or declaration absorbs without further errors.
   - **Reads:** a mention of a variable in statically unreachable code of an instantiation, or after a trap statement, counts as a read for `stmt.error.unread_var` (E0502).
 
   What statically unreachable code uses does not make its function compile-time-only (`ct.only.fn`, `ct.only.body`).
@@ -1362,7 +1362,7 @@ sum :: fn(xs: []$T) -> T
 ```
 
 - [generic.req.inst] Such clauses (the **compile-time clauses**) are evaluated once per instantiation, before its body is checked, and their value is cached. The order is: inference; the compile-time clauses; the result types that are not patterns. An instantiation whose clause is violated, or whose signature evaluation traps, is **invalid**: its body is not checked. A call of it is an error at the call (E0607 for a violated clause, E0901 for a trap), as `ct.trap.fail` says.
-- [generic.body.per_inst] The body of a generic function is checked **per instantiation**, with the `$` names bound to the instantiation's arguments. Errors in the body are reported at their location in the generic's body (with the instantiation chain in human-readable output).
+- [generic.body.per_inst] The statically reachable code of the body of a generic function is checked **per instantiation** (`generic.body.reach`), with the `$` names bound to the instantiation's arguments, in addition to the definition check (`generic.def.check`). Errors in the body are reported at their location in the generic's body (with the instantiation chain in human-readable output).
 - [generic.body.reach] In an instantiation, statically unreachable code (`stmt.reach.static`) is not checked.
 - Type predicates: `type_info` and its accessors, `is_zeroable`, `size_of`, `align_of`, `type_name` (§13.7), and functions over them such as `std/meta.is_c_compatible` (§18.4).
 
@@ -1425,6 +1425,32 @@ main :: fn(sys: *System) -> int {
   }
   ```
 
+### 12.4.2 The definition check
+
+A generic's body is checked once on its own, with its compile-time parameters unknown, in addition to each instantiation's reachable code. An error that no binding of the parameters can avoid is reported even if nothing instantiates the generic, or no instantiation reaches the code.
+
+```
+first :: fn(xs: []$T) -> T {
+    n: int = "one"          // E0450, with or without a call of first
+    return xs[0] + 1.5      // pending on T: checked per instantiation only
+}
+```
+
+- [generic.def.check] The signature and body of every generic function and type function are checked once, independently of their instantiations. This is the **definition check**. It runs before the first instantiation body of its generic is checked, and an instantiation proceeds if the check is in progress. Its errors have no instantiation chain. A generic with an error in its definition check is **erroneous**: the bodies of its instantiations are not checked, and its later calls make no instantiation and report nothing further.
+- [generic.def.pending] In the definition check, an expression is **pending on** the compile-time parameters it depends on (`ct.dep.param`, with every compile-time parameter and inferred name unknown). A pending expression is never evaluated. A type expression pending on a non-empty set is an **unknown type**:
+  - it has no structure, and no type is created for it;
+  - it matches every pattern, and binds the pattern's names to unknown types;
+  - no rule reports an error about it or about its values;
+  - an operation whose comptime-knownness depends on an unknown type (`len`, selection, indexing of a value of it) is pending.
+
+  The binding of an `if v := e` or of a `switch` clause whose operand is pending is a pending constant (`stmt.if.static`, `stmt.switch.static`).
+- [generic.def.rtdep] An expression has **run-time dependence** if it is not comptime-known (`ct.known.def`) for any binding of the compile-time parameters and pending local constants. In the definition check, an expression with run-time dependence where a comptime-known value or a type is required is E0486.
+- [generic.def.select] In the definition check, an `if` condition or a `switch` operand that is pending and has no run-time dependence is a **pending selection**: some binding may select each of its branches. The checks that depend on the branch taken assume the most favourable one:
+  - termination (`stmt.term.def`): the `if` or `switch` terminates if one of its branches, or clauses, does, and a block whose statement terminates in that sense terminates; so `stmt.term.missing` (E0513) and `stmt.else.leaves` (E0527) are not reported for an end that is reachable only through a pending selection;
+  - a `break` under a pending selection inside its loop does not make the loop one that can complete (`stmt.term.def`).
+
+  Instantiations are unaffected: they check the selected branch only.
+
 ### 12.5 Runtime polymorphism: capability structs and `any`
 
 Runtime polymorphism uses plain structs of function values plus a type-erased data reference:
@@ -1439,7 +1465,7 @@ pub Writer :: struct {
 
 - [generic.any.to] `to_any(p: *T) -> any` stores the checked reference and `type_id(T)`.
 - [generic.any.from] `from_any(T, a)` returns the reference as `*T` if `a`'s type id is `type_id(T)`, and traps (`any type`) otherwise. `any_is(a, T) -> bool` tests without trapping; `any_id(a) -> u32` and `any_type_name(a) -> string` expose the dynamic type (its canonical name, `type.name.canonical`).
-- [generic.any.ids] Type ids are `u32`, nonzero, assigned after checking by sorting all types that reach `type_id`/`to_any`/`..any`/type switches/`from_any`/`any_is` in the code of the program's modules (`mod.program`; including the instantiations of generics that code uses) by canonical name (byte-wise) and numbering from 1; deterministic for a given program. (A type named only in `from_any(T, a)` or `any_is(a, T)` still gets an id, so such a use can shift the ids of other types.)
+- [generic.any.ids] Type ids are `u32`, nonzero, assigned after checking by sorting all types that reach `type_id`/`to_any`/`..any`/type switches/`from_any`/`any_is` in the code of the program's modules (`mod.program`; including the instantiations of generics that code uses, and the definition checks of its generics, `generic.def.check`, where an unknown type gets no id) by canonical name (byte-wise) and numbering from 1; deterministic for a given program. (A type named only in `from_any(T, a)` or `any_is(a, T)` still gets an id, so such a use can shift the ids of other types.)
 - [generic.any.host] The `data` of capabilities constructed by the runtime (the `System` given to `main` and to tests) has an implementation-defined dynamic type; its `any_id` and `any_type_name` are implementation-defined and not observable behaviour.
 - Capability values contain pointers, so they cannot be compile-time values (§6.2). Code that must be specialised can be written generic over the concrete implementation type (`b: *$B`) and call that implementation's functions directly.
 
@@ -1495,7 +1521,7 @@ pub Writer :: struct {
 
 ### 13.5 Determinism and caching
 
-- [ct.once] The result of each `#run` occurrence (per instantiation of its enclosing generic function), of each constant initialiser, of each type-function call and of each instantiation is as if it were evaluated exactly once per build.
+- [ct.once] The result of each `#run` occurrence (per instantiation of its enclosing generic function, and for its definition check), of each constant initialiser, of each type-function call and of each instantiation is as if it were evaluated exactly once per build.
 - [ct.isolated] No evaluation can observe another, except through the values passed to it as arguments and the constants and types it refers to: memory allocated by one evaluation is not reachable from any other, and the result of an evaluation does not depend on which evaluations ran before it or in which order the checker schedules them. (Addresses are not observable at compile time, §14.11, so an implementation may reuse one heap.)
 - [ct.deterministic] Together with §13.4 this makes every evaluation a deterministic function of its arguments, the code it runs, and its recorded inputs.
 - [ct.limits] Each evaluation is subject to `limit.ct.steps` (E0902) and `limit.ct.heap` (E0903), located like E0901.
@@ -1586,7 +1612,7 @@ name := static_key(id)                         // "parse"
 for i in 0..static_count(Zone) { … static_at(Zone, i) … }
 ```
 
-- [ct.registry.def] A **static registry** is identified by a nominal type `R` (§5.20; the idiom is an empty struct). The **keys** of `R` are the `key` arguments of the calls `static_id(R, key)` that occur in the program's checked code — every checked function body, instantiation and expansion (§24.4), whether or not it is executed — without duplicates. `R` and `key` must be comptime-known (E0486), `key` a `string` (E0450).
+- [ct.registry.def] A **static registry** is identified by a nominal type `R` (§5.20; the idiom is an empty struct). The **keys** of `R` are the `key` arguments of the calls `static_id(R, key)` that occur in the program's checked code — every checked function body, the statically reachable code of every instantiation, the definition check of every generic outside pending expressions (`generic.def.pending`), and every expansion (§24.4), whether or not it is executed — without duplicates. `R` and `key` must be comptime-known (E0486), `key` a `string` (E0450).
 - [ct.registry.order] The keys of `R` are ordered byte-wise. `static_count(R) -> int` is their number, and `static_at(R, i) -> StaticId` is the id of the key at index `i`; an `i` outside `0 .. static_count(R)` traps (`bounds`, located at the call, `trap.loc.rules`, as an index of the key table). `static_id(R, key) -> StaticId` is the id of `key`, and `static_key(id) -> string` its key (`""` for the zero `StaticId`). Ids of the same registry and key are equal (`==`); ids of different keys or registries are not.
 - [ct.registry.opaque] `StaticId` is a predeclared zeroable type of 4 bytes (a struct of `std/core` with an internal field, aliased in the universe like `NoDetail`) whose only operations are `==`, `!=`, `static_key` and passing it to `prof.record` (§23.9); its representation is not observable. The ids are assigned after checking (like type ids, `generic.any.ids`).
 - [ct.registry.ct] The results of these builtins are not comptime-known. `static_id` and `static_key` may be evaluated at compile time; a `StaticId` obtained by a compile-time evaluation cannot be materialised (E0906), and within that evaluation `static_key` and `==` behave as `ct.registry.order` says. `static_count` and `static_at` depend on the whole program and evaluating them at compile time is an error (E0905 at the call).
@@ -3478,7 +3504,7 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0478 | `&` of something that is not an addressable place | the operand | `expr.addr.forbidden`, `expr.lit.value`, `mem.variant.no_ref` |
 | E0481 | invalid spread | the `..` | `fn.variadic.spread_rules` |
 | E0485 | a value of a compile-time-only type (`type`, `TypeInfo`, `code`, …) used at run time; a compile-time-only function needed at run time | the written type of a variable; the initialiser of a variable whose type is inferred; a binding's name; a call with a compile-time-only result; for a compile-time-only function, the call or name; otherwise the expression | `type.type.no_runtime`, `ct.materialise.refs`, `fn.variadic.any`, `code.type.ct_only`, `ct.only.runtime` |
-| E0486 | expression must be comptime-known but is not | the expression | `type.array.len`, `type.enum.values`, `generic.arg.comptime`, `stmt.switch.values`, `type.expr.position`, `ct.only.body`, `ct.typeinfo.known` |
+| E0486 | expression must be comptime-known but is not | the expression | `type.array.len`, `type.enum.values`, `generic.arg.comptime`, `stmt.switch.values`, `type.expr.position`, `ct.only.body`, `ct.typeinfo.known`, `generic.def.rtdep` |
 | E0490 | type nesting limit exceeded | the innermost type expression | `limit.nest.type` |
 
 ### E05xx — statements and instrumentation

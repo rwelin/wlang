@@ -1,9 +1,9 @@
-// rules: diag.report.cascade macro.call.meaning ct.typeinfo.def
+// rules: diag.report.cascade macro.call.meaning ct.typeinfo.def generic.def.check
 // kind: compile-error
 // flags: --lib
 // A macro whose $ type argument is an erroneous declaration is not
 // expanded: only the declaration's error is reported (std macros, a user
-// macro and #run alike).
+// macro and #run alike); and the definition checks' (E0453: no `size`).
 ast :: import "std/ast"
 enums :: import "std/enums"
 derive :: import "std/derive"

@@ -1,0 +1,4 @@
+def_check_reports.w:9:14: E0450
+def_check_reports.w:14:12: E0445
+def_check_reports.w:18:1: E0513
+def_check_reports.w:23:1: E0513

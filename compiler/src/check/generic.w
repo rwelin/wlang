@@ -214,8 +214,8 @@ gen_bind :: fn(c: *Checker, g: *GenCtx, i: int, v: u32) {
     p := &c.syms.items[g.syms.items[i]]
     p.val = v
     if v > V_DEFER && c.vals.items[v].kind == .type_ { p.ty = T_TYPE } else if v > V_DEFER { p.ty = c.vals.items[v].ty }
-    // in a definition check, an unknown binding is pending: of unknown type (generic.def.pending)
-    if v == V_DEFER && dc_here(c) { p.ty = T_UNKNOWN }
+    // an unknown binding (pending, in a definition check) has an unknown type (generic.def.pending)
+    if v == V_DEFER { p.ty = T_UNKNOWN }
 }
 
 // Binds name to v, or checks an existing binding: 0 ok, 2 bound to
@@ -478,8 +478,8 @@ infer_expected :: fn(c: *Checker, g: *GenCtx, n: u32, expected: u32) -> int {
     for i in 0..nr {
         if i >= len(exps) { break }
         e := exps[i]
-        // an unknown type of a definition check matches every pattern (generic.def.pending)
-        if e == T_UNKNOWN && dc_here(c) && has_unbound(c, g, result_pattern(gt, fe, i)) { unk = true }
+        // an unknown type (as a definition check's) matches every pattern (generic.def.pending)
+        if e == T_UNKNOWN && has_unbound(c, g, result_pattern(gt, fe, i)) { unk = true }
         if e == 0 || absorbing(c, e) { continue }
         has_exp = true
         r := ast.list_at(gt, fe.b, i)
@@ -719,6 +719,8 @@ err_use :: fn(c: *Checker) -> u32 {
 // use), or 0 after an error (reported at call n of the current file).
 instantiate :: fn(c: *Checker, fi: int, g: *GenCtx, n: u32) -> u32 {
     gf := c.fns.items[fi]
+    // an erroneous generic: its calls report nothing further (generic.def.check)
+    if gf.def == DEF_BAD { return err_use(c) }
     ii := gf.insts
     while ii != 0 {
         inn := c.insts.items[ii]
@@ -825,7 +827,7 @@ new_inst :: fn(c: *Checker, fi: int, g: *GenCtx, t: Inst) -> u32 {
     gf := c.fns.items[fi]
     nf := c.fns.n
     vec.push(&c.fns, c.a, Func.{ sym = gf.sym, file = gf.file, node = gf.node, module = gf.module, outer = gf.outer,
-        unit = c.unit, flags = F_INST | (gf.flags & F_TYPEFN), lo = gf.lo })
+        unit = c.unit, flags = F_INST | (gf.flags & (F_TYPEFN | F_DEFCODE)), lo = gf.lo })
     inn := t
     inn.gen = fi
     inn.fn_ = nf
@@ -1045,7 +1047,16 @@ check_inst_body :: fn(c: *Checker, fi: int) {
     inn := c.insts.items[ii]
     if inn.state != IS_READY { return }
     gen := inn.gen
-    def := ii == c.dc.inst     // a definition check's pseudo-instance (defchk.w)
+    def := inn.def      // a definition check's pseudo-instance (defchk.w)
+    if !def {
+        // the code of a definition check is never run; the definition
+        // check comes first (generic.def.check), and the body of an
+        // erroneous generic is not checked (nor is its instantiation lowered)
+        if f.flags & F_DEFCODE != 0 { return }
+        def_check(c, gen)
+        // (the check may have needed this body: recursion)
+        if c.fns.items[gen].def == DEF_BAD || c.fns.items[fi].flags & (F_DONE | F_BUSY) != 0 { return }
+    }
     c.fns.items[fi].flags |= F_BUSY
     c.fns.items[fi].ebase = c.evals.n
     sv := enter(c, f.file, new_unit(c, f.file), f.module)
@@ -1243,6 +1254,10 @@ inst_chain :: fn(c: *Checker, msg: string) -> string {
     while ii > 0 && k < 10 {
         inn := c.insts.items[ii]
         if inn.fn_ < 0 { break }
+        if inn.def {
+            ii = 0      // (a definition check's errors have no chain, generic.def.check)
+            break
+        }
         _ = str.append(&b, "\n  in ")
         _ = str.append(&b, fn_display(c, inn.fn_))
         _ = str.append(&b, ", instantiated at ")
@@ -1299,7 +1314,7 @@ dep_node :: fn(c: *Checker, n: u32) -> bool {
 // Records whether local s depends on the compile-time parameters, from the
 // nodes its declaration takes its type and value from (0: none).
 set_dep :: fn(c: *Checker, s: u32, a: u32, b: u32) {
-    if s != 0 && dc_active(c) { dc_set(c, s, pend_mask(c, a) | pend_mask(c, b)) }
+    if s != 0 && dc_active(c) { dc_set(c, s, dc_decl_mask(c, a, b)) }
     if !c.md.ibody || c.cur_inst <= 0 || s == 0 { return }
     if dep_node(c, a) || dep_node(c, b) { c.syms.items[s].flags |= S_DEP }
 }

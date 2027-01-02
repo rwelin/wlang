@@ -106,14 +106,16 @@ finish_call :: fn(c: *Checker, n: u32, nd: ast.Node, callee: int, ft: u32) -> Op
     // a call in a compile-time evaluation is not a call of the function
     // (fn.pure.transitive)
     rt := c.md.ct_ctx == 0
-    if callee >= 0 {
+    // (a definition check records none of these: its code is never run,
+    // and its instantiations record their own)
+    if callee >= 0 && !dc_active(c) {
         if c.fc.fn_ >= 0 && rt { vec.push(&c.edges, c.a, Edge.{ from = c.fc.fn_, to = callee }) }
         if c.fc.pure_mode > 0 {
             vec.push(&c.preqs, c.a, PureReq.{ unit = c.unit, file = c.file, tok = first_tok(c, n), fn_ = callee })
         }
         const_call_record(c, n, nd, callee)
         ct_use(c, callee, first_tok(c, n))
-    } else {
+    } else if callee < 0 {
         if rt { impure(c) }
         if sig_ct_only(c, ft) { ct_use(c, -1, first_tok(c, n)) }
     }

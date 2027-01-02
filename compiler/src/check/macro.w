@@ -1147,7 +1147,7 @@ pub clause_tags :: fn(c: *Checker, nd: ast.Node) {
     for cl in ast.list_items(c.t, nd.b) {
         tl := node(c, cl).c
         if node(c, cl).kind != .case_clause || tl == 0 { continue }
-        if syn.map_get(&c.tag_first, tag_key(cast(u32, c.file), 4, cast(int, cl))) != 0 { continue }
+        if syn.map_get(&c.tag_first, tag_key(cast(u32, c.file), 4, cast(int, cl))) != 0 || dc_list_pending(c, tl) { continue }
         eval_tags(c, tl, cast(u32, c.file), 4, cast(int, cl))
     }
 }

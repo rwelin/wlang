@@ -30,6 +30,11 @@ ct_scan :: fn(c: *Checker, n: u32) -> int {
             // static_id and static_key are not comptime-known but may be evaluated (ct.registry.ct)
             b := cast(B, c.syms.items[cal].aux)
             if b == .static_id || b == .static_key { r = 1 }
+            // in a definition check, type_of, and len of a value of unknown
+            // type, are comptime-known from a type for every binding
+            // (generic.def.rtdep)
+            if dc_active(c) && (b == .type_of || b == .len && ast.list_len(c.t, nd.b) == 1 &&
+                c.a_ty[ast.list_at(c.t, nd.b, 0)] == T_UNKNOWN) { return 0 }
         }
         if nd.a != 0 && node(c, nd.a).kind != .ident {
             k := ct_scan(c, nd.a)
@@ -192,7 +197,7 @@ ct_run :: fn(c: *Checker, q: *CtQuery, at: u32, clause: bool) -> (u32, bool) {
         else:
             // the interpreter could not run a function the evaluation
             // calls: a w1 bug (or after an error already reported)
-            if !clause && diag.count(c.ds) == 0 && !(c.dc.on && c.defreps.n > c.dc.nrep0) {
+            if !clause && diag.count(c.ds) == 0 {
                 err(c, 901, at, "w1 cannot execute this expression at compile time (internal error)")
             }
         }
@@ -217,10 +222,6 @@ err_pos :: fn(c: *Checker, code: int, f: int, off: int, msg: string) {
     u := &c.units.items[c.unit]
     if u.err { return }
     u.err = true
-    if c.dc.on {
-        dc_report(c, code, f, off, 0, msg)
-        return
-    }
     if f < 0 {
         diag.add(c.ds, c.a, c.file, 0, code, msg)
         return

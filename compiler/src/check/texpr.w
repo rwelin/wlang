@@ -94,6 +94,7 @@ array_type :: fn(c: *Checker, n: u32, nd: ast.Node, infer: bool) -> Opnd {
         return type_opnd(T_ERR)
     }
     if lo.val == V_DEFER || lo.ty == T_UNKNOWN {
+        if dc_rtdep(c, nd.a, "an array length must be known at compile time") { return type_opnd(T_ERR) }
         _ = type_expr(c, nd.b)
         return type_opnd(T_UNKNOWN)
     }

@@ -63,7 +63,6 @@ pub Options :: struct {
     pub depth:   int        // expand --depth (0: all)
     pub lint_trace: string  // --lint-trace=NAME
     pub explain: bool       // --explain-expansion
-    pub def_check: bool     // check --def-check=report
 }
 
 // Runs command o.cmd (a valid command with valid flags); the exit status.
@@ -151,8 +150,7 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
         c := check.check(&prog, &names, &ds, check.Options.{ lib = o.lib, all_tests = o.all,
             audits = audits(o), clock = sys.clock,
             ct = ct.hooks(&cte), ct_steps = o.ct_steps, instrument = instrument_option(o), lint = o.lint, trace_off = o.trace_off,
-            target = build_target(o), explain = o.explain, lint_trace = o.lint_trace, lint_out = sys.stderr,
-            def_check = o.def_check }, a, &ma)
+            target = build_target(o), explain = o.explain, lint_trace = o.lint_trace, lint_out = sys.stderr }, a, &ma)
         n_evals := cte.evals
         ct.release(&cte)
         t_check = time.monotonic_ns(sys.clock) - tc
@@ -163,15 +161,10 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
                 c.times.decls / 1000000, c.times.bodies / 1000000, c.times.rest / 1000000)
             n_inst := 0
             for i in 1..c.insts.n {
-                if c.insts.items[i].fn_ >= 0 { n_inst += 1 }
+                if c.insts.items[i].fn_ >= 0 && !c.insts.items[i].def { n_inst += 1 }     // (not the definition checks')
             }
             _ = fmt.print(sys.stdout, "check: % instantiations, % compile-time evaluations\n", n_inst, n_evals)
-            if o.def_check {
-                _ = fmt.print(sys.stdout, "check: definition checks % us (% generics, % reports)\n", c.def_ns / 1000,
-                    c.n_defs, c.defreps.n)
-            }
         }
-        if o.def_check { write_def_reports(sys, &prog, &c) }
         if o.cmd == "expand" {
             status := write_expansions(sys, &c, o)
             check.release(&c)
@@ -192,38 +185,6 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
     if diag.total(&ds) > 0 { write_diags(sys, o, &prog, &ds) }
     if diag.count(&ds) > 0 { return 1 }
     return 0
-}
-
-// The reports of --def-check=report, to stdout: one line each,
-// `path:line:col: Ecode: generic: pending={…}: expected-pending={…}: message`
-// (the message's later lines indented).
-write_def_reports :: fn(sys: *System, prog: *load.Program, c: *check.Checker) {
-    w := sys.stdout
-    for r in vec.view(&c.defreps) {
-        l := 0
-        col := 0
-        path := "?"
-        if r.file >= 0 {
-            s := &prog.files.items[r.file].src
-            l, col = source.line_col(s, sys.alloc, r.off)
-            path = s.display
-        }
-        cb: [5]u8
-        cs := ""
-        unsafe { cs, _ = str.view_bytes(diag.code_name(r.code, &cb)) }
-        _ = fmt.print(w, "%:%:%: %: ", path, l, col, cs)
-        t := r.text
-        k := 0
-        for i in 0..len(t) {
-            if t[i] == '\n' {
-                _ = io.write_str(w, t[k..i])
-                _ = io.write_str(w, " | ")
-                k = i + 1
-            }
-        }
-        _ = io.write_str(w, t[k..])
-        _ = io.write_str(w, "\n")
-    }
 }
 
 // Writes the diagnostics to stderr.

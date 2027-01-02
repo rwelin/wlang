@@ -64,12 +64,7 @@ both_known :: fn(a: u32, b: u32) -> u32 {
 // builtins, generic functions and variant constructors are rejected here
 // (they are valid only as callees or selection bases, see expr1).
 expr :: fn(c: *Checker, n: u32, expected: u32) -> Opnd {
-    if c.dc.on {
-        vec.push(&c.dc.want, c.a, n)
-        vec.push(&c.dc.want, c.a, expected)
-    }
     o := expr1(c, n, expected)
-    if c.dc.on { c.dc.want.n -= 2 }
     if o.flags & O_DIRECT != 0 && o.mode == .value { ct_use(c, cast(int, o.y), first_tok(c, n)) }   // a function value
     switch o.mode {
     case .module:
@@ -266,8 +261,10 @@ sym_opnd :: fn(c: *Checker, s: u32, t: u32, read: bool) -> Opnd {
     switch sy.kind {
     case .const_:
         if sy.flags & S_GENERIC != 0 { return Opnd.{ mode = .generic, ty = T_UNKNOWN, x = sy.aux, sym = s } }
-        if sy.ty == T_TYPE && sy.val == V_DEFER && dc_active(c) {
-            // a pending type of a definition check: an unknown type (generic.def.pending)
+        if sy.ty == T_TYPE && (sy.val == V_DEFER || dc_active(c) && dc_mask(c, s) != 0) {
+            // an unknown type: a pending one of a definition check, such as
+            // a type it declares (generic.def.pending; its code is never run,
+            // so such a type is not one of the program's)
             o := type_opnd(T_UNKNOWN)
             o.sym = s
             return o
@@ -648,10 +645,6 @@ val_eq :: fn(c: *Checker, a: u32, b: u32) -> bool {
 // implicit conversions of §7.1.4 (wrapping into an optional).  Reports
 // E0450 (or a more specific code) at n and returns an error operand.
 convert :: fn(c: *Checker, o: Opnd, n: u32, t: u32) -> Opnd {
-    if c.dc.on {
-        c.dc.cnode = n
-        c.dc.cty = t
-    }
     switch o.mode {
     case .err: return o
     case .novalue:
@@ -721,6 +714,11 @@ rvalue :: fn(c: *Checker, o: Opnd, n: u32) -> Opnd {
 // after an error (E0486, E09xx).
 ct_value :: fn(c: *Checker, o: Opnd, n: u32, what: string) -> (u32, bool) {
     if o.mode == .err { return 0, false }
+    if dc_active(c) && (o.val == V_DEFER || o.ty == T_UNKNOWN || o.val == 0 && pend_mask(c, n) != 0) {
+        // in a definition check: pending (generic.def.pending)
+        if dc_rtdep(c, n, what) { return 0, false }
+        return V_DEFER, true
+    }
     if absorbing(c, o.ty) { return V_DEFER, true }
     if o.val != 0 { return o.val, true }
     if needs_ct(c, n) {
@@ -1264,7 +1262,7 @@ select :: fn(c: *Checker, n: u32, nd: ast.Node) -> Opnd {
                 r.val = new_val(c, Val.{ kind = .opt_none, ty = ot })
             }
         }
-        if b.val == V_DEFER && !via_ptr && dc_active(c) { r.val = V_DEFER }   // pending (generic.def.pending)
+        if b.val == V_DEFER && !via_ptr { r.val = V_DEFER }   // unknown, or pending (generic.def.pending)
         return r
     case .rawptr:
         if c.fc.unsafe_lvl == 0 { return rawptr_err(c, nd.tok) }

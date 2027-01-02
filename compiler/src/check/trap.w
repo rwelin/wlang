@@ -158,17 +158,13 @@ cap_end :: fn(c: *Checker, sv: CapSave) -> Captured {
 //   instantiate); c.traps, c.bcalls, c.e901 and c.marks, which only grow.
 //   The lowerer's l.tpath and l.tpath_t are saved by trap_stmt, and
 //   l.cnode by stmt.
-// - The definition checks (defchk.w, --def-check=report) add no field to
-//   either struct: whether code is a definition check's is c.cur_inst ==
-//   c.dc.inst (dc_active), so every boundary that saves, resets or sets
-//   cur_inst enters or leaves it. c.dc.on (errors become reports) holds
-//   for the whole phase, nested evaluations included; c.dc.want is a
-//   stack that expr pushes and pops; c.dc.rnode is the node err_at
-//   reports at (cleared after it); c.dc.cnode and cty are the last
-//   conversion's node and target type, which a report reads only if its
-//   node is that node, and which are cleared after each report and at
-//   the start of each check. c.md.dc_gen carries the check into the
-//   generic context of its calls (inference and binding, dc_here).
+// - The definition checks (defchk.w) add no field to FnCtx: whether code
+//   is a definition check's is c.cur_inst == c.dc.inst (dc_active), so
+//   every boundary that saves, resets or sets cur_inst enters or leaves
+//   it. c.dc is the check in progress; def_check saves and restores it
+//   around a nested check (an instantiation the check needs checks its
+//   own generic first). c.md.dc_gen carries the check into the generic
+//   context of its calls (inference and binding, dc_here).
 
 // The checking mode (saved by save, reset by enter).
 pub CkMode :: struct {

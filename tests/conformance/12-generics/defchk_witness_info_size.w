@@ -1,9 +1,9 @@
 // rules: generic.body.per_inst expr.select.kinds
 // kind: compile-error
 // flags: --lib
-// A witness of the definition check of 24-macro/cascade_bad_type_arg.w (M2a):
-// TypeInfo has no variant `size`; instantiated with int, both bodies report
-// it (the erroneous declarations of the original stay).
+// A witness of the definition check of 24-macro/cascade_bad_type_arg.w (M2a,
+// TD-C40): TypeInfo has no variant `size`; instantiated with int, both bodies
+// report it (the erroneous declarations of the original stay).
 ast :: import "std/ast"
 enums :: import "std/enums"
 derive :: import "std/derive"
