@@ -1062,7 +1062,7 @@ trace_mode :: fn(l: *Lowerer, fu: ir.Func) {
     l.trm = TRM_OFF
     l.rt_site = 0
     if fu.flags & ir.IRF_NOTRACE != 0 || !l.ct && !l.trace { return }
-    if fu.file >= 0 && is_runtime_module(l, l.c.prog.files.items[fu.file].module) {
+    if fu.file >= 0 && check.runtime_module(l.c, l.c.prog.files.items[fu.file].module) {
         l.trm = TRM_RUNTIME
         if fu.cfn >= 0 && l.err_last { l.rt_site = member_site(l, l.c.fns.items[fu.cfn].sym) }
         return
@@ -1070,48 +1070,20 @@ trace_mode :: fn(l: *Lowerer, fu: ir.Func) {
     l.trm = TRM_ON
 }
 
-// Is module m one of the runtime's (std.src.runtime: std/rt, std/rt/report)?
-is_runtime_module :: fn(l: *Lowerer, m: int) -> bool {
-    p := modpath(l, m)
-    return p == "std/rt" || p == "std/rt/report"
-}
-
-// The module with path p (-1: not loaded).
-module_at :: fn(l: *Lowerer, p: string) -> int {
-    for i in 0..l.c.prog.modules.n {
-        if l.c.prog.modules.items[i].path == p { return i }
-    }
-    return -1
-}
-
 // The site of the capability member that function symbol s implements
 // (`#tag rt.implements("Fs.open")`, err.trace.runtime; 0: untagged).
 member_site :: fn(l: *Lowerer, s: u32) -> u32 {
-    if s == 0 { return 0 }
-    it := check.module_type(l.c, module_at(l, "std/rt/report"), "Implements")
-    if it == 0 { return 0 }
-    v := check.tag_find(l.c, s, 0, 0, it)
-    if v == 0 { return 0 }
-    x := l.c.vals.items[v]
-    if x.kind != .agg || x.b < 1 { return 0 }
-    name := ""
-    unsafe { name, _ = str.view_bytes(check.val_str(l.c, l.c.velems.items[cast(int, x.a)])) }
+    name, tagged := check.implements_of(l.c, s)
+    if !tagged { return 0 }
     return site_of_member(l, name)
 }
 
 // The site of capability member name ("Fs.open") of std/core: a record
 // of case new is pushed there (0: no such member).
 site_of_member :: fn(l: *Lowerer, name: string) -> u32 {
-    dot := -1
-    for i in 0..len(name) {
-        if name[i] == '.' { dot = i }
-    }
-    if dot < 0 { return 0 }
-    ct := check.module_type(l.c, l.c.prog.core, name[..dot])
-    if ct == 0 { return 0 }
-    fi := types.find_field(l.tt, types.base(l.tt, ct), intern.intern_string(l.c.names, name[dot + 1..]))
+    ct, fi := check.core_member(l.c, name)
+    if fi < 0 || types.get(l.tt, ct).decl == 0 { return 0 }
     ds := types.get(l.tt, ct).decl
-    if fi < 0 || ds == 0 { return 0 }
     file := l.c.syms.items[ds].file
     tok := types.field(l.tt, types.base(l.tt, ct), fi).tok
     off := cast(int, l.c.prog.files.items[file].lexed.toks.items[tok].pos)

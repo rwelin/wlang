@@ -616,12 +616,7 @@ run :: fn(c: *Checker) {
 // rt.implements("Type.member")`, a member of std/core of its type (E0427).
 rt_tags :: fn(c: *Checker) {
     p := c.prog
-    rtm := -1
-    for m in 0..p.modules.n {
-        if p.modules.items[m].path == "std/rt/report" { rtm = m }
-    }
-    it := module_type(c, rtm, "Implements")
-    if it == 0 { return }
+    if module_type(c, module_at(c, "std/rt/report"), "Implements") == 0 { return }
     taken := vec.make(bool, c.a, c.fns.n)
     defer vec.free_slice(c.a, taken)
     for fi in 0..p.files.n {
@@ -651,40 +646,64 @@ rt_tags :: fn(c: *Checker) {
         if sy.flags & S_PUB == 0 && !taken[fi] { continue }
         sv := save(c)
         set_file(c, sy.file)
-        v := tag_find(c, f.sym, 0, 0, it)
-        if v == 0 {
+        name, tagged := implements_of(c, f.sym)
+        if !tagged {
             err(c, 427, sy.tok, "a function of the runtime that returns an Error and is pub or used as a value needs #tag implements(\"Type.member\"), the capability member it implements")
-        } else if !member_of(c, v, f.ty) {
+        } else if !member_of(c, name, f.ty) {
             err(c, 427, sy.tok, "the member that #tag implements names must be a field of a capability type of std/core with this function's type")
         }
         restore(c, sv)
     }
 }
 
-runtime_module :: fn(c: *Checker, m: int) -> bool {
+// Is module m one of the runtime's (std.src.runtime: std/rt, std/rt/report)?
+pub runtime_module :: fn(c: *Checker, m: int) -> bool {
     if m < 0 { return false }
     pt := c.prog.modules.items[m].path
     return pt == "std/rt" || pt == "std/rt/report"
 }
 
-// Does the Implements value v name a field of a std/core struct whose
-// type is (the base of) t?
-member_of :: fn(c: *Checker, v: u32, t: u32) -> bool {
+// The module with path p (-1: not loaded).
+pub module_at :: fn(c: *Checker, p: string) -> int {
+    for i in 0..c.prog.modules.n {
+        if c.prog.modules.items[i].path == p { return i }
+    }
+    return -1
+}
+
+// The "Type.member" that function symbol s names with `#tag
+// rt.implements` (err.trace.runtime), and whether it has the tag.
+pub implements_of :: fn(c: *Checker, s: u32) -> (string, bool) {
+    it := module_type(c, module_at(c, "std/rt/report"), "Implements")
+    if s == 0 || it == 0 { return "", false }
+    v := tag_find(c, s, 0, 0, it)
+    if v == 0 { return "", false }
     x := c.vals.items[v]
-    if x.kind != .agg || x.b < 1 { return false }
     name := ""
-    unsafe { name, _ = str.view_bytes(val_str(c, c.velems.items[cast(int, x.a)])) }
+    if x.kind == .agg && x.b >= 1 {
+        unsafe { name, _ = str.view_bytes(val_str(c, c.velems.items[cast(int, x.a)])) }
+    }
+    return name, true
+}
+
+// The capability member name ("Fs.open") of std/core: its struct type and
+// the field's index (-1: no such member).
+pub core_member :: fn(c: *Checker, name: string) -> (u32, int) {
     dot := -1
     for i in 0..len(name) {
         if name[i] == '.' { dot = i }
     }
-    if dot < 0 { return false }
+    if dot < 0 { return 0, -1 }
     ct := module_type(c, c.prog.core, name[..dot])
-    if ct == 0 || types.kind(&c.tt, types.base(&c.tt, ct)) != .struct_t { return false }
-    bt := types.base(&c.tt, ct)
-    i := types.find_field(&c.tt, bt, intern.intern_string(c.names, name[dot + 1..]))
+    if ct == 0 || types.kind(&c.tt, types.base(&c.tt, ct)) != .struct_t { return 0, -1 }
+    return ct, types.find_field(&c.tt, types.base(&c.tt, ct), intern.intern_string(c.names, name[dot + 1..]))
+}
+
+// Is name a member of a std/core struct whose type is (the base of) t?
+member_of :: fn(c: *Checker, name: string, t: u32) -> bool {
+    ct, i := core_member(c, name)
     if i < 0 { return false }
-    ft := types.field(&c.tt, bt, i).ty
+    ft := types.field(&c.tt, types.base(&c.tt, ct), i).ty
     if types.kind(&c.tt, types.base(&c.tt, ft)) == .opt { ft = types.get(&c.tt, types.base(&c.tt, ft)).elem }
     return types.base(&c.tt, ft) == types.base(&c.tt, t)
 }
