@@ -55,7 +55,7 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 | 2 | TD-L7 | remove `#insert` | S–M | low | CL17 |
 | 3 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 |
 | 4 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
-| 5 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | S–M | low–med | CL18 |
+| 5 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | M | low–med | needs decision, then CL18 |
 | 6 | TD-S4 | six `Detail {offset}` types, five copies of `show` | S | low | CL16 |
 | 7 | TD-C11, C31, C32 | enum/name tables; `ok`'s four special cases; two back-end setups and info tables | M | low | CL19 (constants, C31, C32), M6 (names) |
 | 8 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 (overlaps the compile-time functions redesign) |
@@ -128,11 +128,15 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   prelude macros use), every `#foreign` gets its own prototype, and
   `HEADER_FUNCS` goes. `w build --target=c` would then write two files
   (or one program file plus the installed shim).
-- **Size:** S–M, about −250 lines, and faster gcc per test program.
+- **Size:** M, about line-neutral (the design note counts it), and about
+  7 % faster gcc per small test program when the shim object is reused.
   **Risk:** low–medium: `--target=c`'s one-file output is visible
   (`ctarget.*`); the `#foreign` tests exist. Confidence medium: decide
-  the output shape first. **Status:** scheduled, CL18 (CL10 moved the shim
-  to `std/rt/c`). **Source:** audit 3 C6; AU4 (after CL6c).
+  the output shape first. **Status:** needs decision: the options, with
+  measurements, are in `docs/plans/c-shim-unit.md` (two files or one; the
+  list today lacks POSIX names such as `pipe`, whose `#foreign` fails to
+  compile); scheduled in CL18 once decided (CL10 moved the shim to
+  `std/rt/c`). **Source:** audit 3 C6; AU4 (after CL6c).
 
 ### TD-C13. `syn.decode` and `syn.make`: hand mappings between two tree shapes; large functions
 

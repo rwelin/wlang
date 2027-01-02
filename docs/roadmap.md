@@ -86,9 +86,10 @@ Planning documents and what retires them:
     debugger core and command line on the interpreter; compile-time and
     macro stepping (`break @m`, `#run`, step into macro bodies); values,
     path expressions, conditional breakpoints and watches.
-17. **CL18: build and tests after CL6c** (`docs/tech-debt.md`), the rest
-    after ER3 merges (both touch cgen): TD-C12 (the generated C's system
-    headers and `HEADER_FUNCS`), TD-C21 (the generated C without GNU C).
+17. **CL18: build and tests after CL6c** (`docs/tech-debt.md`), the rest:
+    TD-C12 (the generated C's system headers and `HEADER_FUNCS`), which
+    needs a user decision on the output shape first
+    (`docs/plans/c-shim-unit.md`: two files or one).
 18. **DX: full expressions in watches and conditions**, in every mode (user
     decision 2026-12-31): checked in an isolated checker context, evaluated
     by the IR interpreter over a MemView (for `wdb`, the debugged process's
