@@ -149,7 +149,9 @@ pub exec :: unsafe fn(it: *Interp, entry: int) -> bool {
             pc = cast(int, x.a)
         case .br:
             if budget && !step(it, x) { return fin(it, cnt, false) }
-            if r64(fp, x.a) & 0xFF != 0 { pc = cast(int, x.b) } else { pc = cast(int, x.c) }
+            v := r64(fp, x.a)
+            audit(v <= cast(u64, x.d))
+            if v != 0 { pc = cast(int, x.b) } else { pc = cast(int, x.c) }
         case .load8:
             p, ok := fptr(sg, raw.load(u64, at(fp, x.b)) +% cast(u64, x.c), 8)
             if !ok { return fin(it, cnt, access_trap(it, x)) }
