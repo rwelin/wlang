@@ -324,7 +324,9 @@ scan_in :: fn(l: *Lowerer, n: u32, r: *Scan, must: bool) {
     case .paren, .unary, .deref, .select, .cond_bind, .spread, .field_init:
         scan_in(l, nd.a, r, must)
     case .insert, .macro_call:
-        scan_in(l, expansion(l, n), r, must)
+        // none: an invocation whose expansion traps (ct.trap.stmt), lowered as the trap
+        x := check.expansion(l.c, l.file, n, l.inst)
+        if x != 0 { scan_in(l, x, r, must) }
     case .binary, .index, .slice_expr:
         scan_in(l, nd.a, r, must)
         scan_in(l, nd.b, r, must && (nd.kind != .binary || nd.op != .andand && nd.op != .oror))
@@ -649,8 +651,18 @@ tr_expr :: fn(l: *Lowerer, n: u32, st: TS) -> TS {
     return kill(st)
 }
 
+// Is s a trap statement (ct.trap.stmt), which is lowered as its trap?
+// Then the path ends.
+tr_trapped :: fn(l: *Lowerer, s: u32) -> bool {
+    m, t := stmt_mark(l, s)
+    if !m || t == 0 || t == check.SEL_MARK { return false }
+    l.tr.reach = false
+    return true
+}
+
 tr_stmt :: fn(l: *Lowerer, s: u32, st: TS) -> TS {
     nd := node(l, s)
+    if tr_trapped(l, s) { return BOT_TS }
     switch nd.kind {
     case .const_decl:
         return st
@@ -802,7 +814,10 @@ tr_if :: fn(l: *Lowerer, nd: ast.Node, st: TS, ch0: Chain) -> TS {
         if sel == 1 { return tr_final(l, nd.b, st, ch0) }
         if nd.c != 0 {
             en := node(l, nd.c)
-            if en.kind == .if_stmt { return tr_if(l, en, st, ch0) }
+            if en.kind == .if_stmt {
+                if tr_trapped(l, nd.c) { return BOT_TS }
+                return tr_if(l, en, st, ch0)
+            }
             return tr_final(l, nd.c, st, ch0)
         }
         return st
@@ -832,7 +847,13 @@ tr_if :: fn(l: *Lowerer, nd: ast.Node, st: TS, ch0: Chain) -> TS {
         l.tr.reach = true
         en := node(l, nd.c)
         e := BOT_TS
-        if en.kind == .if_stmt { e = tr_if(l, en, sc, ch) } else { e = tr_final(l, nd.c, sc, ch) }
+        if en.kind != .if_stmt {
+            e = tr_final(l, nd.c, sc, ch)
+        } else if tr_trapped(l, nd.c) {
+            e = BOT_TS
+        } else {
+            e = tr_if(l, en, sc, ch)
+        }
         out = join(o, e)
     }
     l.tr.reach = true
