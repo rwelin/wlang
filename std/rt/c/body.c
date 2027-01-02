@@ -626,9 +626,13 @@ void w_os_sleep(long sec, long nsec) {
     ts.tv_nsec = nsec;
     while (nanosleep(&ts, &rem) != 0 && errno == EINTR) ts = rem;
 #else
-    /* C89 library only: wait for the wall clock */
-    time_t end = time(0) + (time_t)sec + (nsec > 0 ? 1 : 0);
-    while (time(0) < end) { }
+    /* C89 library only: busy-wait on clock(), which is also the monotonic
+     * clock here (w_os_clock), so the sleep is never shorter than asked.
+     * time(0) counts whole seconds: waiting for it to pass an end second
+     * could return at once. */
+    double ticks = ((double)sec + (double)nsec / 1e9) * (double)CLOCKS_PER_SEC;
+    clock_t start = clock();
+    while ((double)(clock() - start) < ticks) { }
 #endif
 }
 long w_os_random(void *p, long n) {
