@@ -2,7 +2,7 @@
 // kind: run
 // `else return [.v]` is an `or_else` node with ret: its statement and
 // variant decode, format, rebuild and parse; with ret a body or an error
-// name is invalid, and without ret a variant is; ast.VERSION is 4.
+// name is invalid, and without ret a variant is; ast.VERSION is 5.
 ast :: import "std/ast"
 fmt :: import "std/fmt"
 

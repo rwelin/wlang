@@ -22,7 +22,7 @@ Supplied :: struct {
     code:   syn.Op
 }
 
-SUPPLIED :: [70]Supplied.{
+SUPPLIED :: [71]Supplied.{
     // std/raw (spec §18.5): intrinsics
     .{ module = "std/raw", name = "offset", intrin = .offset },
     .{ module = "std/raw", name = "diff", intrin = .diff },
@@ -101,6 +101,7 @@ SUPPLIED :: [70]Supplied.{
     .{ module = "std/lint", name = "emit", code = .emit },
     .{ module = "std/lint", name = "heap", code = .heap },
     .{ module = "std/lint", name = "tag", code = .tag },
+    .{ module = "std/lint", name = "value", code = .lint_value },
 }
 
 // Sets f.intrin and f.code of the module-scope function f of std if the

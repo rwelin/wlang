@@ -378,7 +378,7 @@ quote_list :: fn(p: *Parser) {
             need_sep = false
             continue
         }
-        if need_sep || after_case && p.k != .kw_case && p.k != .kw_else { break }
+        if need_sep || after_case && p.k != .kw_case && p.k != .kw_else && p.k != .d_tag { break }
         n: u32 = 0
         if p.k == .d_tag {
             tag_item(p, &tg)
@@ -435,8 +435,10 @@ tagged :: fn(p: *Parser, tg: *Tags, n: u32) {
         p.t.nodes.items[n].c = l
     case .field, .member, .variant:
         p.t.nodes.items[n].b = l
+    case .case_clause:
+        p.t.nodes.items[n].c = l
     else:
-        shape(p, 224, tg.first, "a #tag must be followed by a constant declaration, field, member or variant")
+        shape(p, 224, tg.first, "a #tag must be followed by a constant declaration, field, member, variant or case clause")
     }
     tg.first = 0
 }
@@ -1028,7 +1030,21 @@ switch_stmt :: fn(p: *Parser) -> u32 {
         push(p, u)
         if p.k == .semi { advance(p) }
     }
-    while !p.failed && (p.k == .kw_case || p.k == .kw_else) { push(p, case_clause(p)) }
+    tg := Tags.{}
+    while !p.failed {
+        if p.k == .d_tag {
+            // CaseItem = { TagItem ";" } CaseClause (syn.tag.target)
+            tag_item(p, &tg)
+            if p.k == .semi { advance(p) }
+            continue
+        }
+        if p.k != .kw_case && p.k != .kw_else { break }
+        cl := case_clause(p)
+        if p.failed { break }
+        tagged(p, &tg, cl)
+        push(p, cl)
+    }
+    tags_end(p, &tg)
     clauses := list(p, from)
     if p.k != .rbrace {
         expected(p, "'case', 'else' or '}'")

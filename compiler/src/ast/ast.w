@@ -39,7 +39,7 @@
 //   labeled      tok = label name; a = the loop statement
 //   switch_stmt  tok = switch; a = operand; b = list of case_clause
 //   case_clause  tok = case/else; a = list of values (0 for else); b = list of
-//                statements                                   flags ELSE
+//                statements; c = tags                         flags ELSE
 //   return_stmt  tok = return; a = list of values (0)
 //   break_stmt / continue_stmt   tok = keyword; a = label token (0)
 //   defer_stmt   tok = defer; a = statement
@@ -136,7 +136,7 @@ pub Kind :: enum u8 {
 pub SHAPES :: [78]string.{
     "----", "-l--", "innl", "inn-", "snn-", "pn--", "pnln", "pn--",
     "plp-", "pnnn", "in--", "pnn-", "pnn-", "iinn", "pnnr", "pin-",
-    "ppi-", "in--", "pnl-", "pll-", "pl--", "pi--", "pi--", "pn--",
+    "ppi-", "in--", "pnl-", "plll", "pl--", "pi--", "pi--", "pn--",
     "pn--", "pn--", "pnsl", "pn--", "pll-", "pll-",
     "pnn-", "pnnl", "i---", "p---", "p---", "p---", "p---", "p---", "p---",
     "p---", "pn--", "pi--", "pnl-", "in--", "pi--", "pllf", "in--",

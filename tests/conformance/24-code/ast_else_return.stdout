@@ -1,4 +1,4 @@
 x := f(a) else return | x := f(a) |  | x := f(a) else return | invalid invalid valid
 x, y = g() else return .step | x, y = g() | step | x, y = g() else return .step | invalid invalid valid
 h(1) else return .no_memory | h(1) | no_memory | h(1) else return .no_memory | invalid invalid valid
-x := f() else return .v 4
+x := f() else return .v 5

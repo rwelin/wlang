@@ -296,7 +296,8 @@ ParallelStmt = "parallel" "(" Expr ")"
 WorkerClause = "worker" "(" IDENT "," Expr ")" .
 Reduction    = "reduce" "(" ReduceOp ")" IDENT .
 ReduceOp     = "+" | "*" | "&" | "|" | "^" | IDENT .
-SwitchStmt   = "switch" Expr "{" { Unquote [ ";" ] } { CaseClause } "}" .   (Unquote: §24.2)
+SwitchStmt   = "switch" Expr "{" { Unquote [ ";" ] } { CaseItem } "}" .   (Unquote: §24.2)
+CaseItem     = { TagItem [ ";" ] } CaseClause .                          (TagItem: §6.6)
 CaseClause   = ( "case" ExprList | "else" ) ":" StmtList .
 ReturnStmt   = "return" [ ExprList ] .
 BreakStmt    = "break" [ Name ] .
@@ -307,7 +308,7 @@ UncheckedStmt = "#unchecked" Block .                 [later] (§14.10)
 AssertStmt   = ( "assert" | "audit" ) "(" Expr [ "," Str { "," Expr } ] [ "," ] ")" .
 ```
 
-- [syn.case.end] A `StmtList` inside a `CaseClause` ends at the next `case`, `else` or `}`.
+- [syn.case.end] A `StmtList` inside a `CaseClause` ends at the next `case`, `else`, `#tag` or `}`.
 
 **Shapes of `SimpleStmt`.** [syn.simple.shape] The parser accepts the cover grammar above; the following restrictions are checked immediately after parsing (still without a symbol table). They are syntax errors (`diag.report.syntax_first` applies).
 
@@ -333,7 +334,7 @@ E0212 is located at the second left element; E0213 (left element not an IDENT) a
 - [syn.unquote.where] **Unquotes** (§24.2). An `Unquote` may appear only inside a `Quote` (E0222 at the `$(`); its operand is not inside the `Quote` (it may contain a `Quote` but no `Unquote`).
 - [syn.unquote.list] An `Unquote` with `..` (a *list splice*) may appear only as an item of an `ArgList`, `ElemList`, `ExprList`, `ParamList`, `ResultList`, `FieldList`, `MemberList`, `VariantList`, `StmtList` or `QuoteList`, or before the first `CaseClause` of a `SwitchStmt` (E0225 at the `..`). An `Unquote` without `..` may appear as an `Operand` and as the `Name` or `Str` of the productions that use them. In a `Param`, `Field`, `Member` or `Variant`, an item that begins with `$(` is a list splice if `..` follows the `$(`, and otherwise a `Name` (Appendix B). An `Unquote` before the cases of a `SwitchStmt` must have `..` (E0201 at the token after the `$(`).
 - [syn.quote.nest] A `Quote` inside a `Quote` is an error (E0223 at the inner `#quote`).
-- [syn.tag.target] **Tags** (§6.6). A `TagItem` must be followed in its list (after any further `TagItem`s) by an item it can apply to: in a `File` or `QuoteList`, a constant declaration (`[ "pub" ] Name ConstRest`, or in a `QuoteList` a `SimpleStmt` of the form `x :: e` or `x : T : e`); in a `FieldList`, `MemberList` or `VariantList`, a field, member or variant (E0224 at the `#tag`).
+- [syn.tag.target] **Tags** (§6.6). A `TagItem` must be followed in its list (after any further `TagItem`s) by an item it can apply to: in a `File` or `QuoteList`, a constant declaration (`[ "pub" ] Name ConstRest`, or in a `QuoteList` a `SimpleStmt` of the form `x :: e` or `x : T : e`); in a `FieldList`, `MemberList` or `VariantList`, a field, member or variant; in a `SwitchStmt` (a `CaseItem`) or a `QuoteList`, also a `CaseClause` (E0224 at the `#tag`).
 
 ### 3.3 Expressions
 
@@ -732,10 +733,10 @@ Point :: struct {
 }
 ```
 
-- [decl.tag.form] `#tag e` (`TagItem`, `syn.tag.target`) applies to the item that follows it: a module-scope constant declaration, a field, an enum member or a union variant (in a quote, also to such an item of the quote). Several tags may apply to one item; their order is kept.
-- [decl.tag.value] `e` is evaluated at compile time like a constant initialiser (§13.1), as part of the unit of the item's declaration (for a field, member or variant: the unit of the declaration whose type expression contains it). Its type must be materialisable (§13.3) and not compile-time-only (`ct.only.types`) (E0912 at `e`). The tags of a constant declaration are evaluated after the declaration is complete, so they may mention it: `#tag errors.shown_by(show)` on `Detail :: struct { … }`, where `show` takes a `Detail`. A tag query (`decl.tag.inert`) that reads the tags of a declaration while they are being evaluated traps (E0901). A tag that needs a type whose definition is completed only after the tagged declaration (a literal of `S :: struct { p: P }`, in a tag of `P`) is E0907 at the tag's expression (`ct.cycle`).
+- [decl.tag.form] `#tag e` (`TagItem`, `syn.tag.target`) applies to the item that follows it: a module-scope constant declaration, a field, an enum member, a union variant or a case clause of a `switch` (in a quote, also to such an item of the quote). Several tags may apply to one item; their order is kept.
+- [decl.tag.value] `e` is evaluated at compile time like a constant initialiser (§13.1), as part of the unit of the item's declaration (for a field, member or variant: the unit of the declaration whose type expression contains it; for a case clause: the unit of the body that contains the `switch`, in the scope of the `switch` statement, once even in a generic body checked per instantiation). Its type must be materialisable (§13.3) and not compile-time-only (`ct.only.types`) (E0912 at `e`). The tags of a constant declaration are evaluated after the declaration is complete, so they may mention it: `#tag errors.shown_by(show)` on `Detail :: struct { … }`, where `show` takes a `Detail`. A tag query (`decl.tag.inert`) that reads the tags of a declaration while they are being evaluated traps (E0901). A tag that needs a type whose definition is completed only after the tagged declaration (a literal of `S :: struct { p: P }`, in a tag of `P`) is E0907 at the tag's expression (`ct.cycle`).
 - [decl.tag.alias] A tag on a constant declaration whose value is a type `T` is an error unless the declaration is `ast.decl_of(T)` (E0914 at the first tag's expression): such a tag could never be read, because `ast.type_tag` reads the tags of `ast.decl_of(T)` (`code.ast.tags`). This covers aliases (`Detail :: core.FsDetail`) and instances of type functions (`IntList :: list.List(int)`); tag the type's own declaration instead.
-- [decl.tag.inert] Tags do not affect the meaning of the program. They are observable only through `ast.type_tag`, `ast.field_tag`, `ast.member_tag`, `ast.variant_tag` (§24.3) and `lint.tag` and `lint.has_tag` (§24.8), each of which yields the value of the first tag of the item whose value has the requested type, or `none`.
+- [decl.tag.inert] Tags do not affect the meaning of the program. They are observable only through `ast.type_tag`, `ast.field_tag`, `ast.member_tag`, `ast.variant_tag` (§24.3) and `lint.tag` and `lint.has_tag` (§24.8; they also read the tags of a case clause), each of which yields the value of the first tag of the item whose value has the requested type, or `none`.
 - *Note:* the idiom for a marker tag is a constant of an empty struct type, `pub no_alloc :: NoAlloc.{}`; a tag with data is a struct value built by a function, `json.name("label")`. Nothing runs because of a tag: macros (§24.4) and lints (§24.8) read tags when they are invoked.
 
 ## 7. Expressions
@@ -2495,7 +2496,7 @@ The normative interface of code values (§24.3, `code.ast.normative`). Every fun
 
 ```
 // std/ast — code as data (§24)
-pub VERSION :: 3
+pub VERSION :: 5
 
 pub UnOp     :: enum { neg; not; bit_not; addr }                                   // - ! ~ &
 pub BinOp    :: enum { or; and; eq; ne; lt; le; gt; ge; add; sub; add_wrap; sub_wrap; bit_or; bit_xor;
@@ -2600,7 +2601,7 @@ pub While     :: struct { pub bind: code; pub cond: code; pub body: code }
 pub For       :: struct { pub by_ref: bool; pub first: code; pub second: code
                           pub seq: code; pub end: code; pub body: code }
 pub Switch    :: struct { pub operand: code; pub cases: code }
-pub Case      :: struct { pub is_else: bool; pub values: code; pub body: code }  // body: list of statements
+pub Case      :: struct { pub is_else: bool; pub values: code; pub body: code; pub tags: code }  // body: list of statements
 pub Labeled   :: struct { pub label: code; pub loop: code }
 pub Parallel  :: struct { pub pool: code; pub head: code; pub reductions: code
                           pub worker_clause: code; pub body: code }         // head: a for_stmt without body, or absent (task block)
@@ -2697,7 +2698,8 @@ pub target    :: fn(v: *View, e: code) -> Target           // what an ident, sel
 pub callee    :: fn(v: *View, call: code) -> code          // const_decl of a directly called function, else absent
 pub is_builtin_call :: fn(v: *View, call: code) -> bool
 pub module_of :: fn(v: *View, d: code) -> string           // canonical path of the module of d
-pub tag       :: fn(v: *View, d: code, $T: type) -> ?T
+pub value     :: fn(v: *View, e: code) -> code         // the checked compile-time value of e (an ast.Value)
+pub tag       :: fn(v: *View, d: code, $T: type) -> ?T   // d: a declaration or a case clause
 pub has_tag   :: fn(v: *View, d: code, $T: type) -> bool
 pub is_pure   :: fn(v: *View, d: code) -> bool         // §9.8, for a function declaration
 pub loc       :: fn(v: *View, c: code) -> diag.Loc     // macro.loc.rule, display path
@@ -2707,11 +2709,18 @@ pub DiscardedError   :: error "an error result is discarded in a test"
 pub discarded_errors :: Lint
 pub Undocumented     :: error "a pub declaration has no doc comment"
 pub documented       :: Lint
+pub SwitchElse       :: error "a switch on an enum or union has an else clause"
+pub switch_else      :: Lint
+pub switch_else_of   :: fn($T: type) -> Lint             // requires: T is an enum or union type
+pub IntendedElse     :: struct {}
+pub intended_else    :: IntendedElse                     // #tag lint.intended_else exempts an else
 ```
 
-- [std.lint.view] The queries answer for the checked program, for code values that are views of program text (`code.value.kinds`) — the items of `decls`, their descendants, the results of `expansion`, `callee` and `target` and theirs; for synthetic code they answer `false`, absent or `.absent`. `expr_type` gives the type the checker gave an expression (for an untyped literal expression, the type it takes, `expr.untyped.default`; the literals inside it may have none) and `denoted` the type a type expression denotes; both are `false` where there is none, e.g. for a statement, and in the body of a generic function, of which only the syntax is available. `target` gives the local, parameter, module-scope constant (its `const_decl`), builtin or universe name, or module a name denotes; `callee` the constant declaration of a function called directly (not through a function value; for a generic, the generic declaration). `expansion` gives an invocation's or `#insert`'s spliced code (absent if it spliced nothing, and for an invocation in the body of a generic function, which is expanded per instantiation); spliced code is checked, so it has types. `decls` gives the items written in the module's files only; the declarations a module-scope invocation splices are reached through its `expansion`. `tag` and `has_tag` read the declaration's tags of type `T` (`decl.tag.inert`); `is_pure` is `fn.pure.transitive` for a function declaration, `false` otherwise. Nodes of other modules are reached through `callee` and `target`; every such read is an input of the lint run (`lint.inputs`).
+- [std.lint.view] The queries answer for the checked program, for code values that are views of program text (`code.value.kinds`) — the items of `decls`, their descendants, the results of `expansion`, `callee` and `target` and theirs; for synthetic code they answer `false`, absent or `.absent`. `expr_type` gives the type the checker gave an expression (for an untyped literal expression, the type it takes, `expr.untyped.default`; the literals inside it may have none) and `denoted` the type a type expression denotes; both are `false` where there is none, e.g. for a statement, and in the body of a generic function, of which only the syntax is available. `target` gives the local, parameter, module-scope constant (its `const_decl`), builtin or universe name, or module a name denotes; `callee` the constant declaration of a function called directly (not through a function value; for a generic, the generic declaration). `expansion` gives an invocation's or `#insert`'s spliced code (absent if it spliced nothing, and for an invocation in the body of a generic function, which is expanded per instantiation); spliced code is checked, so it has types. `decls` gives the items written in the module's files only; the declarations a module-scope invocation splices are reached through its `expansion`. `tag` and `has_tag` read the tags of type `T` of a declaration or a case clause (`decl.tag.inert`); `value` gives the compile-time value the checker gave an expression — a constant, a case value, an enum member — as an `ast.Value` node (its type and canonical text, `type.name.ct_value`), absent where there is none or it is not materialisable; `is_pure` is `fn.pure.transitive` for a function declaration, `false` otherwise. Nodes of other modules are reached through `callee` and `target`; every such read is an input of the lint run (`lint.inputs`).
 - [std.lint.loc] `loc` gives the location of a node by `macro.loc.rule`, with its display path (`diag.loc.path`); code without a position is located at the `#lint` operand of the run.
 - [std.lint.standard] `discarded_errors` reports `DiscardedError` at each `_` that discards an `Error` result (`_ = f()`, `x, _ := g()`) in the module's tests, including tests and statements spliced by invocations; `documented` reports `Undocumented` at the name of each `pub` constant declaration of the module's items that has no doc comment (`lex.comment.doc`).
+- [std.lint.switch_else] `switch_else` reports `SwitchElse` at the `else` clause of each `switch` in the module whose operand type (`expr_type`) is an enum or union type, a pointer to a union type, or a `distinct` type of one, including switches spliced by invocations and in function literals and tests, unless the clause has a tag of type `IntendedElse` (`#tag lint.intended_else`, `decl.tag.form`). The message names, in declaration order, the members or variants that no case lists, which are those the `else` covers, or says that it covers none. `switch_else_of(T)` reports the same, for the switches whose operand type is `T` or, for a union `T`, `*T`. Switches in the bodies of generic functions have no operand type (`std.lint.view`) and are not reported.
+- *Note:* an `else` turns off `stmt.switch.exhaustive`: a member added later goes to it without an error. `switch_else` surveys such clauses, and `switch_else_of(T)`, after adding a member to `T`, lists the clauses that now take it; both are usually enabled for one run with `--lint-add` (`lint.add`).
 
 ### 18.12 `std/prof`
 
@@ -3017,7 +3026,7 @@ q4 := #quote { case .$(m): return $(m) }    // case clauses
 
 ### 24.3 The `std/ast` library
 
-- [code.ast.normative] `std/ast` (§18.10) is part of this specification: its `Node` union, its auxiliary types and the behaviour of its functions are normative. `ast.VERSION` is the version of the node set. Adding a construct to the grammar adds variants and increments it; existing variants keep their meaning, except that removing a construct from the language (as `#zone` and `#count` were, `VERSION` 2) removes its variants and increments it too. `VERSION` 3 added `OrElse` (§8.12), and `VERSION` 4 its `ret` and `variant` (`else return`). *Note:* macros should give their `switch`es on `Node` an `else`.
+- [code.ast.normative] `std/ast` (§18.10) is part of this specification: its `Node` union, its auxiliary types and the behaviour of its functions are normative. `ast.VERSION` is the version of the node set. Adding a construct to the grammar adds variants and increments it; existing variants keep their meaning, except that removing a construct from the language (as `#zone` and `#count` were, `VERSION` 2) removes its variants and increments it too. `VERSION` 3 added `OrElse` (§8.12), `VERSION` 4 its `ret` and `variant` (`else return`), and `VERSION` 5 the `tags` of `Case` (tags on case clauses, §6.6). *Note:* macros should give their `switch`es on `Node` an `else`.
 - [code.ast.map] The code of program text is given by the mapping from the productions of §3 to `Node` variants (the comments of §18.10). Parentheses are kept as `paren`. Automatic semicolons, the parentheses of a one-result `Results` list and the spelling of literals are not represented (`int_lit` holds the value, `float_lit` the digits without `_`, `string_lit` the decoded value, `char_lit` the rune). A statement that is an expression is an `expr_stmt`; a trailing block argument is the `block` of its `macro_call`.
 - [code.ast.roundtrip] For every `Node` `n` with `ast.valid(n)`, `ast.node(ast.make(n))` equals `n` (children compared by `ast.equal`).
 - [code.ast.pure] Every `std/ast` function is pure (`fn.contract.pure`) and compile-time-only. Their allocations (of nodes, lists and strings) are not allocations of the evaluation's heap (`limit.ct.heap_what`) and are not observable.
@@ -3159,9 +3168,9 @@ The grammar is LL(1) with one token of lookahead and no symbol table, given thes
 12. **Parallel statements.** After `parallel ( Expr )`, `for` selects a loop and `worker` or `{` a task block; in a loop, the `ForHead` expression ends at `reduce`, `worker` or `{` (keywords, never part of an `Expr`).
 13. **Macro invocations.** `@` is a distinct token and starts only a `MacroCall`; its path `IDENT { "." IDENT }` is followed by a mandatory `(` and is decided token by token. Whether an argument is passed as syntax is decided by the checker from the callee's parameter types, never by the parser.
 14. **Trailing blocks.** A `{` directly after a `SimpleStmt`'s `ExprList` is never valid otherwise (no statement continues with `{`), so `ExprList Block` is decided by that token; that the `ExprList` is a single invocation is a shape check (`syn.simple.shape`). The `{` must be on the line of the `)`: after a line break, the automatic `;` ends the invocation.
-15. **Quotes.** `#quote` is followed by `(`, which selects an expression, or `{`, which selects a `QuoteList`. In a `QuoteList`, `pub`, `test`, `#tag`, `case` and `else` cannot start a `Stmt`, so items are decided by their first token; a `CaseClause`'s statements end at `case`, `else` or `}`, as in a `switch`.
+15. **Quotes.** `#quote` is followed by `(`, which selects an expression, or `{`, which selects a `QuoteList`. In a `QuoteList`, `pub`, `test`, `#tag`, `case` and `else` cannot start a `Stmt`, so items are decided by their first token; a `CaseClause`'s statements end at `case`, `else`, `#tag` or `}`, as in a `switch`.
 16. **Unquotes.** `$(` is one token, distinct from `$`. Right after it, `..` selects a list splice. In `Param`, `Field`, `Member` and `Variant`, an item that starts with `$(` is a list splice if `..` follows, and otherwise a `Name` after which the production continues as for an IDENT (`:` or `=`, or the end of the item): a left factoring of `$(`, not a second token of lookahead. In statement position `$(n) :: e` and `$(l): while …` are parsed by the `SimpleStmt` cover grammar, whose shape check accepts an `Unquote` wherever it accepts an IDENT. The leading list splices of a `SwitchStmt` come before its first `case`, so `case` after an unquote item is never ambiguous.
-17. **Tags and lints.** `#tag` starts only list items (top level, field, member and variant lists, quote lists) and `#lint` only top-level items. Lines that end in `)` (invocations, unquotes) or `}` (quotes, trailing blocks) end statements as before.
+17. **Tags and lints.** `#tag` starts only list items (top level, field, member and variant lists, quote lists) and case items of a `switch` (it cannot start a statement, so it ends a clause's statements), and `#lint` only top-level items. Lines that end in `)` (invocations, unquotes) or `}` (quotes, trailing blocks) end statements as before.
 
 FIRST sets of the `Unary` alternatives are disjoint: PrefixOp `{- ! ~ &}`, TypeOp `{* ? [}`, Operand `{IDENT INT FLOAT CHAR STRING true false none ( . .{ $ fn unsafe struct enum union distinct import error #run #system #foreign #export}` (plus `@ #insert #quote $(`, which are disjoint from the others). No statement-level construct starts with a token in FIRST(Expr) except `SimpleStmt`, and `unsafe` at statement start is always followed by `{` (`UnsafeStmt`), while `unsafe fn` occurs only inside expressions. At top level, `pub`, IDENT, `$(` (`Name`), `test`, `#insert`, `@`, `#tag` and `#lint` select the alternative of `TopDecl`.
 

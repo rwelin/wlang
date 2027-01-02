@@ -1115,7 +1115,8 @@ expand_cycle :: fn(c: *Checker, start: int) -> bool {
 // ---- tags (decl.tag.value) and declarations (ast.decl_of) ----------------------------------------
 
 // Evaluates the tags of list l, of the item `which`/idx of key (a
-// declaration's symbol for which 0, else the nominal type).
+// declaration's symbol for which 0; the nominal type for a field, member
+// or variant, 1 … 3; the file for a case clause, 4, with idx its node).
 eval_tags :: fn(c: *Checker, l: u32, key: u32, which: u8, idx: int) {
     for i in 0..ast.list_len(c.t, l) {
         e := ast.list_at(c.t, l, i)
@@ -1136,6 +1137,18 @@ eval_tags :: fn(c: *Checker, l: u32, key: u32, which: u8, idx: int) {
         v, okv := ct_value(c, o, e, "a tag's value must be known at compile time")
         if !okv || v <= V_DEFER { continue }
         tag_add(c, Tag.{ ty = key, which = which, idx = idx, val = v })
+    }
+}
+
+// The tags of the case clauses of switch statement nd (decl.tag.value: in
+// the unit of the enclosing body, in the scope of the switch), once per
+// clause (a generic's body is checked per instantiation).
+pub clause_tags :: fn(c: *Checker, nd: ast.Node) {
+    for cl in ast.list_items(c.t, nd.b) {
+        tl := node(c, cl).c
+        if node(c, cl).kind != .case_clause || tl == 0 { continue }
+        if syn.map_get(&c.tag_first, tag_key(cast(u32, c.file), 4, cast(int, cl))) != 0 { continue }
+        eval_tags(c, tl, cast(u32, c.file), 4, cast(int, cl))
     }
 }
 

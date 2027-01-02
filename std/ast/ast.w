@@ -16,7 +16,7 @@ str :: import "std/str"
 raw :: import "std/raw"
 
 // The version of the node set (spec code.ast.normative).
-pub VERSION :: 4
+pub VERSION :: 5
 
 // The prefix operators `-` `!` `~` `&`.
 pub UnOp     :: enum { neg; not; bit_not; addr }
@@ -143,8 +143,8 @@ pub For       :: struct { pub by_ref: bool; pub first: code; pub second: code
                           pub seq: code; pub end: code; pub body: code }
 // The parts of a `switch`.
 pub Switch    :: struct { pub operand: code; pub cases: code }
-// A case clause; its body is a list of statements.
-pub Case      :: struct { pub is_else: bool; pub values: code; pub body: code }
+// A case clause; its body is a list of statements, tags its `#tag`s.
+pub Case      :: struct { pub is_else: bool; pub values: code; pub body: code; pub tags: code }
 // A labeled loop.
 pub Labeled   :: struct { pub label: code; pub loop: code }
 // The parts of a parallel statement (head absent for a task block).

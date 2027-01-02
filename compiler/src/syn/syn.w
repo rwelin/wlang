@@ -576,7 +576,7 @@ ROLES :: [71]string.{
     "nL", "q", "b", "b", "-", "feGY",
     "e", "XY", "XY", "kee", "noo", "qNNBfN",
     "fTnoe", "smb",
-    "fYS", "ffne", "Ne", "ffe", "fTne", "Tno", "Tno",
+    "fYST", "ffne", "Ne", "ffe", "fTne", "Tno", "Tno",
 }
 
 // The number of members of the enums UnOp, BinOp, AssignOp.
@@ -829,6 +829,7 @@ pub decode :: fn(s: *Store, h: u32) -> Fields {
         f.x[0] = flag(n, ast.ELSE)
         f.x[1] = cast(u64, hlist(s, tr, n.a))
         f.x[2] = cast(u64, hlist(s, tr, n.b))
+        f.x[3] = cast(u64, hlist(s, tr, n.c))
     case .param:
         f.v = .param
         f.x[0] = flag(n, ast.DOLLAR)
@@ -1234,7 +1235,8 @@ pub make :: fn(s: *Store, f: Fields) -> u32 {
         } else {
             lv = own_list(s, cast(u32, c[1]))
         }
-        n = ast.Node.{ kind = .case_clause, flags = fl, tok = new_tok(s, k, 0, 0), a = lv, b = stmts_list(s, cast(u32, c[2])) }
+        n = ast.Node.{ kind = .case_clause, flags = fl, tok = new_tok(s, k, 0, 0), a = lv, b = stmts_list(s, cast(u32, c[2])),
+            c = own_list(s, cast(u32, c[3])) }
     case .param:
         fl: u16 = 0
         if c[0] != 0 { fl |= ast.DOLLAR }
@@ -1435,7 +1437,7 @@ pub Op :: enum u8 {
     decl_of; type_tag; field_tag; member_tag; variant_tag
     // std/lint (§18.11), answered by the checker
     items; item; path; expansion; expr_type; denoted; target_of; callee; is_builtin_call; module_of; is_pure
-    position; emit; tag
+    position; emit; tag; lint_value
 }
 
 // The tree of file f of prog (for walks that need no store).

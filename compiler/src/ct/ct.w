@@ -372,10 +372,16 @@ lint :: fn(x: *Ct, c: *check.Checker, op: syn.Op, q: *interp.Call) {
         arg = str.finish(&ans)
         ans = str.builder(&a)
         _ = str.append(&ans, p)
-    case .expansion, .callee:
+    case .expansion, .callee, .lint_value:
         h = cast(u32, interp.arg_u64(q, 1))   // (v: *View, c: code)
         r: u32 = 0
-        if op == .expansion { r = check.lint_expansion(c, h) } else { r = check.lint_callee(c, h) }
+        if op == .expansion {
+            r = check.lint_expansion(c, h)
+        } else if op == .callee {
+            r = check.lint_callee(c, h)
+        } else {
+            r = check.lint_value(c, h)
+        }
         interp.set(q, 0, cast(u64, r))
         check.write_code(c, r, &ans)
     case .expr_type, .denoted:

@@ -201,6 +201,18 @@ pub lint_expr_type :: fn(c: *Checker, h: u32) -> u32 {
     }
 }
 
+// lint.value: the compile-time value of expression h as a value node
+// (0: none, or not materialisable).
+pub lint_value :: fn(c: *Checker, h: u32) -> u32 {
+    f, n := view_of(c, h)
+    if f < 0 || syn.kind_category(fnode(c, f, n).kind) != .expr { return 0 }
+    v := c.ann.items[f].val[n]
+    if v <= V_DEFER { return 0 }
+    t := c.vals.items[v].ty
+    if t == 0 || absorbing(c, t) || !materialisable(c, t) { return 0 }
+    return syn.value_code(store(c), syn.UVal.{ kind = syn.U_VALUE, h = v, ty = t, s = ct_text(c, v) })
+}
+
 // lint.denoted: the type that type expression h denotes (0: none).
 pub lint_denoted :: fn(c: *Checker, h: u32) -> u32 {
     f, n := view_of(c, h)
@@ -299,9 +311,11 @@ pub lint_is_pure :: fn(c: *Checker, h: u32) -> bool {
     return c.fns.items[cast(int, c.vals.items[v].bits)].flags & (F_IMPURE | F_GENERIC) == 0
 }
 
-// lint.tag: the value of the first tag of declaration h of type tt (0:
-// none).
+// lint.tag: the value of the first tag of declaration or case clause h
+// of type tt (0: none).
 pub lint_tag :: fn(c: *Checker, h: u32, tt: u32) -> u32 {
+    f, n := view_of(c, h)
+    if f >= 0 && fnode(c, f, n).kind == .case_clause { return tag_find(c, cast(u32, f), 4, cast(int, n), tt) }
     s := decl_symbol(c, h)
     if s == 0 { return 0 }
     return tag_find(c, s, 0, 0, tt)

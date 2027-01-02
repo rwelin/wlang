@@ -125,7 +125,7 @@ dnode :: fn(d: *Dumper, n: u32) {
     sh := SHAPES[cast(int, x.kind)]
     if x.kind != .select && (sh[0] == 'i' || sh[0] == 's') { ktok(d, x.tok) }
     tags := 0
-    if x.kind == .const_decl { tags = 3 } else if x.kind == .field || x.kind == .member || x.kind == .variant { tags = 2 }
+    if x.kind == .const_decl || x.kind == .case_clause { tags = 3 } else if x.kind == .field || x.kind == .member || x.kind == .variant { tags = 2 }
     vals := [3]u32.{ x.a, x.b, x.c }
     for i in 0..3 {
         v := vals[i]

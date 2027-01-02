@@ -991,6 +991,7 @@ assert_stmt :: fn(c: *Checker, nd: ast.Node) {
 // ---- switch (§8.7) -----------------------------------------------------------------------------
 
 switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
+    clause_tags(c, nd)      // the tags of its clauses (decl.tag.form), read by lints
     o := rvalue(c, expr(c, nd.a, 0), nd.a)
     t := T_ERR
     if o.mode != .err { t = o.ty }

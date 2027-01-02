@@ -418,6 +418,7 @@ node_text :: fn(p: *Printer, n: u32) {
         node(p, x.a)
         braced(p, x.b)
     case .case_clause:
+        tags(p, x.c)
         if x.flags & ast.ELSE != 0 {
             sp(p, "else")
         } else {

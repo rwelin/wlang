@@ -101,7 +101,7 @@ Planning documents and what retires them:
     DX also needs). `#lint` and `lint.deny` work as today; a tag on an
     intended `else` exempts it from both lints.
 15. **CL17: spec simplifications** (`docs/tech-debt.md`; user decisions
-    2027-01-01): TD-L7 (remove `#insert`; `ast.VERSION` 4 → 5), TD-L8 (`assert`/`audit` as builtins), TD-L9 (drop
+    2027-01-01): TD-L7 (remove `#insert`; `ast.VERSION` 5 → 6), TD-L8 (`assert`/`audit` as builtins), TD-L9 (drop
     `static_count`/`static_at`), TD-L10 (`#run e` as an unnamed constant),
     TD-L11's rule part (one materialisability rule, the E05xx heading;
     the codes stay), TD-L12 (§15.4 renamed "parallel blocks", still
