@@ -7,7 +7,7 @@
 > - **Evidence:** seven design rounds, with two independent reviews each, and
 >   the counterexample programs of every round. The full design, with its
 >   rationale and the rejected alternatives (A\*, SE-min, per-site D14), is in
->   `~/.local/share/wlang-designs/ctfn/design-final.md`.
+>   the ctfn design archive (outside the repository), `design-final.md`.
 > - **Retire:** each milestone moves its part of §3 into `docs/spec.md`, and
 >   its lowering into `docs/ir.md`. M3 moves the model into the tutorial and
 >   `compiler/README.md`. M4 deletes this file.
@@ -15,10 +15,6 @@
 >   errors against traps; regressions R1–R5; `$T` traps behind run-time
 >   conditions; the M2a stop point is kept; M4 drops `$` on `type` parameters;
 >   the milestone order M0–M4, after CL23.
->
-> This machine's rules apply throughout (`CLAUDE.local.md`). Every
-> `make check`, `bootstrap-check`, corpus run and timing is a heavy run: one
-> agent at a time, under the shared lock.
 
 # Compile-time functions without colour
 
@@ -690,15 +686,14 @@ Performance targets:
 ## 5. Milestones
 
 **Gate for every milestone.** On its own, each milestone passes
-`make check CHECK_JOBS=2 JOBS=2` and `make bootstrap-check`, under the lock
-with one agent. It runs `bootstrap-update` where the compiler's output
+`make check` and `make bootstrap-check`. It runs `bootstrap-update` where the compiler's output
 changes. Its changed expected files are **exactly** those listed for it, and
 the tech-debt slot follows it. Retake the counts of §7.3 at the start of each
 milestone.
 
 **Test sources.** The test names below are the counterexample programs of
-the design reviews, in `~/.local/share/wlang-designs/ctfn/r2/`–`r6/`, under
-`review-sem/` and `review-cost/`, with a `README.txt` of their expected
+the design reviews, in the ctfn design archive (outside the repository),
+`r2/`–`r6/`, under `review-sem/` and `review-cost/`, with a `README.txt` of their expected
 results. Copy them into `tests/conformance` with a rules header, and use
 `kind: test` files for the run-time trap cases.
 
@@ -863,7 +858,7 @@ results. Copy them into `tests/conformance` with a rules header, and use
     with exit status 0.
   - The aggregation script (I16) is part of the scope.
 - **The corpus run:** std, w1's closure, and every conformance program, with
-  its timing. This is a heavy run, under the lock.
+  its timing.
 - **Acceptance.**
   - Every report is classified by §6's procedure.
   - Counts, timing and witness paths are recorded in `docs/tech-debt.md`.
@@ -1195,7 +1190,7 @@ checked by that milestone's tests.
 | I13 | Dump the type-id table of w1, std's tests and `any_ids*` before and after M1, and list any shift | M1 |
 | I14 | The run-time trap and report cases go in two `kind: test` files, adding 2 lines to `compiler/tests/c_smoke.txt` | M1 |
 | I15 | The side-effect channels of the pseudo-instance (`edges`, `ctuses`, `preqs`, `matuses`, `ccalls`, queued instances, `note_use`/`prog`, `number_types`): discarded in M2a; in M2b, kept, with the pseudo-instance an `Inst` that `program_insts` treats as the program's | M2a, M2b |
-| I16 | The aggregation script for the M2a corpus run (outside `compiler/`, +20). The run is a heavy run: one agent, under the lock | M2a |
+| I16 | The aggregation script for the M2a corpus run (outside `compiler/`, +20) | M2a |
 | I17 | `assert_not_shared(c, n)` at the 7 comptime-required sites not marked by `ct_ctx`, plus one check in ident resolution under `ct_ctx` | M3 |
 | I18 | Recount at each milestone start. At fac0e1d, std has 27 lines with `$X: type` (30 occurrences), the compiler 2 (`vec.w:13`, `:63`), and the spec 28 | all |
 

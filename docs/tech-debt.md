@@ -374,7 +374,7 @@ progress when AU6 ran.
   every generic (`check/defchk.w`), run over the corpus in M2a in a
   report mode that M2b removed, the latent errors it found, which M2b
   fixed, and what the check still misses.
-- **M2a corpus run** (2027-01-02, under the lock, rerun after the M2a
+- **M2a corpus run** (2027-01-02, rerun after the M2a
   review): 1569 programs: every std module (through a
   program that imports it), w1 (`compiler/src`), and every conformance
   program, the witness tests below included. Each is checked with and
@@ -428,7 +428,7 @@ progress when AU6 ran.
     selection, termination assumes the most favourable branch, and a
     `break` there does not make its loop complete. The plan records the
     survey of the other branch-dependent checks (none needed one).
-- **Timing** (medians of 7 runs, under the lock; plan §4
+- **Timing** (medians of 7 runs; plan §4
   targets: under 5% of check time for w1, under 15% for a small program):
   w1 4.1 ms of 183 ms (2.2%); `22-examples/hello` 1.1 ms of 19 ms (5.7%);
   `22-examples/stack_generic` 1.4 ms of 22 ms (6.6%). All met.
@@ -448,7 +448,7 @@ progress when AU6 ran.
   are two of `def_check_error` (the instances of erroneous generics are
   not checked); exit status changed only for `def_check_reports` (a
   `--lib` program without instantiations). False positives: 0. Timing
-  (check time, medians of 7 runs, -O2 builds, under the lock; targets
+  (check time, medians of 7 runs, -O2 builds, Raspberry Pi 5; targets
   under 5% for w1, 15% for a small program): w1 132 → 134 ms (+1.5%);
   `22-examples/hello` 15 → 16 ms (+6.7%); `22-examples/stack_generic` 21
   → 20 ms (noise). The stop point was not reached.

@@ -8,7 +8,7 @@
 #
 #   tools/defcheck_corpus.sh OLD NEW OUT
 #
-# A heavy run: take the shared lock around it. Writes
+# Writes
 #   OUT/std/M        the program that imports std module M
 #   OUT/raw/NAME.old, .new   each program's diagnostics (.status: exit status)
 #   OUT/added        the distinct diagnostics only NEW reports: COUNT
