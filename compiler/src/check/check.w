@@ -96,8 +96,7 @@ pub S_GENERIC : u16 : 8      // a generic function or type function
 pub S_LOCAL   : u16 : 16     // block scope
 pub S_BOXED   : u16 : 32     // a local whose address is taken (mem.box.def)
 pub S_TAGS    : u16 : 128    // its tags are being evaluated (decl.tag.value)
-pub S_DEPK    : u16 : 256    // a local of an instantiation whose dependence is recorded (set_dep)
-pub S_DEP     : u16 : 512    //   it depends on the compile-time parameters (ct.dep.param)
+pub S_DEP     : u16 : 512    // a local of an instantiation that depends on its compile-time parameters (ct.dep.param, set_dep)
 
 pub Sym :: struct {
     pub kind:   SymKind

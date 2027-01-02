@@ -806,9 +806,9 @@ results. Copy them into `tests/conformance` with a rules header, and use
   - `compiler/tests/c_smoke.txt` (2 lines);
   - `docs/roadmap.md`.
 - **As built** (recorded after M1):
-  - **Size:** +1652 / −150 lines in `compiler/src` (1292 added lines
-    without comments and blanks), against ≈ +700, after two reviews' fixes
-    and simplifications (before them +1615 / −108).
+  - **Size:** +1722 / −190 lines in `compiler/src` (1313 added lines
+    without comments and blanks), against ≈ +700, after three reviews'
+    fixes and simplifications (before them +1615 / −108).
   - **Moved to M3:** the `stmt.switch.static` bullet "the operand may have a
     compile-time-only type". It would drop `type_info_runtime`'s E0485 at
     13:12, which M1 may not change; M3 rewrites that test anyway.

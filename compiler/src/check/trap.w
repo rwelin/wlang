@@ -29,11 +29,9 @@ pub TK :: enum u8 { fold; query; eval; invalid; call; constarg }
 pub TrapRec :: struct {
     pub kind:   TK
     pub inst:   u32         // the instantiation whose code contains it
-    pub unit:   int         // the unit of that check
     pub file:   int
     pub node:   u32         // the trapping expression, or the call
     pub tok:    u32         // its location
-    pub stmt:   u32         // its trap statement or excluded operand (0: lowered in place)
     pub must:   bool        // ct.must.exec
     pub sno:    int         // the order key (ct.trap.fail): the statement ordinal,
     pub ctop:   bool        //   compile-time operands first (also: it traps before the statement's run-time operands),
@@ -210,16 +208,15 @@ stmt_end :: fn(c: *Checker, s: u32, sv: StmtCtx, term: bool) -> bool {
 // Records a dependent trap of kind k at expression n (current file), with
 // its error as a witness (code, msg), if n is in the code of the
 // instantiation being checked and depends on its compile-time parameters;
-// false otherwise (the caller reports the error as usual).
-dep_trap :: fn(c: *Checker, k: TK, n: u32, code: int, msg: string) -> bool {
-    if !c.md.ibody || c.cur_inst <= 0 || c.md.dead > 0 || !dep(c, n) { return false }
-    _ = new_trap(c, k, n, code, msg)
-    return true
+// returns its index, or 0 otherwise (the caller reports the error as usual).
+dep_trap :: fn(c: *Checker, k: TK, n: u32, code: int, msg: string) -> u32 {
+    if !dep(c, n) { return 0 }
+    return new_trap(c, k, n, code, msg)
 }
 
 new_trap :: fn(c: *Checker, k: TK, n: u32, code: int, msg: string) -> u32 {
     t := first_tok(c, n)
-    vec.push(&c.traps, c.a, TrapRec.{ kind = k, inst = cast(u32, c.cur_inst), unit = c.unit, file = c.file, node = n,
+    vec.push(&c.traps, c.a, TrapRec.{ kind = k, inst = cast(u32, c.cur_inst), file = c.file, node = n,
         tok = t, must = must_exec(c), sno = c.fc.ord, ctop = c.md.ct_ctx > 0 || c.md.tpos > 0 || k == .eval, off = tok_pos(c, t),
         code = code, msg = msg, active = k != .constarg })
     i := cast(u32, c.traps.n - 1)
@@ -235,7 +232,6 @@ new_trap :: fn(c: *Checker, k: TK, n: u32, code: int, msg: string) -> u32 {
 // statement; the first one in source order, compile-time operands first,
 // is the one that traps (ct.trap.stmt).
 stmt_trap :: fn(c: *Checker, i: u32) {
-    c.traps.items[cast(int, i)].stmt = c.fc.tstmt
     p := c.fc.tpend
     if p == 0 || c.traps.items[cast(int, i)].ctop && !c.traps.items[cast(int, p)].ctop { c.fc.tpend = i + 0 }
 }

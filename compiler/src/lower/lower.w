@@ -95,7 +95,7 @@ pub Lowerer :: struct {
     f:      u32
     file:   int
     cnode:  u32         // the expression or statement being lowered (site_notes)
-    tpath:  vec.Vec(u32)    // trap_stmt: the nodes from its statement down to its trap, sorted
+    tpath:  vec.Vec(u32)    // trap_stmt: the nodes from its statement down to its trap
     tpath_t: u32            //   the trap's node (0: none)
     t:      *ast.Ast
     lx:     *lex.Lexed

@@ -325,7 +325,7 @@ enclosing block's names; any reference to one of them from inside the
 generic is E0811.
 
 **Reachability and dependent traps** (`check/stmt.w`, `check/trap.w`).
-An instance body is checked with `c.ibody`: a static `if`/`switch` checks
+An instance body is checked with `c.md.ibody`: a static `if`/`switch` checks
 only the selected branch, and the rest of a block after a branch that
 cannot complete is skipped (`skip_reads` counts its E0502 reads by a
 name scan of the node range). Skips, trap statements and the clause a
@@ -333,14 +333,25 @@ static switch selects are *marks*, in one map keyed by (file, node,
 instance) (`add_mark`, `mark_at`); the lowerer reads them in `stmt`, at
 the excluded operands, at contract clauses and in `switch_stmt`. Each
 statement, excluded operand and contract clause has its own evaluation
-context (`stmt_begin`, `own_begin`). A failing fold, query, evaluation
+context (`own_begin`, `stmt_end`). A failing fold, query, evaluation
 or call whose expression depends on the instance's compile-time
 parameters (`dep`, in `generic.w`: a flag set on each local at its
 declaration, and `call_dep` for the arguments of calls) becomes a
 `TrapRec` instead of an error; after checking, `doomed` computes the failing
 instances and reports each root witness once at its first boundary call
-(`BCall`). Dead code of non-generic bodies is checked with `c.dead > 0`,
-where `err` drops trap codes (`dead_silent`).
+(`BCall`). Dead code of non-generic bodies is checked with `c.md.dead > 0`,
+where `err` drops trap codes (`dead_silent`). The checking mode these use
+(`CkMode c.md`: `ibody`, `ct_ctx`, `capture`, `gen_sig`, `sig_dep`, `tpos`,
+`dead`) is one struct that `save`/`enter`/`restore` handle whole, and
+`cap_begin`/`cap_end` save with the enclosing capture's trap; the
+statement state is in `FnCtx`. `check/trap.w` has a table of what each
+nesting boundary saves, resets or propagates:
+
+    state      enter/restore  instantiate  nested stmt   block   capture
+    c.md.*     s r            s r          -             -       s
+    c.cap      -              -            -             -       s r
+    exited     (FnCtx: s r)   (s r)        s, own outcome s      -
+    jumped     (s r)          (s r)        s r p         -       -
 
 **Compile-time execution** (`check/ctexec.w`, `src/ct/`). `check` cannot
 import `lower`, so it calls `Options.ct: ?CtHooks` with a `CtQuery` (an

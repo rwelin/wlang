@@ -546,20 +546,20 @@ leaf_lit :: fn(c: *Checker, n: u32) -> u32 {
 // dependent trap of an instantiation (ct.trap.dep): then the fold is left
 // unfolded, a run-time operation with constant operands, and false is
 // returned (the expression is not comptime-known).
-trap_at :: fn(c: *Checker, n: u32, tr: Trap) -> bool {
+trap_at :: fn(c: *Checker, n: u32, tr: Trap) -> u32 {
     msg := "the comptime-known expression traps (overflow, division or shift)"
     if tr == .bounds { msg = "the comptime-known expression traps (bounds)" }
     if tr == .cast { msg = "the comptime-known expression traps (cast)" }
     if tr == .other { msg = "the comptime-known expression traps" }
-    if dep_trap(c, .fold, n, trap_code(tr), msg) { return false }
-    err_at(c, trap_code(tr), n, msg)
-    return true
+    if dep_trap(c, .fold, n, trap_code(tr), msg) == 0 { err_at(c, trap_code(tr), n, msg) }
+    return 0
 }
 
 // The operand of a folding trap at node n of type t (trap_at): an error, or
 // the unfolded operation's value, not comptime-known.
 fold_trap :: fn(c: *Checker, n: u32, tr: Trap, t: u32) -> Opnd {
-    if trap_at(c, n, tr) { return err_opnd() }
+    _ = trap_at(c, n, tr)
+    if !unfolded(c, n) { return err_opnd() }
     return value_opnd(t, 0)
 }
 
@@ -580,10 +580,7 @@ fold_neg :: fn(c: *Checker, n: u32, op: u32, t: u32, v: u32) -> u32 {
         return 0
     }
     r, tr := int_binop(k, .minus, 0, x.bits)
-    if tr != .none_ {
-        _ = trap_at(c, n, tr)
-        return 0
-    }
+    if tr != .none_ { return trap_at(c, n, tr) }
     return int_val(c, t, r)
 }
 
@@ -614,17 +611,11 @@ fold_binary :: fn(c: *Checker, n: u32, op: Tok, t: u32, tb: u32, a: u32, b: u32)
     ik := int_kind(c, t)
     if op == .shl || op == .shr || op == .shl_assign || op == .shr_assign {
         r, tr := int_shift(ik, op == .shl || op == .shl_assign, x.bits, int_kind(c, tb), y.bits)
-        if tr != .none_ {
-            _ = trap_at(c, n, tr)
-            return 0
-        }
+        if tr != .none_ { return trap_at(c, n, tr) }
         return int_val(c, t, r)
     }
     r, tr := int_binop(ik, op, x.bits, y.bits)
-    if tr != .none_ {
-        _ = trap_at(c, n, tr)
-        return 0
-    }
+    if tr != .none_ { return trap_at(c, n, tr) }
     return int_val(c, t, r)
 }
 
@@ -1359,8 +1350,7 @@ index :: fn(c: *Checker, n: u32, nd: ast.Node) -> Opnd {
         iv := c.vals.items[i.val].bits
         neg := types.is_signed(&c.tt, i.ty) && bitcast(i64, iv) < 0
         if neg || iv >= cast(u64, length) {
-            if trap_at(c, n, .bounds) { return err_opnd() }
-            return r        // unfolded (ct.trap.dep)
+            return fold_trap(c, n, .bounds, r.ty)
         }
         if known(b.val) {
             if k == .string {

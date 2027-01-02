@@ -100,7 +100,7 @@ ct_scan :: fn(c: *Checker, n: u32) -> int {
 // token of the compile-time expression, ct.trap.error).
 ct_eval_expr :: fn(c: *Checker, n: u32, t: u32, at: u32) -> (u32, bool) {
     q := CtQuery.{ kind = .expr, file = c.file, node = n, ty = t }
-    if c.md.ibody && c.cur_inst > 0 && c.md.dead == 0 && dep(c, n) {
+    if dep(c, n) {
         // a dependent trap of the instantiation (ct.trap.dep): the
         // statement is a trap statement with the evaluation's report
         ib := cap_begin(c, false)

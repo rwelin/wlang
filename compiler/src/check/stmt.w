@@ -7,8 +7,8 @@
 // type mentions a generic name.
 param_dep :: fn(c: *Checker, f: Func, ty: u32) -> u16 {
     if f.flags & F_INST == 0 || !c.md.ibody { return 0 }
-    if mentions_inst_names(c, ty) { return S_DEPK | S_DEP }
-    return S_DEPK
+    if mentions_inst_names(c, ty) { return S_DEP }
+    return 0
 }
 
 fn_body :: fn(c: *Checker, fi: int) {
@@ -54,7 +54,7 @@ fn_body :: fn(c: *Checker, fi: int) {
             v := inst_binding(c, f.inst, tok_name(c, pn.tok))
             if v > V_DEFER && c.vals.items[v].kind != .type_ { t = c.vals.items[v].ty }
             s = new_sym(c, Sym.{ kind = .const_, state = 2, name = tok_name(c, pn.tok), file = c.file, node = prm,
-                tok = pn.tok, ty = t, val = v, module = c.module, flags = S_LOCAL | S_DEPK | S_DEP })
+                tok = pn.tok, ty = t, val = v, module = c.module, flags = S_LOCAL | S_DEP })
         } else {
             s = new_sym(c, Sym.{ kind = .param, state = 2, name = tok_name(c, pn.tok), file = c.file, node = prm,
                 tok = pn.tok, ty = t, module = c.module, flags = S_LOCAL | param_dep(c, f, pn.a) })
@@ -662,8 +662,10 @@ else_return :: fn(c: *Checker, on: ast.Node, v: u32, d: u32) -> bool {
 }
 
 // Is the last statement of block b a break or continue (stmt.else.leaves)?
-ends_in_jump :: fn(c: *Checker, b: u32) -> bool {
-    l := node(c, b).a
+ends_in_jump :: fn(c: *Checker, b: u32) -> bool { return list_jumps(c, node(c, b).a) }
+
+// The same for statement list l.
+list_jumps :: fn(c: *Checker, l: u32) -> bool {
     n := ast.list_len(c.t, l)
     if n == 0 { return false }
     k := node(c, ast.list_at(c.t, l, n - 1)).kind
@@ -1218,7 +1220,7 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
                 if k == .union_t && cn.flags & ast.ELSE == 0 && dep(c, nd.a) { const_payload(c, cn, o.val) }
                 ts := stmts(c, cn.b)
                 if !ts { all_term = false }
-                sdead = c.fc.sdead || ts || clause_jumps(c, cn.b)
+                sdead = c.fc.sdead || ts || list_jumps(c, cn.b)
             } else if c.md.ibody {
                 skip_reads(c, prev, cl)
             } else {
@@ -1283,14 +1285,6 @@ const_payload :: fn(c: *Checker, cn: ast.Node, v: u32) {
     if node(c, item).kind != .call || s == 0 || c.vals.items[v].a == 0 { return }
     c.syms.items[s].kind = .const_
     c.syms.items[s].val = c.vals.items[v].a
-}
-
-// Does the statement list l end in break or continue?
-clause_jumps :: fn(c: *Checker, l: u32) -> bool {
-    n := ast.list_len(c.t, l)
-    if n == 0 { return false }
-    k := node(c, ast.list_at(c.t, l, n - 1)).kind
-    return k == .break_stmt || k == .continue_stmt
 }
 
 // The E0516 message: up to three missing members, variants or values.

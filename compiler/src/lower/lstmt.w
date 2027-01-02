@@ -852,13 +852,9 @@ assert_stmt :: fn(l: *Lowerer, nd: ast.Node) {
         if mm && mt != 0 {
             // a trapping message argument (an excluded operand, ct.trap.stmt)
             r := check.trap_rec(l.c, mt)
-            for x in list_items(l, nd.c) {
-                if contains(l, x, r.node) {
-                    trap_stmt(l, x, mt)
-                    break
-                }
-                vec.push(&regs, l.a, expr(l, x))
-            }
+            if !r.ctop { _ = prefix_list(l, nd.c, r.node) }
+            if l.reach { trap_at(l, r) }
+            if l.reach { emit(l, Ins.{ op = .unreachable }) }
             set_block(l, okb)
             return
         }
@@ -884,7 +880,6 @@ trap_stmt :: fn(l: *Lowerer, s: u32, ti: u32) {
         st := l.tpath_t
         l.tpath = vec.Vec(u32).{}
         _ = path_to(l, s, r.node)
-        sort.sort(vec.view(&l.tpath), u32_less)
         l.tpath_t = r.node
         _ = prefix_stmt(l, s, r.node)
         vec.free(&l.tpath, l.a)
@@ -977,17 +972,11 @@ effects :: fn(l: *Lowerer, n: u32) {
 // Is node x in the subtree of node n (the current file)?
 contains :: fn(l: *Lowerer, n: u32, x: u32) -> bool {
     if x != l.tpath_t || x == 0 { return check.contains_in(l.c, l.t, l.file, l.inst, n, x) }
-    p := vec.view(&l.tpath)
-    lo := 0
-    hi := len(p)
-    while lo < hi {
-        m := (lo + hi) / 2
-        if p[m] < n { lo = m + 1 } else { hi = m }
+    for y in vec.view(&l.tpath) {
+        if y == n { return true }
     }
-    return lo < len(p) && p[lo] == n
+    return false
 }
-
-u32_less :: fn(a: u32, b: u32) -> bool { return a < b }
 
 // Adds the nodes from n down to x to l.tpath if x is in n's subtree; true if so.
 path_to :: fn(l: *Lowerer, n: u32, x: u32) -> bool {

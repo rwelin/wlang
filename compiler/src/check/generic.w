@@ -660,7 +660,7 @@ dollar_arg :: fn(c: *Checker, g: *GenCtx, pn: ast.Node, arg: u32) -> bool {
 // (the type value, true), or false after an error. A trap is E0486 at the
 // argument, unless it is a dependent trap of an instantiation (ct.trap.dep).
 type_arg_eval :: fn(c: *Checker, arg: u32) -> (u32, bool) {
-    if c.md.ibody && c.cur_inst > 0 && c.md.dead == 0 && dep(c, arg) {
+    if dep(c, arg) {
         v, okv := ct_eval_expr(c, arg, T_TYPE, first_tok(c, arg))
         if okv { c.a_val[arg] = v }
         return v, okv
@@ -752,7 +752,7 @@ instantiate :: fn(c: *Checker, fi: int, g: *GenCtx, n: u32) -> u32 {
     // (generic.inst.order: the clauses before the result types)
     // (in the instantiation's own annotation set: another instantiation's
     // annotations of the clauses and signature are not its own)
-    sdep := c.md.ibody && c.cur_inst > 0 && c.md.dead == 0 && call_dep(c, fi, n)
+    sdep := call_dep(c, fi, n)
     sv := gen_enter(c, g)
     c.md.sig_dep = sdep
     did := inst_enter(c, ii)
@@ -815,7 +815,7 @@ instantiate :: fn(c: *Checker, fi: int, g: *GenCtx, n: u32) -> u32 {
 // E0607 for a violated clause, E0901 for a trapping evaluation.
 invalid_call :: fn(c: *Checker, ii: u32, n: u32) {
     inn := c.insts.items[ii]
-    dep_ := c.md.ibody && c.cur_inst > 0 && c.md.dead == 0 && call_dep(c, inn.gen, n)
+    dep_ := call_dep(c, inn.gen, n)
     // in the signature or compile-time clause of an instantiation that a
     // dependent call creates, the failure makes it invalid in turn
     // (ct.trap.fail)
@@ -844,7 +844,7 @@ invalid_call :: fn(c: *Checker, ii: u32, n: u32) {
 // dependent call that may turn out doomed (ct.trap.fail).
 inst_call :: fn(c: *Checker, ii: u32, n: u32) {
     if c.md.dead > 0 || c.insts.items[ii].fn_ < 0 || c.cur_inst > 0 && !c.md.ibody { return }
-    if c.md.ibody && c.cur_inst > 0 && call_dep(c, c.insts.items[ii].gen, n) {
+    if call_dep(c, c.insts.items[ii].gen, n) {
         i := new_trap(c, .call, n, 0, "")
         c.traps.items[cast(int, i)].callee = ii
         return
@@ -1036,7 +1036,7 @@ check_inst_body :: fn(c: *Checker, fi: int) {
         t := T_TYPE
         if v > V_DEFER && c.vals.items[v].kind != .type_ { t = c.vals.items[v].ty }
         s := new_sym(c, Sym.{ kind = .const_, state = 2, name = nm, file = f.file, module = f.module, ty = t, val = v,
-            flags = S_LOCAL | S_DEPK | S_DEP })
+            flags = S_LOCAL | S_DEP })
         vec.push(&c.locals, c.a, Local.{ name = nm, sym = s })
     }
     c.md.ibody = true
@@ -1229,9 +1229,10 @@ pub ct_only :: fn(c: *Checker, fi: int) -> bool { return c.fns.items[fi].flags &
 // ct.dep.param: does expression n (current file) of the instantiation
 // being checked depend on its compile-time parameters? Names decide: a
 // compile-time parameter or inferred name, or a local whose declaration
-// depends on them (S_DEP, set by set_dep when it is declared).
+// depends on them (S_DEP, set by set_dep when it is declared). Nothing in
+// statically unreachable code does.
 dep :: fn(c: *Checker, n: u32) -> bool {
-    if !c.md.ibody || c.cur_inst <= 0 { return false }
+    if !c.md.ibody || c.cur_inst <= 0 || c.md.dead > 0 { return false }
     return dep_node(c, n)
 }
 
@@ -1239,7 +1240,13 @@ dep_node :: fn(c: *Checker, n: u32) -> bool {
     if n == 0 { return false }
     nd := node(c, n)
     switch nd.kind {
-    case .ident: return dep_sym(c, c.a_sym[n], nd.tok)
+    case .ident:
+        // every local of an instantiation's check has the flag from its
+        // declaration (set_dep); other symbols do not depend
+        s := c.a_sym[n]
+        if s == 0 { return false }
+        sy := c.syms.items[s]
+        return sy.flags & S_LOCAL != 0 && sy.file == c.file && sy.flags & S_DEP != 0
     case .fn_expr, .quote: return false
     case .insert, .macro_call:
         e := expansion(c, c.file, n, cur_inst(c))
@@ -1254,23 +1261,11 @@ dep_node :: fn(c: *Checker, n: u32) -> bool {
     return false
 }
 
-// Does a name denoting symbol s (0: unresolved; named at token tok) depend
-// on the compile-time parameters?
-// (Every local of an instantiation's check has the flags from its
-// declaration; other symbols do not depend.)
-dep_sym :: fn(c: *Checker, s: u32, tok: u32) -> bool {
-    if s == 0 { return false }
-    sy := c.syms.items[s]
-    return sy.flags & S_LOCAL != 0 && sy.file == c.file && sy.flags & S_DEP != 0
-}
-
 // Records whether local s depends on the compile-time parameters, from the
 // nodes its declaration takes its type and value from (0: none).
 set_dep :: fn(c: *Checker, s: u32, a: u32, b: u32) {
     if !c.md.ibody || c.cur_inst <= 0 || s == 0 { return }
-    f := S_DEPK
-    if dep_node(c, a) || dep_node(c, b) { f |= S_DEP }
-    c.syms.items[s].flags |= f
+    if dep_node(c, a) || dep_node(c, b) { c.syms.items[s].flags |= S_DEP }
 }
 
 // Does call n (current file) of generic fi depend on the caller's
@@ -1278,7 +1273,7 @@ set_dep :: fn(c: *Checker, s: u32, a: u32, b: u32) {
 // a parameter whose type is a pattern (ct.dep.param)? A macro invocation
 // depends through any argument.
 call_dep :: fn(c: *Checker, fi: int, n: u32) -> bool {
-    if !c.md.ibody || c.cur_inst <= 0 { return false }
+    if !c.md.ibody || c.cur_inst <= 0 || c.md.dead > 0 { return false }
     nd := node(c, n)
     if nd.kind != .call { return dep_node(c, n) }
     gf := c.fns.items[fi]

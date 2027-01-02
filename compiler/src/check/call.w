@@ -1109,8 +1109,8 @@ info_ready :: fn(c: *Checker, n: u32, b: B, t: u32, i: i64) -> bool {
 // trap of an instantiation (true), which makes its statement a trap
 // statement with the report of trap.report.query.
 query_trap :: fn(c: *Checker, n: u32, req: string) -> bool {
-    if !c.md.ibody || c.cur_inst <= 0 || c.md.dead > 0 || !dep(c, n) { return false }
-    i := new_trap(c, .query, n, 444, "the comptime-known expression traps")
+    i := dep_trap(c, .query, n, 444, "the comptime-known expression traps")
+    if i == 0 { return false }
     c.traps.items[cast(int, i)].rep = TrapReport.{ kind = .requires_, msg = "precondition failed", file = c.file,
         off = tok_pos(c, first_tok(c, n)), cond = req }
     return true
