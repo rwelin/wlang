@@ -1,5 +1,5 @@
 // The tests of std/time (std/STYLE.md §12). The full round trip over
-// ±10 000 years is tests/std/time.
+// ±10 000 years is tests/conformance/18-library/time_civil_range.w.
 testing :: import "std/testing"
 
 same :: fn(a: Date, b: Date) -> bool { return a.year == b.year && a.month == b.month && a.day == b.day }

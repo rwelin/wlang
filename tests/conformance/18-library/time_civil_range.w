@@ -1,5 +1,7 @@
+// rules: std.time.civil
+// kind: run
 // days_of and date_of over ±10 000 years, day by day, against a
-// brute-force day counter (std-plan S2).
+// brute-force day counter (the unit tests of std/time check 1900-2100)
 time :: import "std/time"
 fmt :: import "std/fmt"
 

@@ -61,8 +61,6 @@
 #                      targets run them in test-c* and test-native)
 #   std-docs-fresh, rule-ids (tools/rule_ids.sh), coverage
 #   (tools/coverage.sh), tutorial-check
-#   std-os-interp, std-os-c, std-os-native   std on the real runtime
-#                      (tools/std_os_test.sh: tests/std on each target)
 #
 # check-all (CHECK_ALL_OK): everything check does except w1-test-c-smoke
 # (w1-test-c covers it), and
@@ -104,7 +102,7 @@
 #   slots   [asan builds.......................................]
 #   (4)     [emul builds...........] [asan builds..............]
 #           [boot-asan.....][c builds.........] [asan builds...]
-#           [conformance][boot-c89only][std-os-c][...] [asan...]
+#           [conformance][boot-c89only][golden][...] [asan...]
 #
 # The output of each check is printed as one block when it finishes. The
 # C compiler runs on the C the tests generate go through tools/cc_cached.sh
@@ -142,7 +140,7 @@ MAKE_W1     = $(MAKE) -C compiler
 CHECK_OK = w1-test-native w1-conformance w1-test-c-smoke \
            w1-parse-all w1-check-valid w1-check-self w1-golden bootstrap-fresh \
            std-test-interp std-docs-fresh rule-ids coverage tutorial-check \
-           w1-unit std-os-interp std-os-c std-os-native boot-fixpoint
+           w1-unit boot-fixpoint
 
 # the first step of check and check-all, while compiler/build/w1 is built
 # (and build/ok: a check waiting for it would start late)
@@ -237,11 +235,6 @@ DOC_DEPS := $(wildcard tools/stddoc/*.w docs/std/*.md)
 $(OK)/std-test-interp: $(W1_IN) compiler/build/w1 | $(OK)
 	$(BEGIN)
 	JOBS=1 sh tools/std_test.sh compiler/build/w1 interp build/std-test
-	$(END)
-# std on the real runtime (tests/std): every program on the three targets
-$(OK)/std-os-interp $(OK)/std-os-c $(OK)/std-os-native: $(W1_IN) compiler/build/w1 | $(OK)
-	$(BEGIN)
-	CC="sh $(CURDIR)/tools/cc_cached.sh $(CC)" sh tools/std_os_test.sh compiler/build/w1 $(@:$(OK)/std-os-%=%) build/std-os-$(@:$(OK)/std-os-%=%) "-O2 -Wall -Wextra -Werror"
 	$(END)
 $(OK)/std-docs-fresh: $(W1_IN) $(DOC_DEPS) compiler/build/w1 | $(OK)
 	$(BEGIN)

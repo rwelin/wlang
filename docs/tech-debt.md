@@ -58,31 +58,30 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 | 4 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
 | 5 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | S–M | low–med | CL18 |
 | 6 | TD-S4 | six `Detail {offset}` types, five copies of `show` | S | low | CL16 |
-| 7 | TD-B2 | `tests/std`: a fourth test kind with its own runner | S | low | CL18 |
-| 8 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 |
-| 9 | TD-C11, C31, C32 | enum/name tables; `ok`'s four special cases; two back-end setups and info tables | M | low | CL19 (constants, C31, C32), M6 (names) |
-| 10 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 (overlaps the compile-time functions redesign) |
-| 11 | TD-L11 | one materialisability rule; the E05xx heading | S | low | CL17 (codes stay) |
-| 12 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 |
-| 13 | TD-S5, S6 | std written as if it could not import | S | low | CL16 |
-| 14 | TD-L8, L12, L13 | decisions and naming (decided 2027-01-01) | — | — | CL17 |
-| 15 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
-| 16 | TD-B8 | test-script plumbing | S | low | CL18 |
-| 17 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
-| 18 | TD-C33 | the compiler re-implements std helpers (FNV-1a four times, …) | S | low | CL24 |
-| 19 | TD-S24, S25 | `testing.mem_files` paths; pub functions without users | S | low | CL24 |
-| 20 | TD-L20, L21 | stale std-plan rows; the closed `compiler/SPEC-GAPS.md` | S | none | CL12 |
-| 21 | TD-L6 | the same thing described in several places | M | none | CL12 |
-| 22 | TD-L4 | §18 restates std | M | low | CL13 |
-| 23 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
-| 24 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
-| 25 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
-| 26 | TD-S26 | the macro modules' error declarations | S | low | CL24 (approved) |
-| 27 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
-| 28 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
-| 29 | TD-C37 | a compile-time evaluation in a generic's signature is stale in later instantiations (bug) | S–M | medium | with the compile-time functions milestone |
-| 30 | TD-S27 | C target: a failed flush of an unclosed `Fs` file at exit is lost | S | low | unscheduled |
-| 31 | TD-C38 | 215 `else`s in switches on enums and unions in compiler/src (a survey to triage) | M | low | unscheduled |
+| 7 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 |
+| 8 | TD-C11, C31, C32 | enum/name tables; `ok`'s four special cases; two back-end setups and info tables | M | low | CL19 (constants, C31, C32), M6 (names) |
+| 9 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 (overlaps the compile-time functions redesign) |
+| 10 | TD-L11 | one materialisability rule; the E05xx heading | S | low | CL17 (codes stay) |
+| 11 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 |
+| 12 | TD-S5, S6 | std written as if it could not import | S | low | CL16 |
+| 13 | TD-L8, L12, L13 | decisions and naming (decided 2027-01-01) | — | — | CL17 |
+| 14 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
+| 15 | TD-B8 | test-script plumbing | S | low | CL18 |
+| 16 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
+| 17 | TD-C33 | the compiler re-implements std helpers (FNV-1a four times, …) | S | low | CL24 |
+| 18 | TD-S24, S25 | `testing.mem_files` paths; pub functions without users | S | low | CL24 |
+| 19 | TD-L20, L21 | stale std-plan rows; the closed `compiler/SPEC-GAPS.md` | S | none | CL12 |
+| 20 | TD-L6 | the same thing described in several places | M | none | CL12 |
+| 21 | TD-L4 | §18 restates std | M | low | CL13 |
+| 22 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
+| 23 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
+| 24 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
+| 25 | TD-S26 | the macro modules' error declarations | S | low | CL24 (approved) |
+| 26 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
+| 27 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
+| 28 | TD-C37 | a compile-time evaluation in a generic's signature is stale in later instantiations (bug) | S–M | medium | with the compile-time functions milestone |
+| 29 | TD-S27 | C target: a failed flush of an unclosed `Fs` file at exit is lost | S | low | unscheduled |
+| 30 | TD-C38 | 215 `else`s in switches on enums and unions in compiler/src (a survey to triage) | M | low | unscheduled |
 
 ## C: compiler
 
@@ -501,24 +500,6 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 
 ## B: build and tests
 
-### TD-B2. `tests/std`: a fourth test kind, its own runner, three stamps
-
-- **Where:** `tests/std/os/{clock,fs,proc,random}.w` and
-  `tests/std/time/dates.w` with `.stdout` files; `tools/std_os_test.sh`;
-  the `std-os-{interp,c,native}` stamps in `Makefile` (one rule, line 242).
-- **Problem.** `std_os_test.sh` re-implements the interp/c/native
-  build-and-run of `run.sh` and `std_test.sh`. The conformance "run" kind
-  is exactly "program + expected stdout", and `18-library` already holds
-  OS tests (`fs_helpers.w`, `proc_spawn.w`).
-- **Fix.** Move `os/*` into `18-library` (or into the std modules' own
-  tests where they need no real OS), and `dates.w` into `std/time`'s
-  tests. Delete `std_os_test.sh` and the three stamps.
-- **Size:** S, about −50 lines and −3 checks. **Risk:** low: the programs
-  assume `/bin/sh` and `/bin/cat`; keep them where the emulated-C
-  configuration's known-failures already handle that. Confidence medium:
-  CL6c only put the three stamps in its job pool; the runner stays.
-  **Status:** scheduled, CL18. **Source:** audit 3 B2.
-
 ### TD-B3. A stale `build/bin/w1` gives false errors
 
 - **Where:** `build/bin/w1` is remade only from `bootstrap/w1.c`.
@@ -549,10 +530,10 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
     `run.sh --list`).
   - `run.sh:271–277` compiles `c-run` tests a second way, reached only
     with `UPDATE=1`: use `cbuild` (135) there too.
-  - "aarch64 Linux host, else skip" in four scripts
-    (`tools/std_test.sh:53`, `tools/std_os_test.sh:15`,
-    `compiler/tests/backend_tests.sh:54`, `compiler/tests/self_native.sh:13`)
-    and the `$CC -std=c89 -pedantic-errors …` line six times: one helper.
+  - "aarch64 Linux host, else skip" in three scripts
+    (`tools/std_test.sh:53`, `compiler/tests/backend_tests.sh:54`,
+    `compiler/tests/self_native.sh:13`) and the `$CC -std=c89
+    -pedantic-errors …` line five times: one helper.
   - `CC ?= gcc` (`compiler/Makefile:73`) and `CC ?= cc` (`Makefile:277`)
     never take effect (make defines `CC`), so compiler/Makefile's header
     "CC (default gcc)" is wrong; the scripts default to `gcc`, `run.sh` to
@@ -561,7 +542,7 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
     stamp, and `Makefile:330 bootstrap-check-%` is undocumented: delete
     or document them.
 - **Size:** S, about −50 lines. **Risk:** low. **Status:** scheduled,
-  CL18 (with TD-B2). **Source:** AU4.
+  CL18. **Source:** AU4.
 
 ## L: language, spec and documentation
 

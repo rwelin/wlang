@@ -39,7 +39,6 @@ machine with nothing but a C89 compiler can build W.
 | `compiler/` | w1, the self-hosted compiler: sources `src/`, tests ([README](compiler/README.md)); its runtime is `std/rt`, with the C shim `std/rt/c` |
 | `bootstrap/` | `w1.c` (w1 translated to C by itself) and the scripts that regenerate and check it |
 | `tests/conformance/` | the conformance suite: what a conforming implementation does ([README](tests/conformance/README.md)) |
-| `tests/std/` | std on the real runtime, against the capabilities instead of fakes ([README](tests/std/README.md)) |
 | `tools/` | rule-ID and coverage checks; the std test runner and reference generator (`stddoc`); the C compiler cache |
 
 ## Building

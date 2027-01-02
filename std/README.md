@@ -61,7 +61,7 @@ implementation may replace (`std.src.internal`).
 
 ## How it runs
 
-`tests/std` runs std on the real runtime of each target (`tools/std_os_test.sh`, `make check`).
+The conformance suite (`tests/conformance/18-library`) runs std on the real runtime of each target (`make check`).
 
 Capabilities are provided by two runtimes: w1's interpreter host
 (`compiler/src/interp/host.w`, over w1's own `System`) and `std/rt`, the

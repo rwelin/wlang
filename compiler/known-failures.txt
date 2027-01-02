@@ -7,4 +7,6 @@ native  14-memory/foreign_call.w      calls #foreign functions: not supported on
 native  22-examples/foreign_strlen.w  calls #foreign functions: not supported on linux-aarch64 (mem.target.native_foreign)
 c-emul  18-library/fs_helpers.w            -DW_NO_POSIX: no mkdir, stat or rename in C89 (the members fail with Unsupported, core.fs.errors)
 c-emul  18-library/fs_stat_mkdir_rename.w  -DW_NO_POSIX: no mkdir, stat or rename in C89 (the members fail with Unsupported, core.fs.errors)
+c-emul  18-library/fs_temp_dir.w           -DW_NO_POSIX: no mkdir, stat or rename in C89 (the members fail with Unsupported, core.fs.errors)
+c-emul  18-library/proc_run.w              -DW_NO_POSIX: no processes in C89 (spawn fails with Unsupported, core.proc.spawn)
 c-emul  18-library/proc_spawn.w            -DW_NO_POSIX: no processes in C89 (spawn fails with Unsupported, core.proc.spawn)

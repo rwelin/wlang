@@ -287,8 +287,11 @@ the first), and the module doc starts `std/<m>: `.
   the operation succeeds) and faulty reader, and with fakes built from
   `unsupported`.
 - Known-answer vectors of a few lines (a hash's published test vectors)
-  go in `<m>_test.w`; large vectors and corpora live in `tests/std/<m>/`,
-  not in the module, so ordinary builds do not parse them.
+  go in `<m>_test.w`; large vectors, corpora and long checks are
+  conformance programs (`tests/conformance/18-library`, e.g.
+  `time_civil_range.w`), not in the module, so ordinary builds do not
+  parse them. So are the tests against the real runtime rather than fakes
+  (`fs_temp_dir.w`, `proc_run.w`).
 
 ## 13. Tiers
 

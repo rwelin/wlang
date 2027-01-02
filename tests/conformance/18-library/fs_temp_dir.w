@@ -1,5 +1,6 @@
-// The Fs members and fs helpers of S2 on the real runtime, in a
-// temporary directory.
+// rules: std.fs.helpers std.fs.remove_all core.fs.errors core.fs.detail
+// kind: run
+// the Fs members and fs helpers in a temporary directory
 fs :: import "std/fs"
 fmt :: import "std/fmt"
 str :: import "std/str"

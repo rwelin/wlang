@@ -1,4 +1,9 @@
-// Process.spawn and wait, and proc.run, on the real runtime.
+// rules: core.proc.spawn core.proc.wait std.proc.run std.proc.show
+// kind: run
+// Process.spawn and wait, and proc.run: PATH search, exit statuses and
+// signals, environment, directory, stderr, missing programs and
+// directories, a NUL in the path, the output limit, pipes both ways, a
+// second wait, inherited stdout
 proc :: import "std/proc"
 fs :: import "std/fs"
 fmt :: import "std/fmt"
