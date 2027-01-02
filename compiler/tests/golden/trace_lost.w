@@ -19,3 +19,21 @@ main :: fn(sys: *System) -> int {
     }
     return 0
 }
+
+// A during record whose next record is lost: 31 records above it leave
+// it the oldest kept, so no "while handling:" line follows it.
+Other :: error "other"
+
+again :: fn() -> Error {
+    e := find()
+    if e != ok { return Other }
+    return ok
+}
+
+test "a during entry at the end of what is kept" (sys: *System) {
+    e := again()
+    if e != ok {
+        _ = deep(30)
+        panic("lost below")
+    }
+}

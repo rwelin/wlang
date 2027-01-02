@@ -44,6 +44,7 @@ ts :: fn(t: Trace, i: int, v: int) { t.st(t.data, i, truncate(u32, cast(u64, v))
 tback :: fn(t: Trace, k: int) -> int { return cast(int, t.ld(t.data, 2 * (k % CAP)) >> 3 & 63) }
 
 tpush :: fn(t: Trace, site: u32, kind: u32, code: u32) {
+    audit(site < 0x80_0000)                 // sk keeps 23 bits of site
     n := tg(t, W_N)
     t.st(t.data, 2 * (n % CAP), site << 9 | kind)
     t.st(t.data, 2 * (n % CAP) + 1, code)
@@ -141,7 +142,7 @@ pub trace_release :: fn(t: Trace) {
 //
 //   "  trace of the error being handled (CODE):"      (no "(CODE)" when lost)
 //   "    FUNCTION  LOCATION  CODE[  (origin)]"        (CODE when it changes)
-//   "    while handling:"                             (after a during record)
+//   "    while handling:"                             (between a during record and the next)
 //   "    … earlier entries lost"                      (when incomplete)
 //
 // text writes a record's text to w: which 0 the location of site x, 1 its
@@ -176,10 +177,11 @@ pub write_held :: fn(w: *Writer, t: Trace, text: fn(data: any, w: *Writer, which
         last = code
         if sk & 3 == K_ORIGIN { put(w, "  (origin)") }
         put(w, "\n")
-        if sk & 3 == K_DURING { put(w, "    while handling:\n") }
         if sk & 3 == K_ORIGIN { return }
         k -= 1
-        if sk & 4 != 0 || k < lo { break }
+        if sk & 4 != 0 || k < lo || i == CAP - 1 { break }
+        // between a during entry and the next one, as errors.write_trace
+        if sk & 3 == K_DURING { put(w, "    while handling:\n") }
     }
     trace_lost(w)
 }

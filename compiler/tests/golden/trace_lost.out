@@ -4,3 +4,12 @@ trap: panic: lost
   trace of the error being handled:
     … earlier entries lost
 [exit status 134]
+$ w1 test trace_lost.w
+test "a during entry at the end of what is kept" ... FAIL
+trap: panic: lost below
+  at trace_lost.w:37:9 in test "a during entry at the end of what is kept"
+  trace of the error being handled (main.Other):
+    main.again  trace_lost.w:29:18  main.Other
+    … earlier entries lost
+0 passed, 1 failed
+[exit status 1]
