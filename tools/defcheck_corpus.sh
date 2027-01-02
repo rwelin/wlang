@@ -10,8 +10,9 @@
 # A heavy run: take the shared lock around it. Writes
 #   OUT/std/M        the program that imports std module M
 #   OUT/raw/NAME     each program's output
-#   OUT/reports      the distinct reports, sorted: CLASS COUNT REPORT, where
-#                    COUNT is the number of programs that print it and CLASS
+#   OUT/reports      the distinct reports, sorted: CLASS COUNT PROGRAM REPORT,
+#                    where COUNT is the number of programs that print it,
+#                    PROGRAM the first of them, and CLASS
 #                    is "unknown" (step 1: it names an unknown type, or its
 #                    expected type is pending: a w1 bug), "latent" (step 2:
 #                    both pending sets are empty) or "open" (steps 3 and 4:
@@ -56,17 +57,18 @@ while read -r name path; do
     echo "$name $raw"
 done < "$OUT/programs" > "$OUT/rawlist"
 
-# the reports, with the programs that print them
+# the reports, with the programs that print them (REPORT TAB PROGRAM)
 while read -r name raw; do
-    grep -E '^[^ ]+:[0-9]+:[0-9]+: E[0-9]{4}: .*: pending=' "$raw" | LC_ALL=C sort -u
-done < "$OUT/rawlist" | LC_ALL=C sort | uniq -c | awk '
-    {
-        n = $1
-        sub(/^ *[0-9]+ /, "")
-        if ($0 ~ /<unknown>/ || $0 !~ /: expected-pending=\{\}: /) c = "unknown"
-        else if ($0 ~ /: pending=\{\}: /) c = "latent"
+    grep -E '^[^ ]+:[0-9]+:[0-9]+: E[0-9]{4}: .*: pending=' "$raw" | LC_ALL=C sort -u | sed "s|\$|	$name|"
+done < "$OUT/rawlist" | LC_ALL=C sort | awk -F '\t' '
+    $1 != last { if (NR > 1) out(); last = $1; n = 0; first = $2 }
+    { n++ }
+    END { if (NR > 0) out() }
+    function out(  c) {
+        if (last ~ /<unknown>/ || last !~ /: expected-pending=\{\}: /) c = "unknown"
+        else if (last ~ /: pending=\{\}: /) c = "latent"
         else c = "open"
-        print c, n, $0
+        print c, n, first, last
     }' | LC_ALL=C sort > "$OUT/reports"
 
 while read -r name raw; do
