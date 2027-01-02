@@ -147,6 +147,7 @@ ra_allocate :: fn(g: *Gen) {
     for k in 0..nb {
         bl_ := m.blocks.items[fu.block0 + k]
         vec.push(&r.bstart, a, pos)
+        tk := tramp(m, bl_)
         for j in bl_.first..bl_.first + bl_.n {
             x := m.ins.items[j]
             ir.uses(m, x, &r.ops)
@@ -161,7 +162,7 @@ ra_allocate :: fn(g: *Gen) {
             }
             if is_call(g, x) { vec.push(&r.calls, a, pos + 1) }
             if x.op == .intrin && cast(ir.Intrin, truncate(u8, x.a)) == .ctx_save { setjmp = true }
-            if !ir.is_trace(x.op) { pos += 2 }
+            if !ir.is_trace(x.op) && !tk { pos += 2 }
         }
         vec.push(&r.bend, a, pos)
     }
@@ -198,6 +199,7 @@ ra_allocate :: fn(g: *Gen) {
     pos = 0
     for k in 0..nb {
         bl_ := m.blocks.items[fu.block0 + k]
+        if tramp(m, bl_) { continue }
         bs := r.bstart.items[k]
         be := r.bend.items[k]
         for w in 0..nw {
@@ -238,6 +240,21 @@ ra_allocate :: fn(g: *Gen) {
         if setjmp && r.cross.items[v] { r.cand.items[v] = false }
     }
     linear_scan(g)
+}
+
+// Is block b a trampoline, trace ops and a jmp (the lowerer's block for
+// a `continue` or loop exit from a handler, placed after the others)? It
+// takes no positions and extends no interval: every register live in it
+// is live at the end of each predecessor and the start of its successor,
+// where the intervals already overlap, it defines none, and the trace
+// wrappers save every allocatable register; so the allocation is that of
+// --error-trace=off, where the predecessors jump to the successor.
+tramp :: fn(m: *ir.Module, b: ir.Block) -> bool {
+    if b.n == 0 || m.ins.items[b.first + b.n - 1].op != .jmp { return false }
+    for j in b.first..b.first + b.n - 1 {
+        if !ir.is_trace(m.ins.items[j].op) { return false }
+    }
+    return b.n > 1
 }
 
 // Grows the interval of v to contain position p (empty: end < start).
