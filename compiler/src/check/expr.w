@@ -1264,6 +1264,7 @@ select :: fn(c: *Checker, n: u32, nd: ast.Node) -> Opnd {
                 r.val = new_val(c, Val.{ kind = .opt_none, ty = ot })
             }
         }
+        if b.val == V_DEFER && !via_ptr && dc_active(c) { r.val = V_DEFER }   // pending (generic.def.pending)
         return r
     case .rawptr:
         if c.fc.unsafe_lvl == 0 { return rawptr_err(c, nd.tok) }

@@ -795,6 +795,12 @@ condition :: fn(c: *Checker, n: u32, static_: bool) {
             c.syms.items[s].kind = .const_
             c.syms.items[s].val = c.vals.items[o.val].a
         }
+        if static_ && o.val == V_DEFER && dc_active(c) && pend_mask(c, nd.a) != 0 {
+            // in a definition check, the binding of a pending optional is a
+            // pending constant (D8, generic.def.pending)
+            c.syms.items[s].kind = .const_
+            c.syms.items[s].val = V_DEFER
+        }
         c.a_sym[n] = s
         _ = declare_local(c, s)
         return
@@ -1232,6 +1238,7 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
                 ok_ = value_case(c, cn, t, &seen)
             }
             if !ok_ { bad = true }
+            if !bad && o.val == V_DEFER && dc_active(c) && pend_mask(c, nd.a) != 0 { dc_const_case(c, cn) }
         }
         if static && !bad {
             sel := false

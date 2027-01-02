@@ -120,6 +120,17 @@ dc_param :: fn(c: *Checker, f: Func, s: u32, pn: ast.Node) {
     dc_set(c, s, pend_mask(c, pn.a))
 }
 
+// In a definition check, the bindings of case cn of a switch on a pending
+// operand are pending constants (D8, stmt.switch.static).
+dc_const_case :: fn(c: *Checker, cn: ast.Node) {
+    for item in ast.list_items(c.t, cn.a) {
+        s := c.a_sym[item]
+        if node(c, item).kind != .call || s == 0 || c.syms.items[s].kind != .binding { continue }
+        c.syms.items[s].kind = .const_
+        c.syms.items[s].val = V_DEFER
+    }
+}
+
 // ---- reports -----------------------------------------------------------------------------------
 
 // Error `code` at offset off of file f (token t of the current file, or 0)
