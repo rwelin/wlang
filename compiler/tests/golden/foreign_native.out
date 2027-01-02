@@ -1,0 +1,5 @@
+$ w1 build --target=linux-aarch64 -o f foreign_native.w
+w1: cannot build foreign_native.w: #foreign functions are not supported on the linux-aarch64 target
+[exit status 1]
+$ test ! -e f && echo "no output file"
+no output file

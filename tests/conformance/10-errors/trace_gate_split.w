@@ -1,8 +1,7 @@
 // rules: err.trace.handler err.trace.push ct.trap.stmt
 // kind: run
 // handlers that return, with a defer holding a trap statement: the shared
-// return block is split by the releases (a gate fixture of
-// tools/trace_gate.sh: the success path's copy is OFF's code)
+// return block is split by the releases
 ast :: import "std/ast"
 fmt :: import "std/fmt"
 errors :: import "std/errors"

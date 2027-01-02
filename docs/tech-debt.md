@@ -55,7 +55,6 @@ progress when AU6 ran.
 |---|---|---|---|---|---|
 | 2 | TD-C43 | the instantiation cache treats `0.0` and `-0.0` as one argument (bug) | S | low | CL26 |
 | 5 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with ctfn M3, else CL26 |
-| 6 | TD-B11, B12 | check stamps depend on docs and unused tools; `bootstrap-fresh` repeats `boot-fixpoint` | S | low | CL29 |
 | 7 | TD-C44, C45 | dead fields, functions, aliases; the IR op `inserti` and `RELOC_POISON_FN` | S | none | CL27 |
 | 8 | TD-L7 | remove `#insert` | S–M | low | CL17 |
 | 9 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
@@ -66,7 +65,6 @@ progress when AU6 ran.
 | 15 | TD-C11, C31, C32 | enum/name tables; `ok`'s special cases; two back-end setups and info tables | M | low | CL19 (constants, C31, C32), M6 (names) |
 | 16 | TD-S4, S30 | one detail shape; three UTF-8 encoders and integer writers | S | low | S4 CL16, S30 CL28 |
 | 17 | TD-S31 | the trace block's layout in five places, read twice | S | low | CL28 |
-| 18 | TD-B13, B14 | ER3's gate tools run by no check; `untestable.txt` lists covered rules | S | low | CL29 |
 | 19 | TD-L24, L25 | docs/ir.md out of date; rule ids in prose that do not exist | S | none | L24 CL27, L25 CL12 |
 | 20 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 (overlaps the compile-time functions redesign) |
 | 21 | TD-L11 | one materialisability rule; the E05xx heading | S | low | CL17 (codes stay) |
@@ -77,8 +75,6 @@ progress when AU6 ran.
 | 26 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 |
 | 27 | TD-C23, C16 | the command line: flag facts in three lists; flags against spec §20.2 | S | low | CL20 |
 | 28 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | M | low–med | CL18 (decided: two files) |
-| 29 | TD-B15, B16, B5 | the native `#foreign` check as a golden; bench scripts; IR goldens | S | none | CL29 |
-| 30 | TD-B17 | `check-valid` may repeat the conformance run | S | low–med | CL29 (decided: delete) |
 | 31 | TD-L20, L21 | stale std-plan rows; the closed `compiler/SPEC-GAPS.md` | S | none | CL12 |
 | 32 | TD-L6 | the same thing described in several places | M | none | CL12 |
 | 33 | TD-L4 | §18 restates std | M | low | CL13 |
@@ -486,17 +482,16 @@ progress when AU6 ran.
   slots and frame, so the register allocation is that of
   `--error-trace=off`, in place of the design's `w1 dump-alloc`), and
   `tools/pmu_count.c` (a self-compile retires 226 583 more
-  instructions with traces on, of 4.209 × 10⁹, 0.005 %). On the C target
-  the ops are plain calls of the runtime's W functions, without the
+  instructions with traces on, of 4.209 × 10⁹, 0.005 %); both tools,
+  and `tools/trace_gate.sh`, which ran `asmdiff.py` over the trace tests,
+  were deleted in CL29 (user, 2027-01-02) and are in the git history. On
+  the C target the ops are plain calls of the runtime's W functions, without the
   design's `W_OPAQUE`/`W_NONZERO` and cold functions (C costs were
   informational). Also open from the design: E-a (re-emitting a return's
   defers in the stub area, so a forwarding return with defers pays one
   test, not two).
 - **Fix:** the lints (~80 lines, `std/lint`), run over std and w1 (TD-S28);
   the gate tools (~135 lines) if a profile ever points at the trace.
-  AU6: the gate tools that exist (`tools/asmdiff.py`, `trace_gate.sh`,
-  `pmu_count.c`) are run by no check (TD-B13); decide there whether they
-  stay before building more.
 - **Size:** M. **Risk:** low. **Status:** scheduled, CL25. **Source:**
   ER3 (2027-01-02).
 
@@ -674,7 +669,9 @@ progress when AU6 ran.
   `check/check.w:4–15` "Structure" omits `trap.w` and `defchk.w`;
   `driver/driver.w:39` (the `Options.cmd` comment omits `expand`);
   `cgen/cfunc.w:2725` (the comment of `rtcall`, 2754, sits above
-  `trace_op`).
+  `trace_op`); `native/ra.w:25` and `driver/run.w:47` cite
+  `tools/asmdiff.py`, deleted in CL29 (decision 91 records what it
+  measured).
 - **Fix.** Correct them.
 - **Size:** S. **Risk:** none. **Confidence:** high. **Status:**
   scheduled, CL27. **Source:** AU6.
@@ -935,152 +932,7 @@ progress when AU6 ran.
 
 ## B: build and tests
 
-### TD-B5. IR dumps have one golden line
-
-- **Where:** `ir/dump.w` (412 lines, `dump_ins` about 215). ER3 added
-  `compiler/tests/golden/dump_cond.w`, whose transcript checks one line of
-  `w1 dump-ir … | grep requires`; `tools/asmdiff.py` and `trace_gate.sh`
-  read `dump-ir --target`, so the format now has users (TD-B13).
-- **Fix.** A golden of one whole small function's dump (and one with
-  `--target=linux-aarch64`'s offsets, if TD-B13 keeps the gate), or call
-  `dump-ir` a debugging aid in compiler/README and ir.md §6 (TD-L24).
-- **Size:** S. **Risk:** none. **Status:** scheduled, CL29. **Source:**
-  first audit (A7); AU6 (edited down).
-
-### TD-B11. Every check's stamp depends on files no check reads
-
-- **Where:** `Makefile:129` (`W1_DEPS := find compiler … -type f`), `:133`
-  (`CONF_DEPS := find tests -type f`), `:135` (`TOOL_DEPS :=
-  $(wildcard tools/*.sh)`), `:139` (`W1_IN`), `:288` (`BOOT_GEN_IN`); also
-  `STD_DEPS` (`find std -type f`: std/README and STYLE.md too, unless
-  a check reads them; check stddoc first).
-- **Problem.** An edit of `compiler/README.md`, `compiler/SPEC-GAPS.md`,
-  `tests/conformance/README.md`, or of a tool no check runs
-  (`tools/trace_gate.sh`, `defcheck_corpus.sh`), makes every stamp stale,
-  so the next `make check-all` (about 2 CPU hours on the reference
-  machine) reruns everything, the bootstrap configurations included.
-- **Fix.** `W1_DEPS` and `CONF_DEPS` without `*.md`; `TOOL_DEPS` as the
-  tools the checks run (lib.sh, slot.sh, cc_cached.sh, std_test.sh,
-  std_test_modules.sh, transcripts.sh, rule_ids.sh, coverage.sh,
-  std_docs.sh).
-- **Size:** S (about 3 lines changed). **Risk:** low (a missed dependency
-  gives a stale stamp; `make check-clean` resets). **Confidence:** high
-  (the Makefile read). **Status:** scheduled, CL29. **Source:** AU6.
-
-### TD-B12. `bootstrap-fresh` repeats `boot-fixpoint`
-
-- **Where:** `bootstrap/check_fresh.sh` (18 lines); `Makefile:322–327`
-  and `337–338`; the Makefile header (28–29, 62); `bootstrap/gen.sh:16–27`
-  (the sha256 of the sources in the header); compiler/README "The
-  bootstrap".
-- **Problem.** `boot-fixpoint` checks that `build/bin/w1` (from
-  `bootstrap/w1.c`) translates the current sources into
-  `bootstrap/w1.c`'s body. If it does, `compiler/build/w1` is the same
-  program, so `check_fresh.sh`'s regeneration can differ only in the
-  header's hash of the sources. The second check adds one failure mode:
-  a comment-only edit of any `.w` file fails `make check` until the
-  100 k-line file is regenerated to change one hash line.
-- **Fix.** Drop the hash from the header (it is informational) and delete
-  `check_fresh.sh` and the `bootstrap-fresh` check and target; or keep
-  the hash and let `boot-fixpoint` compare the whole file. Update the
-  header and the READMEs.
-- **Size:** S, about −40 lines and one check. **Risk:** low (the lost
-  case, a C compiler that miscompiles `w1.c` at one flag set only, is
-  covered by `boot-c89only` and `boot-asan`). **Confidence:** medium–high
-  (reasoned from the scripts, not run). **Status:** scheduled, CL29.
-  **Source:** AU6.
-
-### TD-B13. ER3's gate tools are run by no check; one-off scripts
-
-- **Where:** `tools/asmdiff.py` (353 lines), `tools/trace_gate.sh` (32),
-  `tools/pmu_count.c` (39): referenced only by design.md decision 91
-  (`design.md:661–677`), TD-C41 and comments in
-  `tests/conformance/10-errors/trace_gate_jumps.w`, `trace_gate_split.w`
-  and `trace_continue.w`. `tools/defcheck_corpus.sh` (120 lines) serves
-  ctfn M2a and M2b only.
-- **Problem.** Neither Makefile runs them. `asmdiff.py` parses `objdump`
-  output against today's aarch64 code shape, so it breaks silently with
-  the next code-generator change; `pmu_count.c` was a one-off whose
-  result is recorded in decision 91; the `trace_gate_*` tests are
-  fixtures of a w1-specific gate inside a suite that its README calls
-  implementation-independent.
-- **Fix.** Either a `trace-gate` check in `check-all` (aarch64 hosts with
-  python3 and objdump), or delete `asmdiff.py` and `trace_gate.sh`,
-  keep the numbers in decision 91 and move the two fixtures to
-  `compiler/tests/golden` (or reword their comments to their rule ids).
-  Delete `pmu_count.c` either way. Record in TD-C40 (or the ctfn plan)
-  that M2b deletes `defcheck_corpus.sh` after its last run (TD-C40 is
-  M2b's to edit). Update TD-C41 with the outcome.
-- **Size:** S–M, −40 (pmu_count) to −545 lines (all four). **Risk:** low
-  (a manual gate becomes no gate, or an automatic one). **Confidence:**
-  high (grep of both Makefiles and every script). **Status:** decided
-  (user, 2027-01-02): delete the gate tools, as their numbers are recorded
-  in decision 91; scheduled, CL29. **Source:** AU6.
-
-### TD-B14. `untestable.txt` lists rules the suite tests
-
-- **Where:** `tests/conformance/untestable.txt:43` (`ffi.memory.c`, its
-  reason "the #foreign functions … return no C memory" is false:
-  `14-memory/c_libc.w` calls `malloc`), `:46` (`std.map.order`, tested by
-  `18-library/map_ops.w`), `:42` (`mem.target.frame_pointers`: "native
-  targets are [later]", false since milestone 7a; the real reason is that
-  frame pointers are not observable).
-- **Problem.** `tools/coverage.sh` prints "note: listed as untestable but
-  covered by a test: ffi.memory.c, std.map.order", but a note fails
-  nothing.
-- **Fix.** Delete the two lines, reword the third, and make that note an
-  error like coverage.sh's other cross-checks.
-- **Size:** S. **Risk:** none. **Confidence:** high (coverage.sh run).
-  **Status:** scheduled, CL29. **Source:** AU6.
-
-### TD-B15. The native `#foreign` rejection is a heredoc in `backend_tests.sh`
-
-- **Where:** `compiler/tests/backend_tests.sh:107–126`;
-  `untestable.txt:57` points to it.
-- **Problem.** It writes a program, greps the message and checks that no
-  file is written, only inside `test-native` (aarch64 hosts), though a
-  build for `linux-aarch64` needs no aarch64 host; the goldens
-  (`tools/transcripts.sh`) exist for w1's own message texts.
-- **Fix.** `compiler/tests/golden/foreign_native.w` with a transcript
-  (`w1 build --target=linux-aarch64 -o f foreign_native.w`, then `test !
-  -e f`); delete the block and repoint `untestable.txt:57`.
-- **Size:** S, about −18 lines. **Risk:** low. **Confidence:** medium (a
-  non-aarch64 host not tried). **Status:** scheduled, CL29.
-  **Source:** AU6.
-
-### TD-B16. The bench scripts repeat one function; `c_bench.sh` is a subset of `native_bench.sh`
-
-- **Where:** `best()` in `compiler/tests/bench.sh:11–19`,
-  `c_bench.sh:14–22` and `native_bench.sh:18–26`; `ms()` in
-  `interp_bench.sh:9`. `make bench` runs `c_bench.sh`, `make
-  bench-native` `native_bench.sh`, which also has the C −O2 column and
-  the w1 row.
-- **Fix.** `best` in `tools/lib.sh`; drop `c_bench.sh`, with
-  `native_bench.sh` skipping its native columns off aarch64
-  (`native_host`).
-- **Size:** S, about −45 lines. **Risk:** none (benchmarks, not checks).
-  **Confidence:** high. **Status:** scheduled, CL29. **Source:** AU6.
-
-### TD-B17. `check-valid` may repeat the conformance run
-
-- **Where:** `compiler/tests/check_valid.sh` (50 lines);
-  `compiler/Makefile:19–20, 105–106`; `Makefile:148, 233`;
-  compiler/README "Testing".
-- **Problem.** It runs `w1 check` on every run, trap, test, instr and
-  c-run program of the suite and requires an empty stderr.
-  `w1-conformance` already runs each through `w1 run`, `w1 test` or a C
-  build and compares stderr exactly, so an error or lint warning fails
-  there too. Its header's reason ("since milestone 6c-2 there are no
-  temporary X diagnostics either") says its first purpose is gone. What
-  is left is the `check` command's own path (test blocks that `run` does
-  not check, for example).
-- **Fix.** Decide whether check/run parity is worth a walk of the suite
-  in every `make check`; if not, delete the script and the target, or
-  keep only its `test`-block part.
-- **Size:** S, about −60 lines and one check. **Risk:** low–medium.
-  **Confidence:** medium (no diverging program tried). **Status:** decided
-  (user, 2027-01-02): delete, unless a test that only `check-valid`
-  catches turns up; scheduled, CL29. **Source:** AU6.
+None open (CL29 fixed the last ones).
 
 ## L: language, spec and documentation
 
@@ -1355,8 +1207,6 @@ progress when AU6 ran.
   - §7.4: stdio, `fopen`/`fread` and `clock_gettime` for `System`; the
     interpreter forwards to the compiler's own `System`
     (`interp/host.w:1–7`).
-  - §6 (480): "w1's has no tests": `dump_cond` (TD-B5), and
-    `tools/asmdiff.py` reads `dump-ir --target`.
   - §3: the flags list lacks `IRF_STD`, `IRF_FOREIGN`, `IRF_BUSY`,
     `IRF_CALL` and `IRF_NOTRACE`; the `Module` block lacks `tid_type` and
     `keys`; `RELOC_POISON_FN` and §4.4's `inserti` go with TD-C45.
@@ -1376,9 +1226,10 @@ progress when AU6 ran.
   tools.
 - **Problem.** `tools/coverage.sh` checks only the `rules:` headers of
   tests, so ids in prose and comments are never checked.
-- **Fix.** Correct them (the README row after TD-B13 decides which tools
-  stay). Optional: let `rule-ids` grep backticked `area.rule` tokens in
-  `docs/*.md` (minus plans) and test comments, with an allow-list for std
+- **Fix.** Correct them (of the ER3 and ctfn tools only
+  `defcheck_corpus.sh` is left: CL29 deleted the gate tools). Optional:
+  let `rule-ids` grep backticked `area.rule` tokens in `docs/*.md` (minus
+  plans) and test comments, with an allow-list for std
   names such as `mem.make`.
 - **Size:** S. **Risk:** none. **Confidence:** high (every cited token
   compared with `rule_ids.sh`'s list). **Status:** scheduled, CL12.

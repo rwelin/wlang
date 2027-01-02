@@ -80,6 +80,9 @@ the checker's diagnostics, first per unit. Diagnostics are sorted by
 - `--release` turns audits off (`--audit=on|off` overrides) for `run`,
   `test` and `dump-ir`; audits never take part in
   constant-argument checking (`fn.requires.ct_audit`).
+- `dump-ir` is a debugging aid: its format is w1's own (docs/ir.md §6),
+  may change with any IR change, and only one line of it is tested
+  (`tests/golden/dump_cond`).
 - `--stats` prints sizes and phase times (load, lex, parse, check split
   into declarations / bodies / purity+contracts+main) and the numbers of
   instantiations and compile-time evaluations; `run --stats` also the
@@ -576,15 +579,12 @@ generation are described in [docs/native-aarch64.md](../docs/native-aarch64.md).
 make bootstrap          build/bin/w1 from bootstrap/w1.c: cc -std=c89 -O2 -o build/bin/w1 bootstrap/w1.c -lm
 make bootstrap-check    the fixpoint in every configuration (native, emulated 64-bit, ASan + UBSan)
 make bootstrap-update   regenerate bootstrap/w1.c after changing compiler/src or std
-make bootstrap-fresh    fail if bootstrap/w1.c is stale (also part of make check)
 ```
 
-(top-level targets; `bootstrap/gen.sh`, `update.sh` and `check_fresh.sh` do
-the work.)
+(top-level targets; `bootstrap/gen.sh` and `update.sh` do the work.)
 
-- **The file.** `bootstrap/w1.c` is a header comment — how it was made, a
-  sha256 over the paths and contents of every `.w` file of `compiler/src`
-  and `std` and of the C shim `std/rt/c`, how to build it — followed by the unmodified output of `w1
+- **The file.** `bootstrap/w1.c` is a fixed header comment — how it was
+  made, how to build it — followed by the unmodified output of `w1
   build --target=c compiler/src`: a fully checked build (every bounds,
   generation and overflow check is there), the runtime `std/rt` and its C
   shim `std/rt/c` included.
@@ -600,7 +600,8 @@ the work.)
   regenerates the file from the sources byte for byte: `build/bin/w1` at
   `-O2` (the check `boot-fixpoint`: the C it writes for `src`,
   `build/w1.c`, is `bootstrap/w1.c` without its header comment; part of
-  `make check`), and in `make bootstrap-check` (part of the top-level
+  `make check`, and the check that the file is not stale: `build/w1`,
+  built from that C, is the same program), and in `make bootstrap-check` (part of the top-level
   `check-all`) `-O2 -DW_EMULATE_I64 -DW_NO_POSIX` as on a C89-only host
   and ASan + UBSan at `-O1` (with clang if it is installed).
 - **Updating.** `make bootstrap-update` starts from `build/bin/w1`
@@ -660,8 +661,7 @@ programs that need POSIX on `c-emul`.
   `conformance`.
 - **Native target**: `make test-native` (`tests/backend_tests.sh`) runs the
   conformance tests that run a program with `W_BACKEND=native`, the std tests and the
-  compiler's unit tests as native executables, and checks the `#foreign`
-  diagnostic. `make self-native` (`tests/self_native.sh`): build/w1n is w1
+  compiler's unit tests as native executables. `make self-native` (`tests/self_native.sh`): build/w1n is w1
   built natively; it builds itself into an identical executable, writes the
   same C for `src/` as build/w1, checks the sources and passes the
   conformance suite.
@@ -674,9 +674,6 @@ programs that need POSIX on `c-emul`.
   (`../tools/std_test_modules.sh`; among them `std/rt/flt`: correct
   rounding at the edges, shortest round-trip formatting), on every
   implementation and target.
-- **check-valid**: `tests/check_valid.sh` runs `w1 check` on every valid
-  program of the suite that is run rather than checked (kinds run, trap,
-  test, instr, c-run): no diagnostic at all is allowed.
 - **check-self**: `w1 check` on `src/` and on `build/std_all`
   (a library importing every std module, written by `tests/std_all.sh`,
   checked with `--lib`).
@@ -686,7 +683,8 @@ programs that need POSIX on `c-emul`.
   tutorial's transcripts too, which describes the format): w1's own
   outputs that the spec leaves to the implementation, which the
   conformance suite cannot test (human diagnostics and their notes,
-  `w1 expand`, `--trace-ct`, `--lint-trace`, `--help`, finding std);
+  `w1 expand`, `--trace-ct`, `--lint-trace`, `--help`, finding std, the
+  native target's rejection of `#foreign`);
   `make golden UPDATE=1` rewrites them.
 - **parse-all**: `make parse-all` lexes and parses every `.w` file of the
   suite and checks the lexical/syntax diagnostics are exactly the expected

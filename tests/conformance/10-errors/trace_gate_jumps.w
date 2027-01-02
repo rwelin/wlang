@@ -1,7 +1,6 @@
 // rules: err.trace.handler err.trace.push
 // kind: run
-// a handler's continue next to blocks of the same code (a gate fixture of
-// tools/trace_gate.sh: the jumps added are in blocks only errors reach)
+// a handler's continue next to blocks of the same code
 A :: error "a"
 g :: fn(i: int) -> (int, Error) {
     if i % 3 == 0 { return 0, A }

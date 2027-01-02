@@ -1,8 +1,7 @@
 // rules: err.trace.handler err.trace.push
 // kind: run
 // a continue out of a handler in a loop with many live values (its
-// release is a block of its own; tools/trace_gate.sh checks that the
-// native register allocation is the same as with traces off)
+// release is a block of its own)
 A :: error "a"
 g :: fn(i: int) -> (int, Error) {
     if i % 3 == 0 { return 0, A }

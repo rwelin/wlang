@@ -7,17 +7,9 @@
 set -u
 W1=$1
 HERE=$(cd "$(dirname "$0")/.." && pwd)
+. "$HERE/../tools/lib.sh"
 F=$HERE/build/bench_1M.w
 [ -f "$F" ] || sh "$HERE/tests/bench/gen.sh" 1000000 > "$F"
-best() {   # best wall time in ms of 3 runs of "$@"
-    b=
-    for i in 1 2 3; do
-        s=$(date +%s%N); "$@" > /dev/null 2>&1; e=$(date +%s%N)
-        t=$(( (e - s) / 1000000 ))
-        if [ -z "$b" ] || [ "$t" -lt "$b" ]; then b=$t; fi
-    done
-    echo "$b"
-}
 echo "file: $(wc -l < "$F") lines, $(wc -c < "$F") bytes"
 "$W1" parse --stats "$F"
 echo "w1 parse (process, best of 3): $(best "$W1" parse "$F") ms"

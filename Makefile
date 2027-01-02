@@ -25,8 +25,6 @@
 #                          -pedantic-errors -Wall -Wextra -Werror
 #   make bootstrap-check-NAME  one configuration of bootstrap-check: fixpoint,
 #                          c89only or asan
-#   make bootstrap-fresh   bootstrap/w1.c is what compiler/src and std give
-#                          (regenerated with compiler/build/w1)
 #   make bootstrap-update  regenerate bootstrap/w1.c (fixpoint from BOOT_W1,
 #                          default build/bin/w1)
 #   make std-test          the std tests (unit tests and examples) on w1's
@@ -59,8 +57,9 @@
 #                      compiler/tests/c_smoke.txt as C compiled with gcc -O0
 #                      -Wall -Wextra -Werror
 #   w1-unit            w1's unit tests on its interpreter
-#   w1-parse-all, w1-check-valid, w1-check-self, w1-golden, bootstrap-fresh,
-#   boot-fixpoint
+#   w1-parse-all, w1-check-self, w1-golden
+#   boot-fixpoint      bootstrap/w1.c is up to date and a fixpoint: the C
+#                      that build/bin/w1 wrote for compiler/src is its body
 #   std-test-interp    the std tests on w1's interpreter (the C and native
 #                      targets run them in test-c* and test-native)
 #   std-docs-fresh, rule-ids (tools/rule_ids.sh), coverage
@@ -91,8 +90,9 @@
 #
 # Each check is recorded in a stamp build/ok/NAME when it passes. It runs
 # again only when a file it depends on changed (the sources of w1, the
-# conformance suite, std, the spec, the scripts, the Makefiles),
-# so `make check` or `make check-all` after a small change runs only the
+# conformance suite, std, the spec, the scripts the checks run, the
+# Makefiles; not the Markdown files beside them, such as the READMEs), so
+# `make check` or `make check-all` after a small change runs only the
 # checks that change affects; `make check-clean` forgets every result.
 #
 # A check that fails leaves no stamp.
@@ -126,16 +126,19 @@ export W_CCACHE
 OK         = build/ok
 PAR        = $(MAKE) -j$(CHECK_JOBS) --output-sync=target --no-print-directory
 
-# What the checks read (a check runs again when one of these changes).
-W1_DEPS   := $(shell find compiler -path compiler/build -prune -o -type f -print)
+# What the checks read (a check runs again when one of these changes): not
+# the READMEs and other Markdown files beside the sources, which no check
+# reads, nor the tools no check runs.
+W1_DEPS   := $(shell find compiler -path compiler/build -prune -o -type f ! -name '*.md' -print)
 # (sources, never remade: make's built-in rules would make
 # compiler/tests/golden/rt_tags.out from the directory rt_tags)
 $(W1_DEPS): ;
-CONF_DEPS := $(shell find tests -type f)
-STD_DEPS  := $(shell find std -type f)
-TOOL_DEPS := $(wildcard tools/*.sh)
+CONF_DEPS := $(shell find tests -type f ! -name '*.md')
+STD_DEPS  := $(shell find std -type f ! -name '*.md')
+TOOL_DEPS := $(addprefix tools/,lib.sh slot.sh cc_cached.sh std_test.sh std_test_modules.sh \
+             transcripts.sh rule_ids.sh coverage.sh std_docs.sh)
 SPEC       = docs/spec.md
-BOOT_DEPS  = bootstrap/w1.c bootstrap/gen.sh bootstrap/check_fresh.sh
+BOOT_DEPS  = bootstrap/w1.c bootstrap/gen.sh
 # the w1 suites (w1 is built by build/bin/w1)
 W1_IN      = Makefile $(W1_DEPS) $(CONF_DEPS) $(STD_DEPS) $(TOOL_DEPS) bootstrap/w1.c
 
@@ -145,7 +148,7 @@ MAKE_W1     = $(MAKE) -C compiler
 
 # (longest first: make starts them in this order)
 CHECK_OK = w1-test-native w1-conformance w1-test-c-smoke \
-           w1-parse-all w1-check-valid w1-check-self w1-golden bootstrap-fresh \
+           w1-parse-all w1-check-self w1-golden \
            std-test-interp std-docs-fresh rule-ids coverage tutorial-check \
            w1-unit boot-fixpoint
 
@@ -230,7 +233,7 @@ $(OK)/coverage: Makefile $(SPEC) $(TOOL_DEPS) $(CONF_DEPS) compiler/known-failur
 	$(END)
 
 # w1 (compiler/build/w1 and the tests of compiler/Makefile)
-W1_CHECKS = conformance unit parse-all check-valid check-self golden test-c-smoke test-c \
+W1_CHECKS = conformance unit parse-all check-self golden test-c-smoke test-c \
             test-c-emul test-c-asan test-native self-native
 $(addprefix $(OK)/w1-,$(W1_CHECKS)): $(W1_IN) compiler/build/w1 | $(OK)
 	$(BEGIN)
@@ -284,7 +287,7 @@ BOOT_VARIANTS = c89only asan
 BOOT_CFLAGS_c89only   = -O2 -DW_EMULATE_I64 -DW_NO_POSIX
 BOOT_CFLAGS_asan      = -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
                         -fno-omit-frame-pointer -DW_NATIVE_I64
-# what w1's translation of compiler/src reads (gen.sh hashes the sources)
+# what w1's translation of compiler/src reads
 BOOT_GEN_IN = Makefile $(BOOT_DEPS) $(W1_DEPS) $(STD_DEPS)
 STALE = { echo "bootstrap/w1.c is stale or not a fixpoint: run 'make bootstrap-update'"; exit 1; }
 
@@ -312,18 +315,13 @@ $(OK)/boot-%: build/boot/w1-% $(BOOT_GEN_IN) | $(OK)
 
 # bootstrap/w1.c is a fixpoint of build/bin/w1 (compiled from it): the C
 # that build/bin/w1 wrote for compiler/src, compiler/build/w1.c, is
-# bootstrap/w1.c without its header comment (bootstrap/gen.sh)
+# bootstrap/w1.c without its header comment (bootstrap/gen.sh). So the file
+# is not stale either: compiler/build/w1 is then the same program and
+# would regenerate it byte for byte.
 $(OK)/boot-fixpoint: compiler/build/w1 $(BOOT_GEN_IN) | $(OK)
 	$(BEGIN)
 	sed '1,/^ \*\/$$/d' bootstrap/w1.c | cmp - compiler/build/w1.c || $(STALE)
 	@echo "boot-fixpoint: build/bin/w1 reproduces bootstrap/w1.c"
-	$(END)
-
-# bootstrap/w1.c is not stale: compiler/build/w1 (built from the current
-# sources) translates them into it (bootstrap/check_fresh.sh)
-$(OK)/bootstrap-fresh: compiler/build/w1 $(W1_IN) $(BOOT_GEN_IN) | $(OK)
-	$(BEGIN)
-	sh bootstrap/check_fresh.sh compiler/build/w1
 	$(END)
 
 bootstrap-check-%: $(OK)/boot-%
@@ -331,11 +329,8 @@ bootstrap-check-%: $(OK)/boot-%
 
 bootstrap-check:
 	$(MAKE) w1-bin
-	$(MAKE) -j$(BOOT_JOBS) --output-sync=target CHECK_PHASE=run $(addprefix $(OK)/boot-,$(BOOT_VARIANTS) fixpoint) $(OK)/bootstrap-fresh
+	$(MAKE) -j$(BOOT_JOBS) --output-sync=target CHECK_PHASE=run $(addprefix $(OK)/boot-,$(BOOT_VARIANTS) fixpoint)
 	@echo "bootstrap-check: ok (bootstrap/w1.c is a fixpoint in every configuration)"
-
-bootstrap-fresh:
-	$(MAKE) $(OK)/bootstrap-fresh
 
 bootstrap-update:
 	@if [ "$(BOOT_W1)" = build/bin/w1 ]; then $(MAKE) build/bin/w1; fi
@@ -355,4 +350,4 @@ cc-cache-prune:
 clean:
 	rm -rf build
 
-.PHONY: bootstrap bootstrap-check bootstrap-fresh bootstrap-update cc-cache-clean cc-cache-prune clean
+.PHONY: bootstrap bootstrap-check bootstrap-update cc-cache-clean cc-cache-prune clean

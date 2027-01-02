@@ -1,7 +1,7 @@
 # The test metadata and layout of the suite (README "Layout", "Metadata",
 # "Running a test"), as shell functions: sourced by run.sh, and by the
-# scripts of an implementation that walk the suite too (w1's
-# compiler/tests/check_valid.sh). Set SUITE, the suite's directory, first.
+# scripts of an implementation that walk the suite too. Set SUITE, the
+# suite's directory, first.
 
 # header FILE KEY...: the values of the "// KEY: value" lines of FILE's
 # leading comment block (every line of a .meta file), one line per KEY in

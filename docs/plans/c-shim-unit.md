@@ -117,8 +117,8 @@ Lines: the entry's "about −250" is too high. What goes from
 those 22 names, and `C_RESERVED` loses 6 names. What comes: two output
 files in the driver and cgen (about +20), `cc_cached.sh` with several
 inputs (+10), the shim object in `backend_tests.sh`/`std_test.sh`/`run.sh`
-(+15), and the bootstrap pair in the Makefile, `update.sh`, `gen.sh` and
-`check_fresh.sh` (+15). About line-neutral. What A buys is correctness
+(+15), and the bootstrap pair in the Makefile, `update.sh` and `gen.sh`
+(+15). About line-neutral. What A buys is correctness
 (every POSIX or other library function can be `#foreign`, on any C
 library) and the faster test builds. It does not shorten the code.
 

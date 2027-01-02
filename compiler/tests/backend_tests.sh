@@ -17,8 +17,7 @@
 # they check (tests/c_select.sh); c-emul compiles the others with
 # -fsyntax-only and has no unit tests (boot-c89only runs the whole
 # compiler so built). native: only on an aarch64 Linux host (elsewhere it
-# reports a skip); it also checks the rejection of #foreign
-# (mem.target.native_foreign).
+# reports a skip).
 #
 # The builds share make's job slots (tools/slot.sh): the suite lends its
 # own slot while it runs, and builds up to JOBS (default 4) programs at a
@@ -103,26 +102,5 @@ elif wait $unit_pid && (cd "$HERE/src" && "$WORK/unit") > "$WORK/unit.out" 2>&1;
     echo "compiler unit tests ($CONFIG): $(tail -1 "$WORK/unit.out")"
 else
     echo "FAIL compiler unit tests ($CONFIG)"; tail -20 "$WORK/unit.out" 2>/dev/null; status=1
-fi
-
-# mem.target.native_foreign: a clear message, status 1, no output file
-if [ "$TARGET" = native ]; then
-    mkdir -p "$WORK/foreign"
-    cat > "$WORK/foreign/f.w" <<'W'
-c :: import "std/c"
-puts :: #foreign "puts" unsafe fn(s: rawptr) -> c.int
-main :: fn(sys: *System) -> int {
-    unsafe { _ = puts(cast(rawptr, cast(uint, 0))) }
-    return 0
-}
-W
-    rm -f "$WORK/foreign/f"
-    if (cd "$WORK/foreign" && "$W1" build --target=linux-aarch64 -o f f.w) > "$WORK/foreign/out" 2>&1; then
-        echo "FAIL #foreign: the build succeeded"; status=1
-    elif ! grep -q '#foreign functions are not supported' "$WORK/foreign/out" || [ -e "$WORK/foreign/f" ]; then
-        echo "FAIL #foreign: wrong message or output written"; cat "$WORK/foreign/out"; status=1
-    else
-        echo "native #foreign rejection: ok"
-    fi
 fi
 exit $status

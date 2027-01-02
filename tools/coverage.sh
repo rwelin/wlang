@@ -15,12 +15,12 @@
 # -v also lists uncovered [later] rules.
 #
 # Exit status 1 if a test names an identifier the specification does not
-# have, if untestable.txt lists an unknown identifier, if a .diag file
-# holds a code Appendix C does not define, or if a test that passes on w1
-# names a [later] rule or expects a [later] code (the tag is then stale; a
-# test passes unless XFAIL, default compiler/known-failures.txt, lists it
-# for the configuration interp or *); otherwise 0 (coverage itself is
-# informational).
+# have, if untestable.txt lists an unknown identifier or one a test
+# names, if a .diag file holds a code Appendix C does not define, or if a
+# test that passes on w1 names a [later] rule or expects a [later] code
+# (the tag is then stale; a test passes unless XFAIL, default
+# compiler/known-failures.txt, lists it for the configuration interp or
+# *); otherwise 0 (coverage itself is informational).
 set -eu
 verbose=0
 if [ "${1:-}" = -v ]; then verbose=1; shift; fi
@@ -93,7 +93,10 @@ if [ -f "$unt" ]; then
         status=1
     fi
     both=$(comm -12 "$tmp/untestable" "$tmp/used")
-    [ -n "$both" ] && { echo "note: listed as untestable but covered by a test:"; echo "$both" | sed 's/^/  /'; }
+    if [ -n "$both" ]; then
+        echo "error: untestable.txt lists identifiers that a test covers:"; echo "$both" | sed 's/^/  /'
+        status=1
+    fi
 fi
 
 # per-section table

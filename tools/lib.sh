@@ -16,3 +16,15 @@ native_host() {
     echo "$1: skipped (not an aarch64 Linux host)"
     return 1
 }
+
+# best CMD ARGS...: the best wall time in ms of 3 runs of CMD (output
+# discarded), for the benchmarks
+best() {
+    b=
+    for i in 1 2 3; do
+        s=$(date +%s%N); "$@" > /dev/null 2>&1; e=$(date +%s%N)
+        t=$(( (e - s) / 1000000 ))
+        if [ -z "$b" ] || [ "$t" -lt "$b" ]; then b=$t; fi
+    done
+    echo "$b"
+}

@@ -476,9 +476,10 @@ for T emits (std/rt's, instances and trace-free variants included), lowered
 and cleaned as the code generator gets them, in code order; for
 linux-aarch64 each block line carries the byte offset of its code in the
 function's (`bK: @OFF`) and a last `stubs: @OFF` that of the out-of-line
-code (`tools/asmdiff.py`). The details of the format are each implementation's own
-(`compiler/SPEC-GAPS.md` G27): it is a debugging aid, and w1's has no
-tests.
+code. The details of the format are each implementation's own
+(`compiler/SPEC-GAPS.md` G27): it is a debugging aid, free to change, and
+no tool reads it; w1's golden tests check one line of it
+(`compiler/tests/golden/dump_cond`).
 
 ## 7. The interpreter
 

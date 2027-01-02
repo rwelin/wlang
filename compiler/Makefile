@@ -16,8 +16,6 @@
 #                     known-failures.txt)
 #   make parse-all    every .w file of the conformance suite lexes and parses
 #                     with exactly the expected lexical/syntax diagnostics
-#   make check-valid  w1 check accepts every valid program of the suite (run,
-#                     trap, test, instr tests) without any diagnostic
 #   make check-self   w1 check accepts the compiler sources and all of std
 #                     (tests/std_all.sh: a library importing every std module);
 #                     std's #tag raw.supplied functions are those of
@@ -25,9 +23,9 @@
 #   make golden       w1's own outputs that the spec leaves to the
 #                     implementation (human diagnostics and their notes,
 #                     w1 expand, --trace-ct, --lint-trace, --help, finding
-#                     std): the transcripts of tests/golden
-#                     (../tools/transcripts.sh; make golden UPDATE=1
-#                     rewrites them)
+#                     std, the native target's #foreign rejection): the
+#                     transcripts of tests/golden (../tools/transcripts.sh;
+#                     make golden UPDATE=1 rewrites them)
 #   make test-c       the C target (w1 build --target=c): the conformance
 #                     tests that run a program with W_BACKEND=c, the std
 #                     tests and the compiler's own tests as C programs (gcc
@@ -47,17 +45,19 @@
 #   make test-native  the native target (w1 build --target=linux-aarch64, on an
 #                     aarch64 Linux host): the conformance tests that run a
 #                     program with W_BACKEND=native, the std tests and the
-#                     compiler's own tests as native executables, #foreign
-#                     rejection
+#                     compiler's own tests as native executables
 #   make self-native  build/w1n: w1 built natively by build/w1; w1n builds itself
 #                     (identical executable), writes the same C as build/w1, and
 #                     passes the conformance suite
 #   make bench        lex+parse and check throughput of w1 (on the generated
 #                     programs of tests/bench/gen*.sh), the interpreter's (w1
-#                     run --stats on tests/bench/*.w), and the C target's
-#                     (tests/c_bench.sh)
-#   make bench-native native executables vs the C target (gcc -O2); w1n vs w1
-#                     built by gcc -O2; native build time of w1 vs gcc -O2
+#                     run --stats on tests/bench/*.w), and the code's
+#                     (tests/native_bench.sh: tests/bench/*.w through the C
+#                     target, gcc -O2, and natively on an aarch64 host; w1's
+#                     own workloads)
+#   make bench-native the same code benchmark with w1n (self-native): also
+#                     w1n vs w1 built by gcc -O2, native build time of w1 vs
+#                     gcc -O2
 #
 # Variables: CC (the C compiler: make's default, cc; the test scripts
 # default to it too, ../tools/lib.sh), CFLAGS (default -O2), W1BOOT (the
@@ -102,9 +102,6 @@ conformance: build/w1
 parse-all: build/w1
 	sh tests/parse_all.sh build/w1
 
-check-valid: build/w1
-	sh tests/check_valid.sh build/w1
-
 golden: build/w1
 	sh $(ROOT)/tools/transcripts.sh $(if $(UPDATE),--update) golden build/w1 tests/golden
 
@@ -142,7 +139,7 @@ self-native: build/w1
 bench: build/w1
 	sh tests/bench.sh build/w1
 	sh tests/interp_bench.sh build/w1
-	CC=$(CC) sh tests/c_bench.sh build/w1
+	CC=$(CC) sh tests/native_bench.sh build/w1
 
 bench-native: self-native
 	CC=$(CC) sh tests/native_bench.sh build/w1 build/w1n
@@ -150,4 +147,4 @@ bench-native: self-native
 clean:
 	rm -rf build
 
-.PHONY: all unit conformance parse-all check-valid check-self golden test-c test-c-smoke test-c-emul test-c-asan test-native self-native bench bench-native clean
+.PHONY: all unit conformance parse-all check-self golden test-c test-c-smoke test-c-emul test-c-asan test-native self-native bench bench-native clean
