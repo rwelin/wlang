@@ -67,7 +67,7 @@ is_call :: fn(g: *Gen, x: ir.Ins) -> bool {
         k := cast(ir.Intrin, truncate(u8, x.a))
         return k == .type_name || k == .error_name || k == .error_message || k == .utf8_decode || k == .ctx_save ||
             k == .ctx_restore || k == .static_key || k == .prof_now || k == .prof_record || k == .value_words ||
-            k == .value_names
+            k == .value_names || k == .trace_block || k == .trace_site
     case .eq, .ne: return tkind(g, x.ty) == .string
     case .trap: return true     // its operands are read between runtime calls (ra_allocate)
     else: return false

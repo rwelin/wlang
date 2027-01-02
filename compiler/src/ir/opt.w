@@ -26,8 +26,10 @@ pub roles :: fn(op: Op) -> u16 {
     switch op {
     case .const_, .blob, .str_, .zero, .func, .frameref:
         return W_DST | P_PURE
-    case .frame_enter, .frame_exit, .jmp, .unreachable, .nop:
+    case .frame_enter, .frame_exit, .jmp, .unreachable, .nop, .trace_enter, .trace_release:
         return 0
+    case .trace_ret_if, .trace_ret, .trace_exit_if, .trace_exit, .trace_release_ok:
+        return R_A
     case .mov, .not, .lnot, .trunc, .bitcast_, .extract, .load, .refoff, .mkany:
         return R_A | W_DST | P_PURE
     case .neg, .abs, .cast_:

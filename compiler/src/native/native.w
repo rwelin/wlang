@@ -98,6 +98,7 @@ Gen :: struct {
     fentry: vec.Vec(i64)        // per IR function: word index of its entry (-1: none)
     w_memmove: i64              // code word index of the memmove stub
     w_memset:  i64
+    w_tr:      [4]i64           // the error trace's wrappers (TW_*)
     w_start:   i64
     info_at:   int              // read-only offset of the info table
     // read-only data
@@ -232,6 +233,12 @@ pub generate :: fn(prog: *load.Program, c: *check.Checker, o: *Options, a: *Allo
     memmove_stub(&g)
     g.w_memset = cast(i64, pos(&g))
     memset_stub(&g)
+    for w in 0..4 {
+        if backend.rt_used(&p, backend.RT_TR_RET + w) {
+            g.w_tr[w] = cast(i64, pos(&g))
+            trace_wrapper(&g, w)
+        }
+    }
     for f in vec.view(&p.funcs) {
         g.fentry.items[cast(int, f)] = cast(i64, pos(&g))
         translate(&g, f)
@@ -346,6 +353,41 @@ memmove_stub :: fn(g: *Gen) {
     emit(g, ldst_pre(STRB, 10, 16, -1))
     emit(g, subsi(1, 9, 9, 1, 0))
     emit(g, bcond(NE, -3))
+    emit(g, ret())
+}
+
+// The wrappers of the error trace's operations (docs/ir.md §4.10): TW_RET
+// calls std/rt tr_ret(x9, w10), the others tr_exit, tr_enter and
+// tr_release. Generated code calls them between any two instructions,
+// where x13-x15 and d20-d31 may hold values: they keep those (and the
+// callee-saved registers, which the W function keeps) and clobber only
+// x0-x12, x16, x17, x30 and the flags.
+TW_RET     : int : 0
+TW_EXIT    : int : 1
+TW_ENTER   : int : 2
+TW_RELEASE : int : 3
+
+trace_wrapper :: fn(g: *Gen, w: int) {
+    emit(g, ldstp(PAIRX, PAIR_PRE, false, FP, LR, SP, -144))
+    emit(g, mov_sp(FP, SP))
+    emit(g, ldstp(PAIRX, PAIR_OFF, false, 13, 14, SP, 16))
+    emit(g, ldst(STRX, 15, SP, 32))
+    for i in 0..6 {
+        r := cast(u32, 20 + 2 * i)
+        emit(g, ldstp(PAIRD, PAIR_OFF, false, r, r + 1, SP, cast(i64, 40 + 16 * i)))
+    }
+    if w == TW_RET {
+        emit(g, mov(1, 0, 9))
+        emit(g, mov(0, 1, 10))
+    }
+    call_rt(g, backend.RT_TR_RET + w)
+    for i in 0..6 {
+        r := cast(u32, 20 + 2 * i)
+        emit(g, ldstp(PAIRD, PAIR_OFF, true, r, r + 1, SP, cast(i64, 40 + 16 * i)))
+    }
+    emit(g, ldst(LDRX, 15, SP, 32))
+    emit(g, ldstp(PAIRX, PAIR_OFF, true, 13, 14, SP, 16))
+    emit(g, ldstp(PAIRX, PAIR_POST, true, FP, LR, SP, 144))
     emit(g, ret())
 }
 

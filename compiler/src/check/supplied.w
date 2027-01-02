@@ -22,7 +22,7 @@ Supplied :: struct {
     code:   syn.Op
 }
 
-SUPPLIED :: [71]Supplied.{
+SUPPLIED :: [73]Supplied.{
     // std/raw (spec §18.5): intrinsics
     .{ module = "std/raw", name = "offset", intrin = .offset },
     .{ module = "std/raw", name = "diff", intrin = .diff },
@@ -54,6 +54,8 @@ SUPPLIED :: [71]Supplied.{
     .{ module = "std/rt/value", name = "names", intrin = .value_names },
     .{ module = "std/rt/value", name = "formatter", intrin = .value_fmt },
     .{ module = "std/rt/value", name = "block", intrin = .block_of },
+    .{ module = "std/rt/value", name = "trace_block", intrin = .trace_block },
+    .{ module = "std/rt/value", name = "trace_site", intrin = .trace_site },
     // std/prof (§18.12)
     .{ module = "std/prof", name = "now", intrin = .prof_now },
     .{ module = "std/prof", name = "record", intrin = .prof_record },

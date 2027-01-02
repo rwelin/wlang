@@ -80,6 +80,12 @@ intrinsic :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
         return type_query(it, k, x, fp)
     case .code:
         return code_op(it, x, fp)
+    case .trace_block:
+        raw.store(at(fp, lo(it, c, 0)), it.tblk)
+    case .trace_site:
+        t := trace_site_text(it, truncate(u32, r64(fp, lo(it, b, 0))), r64(fp, lo(it, b, 1)))
+        put_str(it, fp, lo(it, c, 0), ir.data_string(it.m, t), cast(u32, len(t)))
+        str.free(it.a, t)
     case .value_words, .value_names:
         value_table(it)
         sp := it.vwords

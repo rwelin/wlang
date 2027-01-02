@@ -27,6 +27,7 @@ ST_CAST   : u8 : 8     // r1 = value, a = signed | why << 8, b = type text
 ST_FCAST  : u8 : 9     // r1 = v register (f64), a = bits | nan << 8, b = type text
 ST_ANY    : u8 : 10    // r1 = have, a = want
 ST_STACK  : u8 : 11
+ST_TRACE  : u8 : 12    // the error trace: a = the wrapper (TW_*), r1 = the error, b = x9; returns
 
 // ---- registers -----------------------------------------------------------------------------
 
@@ -415,6 +416,11 @@ emit_stubs :: fn(g: *Gen) {
     for i in 0..g.stubs.n {
         s := g.stubs.items[i]
         g.code.items[s.at] = patch_branch(g.code.items[s.at], cast(i64, g.code.n - s.at))
+        if s.kind == ST_TRACE {
+            trace_call(g, cast(int, s.a), s.r1, s.b)
+            emit(g, b(cast(i64, s.at + 1 - g.code.n)))
+            continue
+        }
         mov_imm(g, 0, cast(u64, s.site))
         switch s.kind {
         case ST_TRAP:
@@ -968,9 +974,45 @@ ins :: fn(g: *Gen, x: ir.Ins, k: int, j: int) {
         mov_imm(g, 0, cast(u64, site(g, x.site)))
         call_rt(g, backend.RT_UNREACHABLE)
         emit(g, brk(1))
+    case .trace_ret_if, .trace_exit_if, .trace_release_ok, .trace_ret, .trace_exit, .trace_enter, .trace_release:
+        trace_op(g, x)
     else:
         emit(g, brk(3))
     }
+}
+
+// ---- the error trace (docs/ir.md §4.10) ------------------------------------------------------
+
+// A trace operation. A tested one is a cbnz (trace_release_ok: cbz) on
+// its register to an after-body stub that calls the wrapper and branches
+// back; the others call the wrapper where they are (they are on the error
+// path).
+trace_op :: fn(g: *Gen, x: ir.Ins) {
+    w := TW_RET
+    if x.op == .trace_exit_if || x.op == .trace_exit { w = TW_EXIT }
+    if x.op == .trace_enter { w = TW_ENTER }
+    if x.op == .trace_release || x.op == .trace_release_ok { w = TW_RELEASE }
+    xb: u64 = 0
+    if w == TW_RET { xb = cast(u64, site(g, x.site)) << 32 | cast(u64, x.b) }
+    p: u32 = 0
+    if x.a != 0 && x.op != .trace_enter && x.op != .trace_release { p = gpr(g, x.a, 9) }
+    switch x.op {
+    case .trace_ret_if, .trace_exit_if:
+        stub(g, cbnz(0, p, 0), Stub.{ kind = ST_TRACE, r1 = p, a = cast(u64, w), b = xb })
+    case .trace_release_ok:
+        stub(g, cbz(0, p, 0), Stub.{ kind = ST_TRACE, r1 = p, a = cast(u64, w), b = xb })
+    else:
+        trace_call(g, w, p, xb)
+    }
+}
+
+// The call of wrapper w with the error in register p (w10) and xb (x9).
+trace_call :: fn(g: *Gen, w: int, p: u32, xb: u64) {
+    if w == TW_RET {
+        emit(g, mov(0, 10, p))
+        mov_imm(g, 9, xb)
+    }
+    call_word(g, g.w_tr[w])
 }
 
 op_const :: fn(g: *Gen, x: ir.Ins) {
@@ -2353,6 +2395,18 @@ intrinsic :: fn(g: *Gen, x: ir.Ins) {
     case .prof_record:
         for i in 0..4 { gload(g, arg_(g, x, i), cast(u32, i)) }
         call_rt(g, backend.RT_PROF_RECORD)
+    case .trace_block:
+        call_rt(g, backend.RT_TRACE_BLOCK)
+        if d != 0 { gset(g, d, 0) }
+    case .trace_site:
+        gload(g, arg_(g, x, 1), 1)
+        gload(g, arg_(g, x, 0), 0)
+        call_rt(g, backend.RT_TRACE_SITE)
+        if d != 0 {
+            ds := slot(g, d)
+            lsp(g, false, 0, 1, SP, ds)
+            ls(g, STRX, 2, SP, ds + 16)
+        }
     else:
         platform(g, x, k)
     }

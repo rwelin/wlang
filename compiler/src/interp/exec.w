@@ -447,6 +447,8 @@ rare :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) -> bool {
     case .switch_:
     case .unreachable:
         return internal_trap(it, x, "unreachable code was executed")
+    case .trace_ret:
+        trace_op(it, x, fp)
     else:
         return internal_trap(it, x, "unknown instruction")
     }

@@ -37,7 +37,7 @@ pub Prog :: struct {
     pub funcs:  vec.Vec(u32)    // IR functions to emit, in discovery order
     pub main_f: u32             // the main function (0: tests or library)
     pub tests:  vec.Vec(u32)    // the test functions (tests)
-    pub rt:     [36]u32         // the IR functions of the runtime's entry points (RT_*)
+    pub rt:     [42]u32         // the IR functions of the runtime's entry points (RT_*)
     rtm:    int                 // the module std/rt (-1: not loaded)
     fl:     vec.Vec(u8)         // per IR function: PF_*
     scc:    vec.Vec(u32)        // per IR function: its strongly connected component (1..)
@@ -173,14 +173,21 @@ pub RT_STATIC_KEY   : int : 32
 pub RT_VALUE_WORDS  : int : 33
 pub RT_VALUE_NAMES  : int : 34
 pub RT_MB_VALUE     : int : 35
-pub N_RT            : int : 36
+pub RT_TR_RET       : int : 36     // the error trace (std/rt/etrace.w)
+pub RT_TR_EXIT      : int : 37
+pub RT_TR_ENTER     : int : 38
+pub RT_TR_RELEASE   : int : 39
+pub RT_TRACE_BLOCK  : int : 40
+pub RT_TRACE_SITE   : int : 41
+pub N_RT            : int : 42
 
-pub RT_NAMES :: [36]string.{
+pub RT_NAMES :: [42]string.{
     "start", "trap", "trap_requires", "trap_bounds", "trap_slice", "trap_strb", "trap_stale", "trap_shift",
     "trap_cast", "trap_fcast", "trap_any", "trap_msg", "trap_stack", "trap_unreachable", "poison_fn",
     "mb_text", "mb_str", "mb_int", "mb_uint", "mb_float", "mb_bool", "mb_rune", "mb_error",
     "frame_enter", "frame_exit", "streq", "rt_type_name", "rt_error_name", "rt_error_message", "utf8_decode",
     "prof_now", "prof_record", "key_of", "value_words", "value_names", "mb_value",
+    "tr_ret", "tr_exit", "tr_enter", "tr_release", "rt_trace_block", "rt_trace_site",
 }
 
 // The program info table the runtime reads (`info()` in std/rt): 8-byte
@@ -298,6 +305,11 @@ rt_calls :: fn(p: *Prog, f: u32, x: ir.Ins) {
     case .frame_exit: need(p, RT_FRAME_EXIT)
     case .func:
         if x.a == 0 { need(p, RT_POISON_FN) }
+    case .trace_ret_if, .trace_ret: need(p, RT_TR_RET)
+    case .trace_exit_if, .trace_exit:
+        need(p, RT_TR_EXIT)
+    case .trace_enter: need(p, RT_TR_ENTER)
+    case .trace_release, .trace_release_ok: need(p, RT_TR_RELEASE)
     case .intrin:
         need(p, RT_UNREACHABLE)
         switch cast(ir.Intrin, truncate(u8, x.a)) {
@@ -310,11 +322,16 @@ rt_calls :: fn(p: *Prog, f: u32, x: ir.Ins) {
         case .prof_record: need(p, RT_PROF_RECORD)
         case .value_words: need(p, RT_VALUE_WORDS)
         case .value_names: need(p, RT_VALUE_NAMES)
+        case .trace_block: need(p, RT_TRACE_BLOCK)
+        case .trace_site: need(p, RT_TRACE_SITE)
         else:
         }
     else:
     }
 }
+
+// Is runtime entry point k called by the code (a root)?
+pub rt_used :: fn(p: *Prog, k: int) -> bool { return p.rt[k] != 0 && flag(p, p.rt[k], PF_QUEUED) }
 
 // Is IR function f part of the runtime (std/rt)?
 pub in_runtime :: fn(p: *Prog, f: u32) -> bool {
@@ -648,6 +665,8 @@ pub site_text :: fn(p: *Prog, i: int) -> SiteText {
     r.func = text(p, fu.name)
     if st.name.len > 0 { r.func = st.name }
     r.std = fu.flags & ir.IRF_STD != 0
+    // a record of the runtime: the capability member (err.trace.read)
+    if st.kind == .trace_ && st.has_fmt { r.func = ir.Span.{ off = st.fmt, len = st.fmt_len } }
     r.notes = st.notes
     t := ir.site_cond(m, st, f.src.bytes, a)
     if len(t) > 0 { r.cond = ir.Span.{ off = ir.data_str(m, t), len = cast(u32, len(t)) } }

@@ -770,6 +770,8 @@ ins :: fn(g: *Gen, x: ir.Ins, k: int) -> bool {
         rtcall(g, backend.RT_UNREACHABLE)
         u(g, cast(u64, site(g, x.site)))
         s(g, ");\n")
+    case .trace_ret_if, .trace_exit_if, .trace_release_ok, .trace_ret, .trace_exit, .trace_enter, .trace_release:
+        trace_op(g, x)
     else:
     }
     return probe
@@ -2618,6 +2620,20 @@ intrinsic :: fn(g: *Gen, x: ir.Ins) {
         s(g, " = ")
         rtcall(g, backend.RT_PROF_NOW)
         s(g, ");\n")
+    case .trace_block, .trace_site:
+        if !needed(g, d) { return }
+        ind(g)
+        reg(g, d)
+        s(g, " = ")
+        if k == .trace_block {
+            rtcall(g, backend.RT_TRACE_BLOCK)
+        } else {
+            rtcall(g, backend.RT_TRACE_SITE)
+            op(g, arg_(g, x, 0))
+            s(g, ", ")
+            op(g, arg_(g, x, 1))
+        }
+        s(g, ");\n")
     case .prof_record:
         ind(g)
         rtcall(g, backend.RT_PROF_RECORD)
@@ -2688,6 +2704,35 @@ intrinsic :: fn(g: *Gen, x: ir.Ins) {
 }
 
 // Writes "NAME(" of runtime entry point k (backend.RT_*).
+// An operation of the error trace (docs/ir.md §4.10): a call of std/rt's
+// tr_ret, tr_exit, tr_enter or tr_release, tested ones under a test of
+// their register.
+trace_op :: fn(g: *Gen, x: ir.Ins) {
+    s(g, "    ")
+    switch x.op {
+    case .trace_ret_if, .trace_exit_if:
+        s(g, "if (W_UNLIKELY(")
+        op(g, x.a)
+        s(g, " != 0U)) ")
+    case .trace_release_ok:
+        s(g, "if (")
+        op(g, x.a)
+        s(g, " == 0U) ")
+    else:
+    }
+    switch x.op {
+    case .trace_ret_if, .trace_ret:
+        rtcall(g, backend.RT_TR_RET)
+        u(g, cast(u64, site(g, x.site)) << 32 | cast(u64, x.b))
+        s(g, ", ")
+        op(g, x.a)
+    case .trace_exit_if, .trace_exit: rtcall(g, backend.RT_TR_EXIT)
+    case .trace_enter: rtcall(g, backend.RT_TR_ENTER)
+    else: rtcall(g, backend.RT_TR_RELEASE)
+    }
+    s(g, ");\n")
+}
+
 rtcall :: fn(g: *Gen, k: int) {
     s(g, rt_name(g, k))
     s(g, "(")

@@ -17,6 +17,7 @@ run_tests :: fn(st0: *State) -> int {
         st.tseq0 = st.seq
         st.rnd = 0
         st.in_test = true
+        trace_reset(st)
         good := run_test(st, e, i, sys)
         st = state()
         if !good { frame_reset(st) }

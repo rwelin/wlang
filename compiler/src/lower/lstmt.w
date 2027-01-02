@@ -9,7 +9,26 @@ lower_block :: fn(l: *Lowerer, b: u32) {
     pop_scope(l)
 }
 
+// The block b of a handler (node key) that holds when hold
+// (err.trace.handler).
+lower_hblock :: fn(l: *Lowerer, b: u32, key: u32, hold: bool) {
+    push_hscope(l, key, hold)
+    stmts(l, node(l, b).a)
+    pop_scope(l)
+}
+
 push_scope :: fn(l: *Lowerer) { vec.push(&l.scopes, l.a, Scope.{ first = l.defers.n }) }
+
+// Opens the scope of the block of handler key; with hold (the block does
+// work) the handler holds its source's record (trace_enter) until the
+// scope is left, after its defers.
+push_hscope :: fn(l: *Lowerer, key: u32, hold: bool) {
+    push_scope(l)
+    if !hold { return }
+    l.scopes.items[l.scopes.n - 1].hold = true
+    vec.push(&l.hstack, l.a, key)
+    emit(l, Ins.{ op = .trace_enter })
+}
 
 // Closes the innermost scope; falling off its end runs its defers.
 pop_scope :: fn(l: *Lowerer) {
@@ -21,13 +40,22 @@ pop_scope :: fn(l: *Lowerer) {
             i -= 1
         }
     }
+    if sc.hold {
+        if l.reach { emit(l, Ins.{ op = .trace_release }) }
+        l.hstack.n -= 1
+    }
     l.defers.n = sc.first
     l.scopes.n -= 1
 }
 
+REL_NONE : u32 : 0xFFFF_FFFF
+
 // Emits the defers of the scopes from the innermost down to scope `depth`
-// (for break, continue and return).
-defers_to :: fn(l: *Lowerer, depth: int) {
+// (for break, continue and return), and after those of a handler's
+// block the end of its hold: unconditional for rel = 0, none for
+// REL_NONE (a return's push ended them), else if register rel is ok (a
+// return's push did not happen).
+defers_to :: fn(l: *Lowerer, depth: int, rel: u32) {
     si := l.scopes.n - 1
     while si >= depth {
         first := l.scopes.items[si].first
@@ -37,6 +65,9 @@ defers_to :: fn(l: *Lowerer, depth: int) {
         while i >= first {
             run_deferred(l, l.defers.items[i])
             i -= 1
+        }
+        if l.scopes.items[si].hold && rel != REL_NONE {
+            if rel == 0 { emit(l, Ins.{ op = .trace_release }) } else { emit(l, Ins.{ op = .trace_release_ok, a = rel }) }
         }
         si -= 1
     }
@@ -94,6 +125,16 @@ stmt :: fn(l: *Lowerer, s: u32) {
     l.cnode = sv
 }
 
+// An else-if s as stmt lowers it (a statement of its own), in the chain
+// whose first condition not known at compile time is first.
+else_if :: fn(l: *Lowerer, s: u32, first: u32) {
+    if trapped(l, s) { return }
+    sv := l.cnode
+    l.cnode = s
+    if_stmt(l, node(l, s), first)
+    l.cnode = sv
+}
+
 stmt_ :: fn(l: *Lowerer, s: u32) {
     nd := node(l, s)
     switch nd.kind {
@@ -129,7 +170,7 @@ stmt_ :: fn(l: *Lowerer, s: u32) {
     case .block:
         if nd.flags & ast.NOSCOPE != 0 { stmts(l, nd.a) } else { lower_block(l, s) }
     case .if_stmt:
-        if_stmt(l, nd)
+        if_stmt(l, nd, nd.a)
     case .while_stmt, .for_stmt:
         loop(l, s, nd, 0)
     case .labeled:
@@ -137,7 +178,7 @@ stmt_ :: fn(l: *Lowerer, s: u32) {
     case .switch_stmt:
         switch_stmt(l, nd)
     case .return_stmt:
-        return_stmt(l, nd)
+        return_stmt(l, s, nd)
     case .break_stmt, .continue_stmt:
         jump(l, nd)
     case .defer_stmt:
@@ -342,12 +383,14 @@ else_rhs :: fn(l: *Lowerer, v: u32, out: []u32, oe: u32) {
             n := list_at(l, names, i)
             if !is_blank(l, n) { declare_var(l, l.a_sym[n], ir.list_at(l.m, res, nl + i)) }
         }
+        // a handler whose source is the call (err.trace.handler 1)
+        lower_hblock(l, on.b, on.b, l.trm == TRM_ON && !event_free(l, on.b))
     } else {
         x = expr(l, v)
         br(l, opt_present(l, x, ot), cont, fail)
         set_block(l, fail)
+        lower_block(l, on.b)
     }
-    lower_block(l, on.b)
     if l.reach { jmp(l, cont) }
     set_block(l, cont)
     if ot != T_ERROR { out[0] = opt_payload(l, x, ot) }
@@ -370,7 +413,18 @@ else_return :: fn(l: *Lowerer, on: ast.Node, e: u32, res: u32, nl: int) {
     }
     for i in 0..l.nres - 1 { assign_reg(l, l.res.items[i], poison_reg(l, types.result(l.tt, l.ftype, i))) }
     assign_reg(l, l.res.items[l.nres - 1], e)
-    defers_to(l, 0)
+    // err.trace.push: the handled error, still on top (stmt.else.return)
+    rel: u32 = 0
+    hold := l.defers.n > 0
+    if l.trm == TRM_ON {
+        emit(l, Ins.{ op = .trace_ret, a = e, b = ir.tr_pack(l.hstack.n, ir.TR_TOP, 0, hold), site = site(l, .trace_, on.tok, 0) })
+        rel = REL_NONE
+    } else if l.trm == TRM_RUNTIME && l.rt_site != 0 {
+        emit(l, Ins.{ op = .trace_ret, a = e, b = ir.tr_pack(0, ir.TR_NEW, 0, hold), site = l.rt_site })
+    }
+    pushed := l.trm == TRM_ON || l.trm == TRM_RUNTIME && l.rt_site != 0
+    defers_to(l, 0, rel)
+    if hold && pushed { emit(l, Ins.{ op = .trace_exit, a = e }) }
     to_epilogue(l)
 }
 
@@ -434,7 +488,8 @@ condition :: fn(l: *Lowerer, n: u32, tb: u32, fb: u32) {
     set_block(l, tb)
 }
 
-if_stmt :: fn(l: *Lowerer, nd: ast.Node) {
+// An if statement of a chain whose first condition is first.
+if_stmt :: fn(l: *Lowerer, nd: ast.Node, first: u32) {
     // stmt.if.static: with a comptime-known condition only the selected
     // branch is part of the program
     sel := check.static_sel(l.c, l.a_val, nd.a, node(l, nd.a))
@@ -456,7 +511,7 @@ if_stmt :: fn(l: *Lowerer, nd: ast.Node) {
             lower_block(l, nd.b)
         } else if nd.c != 0 {
             en := node(l, nd.c)
-            if en.kind == .if_stmt { stmt(l, nd.c) } else { lower_block(l, nd.c) }
+            if en.kind == .if_stmt { else_if(l, nd.c, first) } else { lower_block(l, nd.c) }
         }
         return
     }
@@ -465,12 +520,24 @@ if_stmt :: fn(l: *Lowerer, nd: ast.Node) {
     join := new_block(l)
     if nd.c == 0 { fb = join }
     condition(l, nd.a, tb, fb)
-    lower_block(l, nd.b)
+    // err.trace.handler: a guarded block holds as the plan says
+    hold := false
+    if l.trm == TRM_ON && is_guard(l, nd.a) { hold = trace_take(l, nd.b).v != 0 }
+    lower_hblock(l, nd.b, nd.b, hold)
     if l.reach { jmp(l, join) }
     if nd.c != 0 {
         set_block(l, fb)
         en := node(l, nd.c)
-        if en.kind == .if_stmt { stmt(l, nd.c) } else { lower_block(l, nd.c) }
+        if en.kind == .if_stmt {
+            else_if(l, nd.c, first)
+        } else {
+            eh := false
+            if l.trm == TRM_ON {
+                g, _ := else_subject(l, first)
+                if g { eh = trace_take(l, nd.c).v != 0 }
+            }
+            lower_hblock(l, nd.c, nd.c, eh)
+        }
         if l.reach { jmp(l, join) }
     }
     set_block(l, join)
@@ -644,11 +711,12 @@ jump :: fn(l: *Lowerer, nd: ast.Node) {
     }
     if li < 0 { panic("lower: internal error (jump)") }
     lp := l.loops.items[li]
-    defers_to(l, lp.scopes)
+    defers_to(l, lp.scopes, 0)
     if nd.kind == .break_stmt { jmp(l, lp.brk) } else { jmp(l, lp.cont) }
 }
 
-return_stmt :: fn(l: *Lowerer, nd: ast.Node) {
+return_stmt :: fn(l: *Lowerer, s: u32, nd: ast.Node) {
+    tr := trace_case(l, s, nd)
     nv := list_len(l, nd.a)
     vals := vec.make(u32, l.a, l.nres + 1)
     defer vec.free_slice(l.a, vals)
@@ -677,7 +745,12 @@ return_stmt :: fn(l: *Lowerer, nd: ast.Node) {
         isnt := op2(l, .ne, T_BOOL, T_ERROR, e, kint(l, T_ERROR, 0), 0)
         emit(l, Ins.{ op = .chk, ty = T_BOOL, a = isnt, site = site(l, .placeholder, nd.tok, 0) })
     }
-    if nv == l.nres + 1 {
+    // err.trace.push: the record, held while the detail operand and the
+    // defers run (docs/ir.md §4.10)
+    detail := nv == l.nres + 1
+    hold := tr.push && (detail || l.defers.n > 0)
+    if tr.push { tr.b = tr.b | ir.tr_pack(0, 0, 0, hold) }
+    if detail {
         // err.detail.eval: the detail operand, only when the error is not ok
         e := vals[l.nres - 1]
         isnt := op2(l, .ne, T_BOOL, T_ERROR, e, kint(l, T_ERROR, 0), 0)
@@ -685,18 +758,86 @@ return_stmt :: fn(l: *Lowerer, nd: ast.Node) {
         bj := new_block(l)
         br(l, isnt, bd, bj)
         set_block(l, bd)
+        if tr.push { emit(l, Ins.{ op = .trace_ret, a = e, b = tr.b, site = tr.site }) }
         d := ldetail(l, l.ftype)
         dn := list_at(l, nd.a, l.nres)
         if !trapped(l, dn) {
             dv := expr_to(l, dn, d)
             if has_slot(l, l.ftype) { emit(l, Ins.{ op = .dstore, ty = d, a = dv }) }
+            if tr.push && l.defers.n == 0 { emit(l, Ins.{ op = .trace_exit, a = e }) }
             jmp(l, bj)
         }
         set_block(l, bj)
     }
     for i in 0..l.nres { assign_reg(l, l.res.items[i], vals[i]) }
-    defers_to(l, 0)
+    rel: u32 = 0
+    if tr.push {
+        r := l.res.items[l.nres - 1]
+        if tr.tested {
+            if !detail { emit(l, Ins.{ op = .trace_ret_if, a = r, b = tr.b, site = tr.site }) }
+            rel = r
+        } else {
+            if !detail { emit(l, Ins.{ op = .trace_ret, a = r, b = tr.b, site = tr.site }) }
+            rel = REL_NONE
+        }
+        // with a detail, the push happened in its branch: the holds end there if the error is not ok
+    }
+    defers_to(l, 0, rel)
+    if tr.push && l.defers.n > 0 {
+        r := l.res.items[l.nres - 1]
+        if tr.tested { emit(l, Ins.{ op = .trace_exit_if, a = r }) } else { emit(l, Ins.{ op = .trace_exit, a = r }) }
+    }
     to_epilogue(l)
+}
+
+// How a return pushes (err.trace.push, err.trace.runtime).
+TrRet :: struct {
+    push: bool          // it may push
+    tested: bool        // whether it pushes depends on its error result (not known not ok)
+    b:    u32           // the operand of trace_ret(_if)
+    site: u32
+}
+
+trace_case :: fn(l: *Lowerer, s: u32, nd: ast.Node) -> TrRet {
+    r := TrRet.{}
+    if !l.err_last || l.trm == TRM_OFF { return r }
+    nv := list_len(l, nd.a)
+    e: u32 = 0           // the error operand (0: a forwarded call)
+    if nv == 0 { return r }
+    if !(nv == 1 && (l.nres > 1 || forwards(l, list_at(l, nd.a, 0)))) { e = list_at(l, nd.a, l.nres - 1) }
+    known_bad := false
+    if e != 0 {
+        ev := l.a_val[e]
+        if known(ev) {
+            if l.c.vals.items[ev].bits == 0 {
+                if l.trm == TRM_ON { _ = trace_take(l, s) }
+                return r
+            }
+            known_bad = true
+        }
+    }
+    if l.trm == TRM_RUNTIME {
+        if l.rt_site == 0 { return r }
+        r.push = true
+        r.tested = !known_bad
+        r.b = ir.tr_pack(0, ir.TR_NEW, 0, false)
+        r.site = l.rt_site
+        return r
+    }
+    d := trace_take(l, s)
+    if d.v == TR_NONE { return r }
+    r.push = true
+    r.tested = !known_bad && d.v != ir.TR_HANDLED
+    i := 0
+    if d.v == ir.TR_HANDLED {
+        j := l.hstack.n - 1
+        while j >= 0 && l.hstack.items[j] != d.h { j -= 1 }
+        if j < 0 { panic("lower: internal error (trace handler)") }
+        i = l.hstack.n - 1 - j
+    }
+    r.b = ir.tr_pack(l.hstack.n, d.v, i, false)
+    r.site = site(l, .trace_, nd.tok, 0)
+    return r
 }
 
 // err.detail.forward: is the single return operand v a call whose detail
@@ -803,7 +944,9 @@ switch_stmt :: fn(l: *Lowerer, nd: ast.Node) {
 lower_clause :: fn(l: *Lowerer, nd: ast.Node, cl: u32, x: u32, k: types.Kind, ub: u32, bk: u32) {
     cn := node(l, cl)
     set_block(l, bk)
-    push_scope(l)
+    hold := false
+    if l.trm == TRM_ON && is_err_switch(l, nd) && clause_guarded(l, nd, cl) { hold = trace_take(l, cl).v != 0 }
+    push_hscope(l, cl, hold)
     if cn.flags & ast.ELSE == 0 && list_len(l, cn.a) == 1 {
         v := list_at(l, cn.a, 0)
         bs := l.a_sym[v]

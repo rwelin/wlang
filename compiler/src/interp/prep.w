@@ -18,6 +18,7 @@ pub XOp :: enum u16 {
     chkbounds; chkslice; chkstrb; chk; chktid; trap
     call; calli; callf; intrin; dstore
     frame_enter; frame_exit; jmp; br; switch_; ret; unreachable
+    trace_ret_if; trace_ret; trace_exit_if; trace_exit; trace_enter; trace_release; trace_release_ok
     // specialised
     mov8; add64; sub64; addw64; subw64; lt64; le64; gt64; ge64; eq64; ne64; ltu64; brlt64
     load8; store8; copyblob; zero_n
@@ -155,13 +156,37 @@ pub prepare :: fn(it: *Interp, f: u32) -> bool {
         }
     }
     it.pfn.items[cast(int, f)] = PFn.{ entry = entry, size = cast(int, (off + 15) / 16 * 16), params = pl }
+    tests := it.code.n      // the tested trace operations: their `br`s
+    nt := 0
     for k in 0..fu.nblocks {
         bl := m.blocks.items[fu.block0 + k]
         if bl.n < 0 { continue }
         for i in bl.first..bl.first + bl.n {
             x := m.ins.items[i]
             if x.op == .nop { continue }
+            if x.op == .trace_ret_if || x.op == .trace_exit_if || x.op == .trace_release_ok { nt += 1 }
             vec.push(&it.code, it.a, prep_ins(it, f, x, starts))
+        }
+    }
+    // the error trace (ir.md §7.2): a tested trace operation is a `br` on
+    // its register to out-of-line code at the end, `.trace` and a jump back
+    if nt > 0 {
+        end := it.code.n
+        for q in tests..end {
+            o := it.code.items[q]
+            if o.op != .trace_ret_if && o.op != .trace_exit_if && o.op != .trace_release_ok { continue }
+            t := o
+            t.op = .trace_ret
+            if o.op == .trace_exit_if { t.v = TS_EXIT } else if o.op == .trace_release_ok { t.v = TS_RELEASE }
+            at := cast(u32, it.code.n)
+            vec.push(&it.code, it.a, t)
+            vec.push(&it.code, it.a, XIns.{ op = .jmp, a = cast(u32, q + 1) })
+            b := XIns.{ op = .br, a = o.a, b = at, c = cast(u32, q + 1), d = 0xFFFF_FFFF }
+            if o.op == .trace_release_ok {
+                b.b = cast(u32, q + 1)
+                b.c = at
+            }
+            it.code.items[q] = b
         }
     }
     return true
@@ -538,6 +563,18 @@ prep_ins :: fn(it: *Interp, f: u32, x: ir.Ins, starts: []u32) -> XIns {
         o.c = starts[cast(int, x.c)]
     case .ret:
         o.a = sized_list(it, f, x.a)
+    case .trace_ret_if, .trace_ret, .trace_exit_if, .trace_exit, .trace_release_ok:
+        // trace_ret: v = TS_RET, a = the error, b = the packed operand, c = the site
+        o.a = R(it, x.a)
+        o.b = x.b
+        o.c = x.site
+        if x.op == .trace_exit || x.op == .trace_exit_if { o.v = TS_EXIT }
+        if x.op == .trace_release_ok { o.v = TS_RELEASE }
+        if x.op == .trace_exit { o.op = .trace_ret }
+    case .trace_enter, .trace_release:
+        o.op = .trace_ret
+        o.v = TS_ENTER
+        if x.op == .trace_release { o.v = TS_RELEASE }
     else:
     }
     return o

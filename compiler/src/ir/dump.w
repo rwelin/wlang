@@ -1,9 +1,10 @@
 // ir/dump.w: the text form of `w dump-ir` (ir.md §6).
 source :: import "source"
 
-pub SITE_NAMES :: [19]string.{
+pub SITE_NAMES :: [20]string.{
     "", "call", "overflow", "division", "shift", "cast", "bounds", "string boundary", "stale", "unwrap",
     "any type", "placeholder", "assert", "audit", "requires", "ensures", "panic", "exit code", "type_id",
+    "trace",
 }
 
 pub site_name :: fn(k: SiteKind) -> string { return SITE_NAMES[cast(int, k)] }
@@ -209,7 +210,21 @@ dump_ins :: fn(m: *Module, f: u32, x: Ins, srcs: []source.Source, b: *str.Builde
     case .func:
         _ = str.append(b, " ")
         _ = str.append(b, m.funcs.items[cast(int, x.a)].name)
-    case .zero, .frame_exit, .unreachable, .nop:
+    case .zero, .frame_exit, .unreachable, .nop, .trace_enter, .trace_release:
+    case .trace_ret_if, .trace_ret:
+        _ = str.append(b, " ")
+        reg(b, x.a)
+        _ = str.append(b, ", k=")
+        num(b, cast(u32, tr_k(x.b)))
+        c := tr_case(x.b)
+        if c == TR_TOP { _ = str.append(b, " top") } else if c == TR_NEW { _ = str.append(b, " new") } else {
+            _ = str.append(b, " handled i=")
+            num(b, cast(u32, tr_i(x.b)))
+        }
+        if tr_hold(x.b) { _ = str.append(b, " hold") }
+    case .trace_exit_if, .trace_exit, .trace_release_ok:
+        _ = str.append(b, " ")
+        reg(b, x.a)
     case .mov, .neg, .abs, .not, .lnot, .cast_, .trunc, .bitcast_, .chkgen, .chk:
         _ = str.append(b, " ")
         reg(b, x.a)

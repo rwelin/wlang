@@ -41,6 +41,21 @@ pub formatter :: fn() -> ?fn(w: *Writer, a: any) -> Error { return write }
 #tag raw.supplied
 block :: unsafe fn(a: any) -> raw.Block { return block(a) }
 
+// ---- the error trace (supplied by the compiler) ---------------------------------------------
+
+// The address of the calling thread's trace block (spec §10.4; 0: none),
+// which std/errors reads: ring[32] of {sk, code: u32} with sk = site << 9
+// | back << 3 | ends << 2 | kind, then n, held, lo and depth (u32), 272
+// bytes (compiler/src/interp/trace.w, std/rt/etrace.w).
+#tag raw.supplied
+pub trace_block :: fn() -> uint { return 0 }
+
+// A text of the site of a trace record: which 0 its location
+// FILE:LINE:COL, 1 the display name of its function, or of the capability
+// member for a record of the runtime.
+#tag raw.supplied
+pub trace_site :: fn(site: u32, which: int) -> string { return "" }
+
 K_INT    : u32 : 1     // x: size | signed << 4
 K_FLOAT  : u32 : 2     // x: size
 K_BOOL   : u32 : 3

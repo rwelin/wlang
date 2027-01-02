@@ -39,9 +39,11 @@ pub Op :: enum u8 {
     call; calli; callf; intrin; dstore
     // frames and control flow (§4.9)
     frame_enter; frame_exit; jmp; br; switch_; ret; unreachable
+    // the error trace (§4.10)
+    trace_ret_if; trace_ret; trace_exit_if; trace_exit; trace_enter; trace_release; trace_release_ok
 }
 
-pub OP_NAMES :: [68]string.{
+pub OP_NAMES :: [75]string.{
     "nop", "const", "blob", "str", "zero", "func", "mov",
     "add", "sub", "mul", "div", "rem", "neg", "abs", "addw", "subw", "mulw",
     "and", "or", "xor", "not", "shl", "shr", "lnot", "min", "max", "addc", "subc", "mulc",
@@ -52,7 +54,30 @@ pub OP_NAMES :: [68]string.{
     "chkbounds", "chkslice", "chkstrb", "chk", "chktid", "trap",
     "call", "calli", "callf", "intrin", "dstore",
     "frame_enter", "frame_exit", "jmp", "br", "switch", "ret", "unreachable",
+    "trace_ret_if", "trace_ret", "trace_exit_if", "trace_exit", "trace_enter", "trace_release", "trace_release_ok",
 }
+
+// Is op an operation of the error trace (§4.10)?
+pub is_trace :: fn(op: Op) -> bool { return cast(u8, op) >= cast(u8, Op.trace_ret_if) }
+
+// The operand b of trace_ret_if and trace_ret (§4.10): the holds the
+// return ends (k), the case of its push, for the handled-error case the
+// holds above the handler's (i), and whether it holds its record while
+// its detail operand and defers run.
+pub TR_TOP     : u32 : 0        // the error operand is a call or a direct read: its record is on top
+pub TR_HANDLED : u32 : 1        // the handled error of an open handler
+pub TR_NEW     : u32 : 2        // any other error: a new trace
+pub TR_HOLD    : u32 : 0x10_0000
+
+pub tr_pack :: fn(k: int, case_: u32, i: int, hold: bool) -> u32 {
+    x := cast(u32, k) & 0xFF | (cast(u32, i) & 0xFF) << 8 | case_ << 16
+    if hold { x |= TR_HOLD }
+    return x
+}
+pub tr_k :: fn(b: u32) -> int { return cast(int, b & 0xFF) }
+pub tr_i :: fn(b: u32) -> int { return cast(int, b >> 8 & 0xFF) }
+pub tr_case :: fn(b: u32) -> u32 { return b >> 16 & 3 }
+pub tr_hold :: fn(b: u32) -> bool { return b & TR_HOLD != 0 }
 
 pub op_name :: fn(op: Op) -> string { return OP_NAMES[cast(int, op)] }
 
@@ -103,6 +128,7 @@ pub IRF_STD     : u32 : 16    // belongs to a std module (leak sites skip it)
 pub IRF_FOREIGN : u32 : 32    // a #foreign function (called with callf)
 pub IRF_BUSY    : u32 : 64    // being lowered
 pub IRF_CALL    : u32 : 128   // a thunk calling a function (lower.call_thunk): its call has no source
+pub IRF_NOTRACE : u32 : 256   // the trace-free variant of a function that contract conditions call (err.trace.cond)
 
 pub Func :: struct {
     pub cfn:      int       // checker function index (-1: a test)
@@ -126,6 +152,8 @@ pub SiteKind :: enum u8 {
     placeholder; assert_; audit_; requires_; ensures_; panic_; exit_code
     ct_whole        // compile time only: type_id, static_count or static_at evaluated (ct.type_id,
                     // ct.registry.ct; E0905)
+    trace_          // a record of the error trace (§4.10): a return, or a capability member
+                    // (with has_fmt: fmt is the member's display name)
 }
 
 // The operator of an overflow / division site (trap.msg.table).
@@ -192,6 +220,9 @@ pub Intrin :: enum u8 {
     // the table of value formatting (std/rt/value; §4.7); value_fmt marks
     // std/rt/value.formatter, an ordinary function whose func is IRI_LAZY
     value_words; value_names; value_fmt
+    // the error trace (std/rt/value; §4.10): the thread's trace block, the
+    // texts of a record's site
+    trace_block; trace_site
     // compile time only: the type builtins on a type value that is not
     // comptime-known (spec ct.typeinfo.known; the result type is the
     // destination register's)
@@ -204,11 +235,11 @@ pub Intrin :: enum u8 {
     code
 }
 
-pub INTRIN_NAMES :: [44]string.{
+pub INTRIN_NAMES :: [46]string.{
     "", "offset", "diff", "load", "store", "copy", "fill", "header_gen", "header_flags",
     "header_size", "bump_gen", "make_ptr", "make_slice", "make_string", "block_of", "slice_block",
     "string_block", "type_name", "error_name", "error_message", "utf8_decode",
-    "static_key", "prof_now", "prof_record", "value_words", "value_names", "value_fmt",
+    "static_key", "prof_now", "prof_record", "value_words", "value_names", "value_fmt", "trace_block", "trace_site",
     "type_size", "type_align", "type_zeroable", "type_info", "field_info", "member_info", "variant_info",
     "param_info", "result_info",
     "syscall", "tp", "set_tp", "fp", "ctx_save", "ctx_restore", "info", "code",

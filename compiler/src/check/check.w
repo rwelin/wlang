@@ -1103,6 +1103,17 @@ system_type :: fn(c: *Checker) -> u32 { return core_type(c, c.n_system, &c.core_
 // std/core's NoDetail type (spec §10.5; 0 if unavailable).
 pub nodetail_type :: fn(c: *Checker) -> u32 { return core_type(c, c.n_nodetail, &c.core_nodetail) }
 
+// The type declared at module scope of module m as `name` (0: none, or
+// not yet resolved).
+pub module_type :: fn(c: *Checker, m: int, name: string) -> u32 {
+    if m < 0 { return 0 }
+    s := scope_find(c, m, intern.intern_string(c.names, name))
+    if s == 0 { return 0 }
+    sy := c.syms.items[s]
+    if !known(sy.val) || c.vals.items[sy.val].kind != .type_ { return 0 }
+    return cast(u32, c.vals.items[sy.val].bits)
+}
+
 // std/core's StaticId type (spec §13.11; 0 if unavailable).
 pub staticid_type :: fn(c: *Checker) -> u32 { return core_type(c, c.n_staticid, &c.core_staticid) }
 

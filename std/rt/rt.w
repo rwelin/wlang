@@ -22,7 +22,7 @@
 // platform layer), trap.w (reports and the panic path), heap.w (the
 // runtime allocator), frame.w (the frame region), sys.w (the System),
 // test.w (the test runner), instr.w (instrumentation), buf.w (byte
-// buffers).  The text of every report is written by std/rt/report, which
+// buffers), etrace.w (the error trace).  The text of every report is written by std/rt/report, which
 // the interpreter shares.
 core   :: import "std/core"
 raw    :: import "std/raw"
@@ -152,6 +152,10 @@ State :: struct {
     t0set:     bool
     scratch:   [32]u64
     out_errno: int      // the errno of the first failed write to stdout (0: none)
+    // the error trace (etrace.w): the current thread's block, the main
+    // thread's and the tests'
+    trace:     uint
+    tb:        [34]u64
 }
 
 state :: fn() -> *State {
@@ -260,6 +264,7 @@ init :: fn(a: uint, b: uint) -> *State {
     st.calls = cast(uint, info_at(st, INFO_CALLS))
     st.ncalls = cast(int, info_at(st, INFO_NCALLS))
     frame_init(st)
+    trace_reset(st)
     return st
 }
 

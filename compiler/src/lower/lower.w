@@ -14,6 +14,7 @@
 //   sites, and the cleanups that finish a function.
 // - lexpr.w: expressions, places, calls and builtins.
 // - lstmt.w: statements, control flow, defers, contracts.
+// - ltrace.w: the error trace's plan of a function (§4.10).
 //
 // Lowering reads only checked, error-free code: a construct it cannot
 // lower is a w1 bug and panics ("lower: internal error").
@@ -62,6 +63,7 @@ InsVec :: vec.Vec(Ins)
 // A defer scope: the deferred statements of an open block.
 Scope :: struct {
     first: int      // first entry in `defers`
+    hold:  bool     // the block of a handler that holds (err.trace.handler)
 }
 
 // A deferred statement.
@@ -126,11 +128,21 @@ pub Lowerer :: struct {
     stmt_tok: u32                   // first token of the statement being lowered
     inst:   int                     // the instantiation being lowered (0: none), for expansions
     scratch: vec.Vec(u32)
+    // the error trace (§4.10)
+    pub trace: bool                 // traces on in run-time code (err.trace.off; the compile-time module always traces)
+    trm:    u8                      // the function being lowered: TRM_*
+    rt_site: u32                    // TRM_RUNTIME: the site of the member it implements (0: none)
+    hstack: vec.Vec(u32)            // the open handlers that hold (their nodes)
+    tr:     Tracer
 }
+
+TRM_OFF     : u8 : 0    // no trace operations
+TRM_ON      : u8 : 1
+TRM_RUNTIME : u8 : 2    // a function of the runtime's modules (err.trace.runtime)
 
 pub init :: fn(c: *check.Checker, m: *ir.Module, audits: bool, instrument: bool, a: *Allocator) -> Lowerer {
     l := Lowerer.{ m = m, c = c, a = a, tt = &c.tt, audits = audits, instrument = instrument,
-        t = &c.prog.files.items[0].parsed.tree, lx = &c.prog.files.items[0].lexed }
+        t = &c.prog.files.items[0].parsed.tree, lx = &c.prog.files.items[0].lexed, trace = true }
     m.audits = audits
     m.instrument = instrument
     for i in 0..c.fns.n { vec.push(&l.fn_ir, a, 0) }
@@ -187,6 +199,8 @@ pub release :: fn(l: *Lowerer) {
     vec.free(&l.olds, a)
     vec.free(&l.res, a)
     vec.free(&l.scratch, a)
+    vec.free(&l.hstack, a)
+    tracer_release(&l.tr, a)
 }
 
 // ---- error ids (err.id) and type ids (generic.any.ids) ---------------------------------
@@ -884,6 +898,9 @@ reset :: fn(l: *Lowerer) {
     l.box_size = 0
     l.stmt_tok = 0
     l.epi = 0
+    l.trm = TRM_OFF
+    l.rt_site = 0
+    l.hstack.n = 0
     while l.symreg.n < l.c.syms.n {
         vec.push(&l.symreg, l.a, 0)
         vec.push(&l.symbox, l.a, 0)
@@ -960,6 +977,8 @@ lower_func :: fn(l: *Lowerer, f: u32) {
     if fu.cfn >= 0 && l.c.fns.items[fu.cfn].code != .none_ {
         code_body(l, fu, l.c.fns.items[fu.cfn].code)
     } else {
+        trace_mode(l, fu)
+        if l.trm == TRM_ON { trace_plan(l, body) }
         lower_block(l, body)
     }
     // falling off the end
@@ -1055,6 +1074,7 @@ finish :: fn(l: *Lowerer, f: u32) {
 // predecessor, dropping unreachable blocks; blocks are renumbered in
 // creation order (a dropped block gets n = -1).
 cleanup :: fn(l: *Lowerer) {
+    exit_prepass(l)
     nb := l.bins.n
     a := l.a
     fwd := vec.make(u32, a, nb)
@@ -1176,9 +1196,30 @@ cleanup :: fn(l: *Lowerer) {
     }
 }
 
+// Is b a bare return: `[frame_exit] ret`, or after the pre-pass of
+// cleanup `trace_exit_if r [frame_exit] ret`?
 bare_ret :: fn(b: InsVec) -> bool {
-    if b.n < 1 || b.n > 2 || b.items[b.n - 1].op != .ret { return false }
-    return b.n == 1 || b.items[0].op == .frame_exit
+    if b.n < 1 || b.n > 3 || b.items[b.n - 1].op != .ret { return false }
+    i := 0
+    if b.n == 3 || b.n == 2 && b.items[0].op == .trace_exit_if {
+        if b.items[0].op != .trace_exit_if { return false }
+        i = 1
+    }
+    return i == b.n - 1 || b.items[i].op == .frame_exit
+}
+
+// The pre-pass of cleanup: a block ending `trace_exit_if r; jmp t`, t a
+// bare `[frame_exit] ret`, gets t's instructions instead of the jump, so
+// that the blocks are those of a build without traces (docs/ir.md §4.10).
+exit_prepass :: fn(l: *Lowerer) {
+    for k in 0..l.bins.n {
+        bl := &l.bins.items[k]
+        if bl.n < 2 || bl.items[bl.n - 1].op != .jmp || bl.items[bl.n - 2].op != .trace_exit_if { continue }
+        tb := l.bins.items[cast(int, bl.items[bl.n - 1].a)]
+        if !bare_ret(tb) || tb.items[0].op == .trace_exit_if { continue }
+        bl.n -= 1
+        for i in 0..tb.n { vec.push(bl, l.a, tb.items[i]) }
+    }
 }
 
 succ_count :: fn(l: *Lowerer, x: Ins) -> int {
