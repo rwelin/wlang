@@ -81,7 +81,7 @@ start :: fn(x: *Ct, c: *check.Checker) {
     if e1 != ok { panic("out of memory") }
     lw, e2 := mem.new(x.a, lower.init_ct(c, m, x.a))
     if e2 != ok { panic("out of memory") }
-    it, e3 := mem.new(x.a, interp.init(x.a, m, c.prog, c.names, x.sys, to_any(lw), lower.lower_cb))
+    it, e3 := mem.new(x.a, interp.init(x.a, m, c.prog, c.names, x.sys, to_any(lw), lower.lower_cb, lower.member_cb))
     if e3 != ok { panic("out of memory") }
     it.ct = true
     it.nodetail = check.nodetail_type(c)

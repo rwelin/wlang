@@ -1178,6 +1178,12 @@ member_site :: fn(l: *Lowerer, s: u32) -> u32 {
     if x.kind != .agg || x.b < 1 { return 0 }
     name := ""
     unsafe { name, _ = str.view_bytes(check.val_str(l.c, l.c.velems.items[cast(int, x.a)])) }
+    return site_of_member(l, name)
+}
+
+// The site of capability member name ("Fs.open") of std/core: a record
+// of case new is pushed there (0: no such member).
+site_of_member :: fn(l: *Lowerer, name: string) -> u32 {
     dot := -1
     for i in 0..len(name) {
         if name[i] == '.' { dot = i }

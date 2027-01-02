@@ -133,6 +133,7 @@ pub Interp :: struct {
     pub sys:   *System          // the compiler's own System (host capabilities)
     pub lower_ctx: any
     pub lower_fn:  fn(ctx: any, f: u32) -> bool
+    member_fn: fn(ctx: any, name: string) -> u32   // the site of a capability member (err.trace.runtime)
     // memory
     segs:   vec.Vec(Seg)
     sbase:  vec.Vec(rawptr)     // per segment: its base (a copy for the main loop)
@@ -190,9 +191,9 @@ pub Interp :: struct {
 // ---- construction ------------------------------------------------------------------------
 
 pub init :: fn(a: *Allocator, m: *ir.Module, prog: *load.Program, names: *intern.Interner, sys: *System,
-        lower_ctx: any, lower_fn: fn(ctx: any, f: u32) -> bool) -> Interp {
+        lower_ctx: any, lower_fn: fn(ctx: any, f: u32) -> bool, member_fn: fn(ctx: any, name: string) -> u32) -> Interp {
     it := Interp.{ a = a, m = m, tt = m.tt, prog = prog, names = names, sys = sys, lower_ctx = lower_ctx,
-        lower_fn = lower_fn, host = HostState.{}, rec = Recorder.{}, tracing = true }
+        lower_fn = lower_fn, member_fn = member_fn, host = HostState.{}, rec = Recorder.{}, tracing = true }
     it.steps = -1
     // strings the interpreter itself needs in the static data
     _ = ir.data_string(m, "host")

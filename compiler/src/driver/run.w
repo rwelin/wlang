@@ -47,7 +47,7 @@ pub run :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options)
     lw := lower.init(c, &m, audits(o), instrumented(o), a)
     defer lower.release(&lw)
     mf := lower.main_func(&lw)
-    it := interp.init(a, &m, prog, c.names, sys, to_any(&lw), lower.lower_cb)
+    it := interp.init(a, &m, prog, c.names, sys, to_any(&lw), lower.lower_cb, lower.member_cb)
     defer interp.release(&it)
     it.instrument = instrumented(o)
     it.tracing = !o.trace_off
@@ -112,7 +112,7 @@ pub run_tests :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Op
     defer ir.release(&m)
     lw := lower.init(c, &m, audits(o), instrumented(o), a)
     defer lower.release(&lw)
-    it := interp.init(a, &m, prog, c.names, sys, to_any(&lw), lower.lower_cb)
+    it := interp.init(a, &m, prog, c.names, sys, to_any(&lw), lower.lower_cb, lower.member_cb)
     defer interp.release(&it)
     it.instrument = instrumented(o)
     it.tracing = !o.trace_off

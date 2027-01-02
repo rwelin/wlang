@@ -1289,6 +1289,13 @@ pub lower_cb :: fn(ctx: any, f: u32) -> bool {
     return lower(l, f)
 }
 
+// The interpreter's host capabilities (err.trace.runtime): the site of
+// capability member name.
+pub member_cb :: fn(ctx: any, name: string) -> u32 {
+    l := from_any(Lowerer, ctx)
+    return site_of_member(l, name)
+}
+
 clone_str :: fn(l: *Lowerer, s: string) -> string {
     r, e := str.clone(l.a, s)
     if e != ok { panic("out of memory") }
