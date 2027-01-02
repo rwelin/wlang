@@ -24,8 +24,10 @@
 #                     src/check/supplied.w (tests/supplied.sh)
 #   make golden       w1's own outputs that the spec leaves to the
 #                     implementation (human diagnostics and their notes,
-#                     w1 expand, --trace-ct, --lint-trace): the transcripts of
-#                     tests/golden (tests/golden.sh; --update rewrites them)
+#                     w1 expand, --trace-ct, --lint-trace, --help, finding
+#                     std): the transcripts of tests/golden
+#                     (../tools/transcripts.sh; make golden UPDATE=1
+#                     rewrites them)
 #   make test-c       the C target (w1 build --target=c): the conformance
 #                     tests that run a program with W_BACKEND=c, the std
 #                     tests and the compiler's own tests as C programs (gcc
@@ -106,7 +108,7 @@ check-valid: build/w1
 	sh tests/check_valid.sh build/w1
 
 golden: build/w1
-	sh tests/golden.sh build/w1
+	sh $(ROOT)/tools/transcripts.sh $(if $(UPDATE),--update) golden build/w1 tests/golden
 
 check-self: build/w1
 	sh tests/supplied.sh

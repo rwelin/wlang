@@ -8,7 +8,8 @@
   what they write, standard output and standard error together, with
   `[exit status N]` after a command that exits with N ≠ 0. `check.sh`
   runs each command with w1 in a fresh copy of the chapter's example
-  directory and compares. Every `.w` file and program directory of a
+  directory and compares ([`tools/transcripts.sh`](../../tools/transcripts.sh),
+  which runs w1's golden tests too). Every `.w` file and program directory of a
   chapter must be run by one of its transcripts.
 - **Markdown.** A line `<!-- example: NN-name/X.w -->` must be followed
   by a code block whose content is exactly that file, and

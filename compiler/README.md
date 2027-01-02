@@ -630,11 +630,14 @@ programs that need POSIX on `c-emul`.
 - **check-self**: `w1 check` on `src/` and on `build/std_all`
   (a library importing every std module, written by `tests/std_all.sh`,
   checked with `--lib`).
-- **golden**: `make golden` (`tests/golden.sh`) runs the transcripts of
-  [tests/golden](tests/golden): w1's own outputs that the spec leaves to the
-  implementation, which the conformance suite cannot test (human
-  diagnostics and their notes, `w1 expand`, `--trace-ct`, `--lint-trace`);
-  `--update` rewrites them.
+- **golden**: `make golden` runs the transcripts of
+  [tests/golden](tests/golden) with
+  [../tools/transcripts.sh](../tools/transcripts.sh) (the runner of the
+  tutorial's transcripts too, which describes the format): w1's own
+  outputs that the spec leaves to the implementation, which the
+  conformance suite cannot test (human diagnostics and their notes,
+  `w1 expand`, `--trace-ct`, `--lint-trace`, `--help`, finding std);
+  `make golden UPDATE=1` rewrites them.
 - **parse-all**: `make parse-all` lexes and parses every `.w` file of the
   suite and checks the lexical/syntax diagnostics are exactly the expected
   ones (none for all files except those whose test expects an E01xx/E02xx

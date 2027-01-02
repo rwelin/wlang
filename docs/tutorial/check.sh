@@ -10,20 +10,18 @@
 # w1 is $W1, else compiler/build/w1, else build/bin/w1; std is the
 # repository's (W_STD=std).
 #
-# Transcripts. Each examples/NN-name/X.out is a transcript: lines that
-# begin with "$ " are shell commands, run with sh in a fresh copy of the
-# chapter's example directory, with w1 on PATH; the other lines are what
-# the commands write (standard output and standard error together),
-# followed by "[exit status N]" when N is not 0. Only the command lines are
-# input: --update rewrites the rest.
+# Transcripts. Each examples/NN-name/X.out is a transcript, run by
+# tools/transcripts.sh in a fresh copy of the chapter's example directory:
+# lines that begin with "$ " are shell commands, the other lines are what
+# they write (standard output and standard error together), followed by
+# "[exit status N]" when N is not 0. Only the command lines are input:
+# --update rewrites the rest. Every .w file directly in a chapter
+# directory, and every program directory, is named in one of the
+# chapter's transcripts, so every example is at least compiled.
 #
 # Markdown. A line <!-- example: NN-name/X.w --> must be followed by a
 # fenced block whose content is that file; <!-- output: NN-name/X.out -->
 # by a fenced block whose content is that transcript.
-#
-# Every .w file directly in a chapter directory is named in one of the
-# chapter's transcripts, and so is every program directory, so every
-# example is at least compiled.
 
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -43,70 +41,14 @@ if [ ! -x "$W1" ]; then
     exit 2
 fi
 
+fail=0
+up=
+[ $UPDATE = 1 ] && up=--update
+sh "$ROOT/tools/transcripts.sh" $up tutorial-check "$W1" "$EX"/*/ || fail=1
+
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/wtut.XXXXXX")
 export TMP
 trap 'rm -rf "$TMP"' EXIT
-mkdir "$TMP/bin"
-ln -s "$W1" "$TMP/bin/w1"
-W_STD="$ROOT/std"
-export W_STD
-
-# every process started from here gets W_CPU_LIMIT seconds of CPU time
-# (default 120): a runaway loop fails, and machine load does not count
-ulimit -t "${W_CPU_LIMIT:-120}"
-fail=0
-nout=0
-
-# run_transcript FILE: writes the transcript FILE's commands give to stdout
-run_transcript() {
-    chap=$(dirname "$1")
-    grep '^\$ ' "$1" | while IFS= read -r line; do
-        cmd=${line#\$ }
-        rm -rf "$TMP/work"
-        cp -R "$chap" "$TMP/work"
-        printf '%s\n' "$line"
-        (cd "$TMP/work" && PATH="$TMP/bin:$PATH" sh -c "$cmd" < /dev/null > "$TMP/cmd.out" 2>&1
-         echo $? > "$TMP/cmd.status")
-        cat "$TMP/cmd.out"
-        # a missing final newline would join the next line
-        if [ -s "$TMP/cmd.out" ] && [ "$(tail -c 1 "$TMP/cmd.out" | od -An -c | tr -d ' ')" != '\n' ]; then
-            echo
-        fi
-        status=$(cat "$TMP/cmd.status")
-        if [ "$status" != 0 ]; then echo "[exit status $status]"; fi
-    done
-}
-
-for out in "$EX"/*/*.out; do
-    [ -e "$out" ] || continue
-    nout=$((nout + 1))
-    rel=${out#$EX/}
-    run_transcript "$out" > "$TMP/got"
-    if ! cmp -s "$TMP/got" "$out"; then
-        if [ $UPDATE = 1 ]; then
-            cp "$TMP/got" "$out"
-            echo "tutorial-check: updated $rel"
-        else
-            echo "tutorial-check: $rel differs from what its commands write:"
-            diff "$out" "$TMP/got" | sed 's/^/    /'
-            fail=1
-        fi
-    fi
-done
-
-# every example is used by a transcript of its chapter
-for chap in "$EX"/*/; do
-    chap=${chap%/}
-    for f in "$chap"/*.w "$chap"/*/; do
-        [ -e "$f" ] || continue
-        f=${f%/}
-        name=$(basename "$f")
-        if ! grep -q "^[$] .*$name" "$chap"/*.out 2> /dev/null; then
-            echo "tutorial-check: ${f#$EX/} is not run by any transcript of its chapter"
-            fail=1
-        fi
-    done
-done
 
 # the Markdown blocks after the markers
 for md in "$HERE"/*.md; do
@@ -175,4 +117,4 @@ if [ $fail != 0 ]; then
     [ $UPDATE = 1 ] || echo "tutorial-check: FAILED (sh docs/tutorial/check.sh --update rewrites the transcripts and blocks)"
     exit 1
 fi
-echo "tutorial-check: ok ($nout transcripts)"
+echo "tutorial-check: ok (the Markdown shows the examples and transcripts)"
