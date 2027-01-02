@@ -1,0 +1,4 @@
+defchk_witness_info_size.w:10:10: E0413
+defchk_witness_info_size.w:11:18: E0403
+defchk_witness_info_size.w:14:65: E0453
+defchk_witness_info_size.w:16:48: E0453
