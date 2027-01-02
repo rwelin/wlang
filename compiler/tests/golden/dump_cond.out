@@ -1,0 +1,2 @@
+$ w1 dump-ir dump_cond.w | grep requires
+    trap  !requires 8:15 "type_info(T).record != none"

@@ -376,7 +376,9 @@ dump_ins :: fn(m: *Module, f: u32, x: Ins, srcs: []source.Source, b: *str.Builde
             source.write_line_col(b, &srcs[s.file], m.a, s.off)
             if s.cond_end > s.cond {
                 _ = str.append(b, " ")
-                quoted(b, cond_text(m.a, srcs[s.file].bytes[s.cond..s.cond_end]))
+                cb := srcs[s.file].bytes
+                if s.cond_data { cb = m.data.items[..m.data.n] }       // as site_cond reads it
+                quoted(b, cond_text(m.a, cb[s.cond..s.cond_end]))
             }
         }
     }
