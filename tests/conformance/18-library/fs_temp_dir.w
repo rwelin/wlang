@@ -1,4 +1,4 @@
-// rules: std.fs.helpers std.fs.remove_all core.fs.errors core.fs.detail
+// rules: std.fs.helpers std.fs.remove_all core.fs.errors core.fs.detail core.fs.list_dir
 // kind: run
 // the Fs members and fs helpers in a temporary directory
 fs :: import "std/fs"

@@ -58,17 +58,15 @@ progress when AU6 ran.
 | 7 | TD-C44, C45 | dead fields, functions, aliases; the IR op `inserti` and `RELOC_POISON_FN` | S | none | CL27 |
 | 8 | TD-L7 | remove `#insert` | S–M | low | CL17 |
 | 9 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
-| 10 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 |
 | 12 | TD-L23 | the ctfn plan keeps the text M0 and M1 landed | M | low | ctfn M3–M4 |
 | 13 | TD-C46 | trap-message formatting written three times (cgen, native, interp) | M | low–med | CL28 |
 | 14 | TD-C47, C48 | intrinsic facts in four switches; five trace ops, three numberings | M | low | CL19 |
 | 15 | TD-C11, C31, C32 | enum/name tables; `ok`'s special cases; two back-end setups and info tables | M | low | CL19 (constants, C31, C32), M6 (names) |
-| 16 | TD-S4, S30 | one detail shape; three UTF-8 encoders and integer writers | S | low | S4 CL16, S30 CL28 |
+| 16 | TD-S30 | three UTF-8 encoders and integer writers | S | low | CL28 |
 | 17 | TD-S31 | the trace block's layout in five places, read twice | S | low | CL28 |
 | 19 | TD-L24, L25 | docs/ir.md out of date; rule ids in prose that do not exist | S | none | L24 CL27, L25 CL12 |
 | 20 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 (overlaps the compile-time functions redesign) |
 | 21 | TD-L11 | one materialisability rule; the E05xx heading | S | low | CL17 (codes stay) |
-| 22 | TD-S5, S6, S33 | std written as if it could not import; small API inconsistencies | S | low | CL16 |
 | 23 | TD-L8, L12, L13 | decisions and naming (decided 2027-01-01) | — | — | CL17 |
 | 24 | TD-C49 | the parser's three entry points repeat setup; errors stored twice | S | low | CL24 |
 | 25 | TD-C33 | the compiler re-implements std helpers (FNV-1a five times, …) | S | low | CL24 |
@@ -721,85 +719,6 @@ progress when AU6 ran.
 
 ## S: runtime and std
 
-### TD-S1. `std/diag`'s `Collector` is write-only
-
-- **Where:** `std/diag/diag.w:29–56`; users `std/diag/examples` and
-  `tests/conformance/18-library/builder_arena.w:21–27`; spec §18.4's
-  `std/diag` block (`docs/spec.md:2392–2403`) and `std.diag.writer_sink`
-  (2499).
-- **Problem.** `text`, `count` and `err` are private and nothing reads
-  them. `std/lint` needs only `Loc`, `Sink` and `report`.
-- **Fix.** Cut diag to those three (since ER3 `errors.Entry.loc` uses
-  `diag.Loc`, `errors.w:242, 289–295`, so `Loc` stays where it is, or
-  moves with its users), or fold it into lint; update the spec
-  block and `std.diag.writer_sink`; rewrite
-  `builder_arena`.
-- **Size:** S, about −45 std and −8 spec lines. **Risk:** low.
-  **Status:** scheduled, CL16. **Source:** audit 3 S1.
-
-### TD-S4. One detail shape, many copies
-
-- **Where:** `Detail :: struct { offset: int }` in `std/bin/bin.w:157`,
-  `std/path/path.w:170`, `std/encoding/base64/base64.w:43`,
-  `std/encoding/hex/hex.w:23` and `std/str/str.w:24`, and in
-  `std/encoding/utf16/utf16.w:19` as `index`; `ast.ParseDetail {offset,
-  message}` (`std/ast/ast.w:445`) is a seventh. Five `show`s repeat a
-  9-line decimal loop (`bin.w:165`, `path.w:178`, `hex.w:31`,
-  `base64.w:51`, `utf16.w:27`).
-- **Problem.** Their prefixes are inconsistent ("byte N", "hex: byte N",
-  "varint at N", …; STYLE §5). `str.show` (`str.w:34`) uses a private
-  `str.format_int` (`str.w:329`); `fmt.write_int` (`fmt/fmt.w:138`) now
-  forwards to `std/rt/value`'s `write_int` (`value.w:253`), a pub
-  formatter `str` may import (STYLE §2). (`cli.Detail`, `std/cli/cli.w:36`,
-  has another shape and stays.) The op names moved to `core`
-  (`core.fs_op_name`, `core.w:282`; `core.show_proc`, 262; a shared
-  `core.show_op`, 272); `core` imports only `raw`, so they cannot use
-  `@enums` (a cycle through ast, fmt and str) and stay a switch.
-- **Fix** (AU6: simpler than the former `str.show_at`). bin, path, hex,
-  base64 and utf16 are Tier 1 and may import `fmt`: each `show` becomes
-  one `fmt.print(w, "varint at %: %", d.offset, error_message(err))`;
-  `str.show` uses `value.write_int`, and `str.format_int` goes
-  (TD-S30). Choose the prefixes on the way (one wording per kind of
-  position). Give `ast.ParseDetail` a formatter (TD-S33).
-- **Size:** S, about −65 lines. **Risk:** low (visible message text; the
-  goldens change). **Status:** scheduled, CL16. **Source:** audit 3 S4.
-
-### TD-S5. std written as if it could not import
-
-- **Where:** `std/fs/fs.w`: `read_all` does raw
-  `alloc`/`make_slice`/`free` where `mem.make` would do (lines 128–142,
-  173–175, 304; 6 `unsafe` blocks); `r.fill(r.data, …)` called directly
-  (270), against STYLE §4, but its wrapper `random.fill` is in Tier 1,
-  which fs (Tier 0) may not import: exempt the call, or move `fill` to
-  core. The same raw pattern: `std/c/c.w:20–32 cstring`
-  (`mem.make` zeroes, so the NUL is free), `str.map_ascii`
-  (`std/str/text.w:233`) and `hex.encode` (`hex.w:81`). Direct
-  `w.write_str(w.data, …)`-style calls outside the wrapper functions:
-  about 45, most in TD-S4's `show` functions (the 5 in `core.show_op`,
-  `core.w:273–277`, must stay: core has no wrappers); the others are
-  `bufio/bufio.w:55, 78, 195, 209, 226` (bufio imports only core; it may
-  import io), `fmt/out.w:39, 45`, `time/time.w:280`, `random/random.w:29`
-  and `io/io.w:66, 99, 123, 126` (io can call its own `read`/`write`),
-  and, since ER1, `errors/errors.w:110, 210`.
-  (CL11 removed the hand-formatted hex and path joins, and the calls in
-  log, cli and proc.)
-- **Fix.** `mem.make`; the wrapper functions for readers and writers.
-- **Size:** S, about −35 lines and 8 `unsafe` blocks fewer. **Risk:** low.
-  **Status:** scheduled, CL16. **Source:** audit 3 S5; AU5 (the other
-  sites).
-
-### TD-S6. Directory listings are sorted twice, both in quadratic time
-
-- **Where:** `std/rt/sys.w:309–318` and `std/testing/testing.w:391–400`.
-- **Fix.** Sort once. The former fix (in the `fs.list_dir` wrapper with
-  `sort.sort`) breaks STYLE §2: `sort` is Tier 1 and `fs` Tier 0. So
-  keep the runtime's sort (made O(n log n) if listings get large), make
-  the order a `std.fs` rule, and have `testing` call `sort.sort(xs,
-  sort.less_string)` (testing is Tier 1).
-- **Size:** S, about −8 lines (more if the runtime's sort is shared).
-  **Risk:** low (a spec rule added).
-  **Status:** scheduled, CL16. **Source:** audit 3 S6.
-
 ### TD-S16. `str.Builder`'s growth code duplicates `list.List(u8)`
 
 - **Where:** `std/str/str.w:248–268` (`reserve`, `append_raw`; the
@@ -875,8 +794,7 @@ progress when AU6 ran.
 
 - **Where:** `std/errors/errors.w:210–213` (`show_list`) and the
   generated chains (`at_cause`'s `.show`, `put`, `any_of`),
-  `std/core/core.w:276–277` (`show_op`); the six TD-S4 `show`s have the
-  same chains, which TD-S4 removes. (`testing.w:370, 381, 410, 455`,
+  `std/core/core.w:276–277` (`show_op`). (`testing.w:370, 381, 410, 455`,
   listed before, are error mappings after `mf_check` and allocation
   chains, not write chains: the same trace class, lower value.)
 - **Problem:** a chain of writes kept in one `Error` variable
@@ -890,15 +808,17 @@ progress when AU6 ran.
 
 ### TD-S30. Three UTF-8 encoders and three integer writers
 
-- **Where:** UTF-8: `str.encode_rune` (`std/str/str.w:301–326`),
+- **Where:** UTF-8: `str.encode_rune` (`std/str/str.w:313–338`),
   `value.encode` (`std/rt/value/value.w:324–348`), `report.put_rune`
   (`std/rt/report/out.w:73–96`), the same code. Integers:
-  `str.format_int` (`str.w:329–345`), `value.write_int`/`write_uint`
+  `str.format_int` (`str.w:341–357`, used by `append_int`), `value.write_int`/`write_uint`
   (`value.w:253–289`), `report.put_int`/`put_uint` (`out.w:36–55`).
   `value.w:9–10` says numbers and runes are "written here once".
-- **Fix.** `value` may import `str` (str imports only flt, raw and core),
-  so `value` uses `str.encode_rune`; `str` appends integers through a
-  buffer form exported by `value` (TD-S4 drops `str.format_int`);
+- **Fix.** `str` imports `value` (since CL16 `str.show` writes its
+  offset with `value.write_int`), so `value` cannot import `str`: `value`
+  keeps the encoder and the integer digits, and exports a buffer form of
+  each that `str.encode_rune` and `str.append_int` use (deleting
+  `str.format_int`);
   `report/out` calls the same two if its trap-path constraint (no boxed
   locals) allows, else says why it keeps its copy.
 - **Size:** S, about −50 lines. **Risk:** low. **Confidence:** high
@@ -931,39 +851,6 @@ progress when AU6 ran.
   implementation-defined except its header). **Confidence:** high for the
   duplication, medium for where the reader goes. **Status:** scheduled,
   CL28. **Source:** AU6 (std and back-end surveys).
-
-### TD-S33. Small std inconsistencies
-
-- **Where and fix:**
-  - `std/proc/proc.w:17` imports `fmt` and never uses it (since `show`
-    moved to `core.show_proc`): delete the line. The only unused import
-    in std outside `rt`.
-  - `std/fs/fs.w:42` and `std/proc/proc.w:43` declare `Writer ::
-    core.Writer` without `pub`, though `fs.show` and `proc.show` take a
-    `*Writer`; the 14 other modules with a `Writer` in their API make it
-    pub (STYLE §2): make both pub, and add them to the spec blocks.
-  - `std/ast/ast.w:443–445`: `SyntaxError` with `ParseDetail {offset,
-    message}` has no formatter, so `errors.show` writes `syntax error
-    .{offset = 3, message = "…"}`: tag it with a `show` ("byte N:
-    MESSAGE"). (Whether `SyntaxError` and `cli.InvalidValue`,
-    `cli.w:23`, should be `core.InvalidData`, STYLE §5, is a judgement;
-    nothing branches on them.)
-  - `errors.ShownBy`/`shown_by` (`errors.w:44, 53`) re-export
-    `core.ShownBy`/`shown_by` (`core.w:39, 45`), as STYLE §2 asks, but
-    spec §18.4 lists both pairs (2407–2408, 2423–2424): list them once.
-  - `std/STYLE.md` "Exceptions" lists the modules with compiler-supplied
-    bodies (raw, ast, lint, prof, rt) but not `std/rt/value` (`words`,
-    `names`, `trace_block`, `trace_site`), and not that `std/raw` itself
-    writes `#tag supplied` (spec `std.src.supplied` says so).
-- **Size:** S, about −10 lines. **Risk:** none (one message changes).
-  **Confidence:** high (each read or grepped; the unused import by a
-  scripted scan). **Status:** scheduled, CL16. **Source:** AU6.
-
-## B: build and tests
-
-None open (CL29 fixed the last ones).
-
-## L: language, spec and documentation
 
 ### TD-L4. §18 restates std
 
@@ -1269,16 +1156,15 @@ Surveys need not re-examine these unless something changes:
   `ctinfo.w`); `#run`, `assert` and contracts stay, by §8b.
 - `std/rt`'s size is justified, with a clear platform layer (`os.w`); no
   split.
-- No overlap worth merging between diag, check, lint and testing beyond
-  TD-S1, nor between fmt/str or io/bufio.
+- No overlap worth merging between diag, check, lint and testing, nor
+  between fmt/str or io/bufio.
 - `fmt.Out` is std's mechanism for "keep the first error" over a
   `Writer` (cli, fs, log and proc use it or one `fmt.print`). Kept apart:
   `bufio.Output`'s sticky error, which must survive to `flush` of a
   buffer that sits below `fmt`; `log.Logger.first`, which keeps the first
-  error of many lines while still trying each line; `diag.Collector.err`
-  (TD-S1 deletes it); the builder chains of `str` and `path` (a
-  `Builder`'s errors, and `str` cannot import `fmt`); and the `show`
-  functions that TD-S4 replaces (CL11).
+  error of many lines while still trying each line; and the builder
+  chains of `str` and `path` (a `Builder`'s errors, and `str` cannot
+  import `fmt`).
 - `bin.index` and `str.find` are the same search, but `str` (spec §18)
   imports only §18 modules (`std/STYLE.md` §2), and `bin.index` is generic
   over bytes-like types. `map.STRING` keeps its own FNV-1a, which spec

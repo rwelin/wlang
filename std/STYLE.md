@@ -30,7 +30,7 @@ Constructors, destructors and adapters:
 - `free(a, v)` returns the memory of a value that does not store its
   allocator (`str.free`, `fs.free_list`).
 - A capability adapter is `<impl>_<capability>`: `mem.arena_allocator`,
-  `diag.collector_sink`, `io.unsupported_writer`, `io.count_writer`. In
+  `str.builder_writer`, `io.unsupported_writer`, `io.count_writer`. In
   `std/testing`, whose every type is a fake, a fake's state is made by the
   function named for its type (`testing.mem_files(a)`) and its adapter is
   named for the capability alone (`testing.fs(&m)`, `testing.clock(&c)`).
@@ -324,8 +324,13 @@ library modules (`std.src.kept`).
 - `std/raw` and `std/meta` are compiler-facing: `raw` is intrinsics,
   `meta` is compile-time-only, and neither follows §3's allocation rules.
 - A function whose body the compiler supplies (in `raw`, `ast`, `lint`,
-  `prof`, `rt`) carries `#tag raw.supplied` and a placeholder body (spec
+  `prof`, `rt`, `rt/value`) carries `#tag raw.supplied` (in `std/raw`
+  itself `#tag supplied`) and a placeholder body (spec
   `std.src.supplied`), and is listed in `compiler/src/check/supplied.w`.
+- `fs.temp_dir` calls its `Random`'s `fill` member directly (§4): the
+  wrapper `random.fill` is in a Tier 1 module, which `fs` may not import.
+  `core`'s formatters (`show_fs`, `show_proc`) call the `Writer`'s
+  members: `core` is below `io`, which has the wrappers.
 - The modules of spec §18 record no instrumentation zones (none has an
   operation large enough to need one).
 - Allocators have no `unsupported`: an allocator that always fails is

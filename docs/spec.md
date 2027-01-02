@@ -2177,6 +2177,7 @@ pub Closed            :: error "closed"
 - [core.writer.str] Writers have separate byte and string entry points so that writing a `string` never requires viewing its bytes as a mutable `[]u8`.
 - [core.stream.error] `Reader.read` and `Writer.write` return a plain `Error`: a stream over a capability whose members have details (a file, [later] a socket) keeps the last detail in its own state, and the library that builds the stream offers it (e.g. [later] `net.stream_detail`). There is no detail union in `std/core`.
 - [core.fs.detail] When a member of the runtime's `Fs` fails, its detail has `op` set to the member (`.open` for `open`, …) and `path` set to the path argument for `open`, `remove`, `list_dir`, `stat` and `mkdir`, and to `from` for `rename` (`""` for the others). `os` is implementation-defined (an OS error number, or 0 where the implementation has none); programs and conformance tests must not depend on it.
+- [core.fs.list_dir] The runtime's `list_dir` returns the names of the directory's entries other than `.` and `..`, in byte-wise ascending order (`str.compare`).
 - [core.fs.modes] `open` with `.read` opens an existing file for reading; `.write_create` creates the file, or truncates an existing one, for writing; `.append` creates it if needed and writes at its end; `.write_executable` is `.write_create`, and the file is executable afterwards (`core.fs.executable`).
 - [core.fs.executable] After a successful `open` with `.write_executable`, the file may be executed by everyone who may read it (on POSIX systems: an execute bit is added for each read bit of the file's mode; the read bits of a new file follow the system's defaults, e.g. the umask). On a system without execute permissions the mode is `.write_create`.
 - [core.fs.errors] When a member of the runtime's `Fs` fails, its error is the first that applies of:
@@ -2320,6 +2321,7 @@ pub IoFailure :: core.IoFailure
 pub Unsupported :: core.Unsupported
 pub Detail :: core.FsDetail
 pub Op     :: core.FsOp
+pub Writer :: core.Writer
 pub open      :: fn(f: *Fs, path: string, mode: OpenMode) -> (File, Error(Detail))
 pub close     :: fn(f: *Fs, file: File) -> Error(Detail)
 pub read      :: fn(f: *Fs, file: File, buf: []u8) -> (n: int, err: Error(Detail))
@@ -2406,6 +2408,7 @@ pub show           :: fn(w: *Writer, err: Error, d: Detail) -> Error  // as str.
 // std/proc
 pub Command :: core.Command; pub Stdio :: core.Stdio; pub Child :: core.Child
 pub ExitStatus :: core.ExitStatus; pub Detail :: core.ProcDetail; pub Op :: core.ProcOp
+pub Writer :: core.Writer
 pub env     :: fn(p: *Process, name: string) -> ?string
 pub spawn   :: fn(p: *Process, cmd: Command) -> (Child, Error(Detail))      // Unsupported without the member
 pub wait    :: fn(p: *Process, c: Child) -> (ExitStatus, Error(Detail))
@@ -2417,17 +2420,14 @@ pub show    :: fn(w: *Writer, err: Error, d: Detail) -> Error              // "O
 pub unsupported :: fn(data: any) -> Process
 
 // std/diag — sinks for tools that report several diagnostics per call
+pub Writer :: core.Writer
 pub Loc  :: struct { pub file: string; pub line: int; pub col: int }
 pub Sink :: struct {
     pub data:   any
     pub report: fn(data: any, err: Error, loc: Loc, msg: string)   // strings valid only during the call
 }
 pub report    :: fn(d: *Sink, err: Error, loc: Loc, msg: string)
-pub Collector :: struct { … }                                        // keeps copies of reports
-pub collector :: fn(a: *Allocator) -> Collector
-pub collector_sink :: fn(c: *Collector) -> Sink
-pub collector_release :: fn(c: *Collector)                          // frees the copies
-pub writer_sink    :: fn(w: *Writer) -> Sink                         // prints "file:line:col: msg" lines
+pub writer_sink :: fn(w: *Writer) -> Sink                            // prints "file:line:col: msg" lines
 
 // std/errors — showing an error with its detail, causes, lists of errors; nothing allocates
 pub Writer     :: core.Writer
@@ -2446,9 +2446,7 @@ pub list       :: fn(buf: []Cause($D)) -> List(D)                    requires le
 pub add        :: fn(l: *List($D), err: Error, d: D)                 requires err != ok
 pub first      :: fn(l: *List($D)) -> Error
 pub show_list  :: fn(w: *Writer, l: *List($D)) -> Error
-// std/core (with §18.3): the formatter tags and std's formatters
-pub ShownBy    :: fn($D: type) -> type
-pub shown_by   :: fn($D: type, f: fn(w: *Writer, err: Error, d: D) -> Error) -> ShownBy(D)
+// std/core (with §18.3): std's formatters (and `ShownBy`, `shown_by`: see std/errors)
 pub show_fs    :: fn(w: *Writer, err: Error, d: FsDetail) -> Error    // fs.show
 pub show_proc  :: fn(w: *Writer, err: Error, d: ProcDetail) -> Error  // proc.show
 
@@ -2822,7 +2820,9 @@ pub text      :: fn(c: code) -> string               // source(c) if present, el
 pub join      :: fn(parts: ..any) -> string          // each part as fmt.write_any writes it, concatenated
 pub doc       :: fn(c: code) -> ?string              // lex.comment.doc of a declaration, field, member or variant
 pub SyntaxError :: error "syntax error"
-pub ParseDetail :: struct { pub offset: int; pub message: string }
+pub ParseDetail :: struct { pub offset: int; pub message: string }   // shown by show
+pub Writer     :: core.Writer
+pub show       :: fn(w: *Writer, err: Error, d: ParseDetail) -> Error  // "byte OFFSET: MESSAGE"
 pub parse_expr :: fn(s: string) -> (code, Error(ParseDetail))
 pub parse_list :: fn(s: string) -> (code, Error(ParseDetail))
 // positions and failures
@@ -3211,7 +3211,7 @@ q4 := #quote { case .$(m): return $(m) }    // case clauses
   - the operand of a `binary` that has lower precedence (on the right: lower or equal precedence) than the operator, a `binary` operand of a `unary`, and a `unary` or `binary` base of a call, index, slice, selection, dereference or literal, is written in parentheses when it is not a `paren` node.
 
   For codes without `type_ref` and `value` nodes, `ast.parse_expr` or `ast.parse_list` of the canonical text gives an equal tree.
-- [code.ast.parse] `ast.parse_expr(s)` and `ast.parse_list(s)` parse `s` as an `Expr`, respectively a `QuoteList`, under §2–§3 (as a file that consists of `s`). On failure they return `ast.SyntaxError` with the detail `ParseDetail.{offset, message}` (`offset` a byte offset into `s`; the message is not normative); this is not a compile error. The identifiers of the result have use-site context.
+- [code.ast.parse] `ast.parse_expr(s)` and `ast.parse_list(s)` parse `s` as an `Expr`, respectively a `QuoteList`, under §2–§3 (as a file that consists of `s`). On failure they return `ast.SyntaxError` with the detail `ParseDetail.{offset, message}` (`offset` a byte offset into `s`; the message is not normative), which `ast.show` writes as `byte OFFSET: MESSAGE`; this is not a compile error. The identifiers of the result have use-site context.
 - [code.ast.positions] No `std/ast` function reveals a source position. `ast.with_pos(c, like)` is `c` with `like`'s position (`macro.loc.rule`): the position of `like`'s first token (none if `like` is absent, an empty list or has no position). For a list `c` it is the list of `c`'s items, each with that position.
 - [code.ast.decl_of] `ast.decl_of(T)` is the code of the constant declaration whose initialiser created the nominal type `T` (for a type created by a type-function instantiation, `generic.typefn.created`, the type function's declaration), or absent for other types.
 - [code.ast.tags] `ast.type_tag(T, Tag)` reads the tags (`decl.tag.inert`) of the declaration `ast.decl_of(T)`; `ast.field_tag(T, i, Tag)`, `ast.member_tag(T, i, Tag)` and `ast.variant_tag(T, i, Tag)` those of the i-th field, member or variant of `T` (`requires` as for `field_info`, `member_info`, `variant_info`). `ast.doc(c)` is the doc comment (`lex.comment.doc`) of a declaration, field, member or variant of program text, and `none` otherwise.

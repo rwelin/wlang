@@ -81,11 +81,7 @@ check time (CL29, done) and the cheap removals (CL27).
 6. **CL27: dead code** (`docs/tech-debt.md`): TD-C44 (dead fields,
    functions and aliases), TD-C45 (`inserti` and `RELOC_POISON_FN`),
    TD-C51 (stale compiler comments), TD-L24 (docs/ir.md).
-7. **CL16: std written as if it could not import** (`docs/tech-debt.md`):
-   TD-S1 (`std/diag`'s `Collector`), TD-S4 (one detail shape and its
-   `show`, through `fmt` in the Tier 1 modules), TD-S5 (`std/fs`), TD-S6
-   (directory listings sorted once), TD-S33 (small std inconsistencies).
-8. **CL17: spec simplifications** (`docs/tech-debt.md`; user decisions
+7. **CL17: spec simplifications** (`docs/tech-debt.md`; user decisions
    2027-01-01): TD-L7 (remove `#insert`; `ast.VERSION` 5 → 6), TD-L8
    (`assert`/`audit` as builtins), TD-L9 (drop
    `static_count`/`static_at`), TD-L10 (`#run e` as an unnamed constant),
@@ -93,40 +89,40 @@ check time (CL29, done) and the cheap removals (CL27).
    the codes stay), TD-L12 (§15.4 renamed "parallel blocks", still
    [later]), TD-L13 (delete `#unchecked`; state the `#`/`@` rule), TD-L14
    (one E0001 path, after L12 and L13).
-9. **Debugger D1, then D3, then D2** (`docs/plans/debugger.md`): the
+8. **Debugger D1, then D3, then D2** (`docs/plans/debugger.md`): the
     debugger core and command line on the interpreter; compile-time and
     macro stepping (`break @m`, `#run`, step into macro bodies); values,
     path expressions, conditional breakpoints and watches.
-10. **CL18: the C target's system headers** (`docs/tech-debt.md`):
+9. **CL18: the C target's system headers** (`docs/tech-debt.md`):
     TD-C12 (the generated C's system headers and `HEADER_FUNCS`): two
     files, the program and the runtime shim (user, 2027-01-02; option A
     of `docs/plans/c-shim-unit.md`).
-11. **DX: full expressions in watches and conditions**, in every mode (user
+10. **DX: full expressions in watches and conditions**, in every mode (user
     decision 2026-12-31): checked in an isolated checker context, evaluated
     by the IR interpreter over a MemView (for `wdb`, the debugged process's
     memory; calls to program functions are interpreted from their IR).
     Start from `--lint-add`'s machinery (design.md decision 92): an
     expression parsed alone into a file of a chosen module and checked in
     that module's scope, with `std/N` for names it does not declare.
-12. **CL19: back-end tables** (`docs/tech-debt.md`): TD-C11's first part
+11. **CL19: back-end tables** (`docs/tech-debt.md`): TD-C11's first part
     (`RT_*`, `INFO_*`, `T_*`, `H_*` become enums, with the `XOp` check;
     CL10 did `OP_*` and `L_*`; the name arrays wait for M6), TD-C31 (the
     error id 0 as an ordinary entry), TD-C32 (one back-end setup and one
     info-field list for cgen and native), TD-C47 (one table of intrinsic
     facts) and TD-C48 (the trace ops).
-13. **Debugger D4–D8**: traps, contracts and memory; C `-g`; DAP; native
+12. **Debugger D4–D8**: traps, contracts and memory; C `-g`; DAP; native
     debug info; `wdb` for native programs (needs a `Tracee` capability).
-14. **CL28: one writer for trap messages and the trace** (`docs/tech-debt.md`):
+13. **CL28: one writer for trap messages and the trace** (`docs/tech-debt.md`):
     TD-C46 (trap-message formatting in cgen, native and the interpreter),
     TD-S30 (the UTF-8 and integer writers of `str`, `rt/value` and
     `rt/report`), TD-S31 (the trace block's layout and its two readers),
     TD-C52 (`ltrace.strip` vs `unparen`).
-15. **CL12: documentation consolidation; CL13: §18 signatures to std; CL14:
+14. **CL12: documentation consolidation; CL13: §18 signatures to std; CL14:
     `std/rt` in the interpreter spike** (`docs/tech-debt.md` TD-L6 with
     TD-L20 (std-plan's S0–S2 rows), TD-L21 (delete
     `compiler/SPEC-GAPS.md`) and TD-L25 (rule ids in prose); TD-L4;
     TD-C17).
-16. **M5: macro tooling; M6: w1's own sources use macros** (design.md
+15. **M5: macro tooling; M6: w1's own sources use macros** (design.md
     §8a; M0–M4 and M7 are done). `w1 expand [--at] [--depth]` and
     `--trace-ct` exist already (`driver/expand.w`, goldens `expand`,
     `trace_ct`).
@@ -158,35 +154,35 @@ check time (CL29, done) and the cheap removals (CL27).
       regenerated. CL20 (TD-C13) follows, and may use M6's derived rows.
     - Stays [later]: JIT compilation of compile-time code; project-wide
       lint policy in the build program.
-17. **CL20: tree mappings** (`docs/tech-debt.md`): TD-C13 (`syn.decode`
+16. **CL20: tree mappings** (`docs/tech-debt.md`): TD-C13 (`syn.decode`
     and `make` driven by per-kind rows), TD-C16 and TD-C23 (the driver's
     command enum; one flag table in `main.w`, with the flags of spec
     §20.2).
-18. **T1: tasks in the runtime** (`docs/plans/concurrency.md` §12.3 steps
+17. **T1: tasks in the runtime** (`docs/plans/concurrency.md` §12.3 steps
     1–3; design.md decision 81): stacks and frame regions per task, the
     switch on native, the interpreter's call stack per task, the C shim's
     switch; per-task limits with their own spec minimums; a trace block per
     task (spec §10.4 `err.trace.stack`; the copy at `wait`,
     `err.trace.task`, comes with T2). TD-L12 (§15.4
     renamed "parallel blocks") lands in CL17, before T2 specifies tasks.
-19. **CL21: small leftovers** (`docs/tech-debt.md`): TD-C18 (the
+18. **CL21: small leftovers** (`docs/tech-debt.md`): TD-C18 (the
     interpreter's `#foreign` table), TD-S16 (`str.Builder` on
     `list.List(u8)`).
-20. **T2: `std/task`** (step 4): executor and event loop, timers, groups,
+19. **T2: `std/task`** (step 4): executor and event loop, timers, groups,
     `core.Canceled`, deadlines, `Chan`, the suspending `Net` and `Clock`,
     `@task.atomic`, the unjoined-group lint; spec §15 "Tasks".
-21. **S3 and later std milestones** (`docs/std-plan.md` §4). S7's HTTP
+20. **S3 and later std milestones** (`docs/std-plan.md` §4). S7's HTTP
     server is built on tasks from the start (user decision 2026-12-31,
     replacing std-plan Q4's poll-loop first step). TD-L16 (the future of
     `bytes`) is decided after S4.
-22. **CL24: std and compiler duplicates** (`docs/tech-debt.md`; scheduled
+21. **CL24: std and compiler duplicates** (`docs/tech-debt.md`; scheduled
     by AU5, extended by AU6): TD-C33 (the compiler uses std's string,
     path, hash, equality and UTF-8 helpers), TD-C49 (the parser's entry
     points), TD-C50 (the hand-written hash tables; measure first), TD-S24
     (`testing.mem_files` cleans paths), TD-S25 (pub functions without
     users), TD-S26 (one `NotAnEnum`, `derive.Unsupported` renamed
     `NoEquality`; approved).
-23. **T3: shared-nothing threads** (step 6): `std/thread` start/wait, a
+22. **T3: shared-nothing threads** (step 6): `std/thread` start/wait, a
     `System` per thread, `sendable`, `thread.Chan`, buffer handoff; spec §15
     "Threads". Then `Versioned`/`Locked` and io_uring (step 7) when needed.
 
