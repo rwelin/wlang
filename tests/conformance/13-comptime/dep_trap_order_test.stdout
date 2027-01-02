@@ -35,7 +35,7 @@ about to read
 ---
 test "arguments first" ... FAIL
 trap: requires: precondition failed
-  at std/bin/bin.w:29:14 in std/bin.equal(i64, i64)
+  at std/bin/bin.w:LINE:COL in std/bin.equal(i64, i64)
   condition: is_bytes(A) && is_bytes(B)
   called from dep_trap_order_test.w:66:22
 --- output
@@ -48,4 +48,8 @@ trap: requires: precondition failed
 test "compound assignment" ... FAIL
 trap: bounds: index 5 out of range for length 2
   at dep_trap_order_test.w:74:15 in main.op_assign(i64)
-1 passed, 11 failed
+test "compound assignment to a local" ... FAIL
+trap: requires: precondition failed
+  at dep_trap_order_test.w:79:21 in main.op_assign_local(i64)
+  condition: type_info(T).record != none
+1 passed, 12 failed

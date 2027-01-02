@@ -1,0 +1,4 @@
+trap: requires: precondition failed
+  at clause_per_inst_trap.w:5:37 in main.one(i64)
+  condition: type_info(T).record != none
+  called from clause_per_inst_trap.w:7:22

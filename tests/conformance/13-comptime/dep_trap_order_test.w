@@ -73,6 +73,12 @@ assign :: fn($t: type, a: []int, i: int, deep: bool) {
 op_assign :: fn($t: type, a: []int, i: int, deep: bool) {
     if deep { a[i] += field_info(t, 0).offset }
 }
+// a compound assignment to a local
+op_assign_local :: fn($t: type, n: int) -> int {
+    s := 0
+    if n > 0 { s += field_info(t, 0).offset }
+    return s
+}
 
 test "not reached" {
     k := 0
@@ -84,6 +90,7 @@ test "not reached" {
     assert(!and_right(int, k != 0))
     assert(detail(int, e) == ok)
     assert(after_return(int, k == 0) == 1)
+    assert(op_assign_local(int, k) == 0)
 }
 test "else if" {
     k := 2
@@ -131,4 +138,8 @@ test "compound assignment" {
     a := [2]int.{ 1, 2 }
     k := 5
     op_assign(int, a[..], k, k > 0)
+}
+test "compound assignment to a local" {
+    k := 1
+    _ = op_assign_local(int, k)
 }

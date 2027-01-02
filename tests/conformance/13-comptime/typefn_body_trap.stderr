@@ -1,0 +1,5 @@
+trap: requires: precondition failed
+  at typefn_body_trap.w:6:10 in main.Box(i64)
+  condition: type_info(T).record != none
+  called from typefn_body_trap.w:5:8
+  called from typefn_body_trap.w:11:9
