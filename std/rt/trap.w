@@ -86,7 +86,34 @@ rep_end :: fn(st: *State, k: u32, cs: u32) {
     if c == 0 && k != 0 && site_field(st, k, report.SITE_STD) != 0 { c = user_site(st, fp()) }
     report.location(&st.repw, site_text(st, k, 2), site_text(st, k, 4), site_text(st, k, 6), site_text(st, c, 2))
     report.put(&st.repw, site_text(st, k, 8))
+    rep_trace(st)
     deliver(st)
+}
+
+// The trace of the error being handled, if any (trap.report.backtrace).
+rep_trace :: fn(st: *State) {
+    if st.trace == 0 { return }
+    words: [68]u32
+    for i in 0..68 { words[i] = ld32(st.trace + cast(uint, 4 * i)) }
+    recs: [32]u64
+    nr, inc := report.held_trace(words[..], recs[..])
+    if nr == 0 && !inc { return }
+    w := &st.repw
+    if nr > 0 { report.trace_head(w, rt_error_name(truncate(u32, recs[0]))) }
+    last: u32 = 0
+    for i in 0..nr {
+        r := recs[i]
+        site := truncate(u32, r >> 32) >> 9
+        code := truncate(u32, r)
+        name := ""
+        if i == 0 || code != last { name = rt_error_name(code) }
+        last = code
+        report.trace_line(w, r, site_text(st, site, 4), site_text(st, site, 2), name)
+    }
+    if inc {
+        if nr == 0 { report.trace_head(w, "?") }
+        report.trace_lost(w)
+    }
 }
 
 // The end of every trap: in a test, back to the runner; otherwise flush

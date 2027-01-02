@@ -166,6 +166,7 @@ pub raise :: fn(it: *Interp, k: u32) -> bool {
             i -= 1
         }
     }
+    rep_trace(it, &w)
     it.trap_site = k
     rec_close_all(it, true)
     return false

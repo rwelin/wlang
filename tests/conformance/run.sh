@@ -71,14 +71,15 @@ TO=
 if command -v timeout > /dev/null 2>&1; then TO="timeout ${W_TIMEOUT:-1200}"; fi
 
 # The normalisation applied to standard output and standard error before
-# comparison (README "Normalisation"): drop backtraces, mask generation
-# numbers, the implementation-defined resource-trap messages, the program
-# name of a write error at exit and the line and column of locations in std.
+# comparison (README "Normalisation"): drop backtraces and error traces,
+# mask generation numbers, the implementation-defined resource-trap
+# messages, the program name of a write error at exit and the line and
+# column of locations in std.
 normalise() {
     awk '
         bt && /^    / { next }
         { bt = 0 }
-        $0 == "  backtrace:" { bt = 1; next }
+        $0 == "  backtrace:" || /^  trace of the error being handled/ { bt = 1; next }
         /^  (in the expansion of |written by the quote at |written at )/ { next }
         { gsub(/generation [0-9]+/, "generation G")
           sub(/^trap: frame region: .*/, "trap: frame region: ...")

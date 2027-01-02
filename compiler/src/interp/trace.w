@@ -248,3 +248,41 @@ field_pos :: fn(it: *Interp, fl: *load.File, tname: string, fname: string) -> in
     }
     return -1
 }
+
+// ---- the trap report (trap.report.backtrace) ---------------------------------------------------
+
+// Appends the trace of the error being handled, if a record is held.
+pub rep_trace :: fn(it: *Interp, w: *core.Writer) {
+    if it.tblk == 0 { return }
+    words: [68]u32
+    for i in 0..68 { words[i] = get_u32(it, it.tblk + cast(u64, 4 * i)) }
+    recs: [32]u64
+    nr, inc := report.held_trace(words[..], recs[..])
+    if nr == 0 && !inc { return }
+    if nr > 0 { report.trace_head(w, err_text(it, truncate(u32, recs[0]))) }
+    last: u32 = 0
+    for i in 0..nr {
+        r := recs[i]
+        site := truncate(u32, r >> 32) >> 9
+        code := truncate(u32, r)
+        name := ""
+        if i == 0 || code != last { name = err_text(it, code) }
+        last = code
+        fname := trace_site_text(it, site, 1)
+        loc := trace_site_text(it, site, 0)
+        report.trace_line(w, r, fname, loc, name)
+        str.free(it.a, fname)
+        str.free(it.a, loc)
+    }
+    if inc {
+        if nr == 0 { report.trace_head(w, "?") }
+        report.trace_lost(w)
+    }
+}
+
+// The canonical name of the program's error id e (a view of the module's data).
+err_text :: fn(it: *Interp, e: u32) -> string {
+    if e == 0 || cast(int, e) >= it.m.err_name.n { return "?" }
+    sp := it.m.err_name.items[cast(int, e)]
+    return bstr(ir.data_bytes(it.m, sp.off, sp.len))
+}

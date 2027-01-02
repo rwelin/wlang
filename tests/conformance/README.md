@@ -155,7 +155,10 @@ Before comparison, standard output and standard error (actual and expected)
 are normalised to remove what the spec leaves implementation-defined:
 
 1. A backtrace section — the line `  backtrace:` and the following lines that
-   begin with four spaces — is removed (`trap.report.backtrace`), and so is
+   begin with four spaces — is removed (`trap.report.backtrace`), as is an
+   error-trace section (a line that begins with
+   `  trace of the error being handled` and the lines after it that begin
+   with four spaces, the same rule), and so is
    every line that begins with `  in the expansion of `, `  written by the
    quote at ` or `  written at ` (`trap.report.expansion`).
 2. Every `generation N` (N decimal) becomes `generation G`: the generation
