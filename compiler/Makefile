@@ -50,11 +50,6 @@
 #   make self-native  build/w1n: w1 built natively by build/w1; w1n builds itself
 #                     (identical executable), writes the same C as build/w1, and
 #                     passes the conformance suite
-#   make self         stage2: build/w1 builds itself (build/stage2.c, gcc -O1);
-#                     stage2 builds itself again and the C must be identical
-#                     (not a check: the top-level bootstrap-check and
-#                     bootstrap-fresh prove the same fixpoint; for working
-#                     on a stale bootstrap)
 #   make bootstrap-fresh  ../bootstrap/w1.c is what build/w1 generates from src
 #                     and std (else run make bootstrap-update at the top level)
 #   make bench        lex+parse and check throughput of w1 (on the generated
@@ -144,20 +139,6 @@ test-native: build/w1
 self-native: build/w1
 	W_CC="$(CCW)" sh tests/self_native.sh build/w1 build
 
-# The generated C is not committed (build/ only).  It is compiled with
-# SELF_CFLAGS (default -O1: self checks that stage2 reproduces itself; the
-# same C, bootstrap/w1.c, is compiled at -O2 by the top-level bootstrap-check).
-SELF_CFLAGS ?= -O1
-build/stage2: build/w1
-	build/w1 build --target=c -o build/stage2.c src
-	$(CCW) -std=c89 -pedantic-errors $(CWARN) -fno-omit-frame-pointer $(SELF_CFLAGS) -o build/stage2 build/stage2.c -lm
-
-self: build/stage2
-	W_STD=$(CURDIR)/$(ROOT)/std build/stage2 build --target=c -o build/stage3.c src
-	cmp build/stage2.c build/stage3.c
-	W_STD=$(CURDIR)/$(ROOT)/std build/stage2 check src
-	@echo "self: stage2 builds itself; stage3.c == stage2.c"
-
 # bootstrap/w1.c must be what the current sources give (../Makefile: bootstrap-update)
 bootstrap-fresh: build/w1
 	sh $(ROOT)/bootstrap/check_fresh.sh build/w1
@@ -173,4 +154,4 @@ bench-native: self-native
 clean:
 	rm -rf build
 
-.PHONY: all unit conformance parse-all check-valid check-self golden test-c test-c-smoke test-c-emul test-c-asan test-native self-native self bootstrap-fresh bench bench-native clean
+.PHONY: all unit conformance parse-all check-valid check-self golden test-c test-c-smoke test-c-emul test-c-asan test-native self-native bootstrap-fresh bench bench-native clean

@@ -26,9 +26,8 @@ compiles it with `-std=c89 -O2`. The chain is:
 
 - bootstrap → w1: `cc bootstrap/w1.c` gives `build/bin/w1`, which builds
   `compiler/build/w1` from the current sources;
-- w1 builds itself: `make self` (stage2 = w1 built by `build/w1`, which
-  rebuilds itself identically) and `make bootstrap-check` (`bootstrap/w1.c`
-  regenerates itself byte for byte);
+- w1 builds itself: `make bootstrap-check` (`bootstrap/w1.c` regenerates
+  itself byte for byte);
 - the native code generator agrees: `make self-native` (w1 built natively
   writes the same C as `build/w1`; part of `check-all`).
 
@@ -625,11 +624,6 @@ programs that need POSIX on `c-emul`.
   (`../tools/std_test_modules.sh`; among them `std/rt/flt`: correct
   rounding at the edges, shortest round-trip formatting), on every
   implementation and target.
-- **Self-build**: `make self` (stage2 builds itself identically, and checks
-  the sources; stage2 is compiled at `SELF_CFLAGS`, default -O1). It is
-  not one of the checks: when `bootstrap-fresh` passes, `bootstrap/w1.c` is
-  what build/w1 writes, and `make bootstrap-check` compiles it and checks
-  the same fixpoint.
 - **check-valid**: `tests/check_valid.sh` runs `w1 check` on every valid
   program of the suite that is run rather than checked (kinds run, trap,
   test, instr, c-run): no diagnostic at all is allowed.
