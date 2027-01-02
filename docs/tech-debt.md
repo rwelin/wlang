@@ -355,13 +355,16 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   (a `return` of a new error whose operand came from a call on some path,
   "test it in that block" when a guarded block lies between) and
   `errors.trace_unheld` (a trace read inside an `if`/`switch` on an `Error`
-  local that is not a handler); of the gate, `w1 dump-alloc` (register
-  allocation identical with `--error-trace=off` and on),
-  `--trace-test-twice` and `--trace-count` (splitting a self-compile's
-  ON − OFF into success-path tests and error-path work), `--pad-text`,
-  and the stub-contract programs. What was measured instead:
-  `tools/asmdiff.py` over w1 (the bodies gain only 75 `cbnz` and one
-  `ldr`), and `tools/pmu_count.c` (a self-compile retires 226 583 more
+  local that is not a handler); of the gate, `--trace-test-twice` and
+  `--trace-count` (splitting a self-compile's ON − OFF into success-path
+  tests and error-path work), `--pad-text`, and the stub-contract
+  programs. What was measured instead: `tools/asmdiff.py` over w1 and the
+  trace tests (against `w1 dump-ir --target=linux-aarch64`, which gives
+  each block's code offset: success-path blocks gain only the tested
+  ops' `cbnz` and one `ldr`, the shared code has the same registers,
+  slots and frame, so the register allocation is that of
+  `--error-trace=off`, in place of the design's `w1 dump-alloc`), and
+  `tools/pmu_count.c` (a self-compile retires 226 583 more
   instructions with traces on, of 4.209 × 10⁹, 0.005 %). On the C target
   the ops are plain calls of the runtime's W functions, without the
   design's `W_OPAQUE`/`W_NONZERO` and cold functions (C costs were

@@ -468,10 +468,15 @@ func NAME : TYPE
 ```
 
 Stores, checks, jumps and calls without results print no `%D TYPE =`.
-Calls print `(%r1, %r2) = call f(%a, %b)`, followed by ` detail` or ` fwd` for the detail-slot flags (§4.7). Blobs print their bytes in hex
+Calls print `(%r1 T1, %r2 T2) = call f(%a, %b)`, followed by ` detail` or ` fwd` for the detail-slot flags (§4.7). Blobs print their bytes in hex
 and relocations as `@offset=…`. `w dump-ir` prints the root module's
 functions in declaration order (`--all`: every module), `--release` lowers
-without audits. The details of the format are each implementation's own
+without audits. With `--target=T` it prints instead every function a build
+for T emits (std/rt's, instances and trace-free variants included), lowered
+and cleaned as the code generator gets them, in code order; for
+linux-aarch64 each block line carries the byte offset of its code in the
+function's (`bK: @OFF`) and a last `stubs: @OFF` that of the out-of-line
+code (`tools/asmdiff.py`). The details of the format are each implementation's own
 (`compiler/SPEC-GAPS.md` G27): it is a debugging aid, and w1's has no
 tests.
 
