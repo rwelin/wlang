@@ -192,7 +192,7 @@ ct_run :: fn(c: *Checker, q: *CtQuery, at: u32, clause: bool) -> (u32, bool) {
         else:
             // the interpreter could not run a function the evaluation
             // calls: a w1 bug (or after an error already reported)
-            if !clause && diag.count(c.ds) == 0 {
+            if !clause && diag.count(c.ds) == 0 && !(c.dc.on && c.defreps.n > c.dc.nrep0) {
                 err(c, 901, at, "w1 cannot execute this expression at compile time (internal error)")
             }
         }

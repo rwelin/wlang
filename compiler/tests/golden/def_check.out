@@ -1,10 +1,25 @@
 $ w1 check --def-check=report def_check.w
-def_check.w:7:14: E0450: main.latent: pending={}: expected-pending={}: a value of type string is not assignable to i64
-def_check.w:14:12: E0445: main.pending: pending={T}: expected-pending={}: the operands have different types i64 and string
+def_check.w:8:14: E0450: main.latent: pending={}: expected-pending={}: a value of type string is not assignable to i64
+def_check.w:15:12: E0445: main.pending: pending={T}: expected-pending={}: the operands have different types i64 and string
+def_check.w:85:1: E0513: main.ends_always: pending={?}: expected-pending={}: the function can reach the end of its body without returning
 $ w1 check def_check.w
+$ w1 check --def-check=report def_check_errors.w
+def_check_errors.w:4:15: E0450: main.twice: pending={}: expected-pending={}: a value of type i64 is not assignable to bool
+def_check_errors.w:8:14: error[E0450]: a value of type string is not assignable to i64
+        n: int = "two"
+                 ^
+[exit status 1]
+$ w1 check def_check_errors.w
+def_check_errors.w:8:14: error[E0450]: a value of type string is not assignable to i64
+        n: int = "two"
+                 ^
+[exit status 1]
 $ w1 check --def-check=nope def_check.w
 w1: invalid value 'nope' for --def-check
 [exit status 2]
 $ w1 run --def-check=report def_check.w
 w1: flag --def-check does not apply to w1 run
+[exit status 2]
+$ w1 expand --def-check=report def_check.w
+w1: flag --def-check does not apply to w1 expand
 [exit status 2]

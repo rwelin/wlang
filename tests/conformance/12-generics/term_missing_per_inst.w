@@ -1,7 +1,9 @@
 // rules: generic.body.per_inst stmt.term.missing
 // kind: compile-error
-// A witness of the definition check of 13-comptime/reach_static_return.w (M2a):
-// with K false, the ends of both bodies are reachable.
+// Termination is checked per instantiation: with K false, the ends of both
+// bodies are reachable (with K true they are not, 13-comptime/
+// reach_static_return.w; the definition check reports neither,
+// generic.def.select).
 f :: fn($K: bool) -> int {
     if K { return 1 }
 }

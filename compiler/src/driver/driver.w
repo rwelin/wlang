@@ -208,11 +208,10 @@ write_def_reports :: fn(sys: *System, prog: *load.Program, c: *check.Checker) {
             l, col = source.line_col(s, sys.alloc, r.off)
             path = s.display
         }
-        _ = fmt.print(w, "%:%:%: E", path, l, col)
-        if r.code < 1000 { _ = io.write_str(w, "0") }
-        if r.code < 100 { _ = io.write_str(w, "0") }
-        if r.code < 10 { _ = io.write_str(w, "0") }
-        _ = fmt.print(w, "%: ", r.code)
+        cb: [5]u8
+        cs := ""
+        unsafe { cs, _ = str.view_bytes(diag.code_name(r.code, &cb)) }
+        _ = fmt.print(w, "%:%:%: %: ", path, l, col, cs)
         t := r.text
         k := 0
         for i in 0..len(t) {

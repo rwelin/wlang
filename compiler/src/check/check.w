@@ -360,6 +360,7 @@ Loop :: struct {
     infinite:  bool     // `while true`
     broken:    bool     // a break targets it
     defer_lvl: int      // defer depth when the loop was entered
+    pend:      int      // FnCtx.pend when the loop was entered
 }
 
 // The function (or test) whose body is being checked.
@@ -390,6 +391,8 @@ FnCtx :: struct {
     unf:        u32     //   its last unfolded fold (0: none)
     unf_rt:     u32     //   a fold in an expression that reads a run-time local (fold_needed)
     unf_call:   u32     //   a fold in an expression with a call, and no run-time local
+    pend:       int     // definition checks: the pending selections (if, switch) around the statement
+    pterm:      bool    //   the statement terminates for some binding of them (dc_pend_sel)
 }
 
 pub Checker :: struct {
@@ -1594,6 +1597,7 @@ const_decl :: fn(c: *Checker, s: u32, local: bool) {
             // a local function: its body belongs to the enclosing unit (and
             // may call the function recursively, decl.order.const)
             c.syms.items[s].state = 2
+            if dc_active(c) { dc_set(c, s, dc_all(c)) }
             fn_body(c, fi)
         } else {
             queue_body(c, fi)

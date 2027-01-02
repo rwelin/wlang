@@ -116,6 +116,7 @@ cap_end :: fn(c: *Checker, sv: CapSave) -> Captured {
 //     gen_sig        s r     s =1    s r     -        -      -       -       s
 //     tpos           s r     s r     s r     -        -      -       -       s
 //     dead           s r     s r     s =     -        -      -       -       s
+//     dc_gen         s r     s r     s r     -        -      -       -       s
 //   c.cap            -       -       -       -        -      -       -       s r
 //   c.cur_inst       s r     s set   -       -        -      -       -       -
 //   c.unit           s set   s set   -       -        -      -       -       -
@@ -162,8 +163,12 @@ cap_end :: fn(c: *Checker, sv: CapSave) -> Captured {
 //   c.dc.inst (dc_active), so every boundary that saves, resets or sets
 //   cur_inst enters or leaves it. c.dc.on (errors become reports) holds
 //   for the whole phase, nested evaluations included; c.dc.want is a
-//   stack that expr pushes and pops; c.dc.rnode, cnode and cty are the
-//   node and expected type of the error being reported, read at once.
+//   stack that expr pushes and pops; c.dc.rnode is the node err_at
+//   reports at (cleared after it); c.dc.cnode and cty are the last
+//   conversion's node and target type, which a report reads only if its
+//   node is that node, and which are cleared after each report and at
+//   the start of each check. c.md.dc_gen carries the check into the
+//   generic context of its calls (inference and binding, dc_here).
 
 // The checking mode (saved by save, reset by enter).
 pub CkMode :: struct {
@@ -173,6 +178,7 @@ pub CkMode :: struct {
     pub gen_sig: int        // > 0 in a generic context: `$T` in parameter types names the binding
     pub tpos:    int        // > 0: in a type position (its traps are compile-time operands)
     pub dead:    int        // > 0 in statically unreachable code of a non-generic body (stmt.reach.static)
+    pub dc_gen:  bool       // in the generic context of a call in a definition check's code (defchk.w)
 }
 
 // Is the site being checked one that must execute (ct.must.exec)?

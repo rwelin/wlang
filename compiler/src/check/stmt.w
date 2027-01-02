@@ -160,6 +160,7 @@ stmts :: fn(c: *Checker, l: u32) -> bool {
     ex := c.fc.exited
     defer c.fc.exited = ex
     term := false
+    pt := false
     dead := false
     prev: u32 = 0
     for s in ast.list_items(c.t, l) {
@@ -175,9 +176,15 @@ stmts :: fn(c: *Checker, l: u32) -> bool {
             c.md.dead += 1
             c.fc.sdead = false
         }
+        c.fc.pterm = false
         term = stmt(c, s)
+        if c.fc.pterm { pt = true }
+        c.fc.pterm = false
         prev = s
     }
+    // in a definition check, a statement that terminates for some binding
+    // of a pending selection may end the block (dc_pend_sel)
+    if pt { term = true }
     if dead {
         if !c.md.ibody { c.md.dead -= 1 }
         c.fc.sdead = true
@@ -822,10 +829,19 @@ if_stmt :: fn(c: *Checker, nd: ast.Node) -> bool {
         pop_block(c)
         return false
     }
+    cn := nd.a
+    if node(c, cn).kind == .cond_bind { cn = node(c, cn).a }
+    pend := sel == 0 && dc_pend_sel(c, cn)
+    if pend { c.fc.pend += 1 }
     t1 := if_branch(c, nd.b, sel, 1, nd.a)
     pop_block(c)
+    t2 := false
+    if nd.c != 0 { t2 = if_branch(c, nd.c, sel, 2, nd.b) }
+    if pend {
+        c.fc.pend -= 1
+        c.fc.pterm = t1 || t2
+    }
     if nd.c == 0 { return false }
-    t2 := if_branch(c, nd.c, sel, 2, nd.b)
     // stmt.term.def: both branches; an instance does not check the one
     // its condition excludes, so the selected one decides
     if c.md.ibody && sel == 1 { return t1 }
@@ -881,7 +897,8 @@ loop_stmt :: fn(c: *Checker, s: u32, nd: ast.Node, label: u32, label_tok: u32) -
     }
     infinite := nd.kind == .while_stmt && is_true_lit(c, nd.a)
     li := c.loops.n
-    vec.push(&c.loops, c.a, Loop.{ label = label, label_tok = label_tok, node = s, infinite = infinite, defer_lvl = c.fc.defers })
+    vec.push(&c.loops, c.a, Loop.{ label = label, label_tok = label_tok, node = s, infinite = infinite, defer_lvl = c.fc.defers,
+        pend = c.fc.pend })
     // every loop body counts as conditional (ct.must.exec)
     if nd.kind == .while_stmt {
         condition(c, nd.a, false)
@@ -1017,7 +1034,9 @@ jump :: fn(c: *Checker, nd: ast.Node) {
         err(c, 508, nd.tok, "'break' and 'continue' cannot leave a defer body")
         return
     }
-    if nd.kind == .break_stmt { c.loops.items[target].broken = true }
+    // (in a definition check, a break under a pending selection inside the
+    // loop may not be taken: the loop may still terminate, dc_pend_sel)
+    if nd.kind == .break_stmt && c.loops.items[target].pend == c.fc.pend { c.loops.items[target].broken = true }
 }
 
 // Whether a return at token tok is permitted: not in a defer body (E0510).
@@ -1187,16 +1206,23 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
         // check the clause bodies only (an unknown operand type is assumed
         // to be covered, for the terminating-statement analysis)
         all := true
+        pend := dc_pend_sel(c, nd.a)
+        anyt := false
+        if pend { c.fc.pend += 1 }
         for cl in ast.list_items(c.t, nd.b) {
             push_block(c)
             if absorbing(c, t) && node(c, cl).flags & ast.ELSE == 0 {
                 for v in ast.list_items(c.t, node(c, cl).a) { unknown_case(c, v) }
             }
             c.fc.cond += 1
-            if !stmts(c, node(c, cl).b) { all = false }
+            if stmts(c, node(c, cl).b) { anyt = true } else { all = false }
             c.fc.cond -= 1
             c.fc.sdead = false
             pop_block(c)
+        }
+        if pend {
+            c.fc.pend -= 1
+            c.fc.pterm = anyt
         }
         return all && t != T_ERR
     }
@@ -1219,6 +1245,9 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
     matched := false
     sdead := false
     prev := nd.a
+    pend := !static && dc_pend_sel(c, nd.a)
+    anyt := false
+    if pend { c.fc.pend += 1 }
     for cl in ast.list_items(c.t, nd.b) {
         cn := node(c, cl)
         push_block(c)
@@ -1267,11 +1296,15 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
             continue
         }
         c.fc.cond += 1
-        if !stmts(c, cn.b) { all_term = false }
+        if stmts(c, cn.b) { anyt = true } else { all_term = false }
         c.fc.cond -= 1
         c.fc.sdead = false
         pop_block(c)
         prev = cl
+    }
+    if pend {
+        c.fc.pend -= 1
+        c.fc.pterm = anyt
     }
     if bad { return false }
     c.fc.sdead = static && matched && sdead

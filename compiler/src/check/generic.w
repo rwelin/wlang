@@ -205,12 +205,17 @@ gen_index :: fn(g: *GenCtx, name: u32) -> int {
 }
 
 gen_bind :: fn(c: *Checker, g: *GenCtx, i: int, v: u32) {
+    // a function of a definition check is pending: never executed (generic.def.pending)
+    if dc_here(c) && dc_local_fn(c, v) {
+        gen_bind(c, g, i, V_DEFER)
+        return
+    }
     g.vals.items[i] = v
     p := &c.syms.items[g.syms.items[i]]
     p.val = v
     if v > V_DEFER && c.vals.items[v].kind == .type_ { p.ty = T_TYPE } else if v > V_DEFER { p.ty = c.vals.items[v].ty }
     // in a definition check, an unknown binding is pending: of unknown type (generic.def.pending)
-    if v == V_DEFER && c.dc.on { p.ty = T_UNKNOWN }
+    if v == V_DEFER && dc_here(c) { p.ty = T_UNKNOWN }
 }
 
 // Binds name to v, or checks an existing binding: 0 ok, 2 bound to
@@ -254,7 +259,9 @@ same_ct_val :: fn(c: *Checker, a: u32, b: u32) -> bool {
 // Enters the generic context of g (see the top of the file).
 gen_enter :: fn(c: *Checker, g: *GenCtx) -> Saved {
     gf := c.fns.items[g.fi]
+    dg := dc_here(c)
     sv := enter(c, gf.file, c.unit, gf.module)
+    c.md.dc_gen = dg
     if gf.flags & F_LOCALGEN != 0 { c.encl = g.fi }
     for i in 0..g.names.n {
         if g.vals.items[i] != 0 { vec.push(&c.locals, c.a, Local.{ name = g.names.items[i], sym = g.syms.items[i] }) }
@@ -472,7 +479,7 @@ infer_expected :: fn(c: *Checker, g: *GenCtx, n: u32, expected: u32) -> int {
         if i >= len(exps) { break }
         e := exps[i]
         // an unknown type of a definition check matches every pattern (generic.def.pending)
-        if e == T_UNKNOWN && c.dc.on && has_unbound(c, g, result_pattern(gt, fe, i)) { unk = true }
+        if e == T_UNKNOWN && dc_here(c) && has_unbound(c, g, result_pattern(gt, fe, i)) { unk = true }
         if e == 0 || absorbing(c, e) { continue }
         has_exp = true
         r := ast.list_at(gt, fe.b, i)
@@ -745,23 +752,11 @@ instantiate :: fn(c: *Checker, fi: int, g: *GenCtx, n: u32) -> u32 {
         return 0
     }
     // a new instantiation
-    nf := c.fns.n
-    vec.push(&c.fns, c.a, Func.{ sym = gf.sym, file = gf.file, node = gf.node, module = gf.module, outer = gf.outer,
-        unit = c.unit, flags = F_INST | (gf.flags & F_TYPEFN), lo = gf.lo })
-    args := cast(u32, c.iargs.n)
-    for k in 0..g.names.n {
-        vec.push(&c.iargs, c.a, g.names.items[k])
-        vec.push(&c.iargs, c.a, g.vals.items[k])
-    }
-    vec.push(&c.insts, c.a, Inst.{ gen = fi, fn_ = nf, args = args, nargs = g.names.n, state = IS_SIG, depth = depth,
-        lo = gf.lo, hi = gf.node, next = gf.insts, file = gf.file, site_file = c.file, site_tok = first_tok(c, n),
-        parent = c.cur_inst })
-    ii = cast(u32, c.insts.n - 1)
+    ii = new_inst(c, fi, g, Inst.{ state = IS_SIG, depth = depth, next = gf.insts, site_file = c.file,
+        site_tok = first_tok(c, n), parent = c.cur_inst })
+    nf := c.insts.items[ii].fn_
     note_use(c, ii)
-    new_ann_set(c, ii)
     c.fns.items[fi].insts = ii
-    c.fns.items[nf].inst = ii
-    c.fns.items[nf].ictx = ii
     // the signature and the compile-time requires clauses, in the generic
     // context; a trapping evaluation there makes the instantiation invalid,
     // and the calls report it (ct.trap.fail)
@@ -820,6 +815,34 @@ instantiate :: fn(c: *Checker, fi: int, g: *GenCtx, n: u32) -> u32 {
     }
     queue_body(c, nf)
     inst_call(c, ii, n)
+    return ii
+}
+
+// A new instantiation of generic fi for the bindings of g, with the other
+// fields of t: its function, its bindings and its annotation set (it is
+// not in the generic's list yet).
+new_inst :: fn(c: *Checker, fi: int, g: *GenCtx, t: Inst) -> u32 {
+    gf := c.fns.items[fi]
+    nf := c.fns.n
+    vec.push(&c.fns, c.a, Func.{ sym = gf.sym, file = gf.file, node = gf.node, module = gf.module, outer = gf.outer,
+        unit = c.unit, flags = F_INST | (gf.flags & F_TYPEFN), lo = gf.lo })
+    inn := t
+    inn.gen = fi
+    inn.fn_ = nf
+    inn.args = cast(u32, c.iargs.n)
+    inn.nargs = g.names.n
+    inn.lo = gf.lo
+    inn.hi = gf.node
+    inn.file = gf.file
+    for k in 0..g.names.n {
+        vec.push(&c.iargs, c.a, g.names.items[k])
+        vec.push(&c.iargs, c.a, g.vals.items[k])
+    }
+    vec.push(&c.insts, c.a, inn)
+    ii := cast(u32, c.insts.n - 1)
+    new_ann_set(c, ii)
+    c.fns.items[nf].inst = ii
+    c.fns.items[nf].ictx = ii
     return ii
 }
 
@@ -1022,6 +1045,7 @@ check_inst_body :: fn(c: *Checker, fi: int) {
     inn := c.insts.items[ii]
     if inn.state != IS_READY { return }
     gen := inn.gen
+    def := ii == c.dc.inst     // a definition check's pseudo-instance (defchk.w)
     c.fns.items[fi].flags |= F_BUSY
     c.fns.items[fi].ebase = c.evals.n
     sv := enter(c, f.file, new_unit(c, f.file), f.module)
@@ -1043,11 +1067,14 @@ check_inst_body :: fn(c: *Checker, fi: int) {
         if is_param { continue }
         t := T_TYPE
         if v > V_DEFER && c.vals.items[v].kind != .type_ { t = c.vals.items[v].ty }
+        if def { t = dc_name_type(c, gen, nm) }
         s := new_sym(c, Sym.{ kind = .const_, state = 2, name = nm, file = f.file, module = f.module, ty = t, val = v,
             flags = S_LOCAL | S_DEP })
+        if def { dc_set(c, s, dc_bit(c, nm)) }
         vec.push(&c.locals, c.a, Local.{ name = nm, sym = s })
     }
-    c.md.ibody = true
+    // a definition check checks every statement, as in a non-generic body
+    c.md.ibody = !def
     fn_body(c, fi)
     if did { inst_leave(c, ii) }
     c.fns.items[fi].flags &= ~F_BUSY
