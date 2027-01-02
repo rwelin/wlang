@@ -806,9 +806,9 @@ results. Copy them into `tests/conformance` with a rules header, and use
   - `compiler/tests/c_smoke.txt` (2 lines);
   - `docs/roadmap.md`.
 - **As built** (recorded after M1):
-  - **Size:** +1650 / −143 lines in `compiler/src` (1312 added lines
-    without comments and blanks), against ≈ +700, after the review's fixes
-    and simplifications (before them +1615 / −108); tests and docs +1973.
+  - **Size:** +1652 / −150 lines in `compiler/src` (1292 added lines
+    without comments and blanks), against ≈ +700, after two reviews' fixes
+    and simplifications (before them +1615 / −108).
   - **Moved to M3:** the `stmt.switch.static` bullet "the operand may have a
     compile-time-only type". It would drop `type_info_runtime`'s E0485 at
     13:12, which M1 may not change; M3 rewrites that test anyway.
@@ -819,12 +819,20 @@ results. Copy them into `tests/conformance` with a rules header, and use
     (`Checker.marks`), not in the instance's `a_val`: `a_ty[s]` of an
     `or_else` statement is already in use. The map also records the clause
     that a static switch selects, which the lowerer reads.
-  - **I5** is not needed: there are no retries. Only an evaluation checks
-    an instantiation before every type is complete, and it needs what it
-    checks, so a query of an incomplete type there reports E0907 at the
-    evaluation (`ct.typeinfo.known`, reworded) and the instantiation is
-    never lowered. No program was found where checking it again later
-    would have succeeded.
+  - **I5** is not needed: there are no retries. A query of an incomplete
+    type is E0907 at the query, in an instantiation or type-function body
+    as anywhere (`ct.typeinfo.complete`); no program was found where
+    checking the instantiation again later would have succeeded, and
+    reporting at the evaluation instead left a silent path through type
+    functions checked during declaration resolution.
+  - **Clauses and signatures** of an instantiation are evaluated in its
+    own annotation set. This also fixed TD-C37 (stale compile-time
+    evaluations in a generic's signature), now deleted; its programs are
+    the tests `sig_stale_length` and `sig_stale_typefn`.
+  - **An invalid call in a signature or compile-time clause** of an
+    instantiation created by a dependent call makes that instantiation
+    invalid in turn, so the dependent call is a trap statement
+    (`ct.trap.fail`).
   - **Dependence** (`ct.dep.param`) is decided per local at its
     declaration (a symbol flag), so finding it is linear in the body; a
     call depends on the instantiation only through its arguments for `$`

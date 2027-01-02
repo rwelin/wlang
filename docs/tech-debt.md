@@ -76,7 +76,6 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 | 23 | TD-S26 | the macro modules' error declarations | S | low | CL24 (approved) |
 | 24 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
 | 25 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
-| 26 | TD-C37 | a compile-time evaluation in a generic's signature is stale in later instantiations (bug) | S–M | medium | with the compile-time functions milestone |
 | 27 | TD-S27 | C target: a failed flush of an unclosed `Fs` file at exit is lost | S | low | unscheduled |
 | 28 | TD-C38 | 215 `else`s in switches on enums and unions in compiler/src (a survey to triage) | M | low | unscheduled |
 
@@ -312,27 +311,6 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   compile-time functions redesign.
 - **Size:** S. **Risk:** low. **Status:** bug; unscheduled (with the
   compile-time functions milestone). **Source:** ER1 (2027-01-01).
-
-### TD-C37. Compile-time evaluations in a generic's signature are stale
-
-- **What:** in the signature of a generic function, a type or length
-  computed by compile-time execution keeps the value of the first
-  instantiation. `b :: fn(x: $F) -> [size_of(param_info(F, 0))]u8`
-  called as `b(fb)` with `fb: fn(bool)` and then `b(fi)` with
-  `fi: fn(int)` gives the second instance the result type `[1]u8`, and
-  its body (checked per instantiation) then fails with E0450. The same
-  for `-> Box(param_info(F, 0))`. Types the checker folds itself
-  (`[size_of(F)]u8`) are right.
-- **Fix:** find what the signature's evaluation reuses across
-  instantiations (the annotations of the generic's own node range, or of
-  its scratch set, read when the expression is lowered for compile-time
-  execution) and make it per instantiation; add the program as a
-  conformance test. ER1 wanted `errors.shown_by(show)` with the result
-  type `ShownBy(param_info(F, 2))` and took `shown_by(Detail, show)`
-  instead.
-- **Size:** S–M. **Risk:** medium (instantiation). **Status:** bug;
-  unscheduled (with the compile-time functions milestone). **Source:**
-  ER1 (2027-01-01).
 
 ### TD-C38. `else` clauses in the compiler's enum and union switches
 
