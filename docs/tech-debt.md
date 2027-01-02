@@ -453,6 +453,18 @@ progress when AU6 ran.
   under 5% for w1, 15% for a small program): w1 132 → 134 ms (+1.5%);
   `22-examples/hello` 15 → 16 ms (+6.7%); `22-examples/stack_generic` 21
   → 20 ms (noise). The stop point was not reached.
+- **M2b review** (2027-01-02): 4 new false positives, removed by rule
+  adjustments (user: adjust and continue; plan §5.4): traps and violated
+  clauses under a pending selection, `len` of a known array as run-time
+  dependence, an `Error` read only in a pending invocation (E0502), a
+  pending case value (E0516); and a crash, the check's functions escaping
+  in folded values into real instantiations. After the fixes, on main
+  750a829: every conformance program compared with main's compiler
+  (diagnostics, exit status, and the emitted C with type numbers
+  normalised) differs only in `24-macro/cascade_bad_type_arg`,
+  `13-comptime/registry_def_check` (its keys) and the new error tests;
+  check time (-O2, medians of 7): w1 130 → 131 ms (+0.8%), `hello` 15 →
+  15 ms, `stack_generic` 17 → 18 ms (+5.9%).
 - **Known misses** (the definition check reports less than it could; each
   instantiation still reports these):
   - a local generic declared in a generic's body is not declared by the
