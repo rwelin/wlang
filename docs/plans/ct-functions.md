@@ -998,9 +998,10 @@ results. Copy them into `tests/conformance` with a rules header, and use
     (`gen_bind`); a pending type name is a type (`sym_opnd`); a variant
     query of a V_DEFER value is V_DEFER (`select`).
   - **`--def-check=report`** is removed, with its golden test and
-    `DcSnap`/`dc_rollback`: the check is always on, and
-    `tools/defcheck_corpus.sh` now compares the diagnostics of a compiler
-    without the check and one with it.
+    `DcSnap`/`dc_rollback`: the check is always on. M2b's corpus run
+    compared the diagnostics of a compiler without the check with one with
+    it; then `tools/defcheck_corpus.sh` was deleted (it is in M2b's git
+    history; TD-C40).
   - **Lint views** (`std/lint` `expr_type` of code in generic bodies) are
     not given the definition checks' types: they are moved to M3, since
     they change `24-lint/view_expr_type` and `switch_else`, which are not

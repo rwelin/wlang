@@ -59,7 +59,7 @@ progress when AU6 ran.
 | 8 | TD-L7 | remove `#insert` | S–M | low | CL17 |
 | 9 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
 | 10 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 |
-| 12 | TD-L23 | the ctfn plan keeps landed text and cites machine-local rules | M | low | ctfn M2b–M4; the machine-local lines at once |
+| 12 | TD-L23 | the ctfn plan keeps the text M0 and M1 landed | M | low | ctfn M3–M4 |
 | 13 | TD-C46 | trap-message formatting written three times (cgen, native, interp) | M | low–med | CL28 |
 | 14 | TD-C47, C48 | intrinsic facts in four switches; five trace ops, three numberings | M | low | CL19 |
 | 15 | TD-C11, C31, C32 | enum/name tables; `ok`'s special cases; two back-end setups and info tables | M | low | CL19 (constants, C31, C32), M6 (names) |
@@ -441,8 +441,9 @@ progress when AU6 ran.
   the old compiler); `24-macro/cascade_bad_type_arg.diag` gained its two
   E0453s. The other step 2 and 3 reports are in compile-error tests whose
   instantiations already report the same line (merged). Corpus rerun
-  (2027-01-02, `tools/defcheck_corpus.sh`, which now compares a compiler
-  without the check, the main of M2a, with M2b's): 1610 programs; the
+  (2027-01-02, `tools/defcheck_corpus.sh`, rewritten to compare a
+  compiler without the check, the main of M2a, with M2b's, and deleted
+  after this run: it is in M2b's history): 1610 programs; the
   diagnostics added are the two of `cascade_bad_type_arg` and those of the
   new tests `12-generics/def_check_error` and `def_check_reports`; dropped
   are two of `def_check_error` (the instances of erroneous generics are
@@ -1175,32 +1176,27 @@ None open (CL29 fixed the last ones).
 - **Size:** S, about −60 lines. **Risk:** none. **Status:** CL12.
   **Source:** AU5.
 
-### TD-L23. The ctfn plan keeps what M0 and M1 landed, and cites machine-local rules
+### TD-L23. The ctfn plan keeps what M0 and M1 landed
 
-- **Where:** `docs/plans/ct-functions.md:152–340` (§3.2, §3.3), `:738–884`
-  (§5.1 M0, §5.2 M1), `:885–956` (§5.3 M2a, whose record is TD-C40);
-  `:10`, `:733` (`~/.local/share/wlang-designs/ctfn/…`, a directory in
-  one user's home); `:19–21`, `:726`, `:899`, `:1185` ("This machine's
-  rules apply throughout (`CLAUDE.local.md`)", "under the lock"); the
-  same wording in `docs/plans/c-shim-unit.md:73`,
-  `docs/plans/debugger.md:647`, `tools/defcheck_corpus.sh:12` and TD-C40.
+- **Where:** `docs/plans/ct-functions.md`: §3.2 and §3.3 (reachability
+  and dependent traps), §5.1 M0 and §5.2 M1, and §5.3 M2a (whose record
+  is TD-C40).
 - **Problem.** The plan's own rule is that each milestone moves its part
   of §3 into the spec; all 14 rule ids of §3.2–3.3 are in the spec, yet
-  the text stays, a second copy. The machine's rules are meant to stay
-  out of tracked files, and the design files the plan points to exist on
-  one machine only. (`:1185` also says the corpus script is "+20" lines;
-  it has 120.)
+  the text stays, a second copy.
 - **Fix.** Delete §3.2, §3.3, §5.1 and §5.2 (diff them against the spec
   first: some "(changed)" notes may not have moved word for word); cut
-  §5.3 to a pointer to TD-C40; say "a full-suite run" instead of the
-  lock and `CLAUDE.local.md`; drop the `~/.local` paths or commit what
-  is needed of the design.
-- **Size:** M, about −400 lines. **Risk:** low. **Confidence:** high for
-  the ids and the references, medium that the prose landed verbatim.
-  **Status:** scheduled with the ctfn milestones (M2b, which is editing
-  the plan and TD-C40, or the next to touch it; each later milestone
-  deletes its own sections); the machine-local sentences in the first
-  commit that touches those files. **Source:** AU6.
+  §5.3 to a pointer to TD-C40.
+- **Done in ctfn M2b:** §3.5 keeps only the sharing rules (the
+  definition check's are spec §12.4.2); the machine-local references
+  (this machine's rules, its lock, and design files in one user's home,
+  now cited as the ctfn design archive outside the repository) are gone
+  from the plan, TD-C40 and the corpus script (deleted), as AU6's commit
+  removed them from the C-shim and debugger plans.
+- **Size:** M, about −350 lines. **Risk:** low. **Confidence:** high for
+  the ids, medium that the prose landed verbatim. **Status:** scheduled
+  with the next ctfn milestone (M3; each later milestone deletes its own
+  sections). **Source:** AU6.
 
 ### TD-L24. `docs/ir.md` does not match the code
 
@@ -1227,16 +1223,13 @@ None open (CL29 fixed the last ones).
 ### TD-L25. Rule ids cited in prose that do not exist; the README's tools row
 
 - **Where:** `docs/native-aarch64.md:335` cites `entry.main.exit` (the
-  rule is `entry.main.run`, spec about 1989);
-  `tests/conformance/12-generics/term_missing_per_inst.w:6` cites
-  `generic.def.select`, a rule of the ctfn plan (§3.5) not yet in the
-  spec (M2b may add it); `README.md:46`'s row for `tools/` omits
-  `transcripts.sh`, `slot.sh`, `unicode_tables.py` and the ER3 and ctfn
-  tools.
+  rule is `entry.main.run`, spec about 1989); `README.md:46`'s row for
+  `tools/` omits `transcripts.sh`, `slot.sh` and `unicode_tables.py`.
+  (`generic.def.select` is in the spec since ctfn M2b, §12.4.2.)
 - **Problem.** `tools/coverage.sh` checks only the `rules:` headers of
   tests, so ids in prose and comments are never checked.
-- **Fix.** Correct them (of the ER3 and ctfn tools only
-  `defcheck_corpus.sh` is left: CL29 deleted the gate tools). Optional:
+- **Fix.** Correct them (the ER3 and ctfn tools are gone: CL29 deleted
+  the gate tools, ctfn M2b `defcheck_corpus.sh`). Optional:
   let `rule-ids` grep backticked `area.rule` tokens in `docs/*.md` (minus
   plans) and test comments, with an allow-list for std
   names such as `mem.make`.
