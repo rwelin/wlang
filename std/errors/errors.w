@@ -29,6 +29,8 @@ core  :: import "std/core"
 fmt   :: import "std/fmt"
 value :: import "std/rt/value"
 ast   :: import "std/ast"
+diag  :: import "std/diag"
+raw   :: import "std/raw"
 
 // A sink of bytes (`core.Writer`).
 pub Writer :: core.Writer
@@ -206,6 +208,124 @@ pub show_list :: fn(w: *Writer, l: *List($D)) -> Error {
     }
     if l.dropped > 0 && e == ok { e = fmt.print(w, "\nand % more", l.dropped) }
     return e
+}
+
+// ---- the error trace (spec §10.4) ------------------------------------------------------
+//
+// Each thread of execution keeps the last 32 records of the errors its
+// functions returned. A handler (an `else` block on a call, or an `if` or
+// `switch` block that tests the error right after its call) holds the
+// record of the error it handles; `trace` returns that record's trace,
+// newest first: the `return`s it went through, down to where it was
+// created.
+//
+// ```
+//     main.load        cfg.w:31:9           std/core.NotFound
+//     main.read_conf   cfg.w:12:5
+//     std/fs.open      std/fs/fs.w:88:5
+//     std/core.Fs.open std/core/core.w:109:9   (origin)
+// ```
+
+// The kind of an entry: where an error was created (`origin`), created
+// while another was being handled (`during`: the entries after it are the
+// handled error's), passed up (`propagate`), or ended a task (`spawn`).
+pub Kind :: enum { origin; during; propagate; spawn }
+
+// One entry of a trace: its kind, the error, the location of its `return`
+// (of the capability member, for an error of the runtime; empty for
+// `spawn`) and the display name of the function that contains it (of the
+// member; of the task's entry function for `spawn`).
+pub Entry :: struct { pub kind: Kind; pub code: Error; pub loc: diag.Loc; pub function: string }
+
+// Returns the trace of the error being handled, newest first, in buf (at
+// most len(buf) entries), and whether it is incomplete: its older records
+// were lost (only the last 32 are kept), or it did not fit in buf. With no
+// error being handled it returns no entries and false.
+pub trace :: fn(buf: []Entry) -> (entries: []Entry, incomplete: bool) {
+    b := value.trace_block()
+    if b == 0 { return buf[..0], false }
+    held := ld32(b, 260)
+    if held == 0 { return buf[..0], false }
+    n := ld32(b, 256)
+    lo := ld32(b, 264)
+    k := held - 1
+    if k < lo || k >= n { return buf[..0], true }
+    i := 0
+    while true {
+        if i == len(buf) { return buf[..i], true }
+        at := cast(uint, 8 * (k % 32))
+        sk := cast(u32, ld32(b, at))
+        kind := Kind.propagate
+        switch sk & 3 {
+        case 0: kind = .origin
+        case 1: kind = .during
+        case 3: kind = .spawn
+        else:
+        }
+        code: Error = ok
+        unsafe { code = raw.load(Error, cast(rawptr, b + at + 4)) }
+        site := sk >> 9
+        e := Entry.{ kind = kind, code = code, function = value.trace_site(site, 1) }
+        if kind != .spawn { e.loc = parse_loc(value.trace_site(site, 0)) }
+        buf[i] = e
+        i += 1
+        if kind == .origin { return buf[..i], false }
+        if sk & 4 != 0 { return buf[..i], true }
+        k -= 1
+        if k < 0 || k < lo { return buf[..i], true }
+    }
+    return buf[..i], true
+}
+
+ld32 :: fn(b: uint, off: uint) -> int {
+    unsafe { return cast(int, raw.load(u32, cast(rawptr, b + off))) }
+}
+
+// FILE:LINE:COL as a location.
+parse_loc :: fn(s: string) -> diag.Loc {
+    c2 := len(s) - 1
+    while c2 >= 0 && s[c2] != ':' { c2 -= 1 }
+    c1 := c2 - 1
+    while c1 >= 0 && s[c1] != ':' { c1 -= 1 }
+    if c1 < 0 { return diag.Loc.{ file = s } }
+    return diag.Loc.{ file = s[..c1], line = digits(s[c1 + 1..c2]), col = digits(s[c2 + 1..]) }
+}
+
+digits :: fn(s: string) -> int {
+    v := 0
+    for i in 0..len(s) {
+        if s[i] >= '0' && s[i] <= '9' { v = v * 10 + cast(int, s[i] - '0') }
+    }
+    return v
+}
+
+// Writes the trace of the error being handled (`trace`), one entry per
+// line, each beginning with four spaces: the function, the location, the
+// error where it changes, `(origin)` at the origin; `while handling:`
+// after a `during` entry; `… earlier entries lost` when it is incomplete.
+// With no error being handled it writes nothing.
+//
+// Errors: the writer's.
+pub write_trace :: fn(w: *Writer) -> Error {
+    buf: [32]Entry
+    es, inc := trace(buf[..])
+    o := fmt.out(w)
+    last: Error = ok
+    for i in 0..len(es) {
+        x := es[i]
+        if x.kind == .spawn {
+            fmt.put(&o, "    task %", x.function)
+        } else {
+            fmt.put(&o, "    %  %:%:%", x.function, x.loc.file, x.loc.line, x.loc.col)
+        }
+        if i == 0 || x.code != last { fmt.put(&o, "  %", error_name(x.code)) }
+        last = x.code
+        if x.kind == .origin { fmt.put(&o, "  (origin)") }
+        fmt.put(&o, "\n")
+        if x.kind == .during && i + 1 < len(es) { fmt.put(&o, "    while handling:\n") }
+    }
+    if inc { fmt.put(&o, "    … earlier entries lost\n") }
+    return fmt.out_error(&o)
 }
 
 // ---- the walk, generated per detail type ----------------------------------------------
