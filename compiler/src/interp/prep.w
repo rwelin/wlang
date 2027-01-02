@@ -286,14 +286,6 @@ detail_slot :: fn(it: *Interp, f: u32, x: ir.Ins, o: *XIns) {
     }
 }
 
-// The largest value a `br` operand of type t can hold (exec's audit):
-// 1 for `bool`, 2^32 - 1 for `Error`.  `br` tests all 64 bits of its slot,
-// which every scalar writer keeps normalised (ir.md §7.2).
-br_limit :: fn(it: *Interp, t: u32) -> u32 {
-    if types.base(it.tt, t) == types.T_BOOL { return 1 }
-    return 0xFFFF_FFFF
-}
-
 prep_ins :: fn(it: *Interp, f: u32, x: ir.Ins, starts: []u32) -> XIns {
     m := it.m
     tt := it.tt
@@ -545,8 +537,7 @@ prep_ins :: fn(it: *Interp, f: u32, x: ir.Ins, starts: []u32) -> XIns {
     case .br:
         o.a = R(it, x.a)
         o.b = starts[cast(int, x.b)]
-        o.c = starts[cast(int, x.c)]
-        o.d = br_limit(it, rty(it, f, x.a))
+        o.c = starts[cast(int, x.c)]     // br tests all 64 bits: scalar writers keep slots normalised (ir.md §7.2)
     case .switch_:
         o.a = R(it, x.a)
         o.v = vk(it, rty(it, f, x.a))

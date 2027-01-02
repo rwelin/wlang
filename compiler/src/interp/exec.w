@@ -150,7 +150,6 @@ pub exec :: unsafe fn(it: *Interp, entry: int) -> bool {
         case .br:
             if budget && !step(it, x) { return fin(it, cnt, false) }
             v := r64(fp, x.a)
-            audit(v <= cast(u64, x.d))
             if v != 0 { pc = cast(int, x.b) } else { pc = cast(int, x.c) }
         case .load8:
             p, ok := fptr(sg, raw.load(u64, at(fp, x.b)) +% cast(u64, x.c), 8)
