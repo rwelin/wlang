@@ -1,0 +1,2 @@
+switch_else_of.w:22:5: std/lint.SwitchElse
+switch_else_of.w:28:5: std/lint.SwitchElse

@@ -1,0 +1,3 @@
+case 1: f() | 0 | case 1: f() | invalid
+#tag mark; #tag lint.intended_else; else: g() | 2 | #tag mark; #tag lint.intended_else; else: g() | invalid
+switch y { #tag t; case 2: } 5
