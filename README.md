@@ -33,7 +33,7 @@ machine with nothing but a C89 compiler can build W.
 | `docs/roadmap.md` | the planned milestones and the planning documents (`docs/plans/`) they need |
 | `docs/tech-debt.md` | the one list of tech debt, simplicity findings and minor bugs, with stable ids (`TD-C11` …) that the roadmap's cleanup milestones name |
 | `docs/native-aarch64.md` | the linux-aarch64 target: executable layout, calling convention, frames, runtime |
-| `docs/std-plan.md`, `docs/macros-decision.md` | design records of the standard library and of macros |
+| `docs/std-plan.md` | the design record of the standard library |
 | `std/` | the standard library (W sources; [README](std/README.md)) |
 | `docs/std/` | the standard library reference, generated from `std/` |
 | `compiler/` | w1, the self-hosted compiler: sources `src/`, tests ([README](compiler/README.md)); its runtime is `std/rt`, with the C shim `std/rt/c` |

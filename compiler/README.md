@@ -734,12 +734,13 @@ substituted rather than rematerialised on every call.
 
 ## History
 
-w1 was written in stages (milestones 6a–6e, then 7a; design.md §16): the
+w1 was written in stages (milestones 6a–6e, then 7a): the
 front end (lexer, parser, diagnostics), the module loader and checker,
 the IR with lowering and the interpreter, generics and compile-time
 execution, the C target, then the bootstrap (`bootstrap/w1.c`, after which
 stage0, the first compiler, was no longer needed to build W) and the
 native target. Until the bootstrap stage0 built w1; it was kept as a
 differential tester and deleted in CL9 (tag `stage0-final`). The
-code-as-data milestones M0–M7 are described in design.md §16.1. The per-milestone notes and benchmark logs are
+code-as-data milestones M0–M4 and M7 are recorded in design.md's decision log
+(decisions 63, 73, 75–77 and 79). The per-milestone notes and benchmark logs are
 in the git history of this file.

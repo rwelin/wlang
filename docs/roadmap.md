@@ -35,7 +35,6 @@ Planning documents and what retires them:
 | `docs/plans/ct-functions.md` | sections as ctfn M0–M4 land (M0 and M1 still to delete, TD-L23); the file after M4 |
 | `docs/plans/c-shim-unit.md` | the user's decision on TD-C12 makes it CL18's plan; CL18 deletes it |
 | `docs/tech-debt.md` | never: the living list (each CL milestone deletes its items) |
-| `docs/macros-decision.md` | CL12 (TD-L22, user 2027-01-02); what stays true moves to design.md, the rest is already the spec (§24) |
 | `docs/std-plan.md` | its conventions (§2) are already `std/STYLE.md`; CL12 removes them here; the file after the last S milestone it plans |
 
 ## In progress
@@ -130,13 +129,40 @@ check time (CL29) and the cheap removals (CL27).
 16. **CL12: documentation consolidation; CL13: §18 signatures to std; CL14:
     `std/rt` in the interpreter spike** (`docs/tech-debt.md` TD-L6 with
     TD-L20 (std-plan's S0–S2 rows), TD-L21 (delete
-    `compiler/SPEC-GAPS.md`), TD-L22 (delete macros-decision.md and design.md
-    §16; user, 2027-01-02) and TD-L25 (rule ids in prose); TD-L4;
+    `compiler/SPEC-GAPS.md`) and TD-L25 (rule ids in prose); TD-L4;
     TD-C17).
-17. **M5: macro tooling; M6: w1's own sources use macros** (scope in
-    design.md §16.1 until CL12 moves it here and deletes §16 and
-    `docs/macros-decision.md`, TD-L22). M6 also generates the compiler's name
-    tables (TD-C11, its second part).
+17. **M5: macro tooling; M6: w1's own sources use macros** (design.md
+    §8a; M0–M4 and M7 are done). `w1 expand [--at] [--depth]` and
+    `--trace-ct` exist already (`driver/expand.w`, goldens `expand`,
+    `trace_ct`).
+    - M5, not started: `--profile-compiler` (spec §23.8
+      `instr.compiler.profile`; w1 accepts the flag only to report E0001,
+      `20-driver/later_flag_profile_compiler`), with zones for phases,
+      compile-time evaluations, instantiations, expansions and lint runs,
+      and counters for nodes, memo hits and lint reports;
+      `--profile-compiler-summary` (`instr.compiler.summary`; not in w1's
+      flag list, so today a usage error rather than E0001); the
+      cross-build cache for `#run` results, expansions and lint runs
+      (spec §13.5 [later], `lint.inputs`). Tests: `23-instrumentation`
+      summary lines (`expand`, `lint`) for a fixed program; `20-driver`
+      usage errors for the new flags.
+    - Blocked on other work: `--instrument-only=PREFIX` (§23.4) needs
+      `--instrument=functions`, itself [later] (E0001,
+      `20-driver/later_flag_instrument`); the test that output does not
+      depend on `--jobs` needs parallel checking, and parallel lint runs
+      need parallel compile-time evaluation (w1 has neither, and no
+      `--jobs` flag). `ast.Parallel` decodes as absent until parallel
+      statements exist.
+    - M6, not started (w1's sources invoke no macro): the compiler's name
+      tables derived from their enums (TD-C11, its second part:
+      `check.w` `BUILTIN_NAMES`, `ir.w` `OP_NAMES` and `INTRIN_NAMES`,
+      `ast/dump.w` `FLAG_NAMES` and `LABELS`, `types.w` `INFO_VARIANTS`,
+      `lex.w` `kind_name`, intern's hand-numbered keyword counts), a
+      derived AST dumper, and `@prof.zone` for the compiler's
+      self-profiling. No new conformance tests; `bootstrap/w1.c` is
+      regenerated. CL20 (TD-C13) follows, and may use M6's derived rows.
+    - Stays [later]: JIT compilation of compile-time code; project-wide
+      lint policy in the build program.
 18. **CL20: tree mappings** (`docs/tech-debt.md`): TD-C13 (`syn.decode`
     and `make` driven by per-kind rows), TD-C16 and TD-C23 (the driver's
     command enum; one flag table in `main.w`, with the flags of spec

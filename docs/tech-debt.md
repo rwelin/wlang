@@ -60,7 +60,6 @@ progress when AU6 ran.
 | 8 | TD-L7 | remove `#insert` | S–M | low | CL17 |
 | 9 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
 | 10 | TD-S1 | `std/diag`'s write-only `Collector` | S | low | CL16 |
-| 11 | TD-L22 | `docs/macros-decision.md` and design.md §16: documents no milestone reads | L (−1 350 doc lines) | none | CL12 (decided) |
 | 12 | TD-L23 | the ctfn plan keeps landed text and cites machine-local rules | M | low | ctfn M2b–M4; the machine-local lines at once |
 | 13 | TD-C46 | trap-message formatting written three times (cgen, native, interp) | M | low–med | CL28 |
 | 14 | TD-C47, C48 | intrinsic facts in four switches; five trace ops, three numberings | M | low | CL19 |
@@ -1119,23 +1118,21 @@ progress when AU6 ran.
     compiler/README "The bootstrap", README "Building" and the Makefile
     header. Keep compiler/README's section and link to it. About −30
     lines.
-  - design.md §16.1: see TD-L22 (AU6: delete §16 rather than shorten it).
   - The decision log: decisions 62–63, 73–85, and since AU5 86, 88 and 92
-    (2.2–3.6 KB each) (`docs/design.md:620–670`)
+    (2.2–3.6 KB each) (`docs/design.md:579–629`)
     are 2–3 KB paragraphs, mostly of choices made while implementing. Keep the
     decision in one or two sentences; move the implementation notes to
     compiler/README.
   - `docs/std-plan.md` §2 (line 245, about 200 lines) is "to become
     `std/STYLE.md`", which it has: replace it with a pointer.
   - Stale present tense in the decision log (AU5): decision 66
-    (`design.md:624`, "the docs and tour"; the Tour is deleted), 78 (7)
-    (`:636`, "Tier 1 and stage0 … stay v0") and 80 (8) (`:638`, "stage0
+    (`design.md:583`, "the docs and tour"; the Tour is deleted), 78 (7)
+    (`:595`, "Tier 1 and stage0 … stay v0") and 80 (8) (`:597`, "stage0
     stays frozen"; stage0 is deleted). stage0's history is told five times
     (`README.md:103–105`, `compiler/README.md:739–745`, `design.md:255`,
-    `:432`, `std-plan.md:30`): keep `design.md:432`, point the others at
-    it. AU6 adds: `design.md:605` (decision 47: "Both compilers convert …
-    stage0 `src/fltparse.c`"), `design.md:523` (cites
-    `21-v0/expr_type_info_later`; the directory is `21-later`) and
+    `:448`, `std-plan.md:30`): keep `design.md:448`, point the others at
+    it. AU6 adds: `design.md:564` (decision 47: "Both compilers convert …
+    stage0 `src/fltparse.c`") and
     `std-plan.md:406` (§2.14: "Until then std uses `#zone`/`#count`"; M7
     removed them), which the std-plan §2 part removes.
 - **Size:** M, about −25 KB of prose. **Risk:** none. **Status:**
@@ -1308,7 +1305,7 @@ progress when AU6 ran.
   stage0. Referenced by `compiler/README.md:9`, `docs/ir.md:480` (G27),
   `lex/lex.w:20`, `parse/expr.w:416`, `lower/lower.w:320` (G26) and
   `check/generic.w:1134` (G30); and (AU6) design.md decisions 47–59
-  (`design.md:605–617`) cite about 20 gap numbers (G15–G17, G19, G20,
+  (`design.md:564–576`) cite about 20 gap numbers (G15–G17, G19, G20,
   G22, G24, G28–G37). Not in the roadmap's table of planning
   documents.
 - **Fix.** Point the references at the rule ids the index gives (the
@@ -1316,34 +1313,6 @@ progress when AU6 ran.
   delete the file (SG retired `docs/plans/spec-gaps.md` the same way).
 - **Size:** S, about −60 lines. **Risk:** none. **Status:** CL12.
   **Source:** AU5.
-
-### TD-L22. `docs/macros-decision.md` and design.md §16: documents no milestone reads
-
-- **Where:** `docs/macros-decision.md` (1306 lines); `docs/design.md:498–554`
-  (§16, whose note says "CL12 retires this section"); references in
-  `docs/roadmap.md` (the table and entry M5/M6), `spec.md:3136`,
-  `design.md:245, 621`, `std-plan.md:272, 392, 419, 423, 637`,
-  `README.md:36` and `compiler/README.md:744`.
-- **Problem.** macros-decision.md still opens with "Status: proposal …
-  Nothing here is implemented"; M0–M4 and M7 are done and spec §24 is
-  normative. It describes stage0 parsing the syntax, `#zone` as current
-  and a `23-instr/` directory that does not exist. The roadmap retires it
-  with M6, but M6's scope is one paragraph of design.md §16.1 and M5's
-  about six lines, so no milestone reads the 1 300 lines. And §16 is to
-  be retired by CL12, before M5/M6, whose roadmap entry points to "scope
-  in design.md §16.1": the pointer would dangle.
-- **Fix.** Move M5's and M6's scope (about 10 lines) into their roadmap
-  entry; delete design.md §16 (decisions 63 and 73–79 record M0–M7);
-  delete macros-decision.md, with a 3–5 line pointer in design.md §8a to
-  the rejected alternatives "in git history"; fix the references and the
-  roadmap's table. If the user wants the rationale and the language
-  comparisons kept in the tree, move those parts to design.md §8a
-  instead.
-- **Size:** L in lines (about −1 350 doc lines), S in work. **Risk:** none
-  (docs). **Confidence:** high (every reference grepped). **Status:**
-  decided (user, 2027-01-02): delete now, moving M5/M6's scope into the
-  roadmap; scheduled, CL12. **Source:**
-  AU6.
 
 ### TD-L23. The ctfn plan keeps what M0 and M1 landed, and cites machine-local rules
 

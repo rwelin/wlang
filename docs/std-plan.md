@@ -4,14 +4,14 @@ plus a Transport hook until then; an immutable `bytes` type (gap L12); only
 Tier 0 is normative in spec §18, Tier 1+ documented by generated references
 and known-answer tests; a single-threaded HTTP server first (S7), with the
 long-lived concurrency model decided as a language question before S8.
-Instrumentation: superseded by design.md §16.1 M7 (std/prof with
+Instrumentation: superseded by design.md §8a.1, milestone M7 (std/prof with
 `@prof.zone`/`@prof.count`; `#zone`/`#count` are removed), where this record
 says `@prof.zoned` or keeps the directives. The spec and design.md win where
 they differ. -->
 
 # W standard library plan: decision
 
-Status: S0–S2 landed (`docs/roadmap.md` has what is left). Inputs: `README.md`, `docs/design.md` (§1, §6, §9, §10, §13, §15, decision log to 62), `docs/spec.md` (§10.5, §12, §14, §15, §18, §19, §21, §23, Appendix A), every module in `std/` and `docs/macros-decision.md`, as of `d5414a2`. Probe programs (not kept) were run with w1, and every probe passed except where noted.
+Status: S0–S2 landed (`docs/roadmap.md` has what is left). Inputs: `README.md`, `docs/design.md` (§1, §6, §9, §10, §13, §15, decision log to 62), `docs/spec.md` (§10.5, §12, §14, §15, §18, §19, §21, §23, Appendix A), every module in `std/` and the macro design record (`docs/macros-decision.md`, deleted in CL12), as of `d5414a2`. Probe programs (not kept) were run with w1, and every probe passed except where noted.
 
 Probe results that this plan relies on:
 - A generic with a compile-time comparator `$less: fn(a: T, b: T) -> bool` works, including with a function literal argument.
@@ -269,7 +269,7 @@ pub UiPlatform :: struct {
 
 ### 2.3 Allocators
 
-1. **A function allocates only if it takes `a: *Allocator`.** The future `lints.no_alloc` (macros-decision §7(f)) checks this mechanically.
+1. **A function allocates only if it takes `a: *Allocator`.** A future `lints.no_alloc` lint (spec §24.8) can check this mechanically.
 2. **Parameter order**: capabilities (most powerful first), then the allocator, then the inputs, then options. Examples: `fs.read_all(f, a, path)`, `http.get(net, a, url, opts)`, `png.decode(a, bytes, opts)`.
 3. **Ownership.** Everything returned that was allocated with `a` belongs to the caller. A function's doc names the matching `free` or `release`. Nothing std returns is shared with another result unless the doc says "view".
 4. **Views** (results that borrow from an argument or an object) say what invalidates them: "view into `src`", or "valid until the next call / until the list grows". Parsers return views by default when no copy is needed, and copies when the caller passes an allocator.
@@ -389,7 +389,7 @@ Rules:
 - `write_any` recognises `fmt.Hex`, `fmt.Pad`, `fmt.Fixed`, `fmt.Quoted` and `fmt.Custom` by type switch.
 - User types print through `fmt.custom(to_any(&v), write_point)`, or through a derived writer.
 - This adds no parser, keeps `placeholders` pure and trivial, and type-checks the wrapper arguments.
-- String interpolation `@fmt.print(w, "x = {x}")` comes with M2 (macros-decision §7(c)).
+- String interpolation `@fmt.print(w, "x = {x}")` can be written as a library macro since M2; std has none yet.
 
 ### 2.13 Thread safety and frozen data (§15)
 
@@ -416,11 +416,11 @@ Rules:
   - interpolation: `@fmt.print`.
 - **Do not use macros for:** anything a generic or a plain function can do, control flow, or making error handling implicit (no `@try`). The ban on `@try` keeps errors visible.
 - **Every expansion calls only public plain functions** (`json.write_int`, `json.next`, `hash.wyhash`), so hand-written code can do the same and users of v0-level compilers lose nothing but convenience.
-- Each derive names its generated declarations at the invocation (macros-decision §2.3).
+- Each derive names its generated declarations at the invocation (design.md §8a).
 
 ### 2.16 Doc comments and examples
 
-- The doc comment is the run of `//` lines directly above a declaration (`lex.comment.doc` from macros-decision §2.7; adopt it independently, gap L11). Its parts, in order:
+- The doc comment is the run of `//` lines directly above a declaration (spec `lex.comment.doc`). Its parts, in order:
   1. a one-sentence summary starting with a verb ("Parses …", "Returns …");
   2. details;
   3. **Ownership** (who frees what, and views);
@@ -634,7 +634,7 @@ pub bool_, null_ :: fn(o: *Out, …)
 pub finish :: fn(o: *Out) -> Error          // the first error; requires the depth back at 0
 ```
 
-**Derive** (M3, macros-decision §7(a), `std/json/derive.w`):
+**Derive** (M3, `std/json/derive.w`):
 
 ```
 Point :: struct { x: f64; y: f64; #tag json.name("label") title: string }

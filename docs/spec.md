@@ -3133,7 +3133,7 @@ test "names" {
 }
 ```
 
-*Note:* the design record is `docs/macros-decision.md`, with worked examples (deriving, `check.eq`, string interpolation, test tables, lints) and the rationale; design.md §17 decision 63 lists where this section resolves it.
+*Note:* the rationale and the rejected alternatives are in design.md §8a, which also lists where this section resolved the original design record (decision 63).
 
 ### 24.1 Code values
 
