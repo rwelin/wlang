@@ -1426,6 +1426,21 @@ fusable :: fn(g: *Gen, x: ir.Ins, nx: ir.Ins) -> bool {
 
 // Compare x and branch nx (to nx.b if true, else nx.c) in block k.
 cmp_branch :: fn(g: *Gen, x: ir.Ins, nx: ir.Ins, k: int) {
+    if zero_test(g, x) {
+        // `eq`/`ne` of an integer against the constant 0: one cbz/cbnz
+        p := gpr(g, x.a, 9)
+        tb := nx.b
+        fb := nx.c
+        z := x.op == .eq        // the branch to tb is taken when the value is zero
+        if cast(int, tb) == k + 1 {
+            tb = nx.c
+            fb = nx.b
+            z = !z
+        }
+        if z { br_block(g, cbz(1, p, 0), tb) } else { br_block(g, cbnz(1, p, 0), tb) }
+        if cast(int, fb) != k + 1 { br_block(g, b(0), fb) }
+        return
+    }
     c := cmp_flags(g, x)
     isf := ir.class(g.tt, x.ty) == .float_
     if cast(int, nx.b) == k + 1 && !isf {
@@ -1440,6 +1455,17 @@ cmp_branch :: fn(g: *Gen, x: ir.Ins, nx: ir.Ins, k: int) {
     }
     br_block(g, bcond(c, 0), nx.b)
     if cast(int, nx.c) != k + 1 { br_block(g, b(0), nx.c) }
+}
+
+// Is compare x an `eq`/`ne` of an integer register against the constant 0?
+// (Values are kept normalised to 64 bits, so a 64-bit test is exact.)
+zero_test :: fn(g: *Gen, x: ir.Ins) -> bool {
+    if x.op != .eq && x.op != .ne { return false }
+    if ir.class(g.tt, x.ty) != .int_ { return false }
+    k := tkind(g, x.ty)
+    if k == .ptr || k == .any { return false }
+    kb, vb := konst(g, x.b)
+    return kb && vb == 0
 }
 
 // The integer register r as an immediate (when it is a constant).
