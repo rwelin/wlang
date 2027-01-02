@@ -1,15 +1,18 @@
 #!/bin/sh
 # The corpus run of the definition check, report-only (docs/plans/
-# ct-functions.md §5.3 M2a and item I16): `w1 check --lib --stats
+# ct-functions.md §5.3 M2a and item I16): `w1 check --lib
 # --def-check=report` over every std module, w1's sources and every
-# conformance program, then the reports deduplicated, with the automatic
-# steps of the classification (§6), and the timing.
+# conformance program, each compared with a run without the flag; then
+# the reports deduplicated, with the automatic steps of the classification
+# (§6), and the timing. Exit status 1 if the flag changes anything but the
+# report lines of a program.
 #
 #   tools/defcheck_corpus.sh W1 OUT
 #
 # A heavy run: take the shared lock around it. Writes
 #   OUT/std/M        the program that imports std module M
-#   OUT/raw/NAME     each program's output
+#   OUT/raw/NAME     each program's output with the flag (.err: stderr,
+#                    .status: exit status; .off*: the same without the flag)
 #   OUT/reports      the distinct reports, sorted: CLASS COUNT PROGRAM REPORT,
 #                    where COUNT is the number of programs that print it,
 #                    PROGRAM the first of them, and CLASS
@@ -17,7 +20,8 @@
 #                    expected type is pending: a w1 bug), "latent" (step 2:
 #                    both pending sets are empty) or "open" (steps 3 and 4:
 #                    a witness is looked for by hand)
-#   OUT/timing       NAME CHECK_MS DEFCHECK_US per program
+#   OUT/differs      the programs whose stderr, exit status or other stdout
+#                    the flag changes (a crash, say): the run fails if any
 #   OUT/targets      the timing targets: for w1 and two small programs, the
 #                    medians over 7 runs of the check time without the flag,
 #                    with it, and of the definition checks' own time
@@ -54,9 +58,19 @@ mkdir -p "$OUT/raw"
     done
 } > "$OUT/programs"
 
+# each program twice, without and with the flag: the flag may add report
+# lines to stdout and nothing else (the same stderr, the same exit status)
+: > "$OUT/differs"
 while read -r name path; do
     raw="$OUT/raw/$(echo "$name" | tr '/:' '__')"
-    "$W" check --lib --stats --def-check=report "$path" > "$raw" 2> /dev/null
+    "$W" check --lib "$path" > "$raw.off" 2> "$raw.off.err"
+    echo $? > "$raw.off.status"
+    "$W" check --lib --def-check=report "$path" > "$raw" 2> "$raw.err"
+    echo $? > "$raw.status"
+    grep -Ev '^[^ ]+:[0-9]+:[0-9]+: E[0-9]{4}: .*: pending=' "$raw" > "$raw.rest"
+    if ! cmp -s "$raw.status" "$raw.off.status" || ! cmp -s "$raw.err" "$raw.off.err" || ! cmp -s "$raw.rest" "$raw.off"; then
+        echo "$name: status $(cat "$raw.off.status") -> $(cat "$raw.status")" >> "$OUT/differs"
+    fi
     echo "$name $raw"
 done < "$OUT/programs" > "$OUT/rawlist"
 
@@ -74,11 +88,6 @@ done < "$OUT/rawlist" | LC_ALL=C sort | awk -F '\t' '
         print c, n, first, last
     }' | LC_ALL=C sort > "$OUT/reports"
 
-while read -r name raw; do
-    ck=$(sed -n 's/^check   \([0-9]*\) ms.*/\1/p' "$raw")
-    dc=$(sed -n 's/^check: definition checks \([0-9]*\) us.*/\1/p' "$raw")
-    echo "$name ${ck:--} ${dc:--}"
-done < "$OUT/rawlist" > "$OUT/timing"
 
 echo "programs: $(wc -l < "$OUT/programs")"
 echo "distinct reports: $(wc -l < "$OUT/reports")"
@@ -104,3 +113,8 @@ for path in compiler/src tests/conformance/22-examples/hello.w tests/conformance
 done > "$OUT/targets"
 rm -f "$OUT/t.off" "$OUT/t.on" "$OUT/t.dc" "$OUT/t.run"
 cat "$OUT/targets"
+if [ -s "$OUT/differs" ]; then
+    echo "the flag changes the outcome of $(wc -l < "$OUT/differs") programs:"
+    cat "$OUT/differs"
+    exit 1
+fi
