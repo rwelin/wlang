@@ -2723,8 +2723,11 @@ trace_op :: fn(g: *Gen, x: ir.Ins) {
     switch x.op {
     case .trace_ret_if, .trace_ret:
         rtcall(g, backend.RT_TR_RET)
-        u(g, cast(u64, site(g, x.site)) << 32 | cast(u64, x.b))
+        s(g, "W_KU(")                  // site << 32 | packed, as a 64-bit constant (W_EMULATE_I64 too)
+        bhex(g.out, g.a, site(g, x.site))
         s(g, ", ")
+        bhex(g.out, g.a, x.b)
+        s(g, "), ")
         op(g, x.a)
     case .trace_exit_if, .trace_exit: rtcall(g, backend.RT_TR_EXIT)
     case .trace_enter: rtcall(g, backend.RT_TR_ENTER)

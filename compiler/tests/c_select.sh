@@ -19,8 +19,9 @@
 # a std test program is the root module, so its functions count):
 #
 #   c-emul   -DW_EMULATE_I64 -DW_NO_POSIX: 64-bit arithmetic beyond what
-#            every program does (ARITH), or the C89 fallbacks of the
-#            system interface (POSIX)
+#            every program does (ARITH), the C89 fallbacks of the
+#            system interface (POSIX), or the error trace's calls, whose
+#            operand is a 64-bit constant (TRACE)
 #   c-asan   ASan + UBSan: memory (MEM), or arithmetic UBSan checks (ARITH)
 #
 # The macros W_CK_ADD_S, W_LT_S, W_KU and W_DIV_U are in nearly every
@@ -29,11 +30,12 @@ set -u
 CONFIG=$1; C=$2; TEST=$3; shift 3
 ARITH_R='type.int*|type.float*|type.rune*|expr.conv*|expr.op*|lex.int*|lex.float*|std.bits*|std.math*|builtin.minmax*|trap.format.float*'
 POSIX_R='core.fs*|core.proc*|core.clock*|core.system*|core.random*|std.fs*|std.proc*|std.time*|entry.sys*'
+TRACE_R='err.trace*'
 MEM_R='mem.*|type.slice*|type.string*|type.bytes*|type.array*|type.ptr*|type.rawptr*|type.any*|type.opt*|type.union*|type.layout*|expr.slice*|expr.index*|expr.addr*|expr.place*|std.raw*|std.pool*|std.list*|std.map*|std.str*|std.io*|std.fs*|core.alloc*|core.fs*|core.proc*|core.writer*|ffi.*|ctarget.*|generic.any*|err.detail*|stmt.defer*|limit.*|trap.kinds*|fn.variadic*'
 ARITH_M='W_(DIV_S|REM_[SU]|MULW_[SU]|NEGW_S|AND|OR|XOR|NOT|SH[LR]_[SU]|F2[SU]|TOF(32|64)_[SU]|TOC_[SU]|OFC_[SU]|CK_(ADD|SUB|MUL)_N|ISNEG|MIN_S|MAX_S|L[ET]_U|P2U|PDS?)'
 MEM_M='W_(IDX|P2U|U2P|PDS?|SPDECL|DEEP)'
 case $CONFIG in
-c-emul) RULES="$ARITH_R|$POSIX_R"; MACROS=$ARITH_M ;;
+c-emul) RULES="$ARITH_R|$POSIX_R|$TRACE_R"; MACROS=$ARITH_M ;;
 c-asan)
     # ASan's own stack bookkeeping warns on the deep C stack the probe
     # allows (ctarget.stack: C stack exhaustion need not be detected);
