@@ -517,6 +517,101 @@ the path that failed: missing.ini
 - `log.failed(&lg, .err, err, d, "loading %", path)` writes the same
   lines to a log (`std/log`). Log an error once, where it is handled.
 
+## Where it failed: the trace
+
+A detail says what went wrong; the **trace** says which `return`s the
+error went through. Every thread keeps the path of the error it is
+handling, and `errors.write_trace(w)` writes it, newest first, where you
+handle the error:
+
+<!-- example: 08-details/trace.w -->
+```w
+errors :: import "std/errors"
+fs     :: import "std/fs"
+io     :: import "std/io"
+
+Unreadable :: error "cannot read the settings"
+
+read_settings :: fn(sys: *System, path: string) -> (string, Error(fs.Detail)) {
+    return fs.read_text(sys.fs, sys.alloc, path)
+}
+
+load :: fn(sys: *System) -> (string, Error) {
+    text := read_settings(sys, "settings.ini") else return
+    return text, ok
+}
+
+// a fallback that fails too: a new error while the first is handled
+load_or_default :: fn(sys: *System) -> (string, Error) {
+    text := load(sys) else {
+        t := read_settings(sys, "default.ini") else { return _, Unreadable }
+        return t, ok
+    }
+    return text, ok
+}
+
+main :: fn(sys: *System) -> int {
+    _, err := load(sys)
+    if err != ok {
+        _ = io.write_str(sys.stdout, "load failed:\n")
+        _ = errors.write_trace(sys.stdout)      // the error being handled
+    }
+    _ = load_or_default(sys) else {
+        _ = io.write_str(sys.stdout, "load_or_default failed:\n")
+        _ = errors.write_trace(sys.stdout)
+        return 1
+    }
+    return 0
+}
+```
+
+<!-- output: 08-details/trace.out -->
+```console
+$ w1 run trace.w
+load failed:
+    main.load  trace.w:12:53  std/core.NotFound
+    main.read_settings  trace.w:8:5
+    std/fs.read_text  std/fs/fs.w:167:36
+    std/fs.read_all  std/fs/fs.w:121:20
+    std/fs.open  std/fs/fs.w:49:5
+    std/core.Fs.open  std/core/core.w:123:9  (origin)
+load_or_default failed:
+    main.load_or_default  trace.w:19:55  main.Unreadable
+    while handling:
+    main.read_settings  trace.w:8:5  std/core.NotFound
+    std/fs.read_text  std/fs/fs.w:167:36
+    std/fs.read_all  std/fs/fs.w:121:20
+    std/fs.open  std/fs/fs.w:49:5
+    std/core.Fs.open  std/core/core.w:123:9
+    while handling:
+    main.load  trace.w:12:53
+    main.read_settings  trace.w:8:5
+    std/fs.read_text  std/fs/fs.w:167:36
+    std/fs.read_all  std/fs/fs.w:121:20
+    std/fs.open  std/fs/fs.w:49:5
+    std/core.Fs.open  std/core/core.w:123:9  (origin)
+[exit status 1]
+```
+
+- Each line is a `return` the error passed through: the function, the
+  place and, when it changes, the code. The last is the `origin`, where
+  the error was created; here the runtime's `Fs.open` failed.
+- `else return`, `return f()` and `if err != ok { return _, err }` right
+  after the call keep the path. An error that waited in a variable while
+  other calls ran, or was stored somewhere, starts a new trace where it
+  is returned: test an error in one place, as soon as you get it.
+- A handler that returns a new error (here `Unreadable`) adds a line
+  `while handling:` and the trace of the error it was handling. So the
+  trace of `load_or_default` holds both failures.
+- A handled error that is not returned (the handler continues, or
+  returns `ok`) never shows up in a later trace.
+- `errors.trace(buf)` gives the same entries as values, for structured
+  logs; `log.trace(&lg, .debug)` writes them to a log after
+  `log.failed`.
+- Only the 32 newest entries are kept; `write_trace` then ends with
+  `… earlier entries lost`. The trace costs nothing while no error
+  occurs, and `--error-trace=off` turns it off.
+
 ## In short
 
 - `Error(D)` adds a detail of type `D` to a function's errors; it
@@ -529,6 +624,8 @@ the path that failed: missing.ini
 - `errors.show(w, err, d)` shows any detail, through the formatter its
   type's tag names; a new error keeps the old one as an
   `errors.Cause(D)` field, which `errors.is` and `errors.find` see.
+- `errors.write_trace(w)` writes the path of the error being handled:
+  each `return` it went through, back to where it was created.
 
 ## Exercises
 

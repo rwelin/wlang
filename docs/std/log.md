@@ -6,7 +6,8 @@ writer, the least level it writes, a prefix, and optionally a clock
 that stamps each line with the UTC time. A line is
 `[TIME ]LEVEL PREFIXMESSAGE` and a newline, the message formatted by
 `fmt.print`; `failed` adds an error with its detail and causes
-(`errors.show`). A write error does not stop the program: the logger keeps
+(`errors.show`), `trace` the path of the error being handled
+(`errors.write_trace`). A write error does not stop the program: the logger keeps
 the first one, which `status` returns.
 
 Errors: the writer's, through `status`.
@@ -26,7 +27,7 @@ defer str.free(sys.alloc, out)
 assert(out == "info build: 3 files\nwarn build: a.w is old\n")
 ```
 
-Declarations: [`Writer`](#writer) · [`Clock`](#clock) · [`Level`](#level) · [`Logger`](#logger) · [`logger`](#logger-1) · [`write`](#write) · [`failed`](#failed) · [`debug`](#debug) · [`info`](#info) · [`warn`](#warn) · [`err`](#err) · [`status`](#status) · [`level_name`](#level_name)
+Declarations: [`Writer`](#writer) · [`Clock`](#clock) · [`Level`](#level) · [`Logger`](#logger) · [`logger`](#logger-1) · [`write`](#write) · [`failed`](#failed) · [`trace`](#trace) · [`debug`](#debug) · [`info`](#info) · [`warn`](#warn) · [`err`](#err) · [`status`](#status) · [`level_name`](#level_name)
 
 ## `Writer`
 
@@ -138,6 +139,26 @@ log.failed(&lg, .err, Unreadable, d, "loading %", d.path)
 out := str.finish(&b)
 defer str.free(sys.alloc, out)
 assert(out == "error loading app.ini: cannot read the configuration .{path = \"app.ini\"}\n  caused by: open app.ini: not found\n")
+```
+
+## `trace`
+
+```w
+pub trace :: fn(lg: *Logger, lv: Level)
+```
+
+Writes an entry of level lv for the error being handled (spec §10.4):
+the line `[TIME ]LEVEL PREFIX  trace of the error being handled (CODE):`
+followed by the lines `errors.write_trace` writes, each beginning with
+four spaces. Nothing if no error is being handled or lv is below
+lg.level.
+
+```
+else err, d {
+    log.failed(&lg, .err, err, d, "loading %", path)
+    log.trace(&lg, .debug)
+    continue
+}
 ```
 
 ## `debug`

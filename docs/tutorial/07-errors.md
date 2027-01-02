@@ -114,9 +114,9 @@ condition your callers will want to tell apart.
 Compared with other languages: an `Error` is like Go's `error`, but it
 is a plain number, so returning one never allocates; and it is like a
 Zig error, but there are no inferred error sets: every function returns
-the one type `Error`. Zig's error-return traces have no counterpart
-yet (spec §10.4 is for later); an error says what went wrong, and
-chapter 8 shows how it can also say where.
+the one type `Error`. Like Zig, W keeps an error-return trace of the
+`return`s an error passed through; chapter 8 shows it, and how an error
+can also say more about what went wrong.
 
 ## Guards: the `else` clause
 

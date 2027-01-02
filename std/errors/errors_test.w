@@ -228,3 +228,59 @@ test "std's details are shown by their modules' formatters" (sys: *System) {
     r11 := same(a, utf16.InvalidData, utf16.Detail.{}, utf16.show)
     assert(r11)
 }
+
+fail_at :: fn(n: int) -> Error {
+    if n == 0 { return Failed }
+    return fail_at(n - 1)
+}
+
+test "trace: the entries of the error being handled" (sys: *System) {
+    buf: [4]Entry
+    es0, inc0 := trace(buf[..])     // nothing held
+    assert(len(es0) == 0 && !inc0)
+    e := fail_at(2)
+    if e != ok {
+        es, inc := trace(buf[..])
+        assert(len(es) == 3 && !inc && es[0].kind == .propagate && es[2].kind == .origin)
+        assert(es[2].code == Failed && str.ends_with(es[0].function, ".fail_at") && es[2].loc.line == 233)
+        small, inc2 := trace(buf[..1])
+        assert(len(small) == 1 && inc2)
+    }
+    e2 := fail_at(40)
+    if e2 != ok {
+        es, inc := trace(buf[..])
+        assert(len(es) == 4 && inc)
+    }
+}
+
+test "write_trace: while handling, lost entries, nothing held" (sys: *System) {
+    b := str.builder(sys.alloc)
+    defer str.builder_release(&b)
+    w := str.builder_writer(&b)
+    r0 := write_trace(&w)
+    r1 := ok
+    e := fail_at(0)
+    if e != ok {
+        e2 := fail_at(33)
+        if e2 != ok { r1 = write_trace(&w) }
+    }
+    assert(r0 == ok && r1 == ok)
+    out := str.finish(&b)
+    defer str.free(sys.alloc, out)
+    lines := 0
+    for c in out {
+        if c == '\n' { lines += 1 }
+    }
+    first := out
+    if i := str.find(out, "\n") { first = out[..i] }
+    // the newest entry: `    M.fail_at  PATH/errors_test.w:234:5  M.Failed`
+    assert(str.starts_with(first, "    ") && str.find(first, ".fail_at  ") != none &&
+        str.find(first, "errors_test.w:234:5  ") != none && str.ends_with(first, ".Failed"), "%", first)
+    assert(lines == 33 && str.ends_with(out, "    … earlier entries lost\n"), "%", out)
+    n := 0
+    u := io.unsupported_writer(to_any(&n))
+    e3 := fail_at(0)
+    r3 := ok
+    if e3 != ok { r3 = write_trace(&u) }
+    assert(r3 == io.Unsupported)
+}

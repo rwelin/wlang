@@ -1,0 +1,3 @@
+propagate main.Bad main.g trace_static_if.w:24:5
+origin main.Bad main.f trace_static_if.w:18:22
+--

@@ -4,7 +4,8 @@
 // that stamps each line with the UTC time. A line is
 // `[TIME ]LEVEL PREFIXMESSAGE` and a newline, the message formatted by
 // `fmt.print`; `failed` adds an error with its detail and causes
-// (`errors.show`). A write error does not stop the program: the logger keeps
+// (`errors.show`), `trace` the path of the error being handled
+// (`errors.write_trace`). A write error does not stop the program: the logger keeps
 // the first one, which `status` returns.
 //
 // Errors: the writer's, through `status`.
@@ -68,6 +69,35 @@ pub failed :: fn(lg: *Logger, lv: Level, err: Error, d: $D, format: string, args
     ow := fmt.out_writer(&o)
     _ = errors.show(&ow, err, d)        // kept in o
     fmt.put(&o, "\n")
+    if lg.first == ok { lg.first = fmt.out_error(&o) }
+}
+
+// Writes an entry of level lv for the error being handled (spec §10.4):
+// the line `[TIME ]LEVEL PREFIX  trace of the error being handled (CODE):`
+// followed by the lines `errors.write_trace` writes, each beginning with
+// four spaces. Nothing if no error is being handled or lv is below
+// lg.level.
+//
+// ```
+// else err, d {
+//     log.failed(&lg, .err, err, d, "loading %", path)
+//     log.trace(&lg, .debug)
+//     continue
+// }
+// ```
+pub trace :: fn(lg: *Logger, lv: Level) {
+    if cast(int, lv) < cast(int, lg.level) { return }
+    buf: [1]errors.Entry
+    es, inc := errors.trace(buf[..])
+    if len(es) == 0 && !inc { return }
+    o := start(lg, lv)
+    if len(es) > 0 {
+        fmt.put(&o, "  trace of the error being handled (%):\n", error_name(es[0].code))
+    } else {
+        fmt.put(&o, "  trace of the error being handled:\n")
+    }
+    ow := fmt.out_writer(&o)
+    _ = errors.write_trace(&ow)         // kept in o
     if lg.first == ok { lg.first = fmt.out_error(&o) }
 }
 

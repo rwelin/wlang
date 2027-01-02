@@ -1,0 +1,24 @@
+$ w1 run trace.w
+load failed:
+    main.load  trace.w:12:53  std/core.NotFound
+    main.read_settings  trace.w:8:5
+    std/fs.read_text  std/fs/fs.w:167:36
+    std/fs.read_all  std/fs/fs.w:121:20
+    std/fs.open  std/fs/fs.w:49:5
+    std/core.Fs.open  std/core/core.w:123:9  (origin)
+load_or_default failed:
+    main.load_or_default  trace.w:19:55  main.Unreadable
+    while handling:
+    main.read_settings  trace.w:8:5  std/core.NotFound
+    std/fs.read_text  std/fs/fs.w:167:36
+    std/fs.read_all  std/fs/fs.w:121:20
+    std/fs.open  std/fs/fs.w:49:5
+    std/core.Fs.open  std/core/core.w:123:9
+    while handling:
+    main.load  trace.w:12:53
+    main.read_settings  trace.w:8:5
+    std/fs.read_text  std/fs/fs.w:167:36
+    std/fs.read_all  std/fs/fs.w:121:20
+    std/fs.open  std/fs/fs.w:49:5
+    std/core.Fs.open  std/core/core.w:123:9  (origin)
+[exit status 1]

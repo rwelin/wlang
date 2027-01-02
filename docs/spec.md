@@ -909,6 +909,7 @@ The following transformations are always permitted because they cannot change ob
 5. [opt.assert.facts] **Asserts as facts.** After `assert(c)` (and an enabled `audit`, `requires` or `ensures`) the optimiser may assume `c` (§16). Disabled audits are never assumed.
 6. [opt.ct.branchfree] [later] **No new branches on data.** An optimisation never turns integer code without branches or data-dependent memory accesses into code with them (true of the current backends), and the constant-time intrinsics of `std/crypto/ct` ([later]: `ct.select`, `ct.eq`) are lowered without branches; this is what constant-time library code relies on (std-plan L10; the TLS design note decides the rest).
 7. [opt.check.dominated] **Redundant generation checks.** A generation check may be removed when an earlier check of the same reference's header and generation dominates it with no intervening operation that can change a generation (a call that may free or reset, or a frame exit).
+8. [opt.trace] **Error traces.** An optimisation must not change what `errors.trace` returns. Inlining keeps the records of the inlined function, with their sites (`opt.inline.reports`). A call that may reach a trace operation is not removed, duplicated, merged or reordered with any other such call unless it is proven to push nothing. Sources and handlers are determined on the program as written, after macro expansion. (§10.4)
 
 ## 8. Statements
 
@@ -1046,7 +1047,7 @@ A define, an assignment with one right expression and a call statement may end w
 - [stmt.else.scope] The names after `else` are block-scope variables of the clause's block, visible in it only (`_` declares nothing). `decl.shadow.local` applies to them (E0304). Nothing is declared in the enclosing scope by the clause, so sibling clauses may use the same names; the new variables of a define are declared after the statement and are not visible in the block.
 - [stmt.else.must_use] `stmt.error.unread_var` applies to the error name (E0502 if the block never reads it: write `else {` instead). The clause handles the error for `stmt.error.ignored_call`.
 - [stmt.else.order] Evaluation: as `:=` or `=` without the clause (for `=`, the left places' operands first), then the test, then either the stores or the block. In checking order (`diag.report.per_unit`) the statement is checked as: its left side, the right side, the names (E0528, E0304), the block, then E0527 and E0502.
-- [stmt.else.return] `S else return` is permitted where `S else err, d { … }` is (`stmt.else.error`): only on a call of an error function (E0504 at the right side otherwise, for an optional too: there is no error to return), and only in an error function (E0613 at `return`; so not in `main`, in a test or in a function whose last result is not `Error`). It is E0510 in a `defer` body and [later] E0550 in a `parallel` body. When the call's error `e` is `ok`, the statement stores as `stmt.else.error` says. Otherwise nothing is stored and the statement executes `return _, …, _, e, d`, with a `_` for each result before the `Error` (`fn.placeholder.where`) and `d` the call's detail result. The detail is passed as by `err.detail.forward`: it is the call's when the two detail types are identical, otherwise the zero value, and E0512 at the call when the detail types differ and neither is `NoDetail`. `stmt.else.leaves` holds trivially.
+- [stmt.else.return] `S else return` is permitted where `S else err, d { … }` is (`stmt.else.error`): only on a call of an error function (E0504 at the right side otherwise, for an optional too: there is no error to return), and only in an error function (E0613 at `return`; so not in `main`, in a test or in a function whose last result is not `Error`). It is E0510 in a `defer` body and [later] E0550 in a `parallel` body. When the call's error `e` is `ok`, the statement stores as `stmt.else.error` says. Otherwise nothing is stored and the statement executes `return _, …, _, e, d`, with a `_` for each result before the `Error` (`fn.placeholder.where`) and `d` the call's detail result. The detail is passed as by `err.detail.forward`: it is the call's when the two detail types are identical, otherwise the zero value, and E0512 at the call when the detail types differ and neither is `NoDetail`. `stmt.else.leaves` holds trivially. For traces (§10.4), the implied `return` reads the handled error (`err.trace.source` 3), and its site is the `return` keyword.
 - [stmt.else.return_variant] In `S else return .v`, the enclosing function's detail type must be a union type with a variant `v` (E0532 at `v`) whose payload type is the call's detail type, and the returned detail is `.v(d)`. When the call's detail type is `NoDetail`, `v` may instead be payloadless, and the returned detail is `.v`. Any other payload is E0533 at `v` (when the two detail types are identical, write plain `else return`).
 
 The two forms are shorthand for a block, written out:
@@ -1182,9 +1183,59 @@ text := fs.read_all(sys.fs, sys.alloc, path) else return                   // th
 - [err.use.other_results] When the error result is not `ok`, the other results are unspecified-but-valid values (usually zero or poison) and should not be used.
 - Errors carry no payload. A function describes a failure with a detail result (§10.5). A function that finds several errors takes an `*errors.List(D)`, one that reports many diagnostics per call a `*diag.Sink` (§18.4).
 
-### 10.4 Error-return traces [later]
+### 10.4 Error-return traces
 
-[err.trace.buffer] In debug and test builds, each thread has a fixed-size ring buffer (32 entries) of return-site locations. Executing `return …, e` where `e` is a declared error constant clears the buffer and records the site; executing `return …, e` where `e` is any other expression records the site if `e != ok` at runtime. `std/diag.trace() -> []diag.Loc` returns a copy of the current buffer contents into a caller-supplied buffer. Traces are a debugging aid; their contents are not observable behaviour. [err.detail.trace] For traces, the operand considered in a `return` with a detail operand (§10.5) is the error operand; the detail operand is ignored.
+When an error reaches a handler far from where it began, the **trace** says how it got there: which `return` created it, and which `return`s passed it up. It is a debugging aid that the program can read (`errors.trace`, `errors.write_trace`, `log.trace`). What `errors.write_trace` writes for a missing file, newest first (the arrows are not part of it):
+
+```
+    main.load          main.w:6:5  std/core.NotFound   <- propagate
+    std/fs.read_all    std/fs/fs.w:121:20
+    std/fs.open        std/fs/fs.w:49:5
+    std/core.Fs.open   std/core/core.w:123:9  (origin) <- the runtime failed
+```
+
+- [err.trace.stack] Each **thread of execution** has a **trace stack** of **records**, empty when it starts, with no held record. The threads of execution are `main`, each test, each task (§15.4), each thread (§15.5), each iteration of a parallel loop, each statement of a parallel block (§15), and each compile-time evaluation (§13.1). A record has a site, a code other than `ok` and a kind: `origin`, `during`, `propagate` or `spawn`. The stack and the held record change only as this section says.
+- [err.trace.off] With `--error-trace=off` nothing is pushed or held in the threads of execution of the program's run time, and every trace read there is empty. Compile-time evaluations follow this section in both modes. A function value computed by a compile-time evaluation and called at run time behaves as that function does at run time. `build_option("error_trace")` is `"on"` or `"off"`, the run-time mode, also within a compile-time evaluation.
+- [err.trace.of] The **trace** of a record is the record followed, unless its kind is `origin`, by the trace of the record directly below it. A trace that reaches a lost record or the bottom of the stack ends there and is **incomplete**; `err.trace.task` has one more case.
+- [err.trace.capacity] After a push, only the 32 records nearest the top are present. The records below them are **lost**, and removing records later does not bring them back.
+- [err.trace.source] Two evaluations are **in the same thread** if one thread of execution (`err.trace.stack`) performs both. An evaluation within a compile-time evaluation nested in a function (§13.1: `#run`, a local constant's initialiser, an array length in a local type, a `$` argument, and the others that section lists), within a statement of a parallel block, or within an iteration of a parallel loop is not in the same thread as an evaluation of the function outside it.
+
+  A **trace-relevant event** of a thread is:
+  - the evaluation by that thread of a call expression, after macro expansion, other than a call of a builtin (Appendix A) other than `panic`, a union variant constructor or a type function, a call of `prof.now` or `prof.record`, and any call evaluated within a contract condition (`err.trace.cond`); the calls in a `defer` body count where the body runs;
+  - the execution by that thread of a `return` whose error operand is not a comptime-known `ok` (decided by value); the defers it runs come after it.
+
+  What a block or an expression **contains** is what the thread that runs it evaluates when it runs: the statements of a block and the bodies of the `defer` statements in it, or the operands of an expression; never the bodies of nested function literals, of compile-time evaluations (`#run`) or of parallel statements. A block is **event-free** if it contains no call or `return` that is a trace-relevant event of the thread that runs it.
+
+  Paths are those of the function's control-flow graph after `stmt.if.static` has removed the unselected branches; every other condition may take either value. Each exit edge of a block has its own copy of each `defer` body that runs on that edge, at the point where it runs, and each copy is considered on the paths that reach it. This rule, and `err.trace.handler` and `err.trace.push`, apply per generic instantiation. "Anywhere in the function" below means in the function after `stmt.if.static`. An **error source**, and its record, is one of:
+  1. the error result of a call of an error function, other than a builtin, evaluated in the same thread as the `return` or error test that uses it; its record is the record on top when the call returns;
+  2. a **direct read**: a read of a block-scope variable `v` of type `Error` that is not the operand of `&` anywhere in the function, such that on every path that reaches the read, the last assignment to `v` (by a define, a variable declaration or an assignment) stores the error result of a call as in 1 in the same thread as the read, and between that call's return and the read that thread performs no trace-relevant event and enters no guarded block (`err.trace.handler`) whose error test is a test of `v`, other than an event-free one; its record is that of the call.
+  3. within the block of a handler H of the same function, not inside a nested function literal, a read of H's **handled error** (the first name bound by H's `else`, or the variable that is H's source), if no path from the entry of H's block to the read assigns it, and it is not the operand of `&` anywhere in the function. Its record is the record H holds.
+- [err.trace.handler] After removing parentheses, an **error test** of an expression `s` of type `Error` is one of: `s != K` or `K != s`, with `K` a comptime-known `Error` equal to `ok`; `s == K` or `K == s`, with `K` a comptime-known `Error` not equal to `ok`; `A && B` where A or B is an error test of `s`; `A || B` where both are. (`!` is not recognised.) A **guarded block** is the block after a condition of an `if` or `else if` that is an error test; the final `else` block of an `if` chain whose first condition is `s == K` or `K == s` with `K` equal to `ok`; and a clause body of a `switch` on an operand `s` of type `Error` if no value the clause lists equals `ok`, or, for an `else` clause, if some clause lists a value equal to `ok`. A **handler** is:
+  1. the block of an `else` clause on a call of an error function (`stmt.else.error`, `stmt.else.return`); its source is the call;
+  2. a guarded block of an `if` chain whose `s` is an error source of the first or second form, if no condition of the chain up to the block contains a trace-relevant call other than `s`; its source is `s` (at most one expression satisfies this for a block);
+  3. a guarded clause body of a `switch` whose operand is such a source `s`.
+
+  When a handler's block is entered, the handler **holds** the record of its source until control has left the block, after the defers of the block have run, unless a `return` ends the hold earlier (`err.trace.push`). The **held record** is the record of the most recently begun hold (by a handler, or by a `return` under `err.trace.push`) that is still in effect.
+- [err.trace.push] Executing a `return` whose error operand is not `ok` pushes one record, as soon as that operand's value is known, except where `err.trace.task` says otherwise. Its site is the location of the `return` keyword (for `S else return`, of that `return`; in spliced code, as `macro.loc.rule` says) and its code is that value.
+  - If the error operand is an error source, the records above the source's record are first removed, and the kind is `propagate`.
+  - Otherwise the records above the held record are first removed (all records, if none is held), and the kind is `during` if a record is held and `origin` if not.
+
+  The holds of the handlers that the `return` leaves end, and the `return` holds the pushed record until its invocation returns. Then the records above it are removed and its hold ends. So every call that returns a non-`ok` error returns with exactly one record for that error on top.
+- [err.trace.read] `errors.trace(buf)` returns the trace of the held record, newest first, truncated to `len(buf)` entries, and whether it is incomplete or was truncated. With no held record it returns no entries and `false`; with a held record that is lost, no entries and `true`. Each entry gives the kind, the code, the site's location (`diag.Loc`; empty for `spawn`) and the display name (§9.9) of the function instance that contains the site (for `spawn`, the child's entry function; for `err.trace.runtime`, the capability member).
+- [err.trace.runtime] In the modules of the runtime (`std.src.runtime`: `std/rt` and `std/rt/report`), no read is an error source, no block is a handler, and a `return` pushes only as this rule says; code outside them that they call follows this section as usual. A function of these modules with an `Error` result that is `pub` or whose value is taken must carry `#tag rt.implements(M)`, where `M` names a capability member (§18.2) of the same type (E0427 at the declaration). A `return` of a non-`ok` error in such a function pushes, holds and removes records as `err.trace.push` says for a `return` whose error operand is not an error source; the site of its record is the declaration of the member `M`. Other `return`s in these modules push nothing. (`#foreign` functions cannot return `Error`, `ffi.ctype.def`.)
+- [err.trace.task] [later] When `task.wait`, `task.run` or `thread.wait` returns the error of a child (the first child, in the order children end, whose error is not `Canceled`, or else the first whose error is `Canceled`), the records above the held record are removed. Then a trace and two records are pushed in order, instead of the record `err.trace.push` would push for that `return`, and the function pushes nothing else:
+  - the trace that the child's entry function's record had when the child ended, oldest first, with its kinds; if that trace was incomplete, the new trace ends at its oldest record and is incomplete;
+  - a `spawn` record naming the child's entry function;
+  - a `propagate` record whose site is the `return` that returns the child's error.
+- [err.trace.cond] A **contract condition** is a `requires`, `ensures` or `old` expression, or an argument of `assert` or `audit`. Evaluating one changes neither the trace stack nor the held record, including in the functions it calls.
+- [err.trace.effect] The trace stack and the held record are read only by `errors.trace`, `errors.write_trace` and `log.trace`, which are impure. Pushing, holding and removing are not writes for `fn.pure.local`, and not observable effects (§7.12); they change no value the program computes. What these functions return is observable behaviour.
+- [err.detail.trace] For traces, the operand considered in a `return` with a detail operand is the error operand.
+
+*Note:* what this gives you:
+- An error passed up with `else return`, `return f()`, or `if err != ok { return _, err }` right after its call keeps its whole path.
+- A handler that returns its own error continues the trace. A handler that returns anything else records a `during` entry, printed "while handling", with the handled error's trace under it. Wrap the detail with `errors.Cause` to keep the old detail too.
+- A handled error never appears in a later trace.
+- An error that reaches a `return` through a variable after another call, after an earlier test of it whose block does work (calls, or returns an error), from storage, through `&`, or from `#run`, starts a new trace there. Its code and detail survive, its earlier path does not. Test everything about an error in one place (`switch`, or tests inside `if err != ok`).
 
 ### 10.5 Error details
 
@@ -1518,7 +1569,8 @@ pub Writer :: struct {
   |---|---|---|
   | `"instrument"` | `"off"`, `"zones"`, `"functions"` | `--instrument` (§23.4); `"off"` for `w check` |
   | `"audit"` | `"on"`, `"off"` | the build mode and `--audit` (§20.1) |
-  | `"target"` | `"c"`, `"linux-aarch64"`, `"interp"` | `--target` for `w build` (§20.2); `"interp"` when the program is not built for a target (`w run`, `w test` and `w check` of an implementation that interprets) |
+  | `"error_trace"` | `"on"`, `"off"` | `--error-trace` (`err.trace.off`) |
+| `"target"` | `"c"`, `"linux-aarch64"`, `"interp"` | `--target` for `w build` (§20.2); `"interp"` when the program is not built for a target (`w run`, `w test` and `w check` of an implementation that interprets) |
 
 - [ct.build.target] A program may select code per target with `build_option("target")` and a comptime-known `if` (`stmt.if.static`), e.g. a capability implemented with `raw.syscall` on native Linux, with `#foreign` POSIX calls on the `c` target and portably elsewhere. Each version must have the same observable behaviour (`build.mode.same_behaviour`); only how it is achieved may differ. An implementation that runs `w run` by building and executing the program for a target (rather than interpreting) reports that target.
 
@@ -1839,7 +1891,7 @@ audit(is_sorted(xs))
       ```
 
       A trap located outside `std` has no `called from` line, even when std code called its function.
-  - [trap.report.backtrace] An implementation may append a backtrace: a line `  backtrace:` followed by lines that each begin with four spaces. The backtrace is not observable behaviour (§7.12).
+  - [trap.report.backtrace] An implementation may append a backtrace: a line `  backtrace:` followed by lines that each begin with four spaces. The backtrace is not observable behaviour (§7.12). It may also append, before the backtrace, the line `  trace of the error being handled (CODE):` followed by lines that each begin with four spaces: the trace of the held record (§10.4), if a record is held.
   - [trap.report.expansion] For a trap in spliced code (§24.6), an implementation may write, after the lines above and before any backtrace, lines that each begin with `  in the expansion of `, `  written by the quote at ` or `  written at `, saying where the code came from. These lines are not observable behaviour (§7.12).
 - [trap.report.query] A trap statement (`ct.trap.stmt`) whose trap is a failing type-builtin query has kind `requires`: message `precondition failed`, the location of the first token of the builtin call in the containing function, and the condition line with the requirement: `type_info(T).record != none`, `type_info(T).enumeration != none`, `type_info(T).tagged != none` or `type_info(T).function != none` (for `field_info`, `member_info`, `variant_info`, and `param_info`/`result_info`), or `0 <= i && i < N` for an index out of range. There is no `called from` line.
   - [trap.report.query.computed] A failing query computed when executed (in a compile-time-only function) reports in the same form (E0901 at compile time, with that report).
@@ -2954,6 +3006,7 @@ test "divmod" {
 | `--target=c\|linux-aarch64\|linux-x86_64` | (`build`) target; every implementation supports `c`; `linux-aarch64` is optional (`mem.target.native_foreign`) [later: `linux-x86_64`] |
 | `-o PATH` | (`build`) output file |
 | `--instrument=off\|zones\|functions` | instrumentation (§23.4); default `off`; `functions` is [later] |
+| `--error-trace=on\|off` | (`run`, `test`, `build`) keep the error-return trace at run time (default `on`) or not (`err.trace.off`) |
 | `--trace-out=PATH` | where to write the trace (§23.6) |
 | `--profile-summary=PATH` | where to write the deterministic profile summary (§23.6) |
 | `--profile=sample` | [later] sampling profiler (§23.5) |
@@ -3389,6 +3442,7 @@ The code and primary location are normative (§0.4); the condition column summar
 | E0422 | `$` parameter in a function type | the `$` | `type.fn.no_dollar` |
 | E0425 | `Error(…)` other than as the last result of a function type or literal, or with other than one argument | `Error` | `err.detail.where` |
 | E0426 | detail type not zeroable | the detail type expression | `err.detail.type` |
+| E0427 | runtime function with an `Error` result lacks or misnames `#tag rt.implements` | the function's declaration name | `err.trace.runtime` |
 | E0440 | literal value does not fit its type | the literal expression | `expr.untyped.int`, `expr.untyped.char`, `expr.untyped.fit`, `expr.untyped.float_value` |
 | E0441 | comptime-known expression traps: overflow, division, shift | the runtime trap location (§17.3) | `ct.known.fold`, `expr.untyped.binary` |
 | E0442 | comptime-known expression traps: bounds, string boundary | the runtime trap location | `ct.known.fold`, `type.array.index_ct` |
@@ -3595,3 +3649,4 @@ Rule identifiers (§0.3) and diagnostic codes (Appendix C) that were removed, wi
 | `v0.later.syntactic` | `conf.later.report`, which reports only the first [later] construct of each file |
 | `v0.later.checked` | `conf.later.report` |
 | `v0.later.order` | `conf.later.report` |
+| `err.trace.buffer` | the error-return trace of §10.4 (`err.trace.stack` to `err.trace.effect`): a trace stack of records per thread of execution, read with `errors.trace` |

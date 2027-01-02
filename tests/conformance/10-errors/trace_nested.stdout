@@ -1,0 +1,7 @@
+propagate main.A main.outer trace_nested.w:24:13
+origin main.A main.fa trace_nested.w:18:23
+--
+propagate main.B main.inner trace_nested.w:34:9
+during main.B main.fb trace_nested.w:19:23
+origin main.A main.fa trace_nested.w:18:23
+--

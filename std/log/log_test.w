@@ -48,3 +48,22 @@ Outer :: struct {
     pub path:  string
     pub cause: errors.Cause(core.FsDetail)
 }
+
+trace_fail :: fn() -> Error { return Unreadable }
+
+test "trace: the error being handled, or nothing" (sys: *System) {
+    b := str.builder(sys.alloc)
+    defer str.builder_release(&b)
+    w := str.builder_writer(&b)
+    lg := logger(&w, .info)
+    trace(&lg, .err)                        // nothing held
+    e := trace_fail()
+    if e != ok {
+        trace(&lg, .debug)                  // below the level
+        trace(&lg, .warn)
+    }
+    out := str.finish(&b)
+    defer str.free(sys.alloc, out)
+    assert(str.starts_with(out, "warn   trace of the error being handled (") && str.ends_with(out, "  (origin)\n"), "%", out)
+    assert(str.find(out, ".Unreadable):\n    ") != none && str.find(out, ".trace_fail  ") != none, "%", out)
+}

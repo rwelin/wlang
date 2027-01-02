@@ -1,0 +1,6 @@
+origin main.Bad main.next trace_drop.w:21:17
+--
+2
+--
+origin main.Bad main.fail trace_drop.w:25:25
+--

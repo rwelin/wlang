@@ -1,0 +1,9 @@
+propagate main.Bad main.with_defer trace_defer.w:29:5
+origin main.Bad main.inner trace_defer.w:21:26
+--
+7
+origin main.Bad main.with_detail trace_defer.w:38:5
+--
+propagate main.Bad main.ensured trace_defer.w:45:5
+origin main.Bad main.inner trace_defer.w:21:26
+--

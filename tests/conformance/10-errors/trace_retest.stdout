@@ -1,0 +1,8 @@
+propagate main.Bad main.keep trace_retest.w:30:18
+origin main.Bad main.step trace_retest.w:21:5
+--
+origin main.Bad main.lose trace_retest.w:38:18
+--
+propagate main.Bad main.sw trace_retest.w:48:11
+origin main.Bad main.step trace_retest.w:21:5
+--

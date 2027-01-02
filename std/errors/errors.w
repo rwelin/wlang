@@ -10,6 +10,10 @@
 // several errors in the caller's storage. Nothing here allocates: a
 // detail is a value, and its causes are nested inside it.
 //
+// `trace` and `write_trace` read the error-return trace (spec §10.4): the
+// `return`s that the error being handled passed through, newest first,
+// back to where it was created.
+//
 // ```
 //   ConfigDetail { path = "app.ini", cause = Cause { err = NotFound, d = fs.Detail { … } } }
 //   level 0: cannot read the configuration .{path = "app.ini"}    (no formatter: message, fields)

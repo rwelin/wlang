@@ -1,0 +1,7 @@
+2
+propagate main.Bad main.top trace_forward.w:37:25
+propagate main.Bad main.tested trace_forward.w:32:18
+propagate main.Bad main.direct trace_forward.w:27:5
+propagate main.Bad main.fwd trace_forward.w:23:37
+origin main.Bad main.leaf trace_forward.w:19:16
+--

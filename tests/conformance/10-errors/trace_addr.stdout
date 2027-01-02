@@ -1,0 +1,5 @@
+origin main.Bad main.g trace_addr.w:23:5
+--
+propagate main.Bad main.h trace_addr.w:28:5
+origin main.Bad main.f trace_addr.w:17:22
+--

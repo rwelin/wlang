@@ -12,6 +12,10 @@ A layer that returns an error of its own keeps the one it handles as an
 several errors in the caller's storage. Nothing here allocates: a
 detail is a value, and its causes are nested inside it.
 
+`trace` and `write_trace` read the error-return trace (spec §10.4): the
+`return`s that the error being handled passed through, newest first,
+back to where it was created.
+
 ```
   ConfigDetail { path = "app.ini", cause = Cause { err = NotFound, d = fs.Detail { … } } }
   level 0: cannot read the configuration .{path = "app.ini"}    (no formatter: message, fields)
@@ -28,7 +32,7 @@ function values or `distinct` types. Each level holds at most one
 a detail type that breaks either rule is rejected when `is`, `find`,
 `depth`, `show_level` or `show` is instantiated for it.
 
-Declarations: [`Writer`](#writer) · [`ShownBy`](#shownby) · [`shown_by`](#shown_by) · [`Cause`](#cause) · [`show`](#show) · [`show_one`](#show_one) · [`is`](#is) · [`find`](#find) · [`depth`](#depth) · [`show_level`](#show_level) · [`List`](#list) · [`list`](#list-1) · [`add`](#add) · [`first`](#first) · [`show_list`](#show_list)
+Declarations: [`Writer`](#writer) · [`ShownBy`](#shownby) · [`shown_by`](#shown_by) · [`Cause`](#cause) · [`show`](#show) · [`show_one`](#show_one) · [`is`](#is) · [`find`](#find) · [`depth`](#depth) · [`show_level`](#show_level) · [`List`](#list) · [`list`](#list-1) · [`add`](#add) · [`first`](#first) · [`show_list`](#show_list) · [`Kind`](#kind) · [`Entry`](#entry) · [`trace`](#trace) · [`write_trace`](#write_trace)
 
 ## `Writer`
 
@@ -275,6 +279,52 @@ pub show_list :: fn(w: *Writer, l: *List($D)) -> Error
 Writes the errors recorded in l to w, each as `show` writes it, on
 lines of their own, then `and N more` when N errors were dropped. No
 newline is written after the last line.
+
+Errors: the writer's.
+
+## `Kind`
+
+```w
+pub Kind :: enum { origin; during; propagate; spawn }
+```
+
+The kind of an entry: where an error was created (`origin`), created
+while another was being handled (`during`: the entries after it are the
+handled error's), passed up (`propagate`), or ended a task (`spawn`).
+
+## `Entry`
+
+```w
+pub Entry :: struct { pub kind: Kind; pub code: Error; pub loc: diag.Loc; pub function: string }
+```
+
+One entry of a trace: its kind, the error, the location of its `return`
+(of the capability member, for an error of the runtime; empty for
+`spawn`) and the display name of the function that contains it (of the
+member; of the task's entry function for `spawn`).
+
+## `trace`
+
+```w
+pub trace :: fn(buf: []Entry) -> (entries: []Entry, incomplete: bool)
+```
+
+Returns the trace of the error being handled, newest first, in buf (at
+most len(buf) entries), and whether it is incomplete: its older records
+were lost (only the last 32 are kept), or it did not fit in buf. With no
+error being handled it returns no entries and false.
+
+## `write_trace`
+
+```w
+pub write_trace :: fn(w: *Writer) -> Error
+```
+
+Writes the trace of the error being handled (`trace`), one entry per
+line, each beginning with four spaces: the function, the location, the
+error where it changes, `(origin)` at the origin; `while handling:`
+after a `during` entry; `… earlier entries lost` when it is incomplete.
+With no error being handled it writes nothing.
 
 Errors: the writer's.
 
