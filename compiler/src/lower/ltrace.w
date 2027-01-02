@@ -55,8 +55,28 @@ TScope :: struct {
     hkey:  u32          // the handler whose block this is (0: none)
 }
 
+// A loop already walked without recording (tr_loop): from state entry,
+// at loop depth depth, it ends in out and adds jumps[j0 .. j0+nj] to the
+// enclosing loops' breaks and continues.
+TMemo :: struct {
+    node:  u32
+    depth: int
+    entry: TS
+    out:   TS
+    j0:    int
+    nj:    int
+}
+
+TJump :: struct {
+    li:   int
+    brk:  TS
+    cont: TS
+}
+
 pub Tracer :: struct {
     vars:   vec.Vec(u32)        // the tracked locals (symbols)
+    memo:   vec.Vec(TMemo)      // loops walked without recording (nested loops: linear, not 2^depth)
+    jumps:  vec.Vec(TJump)
     decs:   vec.Vec(TDec)
     next:   int                 // the next decision lowering takes
     rec:    bool                // recording (off while a loop iterates)
@@ -72,6 +92,8 @@ tracer_release :: fn(t: *Tracer, a: *Allocator) {
     vec.free(&t.scopes, a)
     vec.free(&t.defers, a)
     vec.free(&t.loops, a)
+    vec.free(&t.memo, a)
+    vec.free(&t.jumps, a)
 }
 
 // ---- the plan --------------------------------------------------------------------------------
@@ -84,6 +106,8 @@ trace_plan :: fn(l: *Lowerer, body: u32) {
     vec.clear(&t.scopes)
     vec.clear(&t.defers)
     vec.clear(&t.loops)
+    vec.clear(&t.memo)
+    vec.clear(&t.jumps)
     t.next = 0
     t.rec = true
     t.reach = true
@@ -930,6 +954,44 @@ enter_clause :: fn(l: *Lowerer, st: TS, key: u32, li: u32, ss: Subjs, src: int) 
 
 tr_loop :: fn(l: *Lowerer, s: u32, nd: ast.Node, label: u32, st: TS) -> TS {
     if nd.kind != .while_stmt && nd.kind != .for_stmt { return tr_stmt(l, s, st) }
+    t := &l.tr
+    if t.rec { return tr_loop_walk(l, nd, label, st) }
+    // without recording the walk is a function of the entry state: walk
+    // each (loop, entry) once, with the jumps it adds to enclosing loops
+    depth := t.loops.n
+    for m in vec.view(&t.memo) {
+        if m.node == s && m.depth == depth && same(m.entry, st) {
+            for j in 0..m.nj {
+                x := t.jumps.items[m.j0 + j]
+                t.loops.items[x.li].brk = join(t.loops.items[x.li].brk, x.brk)
+                t.loops.items[x.li].cont = join(t.loops.items[x.li].cont, x.cont)
+            }
+            t.reach = true
+            return m.out
+        }
+    }
+    saved := vec.make(TJump, l.a, depth)
+    defer vec.free_slice(l.a, saved)
+    for li in 0..depth {
+        saved[li] = TJump.{ li = li, brk = t.loops.items[li].brk, cont = t.loops.items[li].cont }
+        t.loops.items[li].brk = BOT_TS
+        t.loops.items[li].cont = BOT_TS
+    }
+    out := tr_loop_walk(l, nd, label, st)
+    j0 := t.jumps.n
+    for li in 0..depth {
+        x := TJump.{ li = li, brk = t.loops.items[li].brk, cont = t.loops.items[li].cont }
+        if !x.brk.bot || !x.cont.bot { vec.push(&t.jumps, l.a, x) }
+        t.loops.items[li].brk = join(saved[li].brk, x.brk)
+        t.loops.items[li].cont = join(saved[li].cont, x.cont)
+    }
+    vec.push(&t.memo, l.a, TMemo.{ node = s, depth = depth, entry = st, out = out, j0 = j0, nj = t.jumps.n - j0 })
+    return out
+}
+
+// A loop from state st: iterated to its fixed point without recording,
+// then, when recording, once more to record its decisions.
+tr_loop_walk :: fn(l: *Lowerer, nd: ast.Node, label: u32, st: TS) -> TS {
     entry := st
     if nd.kind == .for_stmt {
         hd := node(l, nd.a)
@@ -939,17 +1001,19 @@ tr_loop :: fn(l: *Lowerer, s: u32, nd: ast.Node, label: u32, st: TS) -> TS {
     head := entry
     rec := l.tr.rec
     l.tr.rec = false
+    brk := BOT_TS
     for it in 0..80 {
-        o, brk, cont := tr_pass(l, nd, label, head)
+        o, b, cont := tr_pass(l, nd, label, head)
         nh := join(head, join(o, cont))
-        _ = brk
+        brk = b
         if same(nh, head) { break }
         head = nh
     }
     l.tr.rec = rec
-    o, brk, cont := tr_pass(l, nd, label, head)
-    _ = o
-    _ = cont
+    if rec {
+        // the recording pass, from the fixed point: the same breaks
+        _, _, _ = tr_pass(l, nd, label, head)
+    }
     exit := head
     if nd.kind == .while_stmt { exit = tr_expr(l, nd.a, head) }
     l.tr.reach = true
