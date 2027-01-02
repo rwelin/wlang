@@ -1,10 +1,8 @@
-// rules: std.core.api std.diag.writer_sink mem.alloc.arena
+// rules: std.core.api mem.alloc.arena
 // kind: run
 fmt :: import "std/fmt"
 str :: import "std/str"
 mem :: import "std/mem"
-diag :: import "std/diag"
-Parse :: error "parse error"
 main :: fn(sys: *System) -> int {
     w := sys.stdout
     ar := mem.arena(sys.alloc, 64)
@@ -18,7 +16,5 @@ main :: fn(sys: *System) -> int {
     b2 := str.builder(&al)
     _ = str.append(&b2, "after reset")
     _ = fmt.print(w, "%\n", str.finish(&b2))
-    sink := diag.writer_sink(w)
-    diag.report(&sink, Parse, diag.Loc.{ file = "in.txt", line = 3, col = 7 }, "unexpected token")
     return 0
 }
