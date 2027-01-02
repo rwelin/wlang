@@ -232,12 +232,39 @@ calling convention). Generated code calls these functions directly
 | `utf8_decode(addr, len, i) -> (rune, size)` | the `utf8_decode` intrinsic |
 | `prof_now()`, `prof_record(kind, id, at, amount)`, `static_key(id)` | instrumentation and static ids (ir.md §4.8) |
 | `value_words(off, n) -> []u32`, `value_names(off, n) -> string` | the value table in the static data (ir.md §4.7) |
+| `tr_ret(x, code)`, `tr_exit()`, `tr_enter()`, `tr_release()` | the error-trace ops (ir.md §4.10), through the trace wrappers below |
+| `rt_trace_block()`, `rt_trace_site(site, which)` | the `trace_block`/`trace_site` intrinsics |
 
 Every check is an inline compare and a conditional branch to a **trap
 stub** placed after the function body; the stub loads the trap's
 arguments (site index and the values in scratch registers) and calls the
 runtime function, which never returns. The success path carries nothing
 but the compare and branch.
+
+**Error-trace ops.** A tested trace op (`trace_ret_if`, `trace_exit_if`,
+`trace_release_ok`) is one `cbnz`/`cbz` on the 32-bit error register to an
+after-body stub of kind `ST_TRACE`; the stub calls a trace wrapper and
+branches back. The untested ops call the wrapper inline.
+
+```
+      bl    f                     // return f() in F
+      mov   x13, x1               // the error result
+      cbnz  w13, .Ls17            // the one instruction on the success path
+  .Lback17:
+      … epilogue … ret
+  .Ls17:                          // after the body
+      mov   w10, w13              // the code
+      mov   x9, #(site<<32 | packed)
+      bl    w_tr_ret
+      b     .Lback17
+```
+
+The four **trace wrappers** (`native.trace_wrapper`, emitted only when the
+program uses the ops) are hand-written: a trace op may sit where x13–x15 and
+d20–d31 hold live values, which W code of the runtime may clobber, so a
+wrapper saves x29/x30, x13–x15 and d20–d31 (a 144-byte frame), moves
+`x0 = x9`, `w1 = w10` for `tr_ret`, calls the W function of `std/rt/etrace.w`
+and restores them. x0–x12, x16, x17 and the flags are free at a trace op.
 
 **Runtime intrinsics.** These `std/rt` functions (and `raw.syscall`) have
 placeholder bodies; lowering turns their calls into the platform

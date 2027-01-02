@@ -134,9 +134,12 @@ pub read_all :: fn(f: *Fs, a: *Allocator, path: string) -> ([]u8, Error(Detail))
     got := 0
     while got < n {
         k, e, d3 := read(f, file, buf[got..])
-        if e != ok || k == 0 {
+        if e != ok {            // a handler of e: its return keeps the trace (spec §10.4)
             unsafe { a.free(a.data, blk) }
-            if e != ok { return _, e, step(.read, path, d3) }
+            return _, e, step(.read, path, d3)
+        }
+        if k == 0 {
+            unsafe { a.free(a.data, blk) }
             return _, core.IoFailure, Detail.{ op = .read, path = path }
         }
         got += k

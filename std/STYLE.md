@@ -153,6 +153,14 @@ fake.read = mem_read
   }
   main: cfg := load(…) else err, d { log.failed(&lg, .err, err, d, "loading"); return 1 }
   ```
+
+  Where the path matters, add `log.trace(&lg, .debug)` after
+  `log.failed`: it writes the error-return trace (spec §10.4).
+- **Keep the trace** (spec §10.4): test everything about an error in one
+  place, right after the call (`switch err`, or tests inside
+  `if err != ok`); a test whose block calls something, or an error that
+  waits in a variable while other calls run, makes its later `return`
+  start a new trace. Do not take the address of an `Error` local.
 - A precondition the caller can check is a `requires`, never an error.
   No external input can make a std function trap: decoders check every
   index derived from input and return `InvalidData`/`UnexpectedEof`.

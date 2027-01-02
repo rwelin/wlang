@@ -321,6 +321,57 @@ Spec §13.11, §23.9. A `StaticId` is a struct of one `u32`, its number: after c
 | `ret a` | return the registers of list a |
 | `unreachable` | cannot execute (exhaustive switches, ends of functions that cannot fall off) |
 
+### 4.10 The error trace
+
+Spec §10.4. Every thread of execution has a 272-byte trace block: a ring of
+32 records and four counters. The plan (`lower/ltrace.w`) is a pre-pass over
+each function body that mirrors the lowering: it decides which Error locals
+are direct reads (a bitset, joined by AND at merges, loops iterated to a
+fixed point), which guarded blocks are handlers that hold, and what each
+`return` of an error pushes.
+
+```
+  block (per thread)            record (8 bytes)
+  +-----------------------+     +-------------------------------+--------+
+  | ring[32] {sk, code}   |     | site<<9 | back<<3 | ends<<2 | kind | code |
+  +-----------------------+     +-------------------------------+--------+
+  | n | held | lo | depth |     kind: 0 origin, 1 during, 2 propagate, 3 spawn
+  +-----------------------+     back: records to the one below in the trace
+```
+
+| Op | Meaning |
+|---|---|
+| `trace_ret_if a, b, c` | if Error register a is not `ok`: the return of `ret` below; b packs k (bits 0-7), i (8-15), the case (16-17: top, handled, new) and hold (20); c its `trace` site |
+| `trace_ret a, b, c` | the same without the test (a is known not `ok`) |
+| `trace_exit_if a` / `trace_exit` | after the defers of a return that holds: cut above its record, end its hold |
+| `trace_enter` | at the entry of a handler that does work: hold the record on top |
+| `trace_release` | on every exit of such a handler, after its defers |
+| `trace_release_ok a` | on an exit of a handler by a `return` whose error a may be `ok`: release only if a is `ok` (a non-`ok` return ended the hold itself) |
+
+- A `return` ends the k innermost holds, cuts the stack (`top`: the source's
+  record is on top; `handled`: above handler i's record; `new`: above the
+  held record), pushes `propagate`, `during` or `origin`, and holds the
+  record if defers or a detail operand follow (`trace_exit…` then ends it).
+- The tested ops come **after the results are assigned**, on the error
+  result register, so the success path pays one compare-and-branch at a
+  forwarding return and nothing elsewhere: returns inside an error branch,
+  of a constant error or with a detail operand use the testless forms in
+  code that runs only on failure. Event-free handlers emit nothing.
+- In `std/rt` and `std/rt/report` only functions tagged
+  `#tag implements("Type.member")` trace (case `new`, at a `trace` site
+  whose fmt is the member's display name, `std/core.Fs.open`).
+- `--error-trace=off` (`Lowerer.trace`) emits no trace op in the program's
+  module; the compile-time module always traces. Calls within contract
+  conditions reach **trace-free variants** (`IRF_NOTRACE`, `callee_of`):
+  copies of the callee lowered without trace ops.
+- None of the ops is a call for register allocation, none defines a
+  register, and `ir.clean` does not treat them as barriers.
+
+| Intrinsic | Meaning |
+|---|---|
+| `trace_block() -> uint` | the address of the current thread's trace block (`std/rt/value`, for `std/errors`) |
+| `trace_site(site, which) -> string` | the file (0) or function (1) text of a site |
+
 ## 5. Lowering
 
 One pass over a checked function body, using the checker's per-node
@@ -470,6 +521,15 @@ instructions with an explicit call stack: W recursion never recurses in C
 allocator, nest). Frames live on a fixed 32 MiB value stack; more than
 100 000 frames or a full value stack trap with `stack overflow`. No
 per-instruction allocation happens.
+
+The trace ops are not in the hot `switch`: `prepare` expands each tested
+op into the existing `br` on the error register plus an out-of-line
+`.trace_ret` (with a sub-op for ret, exit, enter and release) and `jmp`
+back at the end of the function's prepared code, so the success path runs
+the one `br` the design counts. Instruction counts (`--ct-steps`,
+profiles) count the expanded code. A fresh trace block is taken for each
+compile-time evaluation and for `main` and each test; host capabilities
+that fail push one record at their member (`interp/trace.w`).
 
 64-bit integers are `unsigned long` when that type is exactly 64 bits;
 otherwise (and with `-DW_EMULATE_I64`, tested by `make test-emul`) the
