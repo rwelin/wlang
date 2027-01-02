@@ -1200,7 +1200,7 @@ return _, NotFound, Detail.{ op = .open, path = path, os = 2 }
 - [mod.root.dir] The **root module** is the project directory itself.
 - [mod.root.file] If the compiler is given a single `.w` file instead of a directory, the root module consists of that file alone and the project directory is the directory containing it (other `.w` files there are not part of the root module, but subdirectories are importable modules as usual).
 - [mod.root.main] The root module must declare `main` (§18.1) unless the command does not need an entry point (`w test`, `w check --lib`, §20.2) (E0002, E0003).
-- [mod.program] The **program's modules** are the root module, the modules reachable from it through imports whose paths resolve (§11.2), and `std/core` with the modules reachable from it (`std/core` is always part of the program, `core.system.def`). Code that an implementation adds to run programs — its runtime, such as w1's `std/rt` on the compiled targets (§18.0) — is not part of the program even where it is written in W: it adds no errors to the numbering of `err.id.order` and no types to that of `generic.any.ids`, so the ids of a program are the same on every backend.
+- [mod.program] The **program's modules** are the root module, the modules reachable from it through imports whose paths resolve (§11.2), and `std/core` with the modules reachable from it (`std/core` is always part of the program, `core.system.def`). Code that an implementation adds to run programs — its runtime, such as w1's `std/rt` on the compiled targets (§18.0) — is not part of the program even where it is written in W: it adds no errors to the numbering of `err.id.order` and no types to that of `generic.any.ids`, so the ids of a program are the same on every backend. Nor are the modules loaded only for the expression of `--lint-add` (`lint.add.scope`).
 
 ### 11.2 Imports
 
@@ -2873,6 +2873,7 @@ test "divmod" {
 | `--profile-compiler-summary=PATH` | [later] deterministic summary of the compiler's macro expansions and lint runs (§23.8) |
 | `--instrument-only=PREFIX[,PREFIX…]` | [later] restrict `--instrument=functions` to functions whose display names begin with a PREFIX (§23.4) |
 | `--lint=on\|off\|deny` | (`check`, `build`, `run`, `test`) run lints (default `on`), run none, or make every lint diagnostic an error (§24.8) |
+| `--lint-add=EXPR` | (`check`, `build`, `run`, `test`) also enable the lint that the W expression `EXPR` gives, for every module of the project, for this run (`lint.add`); an empty `EXPR` is a usage error |
 
 - [build.driver.help] `w --help`, and `--help` among the flags of a command (`w build --help`), writes a description of the commands and flags to standard output (its text is implementation-defined), does nothing else (no `<prog>` is needed; the arguments after `--help` are not read) and exits with status 0. A usage error in a flag before it is still a usage error (`build.driver.usage`), which may write the same description to standard error.
 - [build.driver.flag_order] Flags precede `<prog>`; everything after `<prog>` for `w run` is passed to the program. Flags may be given as `--name=value` or `--name value`.
@@ -3114,6 +3115,18 @@ hash :: fn(s: string) -> u64 { … }
 - [lint.enable] `#lint e` at module scope requires `e` to be a comptime-known value (E0486) of type `lint.Lint` (E0450 at `e`). It enables that lint for the module containing the item. A module runs each distinct enabled `Lint` value once.
 - [lint.when] If and only if no error was reported for the program and `--lint` is not `off`, the implementation performs a **lint run** for every pair of a module and a lint enabled in it. A lint run is one compile-time evaluation of `l.run(view, alloc, sink)`, where `view` gives read access to the checked program (§18.11), `alloc` allocates in the evaluation's private heap and `sink` is a `diag.Sink` provided by the implementation. Lint runs are isolated (`ct.isolated`). A trap or an exceeded limit is E0901–E0903 at the `#lint` operand.
 - [lint.report] Each call of the sink's `report` with error `err`, location `loc` and message `msg` produces one **lint diagnostic** at `loc`, whose name (its **lint name**) is `error_name(err)`; `err` must not be `ok` (a `requires` trap otherwise). The message is not normative.
+- [lint.add] `--lint-add=EXPR` (§20.2) enables a lint without editing sources: `EXPR` is checked and evaluated as the operand of a `#lint` item (`lint.enable`, with the same errors) of the root module, parsed from the text `EXPR` alone as one `Expr`, that enables its lint for every module of the project package (`mod.package`; not for `std`) instead of its own module. Its diagnostics, syntax errors included, are located in a file with the display path `--lint-add` whose one line is `EXPR` (`--lint-add:1:6: E0312`), and so is a lint report without a position (`std.lint.loc`). A lint that both `--lint-add` and a `#lint` item enable in a module runs once there (`lint.enable`).
+- [lint.add.scope] A name of `EXPR` is looked up in the root module's scope and the universe; a name `N` that neither declares denotes the module `std/N` where that module exists, as if imported, so `--lint-add=lint.switch_else` needs no `lint :: import "std/lint"`. The modules loaded only for `EXPR` are not part of the program (`mod.program`): `--lint-add` changes neither the program's behaviour (`lint.no_effect`) nor its error and type ids.
+- *Note:* a survey of a whole program for one run: `w check --lint-add=lint.switch_else prog`; after adding a member to `shapes.Shape`, `w check --lint-add='lint.switch_else_of(shapes.Shape)' prog` lists the `else` clauses that now take it; `--lint-add='lint.deny(lint.switch_else)'` makes the reports errors.
+
+```
+  w check --lint-add=lint.switch_else prog
+        │
+        ├─ load: prog's modules ─ then std/lint (and std/N for each N. in EXPR), outside the program
+        ├─ check: EXPR as `#lint EXPR` of the root module, file `--lint-add`
+        │         (names: root module → universe → std/N)
+        └─ lint runs: (main, lint) (a/b, lint) … one per project module; std is not linted
+```
 - [lint.severity] A lint diagnostic is a **warning** unless the `Lint` value has `deny` set or `--lint=deny` is given; then it is an error (`diag.lint.status`).
 - [lint.inputs] A lint run depends only on the lint, the linted module (its sources and expansions) and the declarations, types and tags of other modules that it reads through the view.
 - [lint.no_effect] Lint runs do not change the program: apart from the diagnostics, compiling with lints on or off produces the same program.

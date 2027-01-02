@@ -1739,6 +1739,7 @@ lookup :: fn(c: *Checker, t: u32) -> u32 {
         return 0
     }
     s := module_scope(c, name)
+    if s == 0 && c.file == c.prog.lint_add { s = lint_add_module(c, name, t) }
     if s == 0 {
         if miss_silent(c, name) {
             c.units.items[c.unit].err = true

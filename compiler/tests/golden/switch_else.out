@@ -1,0 +1,29 @@
+$ w1 check --lint-add=lint.switch_else switch_else.w
+switch_else.w:9:5: warning[std/lint.SwitchElse]: the else of this switch on main.Color covers .green, .blue (list them, or tag the else: #tag lint.intended_else)
+        else: return "another colour"
+        ^
+switch_else.w:16:5: warning[std/lint.SwitchElse]: the else of this switch on main.Color covers nothing: every member is listed (remove the else)
+        else: return 0
+        ^
+switch_else.w:23:5: warning[std/lint.SwitchElse]: the else of this switch on main.Shape covers .square, .dot (list them, or tag the else: #tag lint.intended_else)
+        else: return 0.0
+        ^
+$ w1 check --lint-add='lint.switch_else_of(Shape)' switch_else.w
+switch_else.w:23:5: warning[std/lint.SwitchElse]: the else of this switch on main.Shape covers .square, .dot (list them, or tag the else: #tag lint.intended_else)
+        else: return 0.0
+        ^
+$ w1 check --lint-add='lint.switch_else_of(int)' switch_else.w
+--lint-add:1:1: error[E0607]: the compile-time arguments violate a requires clause of the generic
+    lint.switch_else_of(int)
+    ^
+[exit status 1]
+$ w1 check --lint-add='lint.switch_els' switch_else.w
+--lint-add:1:6: error[E0312]: the module has no declaration 'switch_els'
+    lint.switch_els
+         ^
+[exit status 1]
+$ w1 check --lint-add='lint.switch_else +' switch_else.w
+--lint-add:1:19: error[E0201]: expected an expression, found end of file
+    lint.switch_else +
+                      ^
+[exit status 1]

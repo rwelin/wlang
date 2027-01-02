@@ -13,7 +13,7 @@
 //   w1 dump-ast <file.w>         the syntax tree as an s-expression
 //   w1 expand [--at [PATH:]L:C] [--depth N] <prog>
 //                                check, then write each macro expansion (debugging)
-//   w1 --help                    the commands (USAGE), on standard output
+//   w1 --help                    the commands and the lint flags (USAGE), on standard output
 //
 // main.w parses the arguments; the driver (driver/) runs the command.
 fmt    :: import "std/fmt"
@@ -22,7 +22,7 @@ driver :: import "driver"
 
 // The help text (`--help`, and after a usage error). User-facing text
 // cites no spec sections (compiler/README.md "Conventions").
-USAGE :: "usage: w1 <command> [flags] <dir|file.w> [args...]\n\ncommands:\n  check   check a program\n  run     check and run main\n  test    run the tests\n  build   build an executable (--target=c: a C file)\n\ndebugging: expand, lex, parse, dump-ast, dump-ir\n"
+USAGE :: "usage: w1 <command> [flags] <dir|file.w> [args...]\n\ncommands:\n  check   check a program\n  run     check and run main\n  test    run the tests\n  build   build an executable (--target=c: a C file)\n\nlints (check, run, test, build):\n  --lint=on|off|deny  run the lints the sources enable (#lint), run none,\n                      or make their reports errors\n  --lint-add=EXPR     also run the lint EXPR on every module of the project,\n                      e.g. lint.switch_else: every else of a switch on an\n                      enum or union, with the members it covers\n\ndebugging: expand, lex, parse, dump-ast, dump-ir\n"
 
 Options :: driver.Options
 
@@ -44,7 +44,8 @@ takes_value :: fn(name: string) -> bool {
     return name == "--diag-format" || name == "--audit" || name == "--ct-steps" ||
         name == "--target" || name == "-o" || name == "--instrument" || name == "--trace-out" ||
         name == "--profile-summary" || name == "--profile" || name == "--profile-compiler" || name == "--std" ||
-        name == "--cc" || name == "--lint" || name == "--at" || name == "--depth" || name == "--lint-trace"
+        name == "--cc" || name == "--lint" || name == "--at" || name == "--depth" || name == "--lint-trace" ||
+        name == "--lint-add"
 }
 
 // The name of flag argument a (before any `=`).
@@ -149,7 +150,8 @@ main :: fn(sys: *System) -> int {
                   name == "--ct-steps" && !is_number(value) || name == "--depth" && !is_number(value) ||
                   name == "--target" && value != "c" && value != "linux-aarch64" && value != "linux-x86_64" ||
                   name == "--instrument" && value != "off" && value != "zones" && value != "functions" ||
-                  name == "--lint" && value != "on" && value != "off" && value != "deny" {
+                  name == "--lint" && value != "on" && value != "off" && value != "deny" ||
+                  name == "--lint-add" && value == "" {
             _ = fmt.print(sys.stderr, "w1: invalid value '%' for %\n", value, name)
             return 2
         } else if name == "--release" {
@@ -198,6 +200,8 @@ main :: fn(sys: *System) -> int {
             o.at = value
         } else if name == "--depth" {
             for ch in value { o.depth = o.depth * 10 + cast(int, ch) - 48 }
+        } else if name == "--lint-add" {
+            o.lint_add = value
         } else if name == "--lint-trace" {
             o.lint_trace = value
         } else {

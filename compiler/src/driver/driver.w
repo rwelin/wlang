@@ -50,6 +50,7 @@ pub Options :: struct {
     pub summary_out: string
     pub ct_steps: i64       // --ct-steps (0: the default)
     pub lint:    check.LintMode     // --lint
+    pub lint_add: string    // --lint-add=EXPR ("": none)
     pub target:  string     // build --target: c or linux-aarch64 (c when exe)
     pub exe:     bool       // build without --target: C, then an executable by cc
     pub cc:      string     // build --cc: the C compiler (default $CC, else cc)
@@ -104,6 +105,7 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
         return 2
     }
     root.runtime = o.cmd == "build"
+    if do_check { root.lint_add = o.lint_add }
 
     names := intern.init(a)
     defer intern.release(&names)

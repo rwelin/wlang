@@ -1,6 +1,6 @@
-// check/lint.w: lints (spec §24.8): the `#lint` items, the lint runs after
-// checking, and the queries of std/lint's view (§18.11) over the checker's
-// annotations.
+// check/lint.w: lints (spec §24.8): the `#lint` items and `--lint-add`,
+// the lint runs after checking, and the queries of std/lint's view
+// (§18.11) over the checker's annotations.
 //
 // A `#lint e` item is a unit of the declaration phase whose operand is a
 // comptime-known `lint.Lint`.  If the program checked without errors and
@@ -52,13 +52,44 @@ check_lint :: fn(c: *Checker, s: u32) {
     if o.mode == .err { return }
     o = rvalue(c, o, e)
     if o.mode == .err || absorbing(c, o.ty) { return }
+    added := c.file == c.prog.lint_add
     if lt == 0 || o.ty != lt {
-        err_at(c, 450, e, msg_type(c, "the operand of #lint must be a lint.Lint, not", o.ty, ""))
+        what := "the operand of #lint must be a lint.Lint, not"
+        if added { what = "the value of --lint-add must be a lint.Lint, not" }
+        err_at(c, 450, e, msg_type(c, what, o.ty, ""))
         return
     }
-    v, okv := ct_value(c, o, e, "the operand of #lint must be known at compile time")
+    what := "the operand of #lint must be known at compile time"
+    if added { what = "the value of --lint-add must be known at compile time" }
+    v, okv := ct_value(c, o, e, what)
     if !okv || v <= V_DEFER { return }
-    vec.push(&c.lints, c.a, LintUse.{ file = c.file, node = sy.node, module = sy.module, unit = c.unit, val = v })
+    if c.file != c.prog.lint_add {
+        vec.push(&c.lints, c.a, LintUse.{ file = c.file, node = sy.node, module = sy.module, unit = c.unit, val = v })
+        return
+    }
+    // lint.add: --lint-add=EXPR enables the lint for every module of the
+    // project package (mod.package), in module order
+    for m in 0..c.prog.modules.n {
+        if c.prog.modules.items[m].std || load.in_runtime(c.prog, m) { continue }
+        vec.push(&c.lints, c.a, LintUse.{ file = c.file, node = sy.node, module = m, unit = c.unit, val = v })
+    }
+}
+
+// lint.add.scope: in the expression of --lint-add, a name N that neither
+// the root module nor the universe declares denotes the module std/N if
+// the loader found it (load.lint_add_modules); a module symbol made for
+// the name token t (0: none).
+lint_add_module :: fn(c: *Checker, name: u32, t: u32) -> u32 {
+    nm := name_str(c, name)
+    for m in 0..c.prog.modules.n {
+        p := c.prog.modules.items[m].path
+        rt := c.prog.rt_first >= 0 && m >= c.prog.rt_first && (c.prog.lint_first < 0 || m < c.prog.lint_first)
+        if len(p) == len(nm) + 4 && p[..4] == "std/" && p[4..] == nm && !rt {
+            return new_sym(c, Sym.{ kind = .module_, state = 2, name = name, file = c.file, tok = t, module = c.module,
+                unit = c.unit, aux = cast(u32, m) })
+        }
+    }
+    return 0
 }
 
 // The symbol named name of module std/lint (0: not loaded or none).

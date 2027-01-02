@@ -37,6 +37,7 @@ pub Root :: struct {
     pub files:   vec.Vec(FileRef)   // the root module's files, sorted
     pub single:  bool               // the program is a single file
     pub runtime: bool               // also load std/rt (the runtime of the compiled targets)
+    pub lint_add: string            // --lint-add=EXPR ("": none)
 }
 
 pub NoFiles :: error "the directory contains no .w files"
@@ -87,6 +88,8 @@ pub Program :: struct {
     pub core:     int               // the std/core module (-1 if missing)
     pub rt_first: int               // modules[rt_first ..] are loaded only for the runtime (std/rt),
                                     // not part of the program (generic.any.ids); -1: none
+    pub lint_add: int               // the file of --lint-add's expression, in the root module (-1: none)
+    pub lint_first: int             // modules[lint_first ..] are loaded only for --lint-add (-1: none)
     pub bytes:    int               // total source bytes
     pub t_lex:    i64               // nanoseconds spent lexing and parsing
     pub t_parse:  i64
@@ -193,18 +196,23 @@ Loader :: struct {
 // imports, and std/core (with follow; otherwise the root module only).  Read errors are returned (fatal for the driver).
 pub load :: fn(r: *Root, std_root: string, follow: bool, f: *fs.Fs, names: *intern.Interner, clock: *core.Clock,
                a: *Allocator, ma: *Allocator) -> (Program, Error(Detail)) {
-    p := Program.{ project = r.project, std_root = std_root, single = r.single, core = -1, rt_first = -1 }
+    p := Program.{ project = r.project, std_root = std_root, single = r.single, core = -1, rt_first = -1, lint_add = -1, lint_first = -1 }
     ld := Loader.{ p = &p, fs = f, a = a, ma = ma, names = names, clock = clock }
     vec.push(&p.modules, a, Module.{ path = "main", first = 0, count = r.files.n })
     for i in 0..r.files.n {
         err, d := add_file(&ld, 0, r.files.items[i].path, r.files.items[i].display)
         if err != ok { return p, err, d }
     }
+    if r.lint_add != "" {
+        add_lint_add(&ld, r.lint_add)
+        p.modules.items[0].count += 1
+    }
     if !follow { return p, ok }
     // the root module first, then the imported modules breadth-first, then
     // std/core and its imports, then (compiled targets) the runtime std/rt
-    // and the modules only it imports; the file list grows as modules are
-    // added
+    // and the modules only it imports, then the std modules only
+    // --lint-add's expression needs and their imports; the file list grows
+    // as modules are added
     fi := 0
     stage := 0
     while true {
@@ -222,6 +230,13 @@ pub load :: fn(r: *Root, std_root: string, follow: bool, f: *fs.Fs, names: *inte
             p.rt_first = p.modules.n
             _, rerr, rd := find_module(&ld, "std/rt")
             if rerr != ok { return p, rerr, rd }
+        } else if stage <= 3 && p.lint_add >= 0 {
+            // last, so that the modules only --lint-add needs are not
+            // part of the program (in_runtime)
+            stage = 3
+            p.lint_first = p.modules.n
+            lerr, lde := lint_add_modules(&ld)
+            if lerr != ok { return p, lerr, lde }
         } else {
             break
         }
@@ -229,8 +244,13 @@ pub load :: fn(r: *Root, std_root: string, follow: bool, f: *fs.Fs, names: *inte
     return p, ok
 }
 
-// Is module m loaded only for the runtime (Program.rt_first)?
-pub in_runtime :: fn(p: *Program, m: int) -> bool { return p.rt_first >= 0 && m >= p.rt_first }
+// Is module m outside the program (mod.program): loaded only for the
+// runtime (Program.rt_first) or only for --lint-add's expression
+// (Program.lint_first, lint.add.scope)? Their types and errors are
+// numbered after the program's (generic.any.ids, lint.no_effect).
+pub in_runtime :: fn(p: *Program, m: int) -> bool {
+    return p.rt_first >= 0 && m >= p.rt_first || p.lint_first >= 0 && m >= p.lint_first
+}
 
 pub release :: fn(p: *Program, a: *Allocator) {
     for i in 0..p.files.n {
@@ -262,6 +282,40 @@ add_file :: fn(ld: *Loader, m: int, path: string, display: string) -> Error(Deta
         f.ok = f.parsed.err_code == 0
     }
     vec.push(&ld.p.files, a, f)
+    return ok
+}
+
+// The file of --lint-add=EXPR (spec lint.add): a file of the root module
+// whose display path is `--lint-add`, whose text is EXPR and whose one item
+// is a `#lint` of it (parse.parse_lint_add).
+add_lint_add :: fn(ld: *Loader, text: string) {
+    a := ld.a
+    bytes := vec.make(u8, a, len(text))
+    for i in 0..len(text) { bytes[i] = text[i] }
+    ld.p.bytes += len(bytes)
+    f := File.{ src = source.make("", "--lint-add", bytes), module = 0 }
+    f.lexed = lex.lex(bytes, ld.names, a)
+    if f.lexed.err_code == 0 {
+        f.parsed = parse.parse_lint_add(&f.lexed, ld.names, a, ld.ma)
+        f.ok = f.parsed.err_code == 0
+    }
+    ld.p.lint_add = ld.p.files.n
+    vec.push(&ld.p.files, a, f)
+}
+
+// The std modules that --lint-add's expression may name without an import
+// (lint.add.scope): std/lint, and std/N for each name N that the
+// expression selects from (`N.x`), where such a module exists.
+lint_add_modules :: fn(ld: *Loader) -> Error(Detail) {
+    _ = find_module(ld, "std/lint") else return
+    f := &ld.p.files.items[ld.p.lint_add]
+    if f.lexed.err_code != 0 { return ok }
+    ts := f.lexed.toks.items[..f.lexed.toks.n]
+    for i in 0..len(ts) - 1 {
+        if ts[i].kind != .ident || ts[i + 1].kind != .dot || i > 0 && ts[i - 1].kind == .dot { continue }
+        path := join(ld.ma, "std", intern.name(ld.names, ts[i].aux))
+        if valid_path(path) { _ = find_module(ld, path) else return }
+    }
     return ok
 }
 

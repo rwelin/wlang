@@ -1,0 +1,3 @@
+rules: lint.add lint.add.scope std.lint.switch_else
+kind: compile-error
+flags: --lib --lint-add=lint.switch_else_of(shapes.Shape)

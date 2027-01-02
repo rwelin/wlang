@@ -1,0 +1,4 @@
+rules: lint.add lint.add.scope std.lint.switch_else lint.no_effect build.driver.flags
+kind: compile-error
+cmd: run
+flags: --lint-add=lint.switch_else

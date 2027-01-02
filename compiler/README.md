@@ -101,6 +101,13 @@ Macro diagnosis (spec §24.7; `tests/golden` has an example of each):
 - `--lint-trace=NAME` writes the queries of the `#lint` whose operand is
   NAME (or ends in `.NAME`; `*`: every lint) and their answers, and each
   report it emits.
+- `--lint-add=EXPR` enables the lint EXPR for every project module for
+  this run (spec `lint.add`): `load` adds a root-module file `--lint-add`
+  whose one item is `#lint EXPR` (`parse.parse_lint_add`), and loads
+  `std/lint` and the `std/N` that EXPR selects from last, outside the
+  program (`load.in_runtime`); `check.lookup` resolves a name EXPR does not
+  find as `std/N`, and `check_lint` enables the lint for every non-std
+  module instead of its own.
 
 `run` and `test` take the flags of `check` plus `--instrument=zones`,
 `--trace-out=PATH` and `--profile-summary=PATH|-` (spec §23). `run` exits
@@ -347,6 +354,9 @@ operations on code values (`syn.Op`, passed by `interp/code.w` to
 `interp.Host`, answered by `ct.host_op` from the checker's annotations,
 which outlive checking); reports become `diag` entries with a name instead of a
 code, warnings unless denied. Programs without `#lint` pay nothing.
+The tags of case clauses (`#tag lint.intended_else`) are evaluated by
+`clause_tags` (macro.w), called once at the top of `switch_stmt`, and read
+by `lint.tag` under the key (file, 4, clause node).
 
 ### IR, lowering and interpreter
 

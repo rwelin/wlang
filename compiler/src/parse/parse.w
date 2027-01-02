@@ -131,6 +131,43 @@ pub parse_code :: fn(lx: *lex.Lexed, names: *intern.Interner, as_list: bool, a: 
     return out
 }
 
+// Parses the tokens of lx, the text of a command-line `--lint-add=EXPR`
+// (spec lint.add), as one Expr up to the end: `tree.root` is a file whose
+// one item is a lint_decl of that expression, located at its first token.
+pub parse_lint_add :: fn(lx: *lex.Lexed, names: *intern.Interner, a: *Allocator, ma: *Allocator) -> Parsed {
+    out := Parsed.{}
+    out.tree = ast.init(a, lx.toks.n * 2 / 3 + 4)
+    ps := Parser.{
+        toks = lex_tokens(lx), lx = lx, t = &out.tree, out = &out, a = a, ma = ma,
+        names = names, pos = 1,
+    }
+    p := &ps
+    p.k = p.toks[1].kind
+    while p.k == .semi { advance(p) }
+    t := cur(p)
+    from := mark(p)
+    if p.k == .eof {
+        expected(p, "a lint expression")
+    } else {
+        e := expr(p, false)
+        push(p, node(p, .lint_decl, t, e, 0, 0))
+    }
+    while p.k == .semi { advance(p) }
+    if p.k != .eof { expected(p, "the end of the expression") }
+    p.out.tree.root = node(p, .file, 0, list(p, from), 0, 0)
+    for s in p.splices.items[..p.splices.n] {
+        record(p, 225, p.t.nodes.items[s].tok + 1, "a list splice $(..e) can only be an item of a list")
+    }
+    vec.free(&p.stack, a)
+    vec.free(&p.splices, a)
+    if p.ecode != 0 {
+        out.err_code = p.ecode
+        out.err_off = p.eoff
+        out.err_msg = p.emsg
+    }
+    return out
+}
+
 lex_tokens :: fn(lx: *lex.Lexed) -> []lex.Token { return lx.toks.items[..lx.toks.n] }
 
 // ---- tokens ------------------------------------------------------------
