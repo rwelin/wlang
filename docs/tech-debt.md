@@ -361,8 +361,8 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
   ON − OFF into success-path tests and error-path work), `--pad-text`,
   and the stub-contract programs. What was measured instead:
   `tools/asmdiff.py` over w1 (the bodies gain only 75 `cbnz` and one
-  `ldr`), and `tools/pmu_count.c` (a self-compile retires 225 569 more
-  instructions with traces on, of 4.125 × 10⁹, 0.005 %). On the C target
+  `ldr`), and `tools/pmu_count.c` (a self-compile retires 226 583 more
+  instructions with traces on, of 4.209 × 10⁹, 0.005 %). On the C target
   the ops are plain calls of the runtime's W functions, without the
   design's `W_OPAQUE`/`W_NONZERO` and cold functions (C costs were
   informational). Also open from the design: E-a (re-emitting a return's
