@@ -8,6 +8,9 @@
 // with a `Detail`, the byte offset where the input is wrong. `OutOfMemory`.
 raw :: import "std/raw"
 core :: import "std/core"
+value :: import "std/rt/value"
+mem :: import "std/mem"
+io :: import "std/io"
 
 // Bytes are not valid UTF-8.
 pub InvalidUtf8 :: core.InvalidUtf8
@@ -32,18 +35,14 @@ pub Detail :: struct {
 //
 // No newline is written. Errors: the writer's.
 pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error {
-    buf: [20]u8
-    n := format_int(&buf, cast(i64, d.offset))
-    e := w.write_str(w.data, "byte ")
-    if e == ok { e = w.write(w.data, buf[20 - n..]) }
-    if e == ok && len(d.expected) > 0 {
-        e = w.write_str(w.data, ": expected ")
-        if e == ok { e = w.write_str(w.data, d.expected) }
-        return e
+    io.write_str(w, "byte ") else return
+    value.write_int(w, cast(i64, d.offset)) else return
+    if len(d.expected) > 0 {
+        io.write_str(w, ": expected ") else return
+        return io.write_str(w, d.expected)
     }
-    if e == ok { e = w.write_str(w.data, ": ") }
-    if e == ok { e = w.write_str(w.data, error_message(err)) }
-    return e
+    io.write_str(w, ": ") else return
+    return io.write_str(w, error_message(err))
 }
 
 // The offset of the first sequence of b that is not valid UTF-8 (overlong

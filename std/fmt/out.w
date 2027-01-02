@@ -36,12 +36,12 @@ pub out_writer :: fn(o: *Out) -> Writer {
 
 out_write :: fn(data: any, b: []u8) -> Error {
     o := from_any(Out, data)
-    if o.err == ok { o.err = o.w.write(o.w.data, b) }
+    if o.err == ok { o.err = io.write(o.w, b) }
     return o.err
 }
 
 out_write_str :: fn(data: any, s: string) -> Error {
     o := from_any(Out, data)
-    if o.err == ok { o.err = o.w.write_str(o.w.data, s) }
+    if o.err == ok { o.err = io.write_str(o.w, s) }
     return o.err
 }

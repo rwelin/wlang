@@ -63,3 +63,13 @@ test "lengths" {
         assert(decoded_len(STD, encoded_len(STD, n)) >= n && decoded_len(RAW_STD, encoded_len(RAW_STD, n)) == n)
     }
 }
+
+test "show" (sys: *System) {
+    b := str.builder(sys.alloc)
+    w := str.builder_writer(&b)
+    e := show(&w, UnexpectedEof, Detail.{ offset = 7 })
+    assert(e == ok)
+    s := str.finish(&b)
+    defer str.free(sys.alloc, s)
+    assert(s == "byte 7: unexpected end of input")
+}

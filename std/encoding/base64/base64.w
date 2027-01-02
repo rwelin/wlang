@@ -11,6 +11,7 @@
 // `UnexpectedEof` when the text ends early, with a `Detail`;
 // `OutOfMemory`.
 core :: import "std/core"
+fmt  :: import "std/fmt"
 bin  :: import "std/bin"
 raw  :: import "std/raw"
 mem  :: import "std/mem"
@@ -44,25 +45,11 @@ pub Detail :: struct {
     pub offset: int     // the offset of the wrong byte; the length if the text ends early
 }
 
-// Writes err and its detail to w as "base64: byte OFFSET: MSG" (no
-// newline).
+// Writes err and its detail to w as "byte OFFSET: MSG" (no newline).
 //
 // Errors: the writer's.
 pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error {
-    buf: [20]u8
-    i := 20
-    v := d.offset
-    while true {
-        i -= 1
-        buf[i] = truncate(u8, cast(int, '0') + v % 10)
-        v /= 10
-        if v <= 0 { break }
-    }
-    e := w.write_str(w.data, "base64: byte ")
-    if e == ok { e = w.write(w.data, buf[i..]) }
-    if e == ok { e = w.write_str(w.data, ": ") }
-    if e == ok { e = w.write_str(w.data, error_message(err)) }
-    return e
+    return fmt.print(w, "byte %: %", d.offset, error_message(err))
 }
 
 // Returns the length of the encoding of n bytes.

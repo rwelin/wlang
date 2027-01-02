@@ -26,7 +26,7 @@ pub fill :: fn(r: *Random, buf: []u8) -> Error { return r.fill(r.data, buf) }
 // Errors: r's.
 pub bits64 :: fn(r: *Random) -> (u64, Error) {
     b: [8]u8
-    r.fill(r.data, b[..]) else return
+    fill(r, b[..]) else return
     return bin.le_u64(b[..], 0), ok
 }
 

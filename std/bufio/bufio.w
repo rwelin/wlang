@@ -8,6 +8,7 @@
 // ends inside what `peek` asks for; `LimitExceeded` when a line does not
 // fit the buffer; the source's and destination's errors.
 core :: import "std/core"
+io   :: import "std/io"
 
 // A source of bytes (`core.Reader`).
 pub Reader :: core.Reader
@@ -53,7 +54,7 @@ fill :: fn(b: *Input) -> bool {
         b.hi = k
     }
     if b.hi == len(b.buf) { return false }
-    n, err := b.src.read(b.src.data, b.buf[b.hi..])
+    n, err := io.read(b.src, b.buf[b.hi..])
     if err != ok {
         b.err = err
         return false
@@ -76,7 +77,7 @@ pub read :: fn(b: *Input, dst: []u8) -> (n: int, err: Error) {
         if b.end || b.err != ok { return 0, b.err }
         if len(dst) >= len(b.buf) {
             // a large read goes to the source directly
-            n, err := b.src.read(b.src.data, dst)
+            n, err := io.read(b.src, dst)
             if err != ok { b.err = err }
             if n == 0 && err == ok { b.end = true }
             return n, err
@@ -194,7 +195,7 @@ pub output :: fn(dst: *Writer, buf: []u8) -> Output
 pub flush :: fn(b: *Output) -> Error {
     if b.err != ok { return b.err }
     if b.n > 0 {
-        b.err = b.dst.write(b.dst.data, b.buf[..b.n])
+        b.err = io.write(b.dst, b.buf[..b.n])
         b.n = 0
     }
     return b.err
@@ -208,7 +209,7 @@ pub write :: fn(b: *Output, data: []u8) -> Error {
     if b.n + len(data) > len(b.buf) {
         flush(b) else return
         if len(data) >= len(b.buf) {
-            b.err = b.dst.write(b.dst.data, data)
+            b.err = io.write(b.dst, data)
             return b.err
         }
     }
@@ -225,7 +226,7 @@ pub write_str :: fn(b: *Output, s: string) -> Error {
     if b.n + len(s) > len(b.buf) {
         flush(b) else return
         if len(s) >= len(b.buf) {
-            b.err = b.dst.write_str(b.dst.data, s)
+            b.err = io.write_str(b.dst, s)
             return b.err
         }
     }

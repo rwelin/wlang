@@ -31,6 +31,7 @@
 // `depth`, `show_level` or `show` is instantiated for it.
 core  :: import "std/core"
 fmt   :: import "std/fmt"
+io    :: import "std/io"
 value :: import "std/rt/value"
 ast   :: import "std/ast"
 diag  :: import "std/diag"
@@ -107,7 +108,7 @@ pub show :: fn(w: *Writer, err: Error, d: $D) -> Error {
 //
 // Errors: the writer's.
 pub show_one :: fn(w: *Writer, err: Error, d: $D) -> Error {
-    if err == ok { return w.write_str(w.data, "no error") }
+    if err == ok { return io.write_str(w, "no error") }
     S :: ast.type_tag(D, ShownBy(D))
     if s := S { return s.f(w, err, d) }
     @fallback(D)
@@ -207,7 +208,7 @@ pub first :: fn(l: *List($D)) -> Error {
 pub show_list :: fn(w: *Writer, l: *List($D)) -> Error {
     e: Error = ok
     for i in 0..l.n {
-        if i > 0 && e == ok { e = w.write_str(w.data, "\n") }
+        if i > 0 && e == ok { e = io.write_str(w, "\n") }
         if e == ok { e = show(w, l.items[i].err, l.items[i].d) }
     }
     if l.dropped > 0 && e == ok { e = fmt.print(w, "\nand % more", l.dropped) }

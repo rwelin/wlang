@@ -7,6 +7,7 @@
 // Errors: `InvalidData` at a byte that is not a hex digit and
 // `UnexpectedEof` for an odd length, with a `Detail`; `OutOfMemory`.
 core :: import "std/core"
+fmt  :: import "std/fmt"
 bin  :: import "std/bin"
 raw  :: import "std/raw"
 mem  :: import "std/mem"
@@ -24,25 +25,11 @@ pub Detail :: struct {
     pub offset: int     // the offset of the wrong byte; the length for an odd length
 }
 
-// Writes err and its detail to w as "hex: byte OFFSET: MSG" (no
-// newline).
+// Writes err and its detail to w as "byte OFFSET: MSG" (no newline).
 //
 // Errors: the writer's.
 pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error {
-    buf: [20]u8
-    i := 20
-    v := d.offset
-    while true {
-        i -= 1
-        buf[i] = truncate(u8, cast(int, '0') + v % 10)
-        v /= 10
-        if v <= 0 { break }
-    }
-    e := w.write_str(w.data, "hex: byte ")
-    if e == ok { e = w.write(w.data, buf[i..]) }
-    if e == ok { e = w.write_str(w.data, ": ") }
-    if e == ok { e = w.write_str(w.data, error_message(err)) }
-    return e
+    return fmt.print(w, "byte %: %", d.offset, error_message(err))
 }
 
 DIGITS :: "0123456789abcdef"
@@ -78,13 +65,11 @@ pub encode :: fn(a: *Allocator, src: $B) -> (string, Error)
 {
     n := encoded_len(len(src))
     if n == 0 { return "", ok }
-    blk := raw.Block.{}
-    unsafe { blk = a.alloc(a.data, n, 1) else return }
     dst: []u8
-    unsafe { dst = raw.make_slice(u8, blk, n) }
+    dst = mem.make(a, n) else return
     _ = encode_into(dst, src)
     s := ""
-    unsafe { s = raw.make_string(blk, n) }      // ASCII digits
+    unsafe { s = raw.make_string(raw.slice_block(dst), n) }     // ASCII digits
     return s, ok
 }
 

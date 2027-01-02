@@ -11,7 +11,7 @@ Errors: every function fails as spec core.fs.errors says (`NotFound`,
 `PermissionDenied`, …), with a `Detail` naming the operation and the
 path; `show` prints it.
 
-Declarations: [`Fs`](#fs) · [`File`](#file) · [`OpenMode`](#openmode) · [`Detail`](#detail) · [`Op`](#op) · [`FileKind`](#filekind) · [`FileInfo`](#fileinfo) · [`Random`](#random) · [`NotFound`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`NotDirectory`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`IsDirectory`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`PermissionDenied`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`InvalidArgument`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`IoFailure`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`AlreadyExists`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`InvalidUtf8`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`Unsupported`](#unsupported) · [`open`](#open) · [`close`](#close) · [`read`](#read) · [`write`](#write) · [`size`](#size) · [`remove`](#remove) · [`stat`](#stat) · [`mkdir`](#mkdir) · [`rename`](#rename) · [`exists`](#exists) · [`read_all`](#read_all) · [`write_all`](#write_all) · [`read_text`](#read_text) · [`copy_file`](#copy_file) · [`mkdir_all`](#mkdir_all) · [`remove_all`](#remove_all) · [`temp_dir`](#temp_dir) · [`list_dir`](#list_dir) · [`show`](#show) · [`free_list`](#free_list) · [`unsupported`](#unsupported-1)
+Declarations: [`Fs`](#fs) · [`File`](#file) · [`OpenMode`](#openmode) · [`Detail`](#detail) · [`Op`](#op) · [`FileKind`](#filekind) · [`FileInfo`](#fileinfo) · [`Random`](#random) · [`NotFound`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`NotDirectory`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`IsDirectory`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`PermissionDenied`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`InvalidArgument`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`IoFailure`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`AlreadyExists`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`InvalidUtf8`](#notfound-notdirectory-isdirectory-permissiondenied-invalidargument-iofailure-alreadyexists-invalidutf8) · [`Unsupported`](#unsupported) · [`Writer`](#writer) · [`open`](#open) · [`close`](#close) · [`read`](#read) · [`write`](#write) · [`size`](#size) · [`remove`](#remove) · [`stat`](#stat) · [`mkdir`](#mkdir) · [`rename`](#rename) · [`exists`](#exists) · [`read_all`](#read_all) · [`write_all`](#write_all) · [`read_text`](#read_text) · [`copy_file`](#copy_file) · [`mkdir_all`](#mkdir_all) · [`remove_all`](#remove_all) · [`temp_dir`](#temp_dir) · [`list_dir`](#list_dir) · [`show`](#show) · [`free_list`](#free_list) · [`unsupported`](#unsupported-1)
 
 ## `Fs`
 
@@ -99,6 +99,14 @@ pub Unsupported      :: core.Unsupported
 ```
 
 The error of `unsupported`'s members, and of an absent optional member.
+
+## `Writer`
+
+```w
+pub Writer   :: core.Writer
+```
+
+A sink of bytes (`core.Writer`), for `show`.
 
 ## `open`
 

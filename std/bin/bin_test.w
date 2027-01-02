@@ -1,4 +1,5 @@
 // The tests of std/bin.
+str :: import "std/str"
 
 test "equal and index over every bytes-like type" {
     raw := [5]u8.{ 'h', 'e', 'l', 'l', 'o' }
@@ -48,4 +49,14 @@ test "varints" {
     long := [10]u8.{ 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x02 }
     _, _, err, d = uvarint(long[..], 0)
     assert(err == InvalidData)
+}
+
+test "show" (sys: *System) {
+    b := str.builder(sys.alloc)
+    w := str.builder_writer(&b)
+    e := show(&w, UnexpectedEof, Detail.{ offset = 7 })
+    assert(e == ok)
+    s := str.finish(&b)
+    defer str.free(sys.alloc, s)
+    assert(s == "varint at byte 7: unexpected end of input")
 }

@@ -9,7 +9,7 @@
 // `PermissionDenied`, …), with a `Detail` naming the operation and the
 // path; `show` prints it.
 core :: import "std/core"
-raw :: import "std/raw"
+mem :: import "std/mem"
 str :: import "std/str"
 fmt :: import "std/fmt"
 
@@ -40,7 +40,8 @@ pub AlreadyExists    :: core.AlreadyExists
 pub InvalidUtf8      :: core.InvalidUtf8
 // The error of `unsupported`'s members, and of an absent optional member.
 pub Unsupported      :: core.Unsupported
-Writer       :: core.Writer
+// A sink of bytes (`core.Writer`), for `show`.
+pub Writer   :: core.Writer
 
 // Opens the file at path in the given mode.
 //
@@ -122,24 +123,18 @@ pub read_all :: fn(f: *Fs, a: *Allocator, path: string) -> ([]u8, Error(Detail))
     defer _ = close(f, file)
     n, err2, d2 := size(f, file)
     if err2 != ok { return _, err2, step(.size, path, d2) }
-    empty: []u8
-    if n == 0 { return empty, ok }
-    blk := raw.Block.{}
-    unsafe {
-        blk, err = a.alloc(a.data, n, 1)
-    }
-    if err != ok { return _, err, Detail.{ op = .read, path = path } }
     buf: []u8
-    unsafe { buf = raw.make_slice(u8, blk, n) }
+    buf, err = mem.make(a, n)
+    if err != ok { return _, err, Detail.{ op = .read, path = path } }
     got := 0
     while got < n {
         k, e, d3 := read(f, file, buf[got..])
         if e != ok {            // a handler of e: its return keeps the trace (spec §10.4)
-            unsafe { a.free(a.data, blk) }
+            mem.free_slice(a, buf)
             return _, e, step(.read, path, d3)
         }
         if k == 0 {
-            unsafe { a.free(a.data, blk) }
+            mem.free_slice(a, buf)
             return _, core.IoFailure, Detail.{ op = .read, path = path }
         }
         got += k
@@ -172,7 +167,7 @@ pub read_text :: fn(f: *Fs, a: *Allocator, path: string) -> (string, Error(Detai
     e := ok
     unsafe { s, e = str.view_bytes(b) }
     if e != ok {
-        if len(b) > 0 { unsafe { a.free(a.data, raw.slice_block(b)) } }
+        mem.free_slice(a, b)
         return _, e, Detail.{ op = .read, path = path }
     }
     return s, ok
@@ -267,7 +262,7 @@ pub remove_all :: fn(f: *Fs, a: *Allocator, path: string) -> Error(Detail) {
 pub temp_dir :: fn(f: *Fs, r: *Random, a: *Allocator, parent: string) -> (string, Error(Detail)) {
     for attempt in 0..100 {
         rb: [8]u8
-        e := r.fill(r.data, rb[..])
+        e := r.fill(r.data, rb[..])     // random.fill is in std/random, which fs may not import
         if e != ok { return _, e, Detail.{ op = .mkdir, path = parent } }
         form := "%/w-%"
         if len(parent) == 0 || parent[len(parent) - 1] == '/' { form = "%w-%" }
@@ -300,9 +295,7 @@ pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error { return core.show_fs
 // Frees names, a result of `list_dir` from a, and every name in it.
 pub free_list :: fn(a: *Allocator, names: []string) {
     for name in names { str.free(a, name) }
-    if len(names) > 0 {
-        unsafe { a.free(a.data, raw.slice_block(names)) }
-    }
+    mem.free_slice(a, names)
 }
 
 // Returns an Fs whose members all fail with `Unsupported`; data is its

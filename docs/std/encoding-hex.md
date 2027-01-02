@@ -60,8 +60,7 @@ Where the input is wrong: the detail of `decode`.
 pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error
 ```
 
-Writes err and its detail to w as "hex: byte OFFSET: MSG" (no
-newline).
+Writes err and its detail to w as "byte OFFSET: MSG" (no newline).
 
 Errors: the writer's.
 

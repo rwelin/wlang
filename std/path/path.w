@@ -7,6 +7,7 @@
 // Errors: `InvalidData` for a malformed pattern, with a `Detail`;
 // `OutOfMemory`.
 core :: import "std/core"
+fmt  :: import "std/fmt"
 str  :: import "std/str"
 mem  :: import "std/mem"
 raw  :: import "std/raw"
@@ -171,25 +172,11 @@ pub Detail :: struct {
     pub offset: int     // the offset in the pattern
 }
 
-// Writes err and its detail to w as "pattern byte OFFSET: MSG" (no
-// newline).
+// Writes err and its detail to w as "pattern byte OFFSET: MSG" (no newline).
 //
 // Errors: the writer's.
 pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error {
-    buf: [20]u8
-    i := 20
-    v := d.offset
-    while true {
-        i -= 1
-        buf[i] = truncate(u8, cast(int, '0') + v % 10)
-        v /= 10
-        if v <= 0 { break }
-    }
-    e := w.write_str(w.data, "pattern byte ")
-    if e == ok { e = w.write(w.data, buf[i..]) }
-    if e == ok { e = w.write_str(w.data, ": ") }
-    if e == ok { e = w.write_str(w.data, error_message(err)) }
-    return e
+    return fmt.print(w, "pattern byte %: %", d.offset, error_message(err))
 }
 
 // Reports whether name matches the shell pattern pattern as a whole: "*"

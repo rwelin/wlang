@@ -128,8 +128,7 @@ Where a pattern is malformed: the detail of `match`.
 pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error
 ```
 
-Writes err and its detail to w as "pattern byte OFFSET: MSG" (no
-newline).
+Writes err and its detail to w as "pattern byte OFFSET: MSG" (no newline).
 
 Errors: the writer's.
 

@@ -47,3 +47,13 @@ test "decode runs out of memory cleanly" (sys: *System) {
     }
     assert(n > 0)
 }
+
+test "show" (sys: *System) {
+    b := str.builder(sys.alloc)
+    w := str.builder_writer(&b)
+    e := show(&w, InvalidData, Detail.{ index = 7 })
+    assert(e == ok)
+    s := str.finish(&b)
+    defer str.free(sys.alloc, s)
+    assert(s == "unit 7: invalid data")
+}

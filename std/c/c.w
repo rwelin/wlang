@@ -1,6 +1,7 @@
 // std/c: C interop helpers (spec §14.12, §18.4): the C types of the LP64
 // targets as aliases, and conversions for calling `#foreign` functions.
 raw :: import "std/raw"
+mem :: import "std/mem"
 
 // The C types of the LP64 targets (`c.int` is C's `int`).
 pub char     :: u8
@@ -18,15 +19,9 @@ pub float    :: f32
 //
 // Free it with `mem.free_slice`. Errors: `OutOfMemory`.
 pub cstring :: fn(a: *Allocator, s: string) -> ([]u8, Error) {
-    n := len(s)
-    blk := raw.Block.{}
-    unsafe { blk = a.alloc(a.data, n + 1, 1) else return }
     b: []u8
-    unsafe {
-        if n > 0 { raw.copy(blk.addr, raw.string_block(s).addr, n) }
-        raw.store(raw.offset(blk.addr, n), cast(u8, 0))
-        b = raw.make_slice(u8, blk, n + 1)
-    }
+    b = mem.make(a, len(s) + 1) else return      // zeroed: the NUL is there
+    for i in 0..len(s) { b[i] = s[i] }
     return b, ok
 }
 

@@ -231,15 +231,13 @@ pub to_upper_ascii :: fn(a: *Allocator, s: string) -> (string, Error) {
 
 map_ascii :: fn(a: *Allocator, s: string, up: bool) -> (string, Error) {
     if len(s) == 0 { return "", ok }
-    blk := raw.Block.{}
-    unsafe { blk = a.alloc(a.data, len(s), 1) else return }
     out: []u8
-    unsafe { out = raw.make_slice(u8, blk, len(s)) }
+    out = mem.make(a, len(s)) else return
     for i in 0..len(s) {
         if up { out[i] = upper(s[i]) } else { out[i] = lower(s[i]) }
     }
     r := ""
-    unsafe { r = raw.make_string(blk, len(s)) }     // ASCII changes keep UTF-8 valid
+    unsafe { r = raw.make_string(raw.slice_block(out), len(s)) }     // ASCII changes keep UTF-8 valid
     return r, ok
 }
 

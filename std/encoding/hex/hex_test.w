@@ -29,3 +29,13 @@ test "decoding: case and errors" (sys: *System) {
     _, e2, d2 = decode(sys.alloc, "0")
     assert(e2 == UnexpectedEof && d2.offset == 1)
 }
+
+test "show" (sys: *System) {
+    b := str.builder(sys.alloc)
+    w := str.builder_writer(&b)
+    e := show(&w, InvalidData, Detail.{ offset = 7 })
+    assert(e == ok)
+    s := str.finish(&b)
+    defer str.free(sys.alloc, s)
+    assert(s == "byte 7: invalid data")
+}

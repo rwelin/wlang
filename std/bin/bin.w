@@ -7,6 +7,7 @@
 // Errors: `UnexpectedEof` when a varint is cut off and `InvalidData` when
 // it is too long, with a `Detail`.
 core :: import "std/core"
+fmt  :: import "std/fmt"
 
 // Input ended inside a value.
 pub UnexpectedEof :: core.UnexpectedEof
@@ -158,25 +159,11 @@ pub Detail :: struct {
     pub offset: int     // the offset of the varint's first byte
 }
 
-// Writes err and its detail to w as "varint at OFFSET: MSG" (no
-// newline).
+// Writes err and its detail to w as "varint at byte OFFSET: MSG" (no newline).
 //
 // Errors: the writer's.
 pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error {
-    buf: [20]u8
-    i := 20
-    v := d.offset
-    while true {
-        i -= 1
-        buf[i] = truncate(u8, cast(int, '0') + v % 10)
-        v /= 10
-        if v <= 0 { break }
-    }
-    e := w.write_str(w.data, "varint at ")
-    if e == ok { e = w.write(w.data, buf[i..]) }
-    if e == ok { e = w.write_str(w.data, ": ") }
-    if e == ok { e = w.write_str(w.data, error_message(err)) }
-    return e
+    return fmt.print(w, "varint at byte %: %", d.offset, error_message(err))
 }
 
 // Returns the unsigned LEB128 value at b[i..] and its length in bytes (1

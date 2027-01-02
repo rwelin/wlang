@@ -213,8 +213,7 @@ Where a varint is wrong: the detail of `uvarint` and `varint`.
 pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error
 ```
 
-Writes err and its detail to w as "varint at OFFSET: MSG" (no
-newline).
+Writes err and its detail to w as "varint at byte OFFSET: MSG" (no newline).
 
 Errors: the writer's.
 

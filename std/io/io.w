@@ -63,7 +63,7 @@ no_write_str :: fn(data: any, s: string) -> Error { return Unsupported }
 pub read_full :: fn(r: *Reader, buf: []u8) -> Error {
     n := 0
     while n < len(buf) {
-        k := r.read(r.data, buf[n..]) else return
+        k := read(r, buf[n..]) else return
         if k == 0 {
             if n == 0 { return End }
             return UnexpectedEof
@@ -96,7 +96,7 @@ pub read_all :: fn(r: *Reader, a: *Allocator, limit: int) -> ([]u8, Error)
             }
             buf = b
         }
-        k, err := r.read(r.data, buf[n..])
+        k, err := read(r, buf[n..])
         if err != ok {
             mem.free_slice(a, buf)
             return _, err
@@ -120,10 +120,10 @@ pub copy :: fn(dst: *Writer, src: *Reader, buf: []u8) -> (n: int, err: Error)
 {
     n := 0
     while true {
-        k, err := src.read(src.data, buf)
+        k, err := read(src, buf)
         if err != ok { return n, err }
         if k == 0 { return n, ok }
-        err = dst.write(dst.data, buf[..k])
+        err = write(dst, buf[..k])
         if err != ok { return n, err }
         n += k
     }

@@ -10,6 +10,7 @@
 // byte offset); `sleep` with `Unsupported`; `to_unix_ns` with
 // `LimitExceeded`.
 core :: import "std/core"
+io :: import "std/io"
 str :: import "std/str"
 
 // The clock capability (`core.Clock`).
@@ -277,7 +278,7 @@ pub format_rfc3339 :: fn(w: *Writer, t: DateTime) -> Error
         b[n] = ':'
         n = put_digits(b[..], n + 1, o % 60, 2)
     }
-    return w.write(w.data, b[..n])
+    return io.write(w, b[..n])
 }
 
 // The width digits of x (>= 0, zeros in front) at b[at..]; returns the end.

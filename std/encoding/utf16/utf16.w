@@ -6,6 +6,7 @@
 // Errors: `InvalidData` at an unpaired surrogate, with a `Detail`;
 // `OutOfMemory`.
 core :: import "std/core"
+fmt  :: import "std/fmt"
 str  :: import "std/str"
 mem  :: import "std/mem"
 
@@ -20,25 +21,11 @@ pub Detail :: struct {
     pub index: int      // the index of the unpaired surrogate
 }
 
-// Writes err and its detail to w as "utf16: unit INDEX: MSG" (no
-// newline).
+// Writes err and its detail to w as "unit INDEX: MSG" (no newline).
 //
 // Errors: the writer's.
 pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error {
-    buf: [20]u8
-    i := 20
-    v := d.index
-    while true {
-        i -= 1
-        buf[i] = truncate(u8, cast(int, '0') + v % 10)
-        v /= 10
-        if v <= 0 { break }
-    }
-    e := w.write_str(w.data, "utf16: unit ")
-    if e == ok { e = w.write(w.data, buf[i..]) }
-    if e == ok { e = w.write_str(w.data, ": ") }
-    if e == ok { e = w.write_str(w.data, error_message(err)) }
-    return e
+    return fmt.print(w, "unit %: %", d.index, error_message(err))
 }
 
 // Returns the number of UTF-16 units that encode s.
