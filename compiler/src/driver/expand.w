@@ -38,6 +38,7 @@ write_expansions :: fn(sys: *System, c: *check.Checker, o: *Options) -> int {
     found := false
     for i in 0..n {
         x := c.exps.items[i]
+        if x.inst != 0 && c.insts.items[x.inst].def { continue }   // a definition check's (it is not the program's)
         top := false
         if o.at != "" {
             top = at_matches(c, x, o.at, sys.alloc)

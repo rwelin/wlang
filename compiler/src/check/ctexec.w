@@ -20,6 +20,9 @@ needs_ct :: fn(c: *Checker, n: u32) -> bool {
 // a runtime local.
 ct_scan :: fn(c: *Checker, n: u32) -> int {
     if n == 0 { return 0 }
+    // in a definition check, a subexpression already comptime-known (len
+    // of an array, say) reads no run-time local (generic.def.rtdep)
+    if dc_active(c) && known(c.a_val[n]) { return 0 }
     nd := node(c, n)
     switch nd.kind {
     case .call:

@@ -611,6 +611,8 @@ run :: fn(c: *Checker) {
     purity(c)
     const_calls(c)
     k = run_jobs(c, k)
+    // again after purity and const_calls, whose jobs may declare generics
+    // that have no definition check yet
     k = def_checks(c, k)
     doomed(c)
     check_main(c)
@@ -833,7 +835,9 @@ err :: fn(c: *Checker, code: int, t: u32, msg: string) { _ = err_added(c, code, 
 
 // The same; returns whether the error was recorded.
 err_added :: fn(c: *Checker, code: int, t: u32, msg: string) -> bool {
-    if c.md.dead > 0 && dead_silent(code) { return false }
+    // (also under a pending selection of a definition check, which some
+    // binding does not select: generic.def.select)
+    if (c.md.dead > 0 || dc_active(c) && c.fc.pend > 0) && dead_silent(code) { return false }
     u := &c.units.items[c.unit]
     // after errors that cannot cascade (soft_code), the unit's later errors
     // are reported too, up to MAX_UNIT_ERRORS (diag.report.soft)
@@ -851,7 +855,8 @@ err_added :: fn(c: *Checker, code: int, t: u32, msg: string) -> bool {
 MAX_UNIT_ERRORS :: 10
 
 // stmt.reach.static: in statically unreachable code of a non-generic body
-// a trapping fold or evaluation and a violated clause are not reported
+// (and under a pending selection, generic.def.select) a trapping fold or
+// evaluation and a violated clause are not reported
 // (the construct absorbs without further errors).
 dead_silent :: fn(code: int) -> bool {
     switch code {
@@ -1998,7 +2003,7 @@ check_body :: fn(c: *Checker, fi: int) {
         check_inst_body(c, fi)
         return
     }
-    if f.flags & F_DEFCODE != 0 { return }      // a function literal of a definition check
+    if f.flags & F_DEFCODE != 0 { panic("check: internal error (check_body of a definition check's code)") }
     sv := enter(c, f.file, new_unit(c, f.file), f.module)
     c.fns.items[fi].unit = c.unit
     c.units.items[c.unit].node = f.node

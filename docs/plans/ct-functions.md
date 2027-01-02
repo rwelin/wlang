@@ -346,7 +346,7 @@ consequential edits.
   - A function with a `type` result and a run-time parameter is an ordinary
     function, and it is compile-time-only (`ct.only.def` 1).
 
-### 3.5 §12.5 The definition *(new section)*
+### 3.5 §12.4.2 The definition check: the sharing rules *(M3)*
 
 The definition check (`generic.def.check`, `generic.def.pending`,
 `generic.def.rtdep`, `generic.def.select`) is in the spec, §12.4.2, since
@@ -932,9 +932,19 @@ results. Copy them into `tests/conformance` with a rules header, and use
   - termination (`stmt.term.def`, E0513 `stmt.term.missing`, E0527
     `stmt.else.leaves`): adjusted, as above;
   - a loop's completion through `break` (`stmt.term.def`): adjusted;
-  - E0502 (`stmt.error.unread_var`): not affected; a definition check
-    checks every branch, so it counts more reads than an instantiation,
-    never fewer;
+  - E0502 (`stmt.error.unread_var`): a definition check checks every
+    branch, so it counts more reads than an instantiation, except in the
+    invocations and `#insert`s it leaves unexpanded because they are
+    pending: adjusted in M2b, their operands' reads count (`skip_reads`
+    over the invocation, in `expand`);
+  - the traps and violated clauses that dead code does not report
+    (`dead_silent`: E0441–E0444, E0607, E0608, E0901): missed by the M2a
+    survey, adjusted in M2b; under a pending selection a binding that
+    does not select them avoids them, so the check does not report them
+    (`err_added`), and the construct absorbs as in dead code;
+  - exhaustiveness (E0516, `stmt.switch.exhaustive`): a pending case
+    value may be any member, so a `switch` with one is exhaustive in the
+    check (adjusted in M2b); duplicate cases skip pending values;
   - unreachable code: W reports none, and a pending selection never makes
     code statically unreachable (`stmt.reach.static`);
   - definite assignment: W has none (a variable without an initialiser
@@ -944,7 +954,9 @@ results. Copy them into `tests/conformance` with a rules header, and use
   - `ct.must.exec`, `stmt.eval.own` and the E0502 read scan of skipped
     code are instantiation-only (`ibody`).
 
-  The adjustment is conservative, and misses some reports every
+  M2b's review found the three M2b adjustments above and two more false
+  positives, removed by adjusting `generic.def.pending` and
+  `generic.def.rtdep` (As built, below). The adjustment is conservative, and misses some reports every
   instantiation makes, recorded in TD-C40: an infinite loop whose every
   `break` is under a pending selection (`while true { if K { break }
   else { break } }`) counts as not completing, though it always does.
@@ -979,18 +991,29 @@ results. Copy them into `tests/conformance` with a rules header, and use
     the check's code is flagged `F_DEFCODE` (the pseudo-instance, its
     local functions and their instantiations) and is never lowered, run or
     queued; it records no call edges, preqs, compile-time-only uses,
-    material uses or constant calls; its function literals are not checked;
-    its local nominal types are pending on every name (`dc_decl_mask`), so
+    material uses or constant calls; its function literals are checked
+    inline, as in any body, but never run; its local nominal types are pending on every name (`dc_decl_mask`), so
     they get no ids; case tags pending on a name are skipped. The rest is
     the program's, as D12 wants: the real instantiations it makes with
     known arguments, its registry keys (`13-comptime/registry_def_check`)
     and the ids of the types its annotation set names (`Inst.prog`).
-    Expansions and marks are keyed by the pseudo-instance's id.
+    Expansions and marks are keyed by the pseudo-instance's id, and
+    `w1 expand` does not list the check's.
+  - **A value holding a function of the check is pending** (M2b review):
+    a local function or function literal of the check, also inside a
+    folded struct, optional or union (`dc_code_val`), would otherwise
+    reach a real instantiation, a macro or a type function that runs it,
+    and crash the lowerer or register keys from code that never runs.
+    `ct_value` treats such a value, and any folded value whose pending set
+    is not empty, as pending; `gen_bind` and `dc_pending` use the same
+    test; `lower` refuses `F_DEFCODE` functions as a backstop.
   - **`generic.def.rtdep`** (`dc_rtdep`, `ct_value`, the array length and
     local constant sites): a pending value where a comptime-known one is
     required is E0486 if `ct_scan` finds a read of a run-time local;
     `type_of`, and `len` of a value of unknown type (which is pending, not
-    run-time), read only types. This also closes M2a's miss `K ::
+    run-time), read only types, and a subexpression that is already
+    comptime-known (`len` of a local array or of an array field, M2b
+    review) reads no local. This also closes M2a's miss `K ::
     helper(y)`.
   - **The four fixes M2a gated on definition checks** are ungated (no
     output of the suites changed): an unknown expected type binds a result
@@ -1009,8 +1032,12 @@ results. Copy them into `tests/conformance` with a rules header, and use
   - **Tests:** `12-generics/def_check_error`, `def_check_recursive`,
     `def_check_reports`, `def_check_accepts` (the report-mode golden,
     converted), `const_loop_var`, `rtdep_len`, `rtdep_check`,
-    `len_pending`; `13-comptime/registry_def_check`; the golden
-    transcript `compiler/tests/golden/def_check`.
+    `len_pending`; the M2b review's reproducers `def_code_*` (values
+    holding the check's functions), `def_sel_*` (traps and clauses under a
+    pending selection; `def_sel_literal` is still an error),
+    `def_rtdep_len_*`, `def_unread_macro*`, `def_case_pending`;
+    `13-comptime/registry_def_check`; the golden transcripts
+    `compiler/tests/golden/def_check` and `def_check_expand`.
   - **The corpus run and the timing:** TD-C40.
 
 ### 5.5 M3: the model (≈ +790)
@@ -1110,7 +1137,10 @@ expected type's pending set.
    is pending. This violates `generic.def.pending`, so w1 is fixed within M2a.
    It does not count towards stop-and-ask.
 2. **Latent.** The reported node's pending set, and its expected type's
-   pending set, are empty.
+   pending set, are empty, and no enclosing `if` or `switch` is a pending
+   selection (a trap or a violated clause under one has an empty pending
+   set, yet a binding that does not select it avoids it: it falls to step
+   3, or to step 4).
 3. **Latent, with a witness.** The error holds for every binding of the
    pending names: no binding makes the reported code valid. A concrete
    instantiation that reproduces the same code at the same place with

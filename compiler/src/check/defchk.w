@@ -25,10 +25,11 @@
 //   are not checked, and its later calls make no instantiation and report
 //   nothing (instantiate).
 // - The code of the check (F_DEFCODE: the pseudo-instance, the functions
-//   declared in it, and their instantiations) is never lowered or run: its
-//   function literals are not checked, and it records no purity edges,
-//   compile-time-only uses or constant calls (its instantiations record
-//   their own). What it needs with known arguments is the program's: the
+//   declared in it, and their instantiations) is checked, its function
+//   literals inline, but never lowered or run: a value that holds one of
+//   its functions, also in an aggregate, is pending (dc_code_val), and it
+//   records no purity edges, compile-time-only uses or constant calls (its
+//   instantiations record their own). What it needs with known arguments is the program's: the
 //   instantiations it makes, its registry keys (ct.registry.def), and the
 //   types it gives ids (generic.any.ids: the lowerer's number_types reads
 //   the pseudo-instance's annotation set, which counts as the program's,
@@ -36,8 +37,12 @@
 //   get no ids. Pending case tags are skipped (clause_tags).
 // - Run-time dependence (generic.def.rtdep, dc_rtdep): a pending value
 //   where a comptime-known one is required is E0486 if it reads a
-//   run-time local (ct_scan); type_of, and len of a value of unknown type,
-//   read only types.
+//   run-time local (ct_scan); type_of, len of a value of unknown type and
+//   a subexpression already comptime-known read none.
+// - Under a pending selection (generic.def.select), traps and violated
+//   clauses are silent as in dead code (err_added); a pending case value
+//   makes a switch exhaustive; a pending invocation left unexpanded reads
+//   its operands' locals (expand).
 
 // The definition check of a generic (Func.def).
 pub DEF_NONE : u8 : 0       // not yet checked
@@ -109,9 +114,22 @@ dc_decl_mask :: fn(c: *Checker, a: u32, b: u32) -> u64 {
     return pend_mask(c, a) | pend_mask(c, b)
 }
 
-// Is v a function of the check (F_DEFCODE, never executed)?
-dc_local_fn :: fn(c: *Checker, v: u32) -> bool {
-    return v > V_DEFER && c.vals.items[v].kind == .fn_ && c.fns.items[cast(int, c.vals.items[v].bits)].flags & F_DEFCODE != 0
+// Does value v hold a function of the check (F_DEFCODE, never executed),
+// also inside an aggregate, an optional or a union? Such a value is
+// pending (generic.def.pending).
+dc_code_val :: fn(c: *Checker, v: u32) -> bool {
+    if v <= V_DEFER { return false }
+    x := c.vals.items[v]
+    switch x.kind {
+    case .fn_: return c.fns.items[cast(int, x.bits)].flags & F_DEFCODE != 0
+    case .opt_some, .union_: return dc_code_val(c, x.a)
+    case .agg:
+        for i in 0..cast(int, x.b) {
+            if dc_code_val(c, c.velems.items[cast(int, x.a) + i]) { return true }
+        }
+        return false
+    else: return false
+    }
 }
 
 // The pending set of expression n (current file): the names it uses,
@@ -146,7 +164,7 @@ dc_pending :: fn(c: *Checker, q: *CtQuery) -> bool {
     if q.kind == .call || q.kind == .macro {
         if q.fn_ >= 0 && c.fns.items[q.fn_].flags & F_DEFCODE != 0 { return true }
         for v in q.args {
-            if v == V_DEFER || dc_local_fn(c, v) { return true }
+            if v == V_DEFER || dc_code_val(c, v) { return true }
         }
     }
     return false

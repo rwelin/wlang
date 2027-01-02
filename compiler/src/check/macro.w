@@ -683,7 +683,12 @@ expand :: fn(c: *Checker, n: u32, stmt_pos: bool) -> (u32, bool) {
     pos := P_EXPR
     if stmt_pos { pos = P_STMT }
     sp, x, ok_ := splice(c, n, pos)
-    if !ok_ { return 0, false }
+    if !ok_ {
+        // a pending invocation of a definition check is not expanded: the
+        // reads of its operands count (stmt.error.unread_var)
+        if dc_active(c) { skip_reads(c, first_node(c, n) - 1, n) }
+        return 0, false
+    }
     root := sp.root
     if sp.list {
         // a list of statements: their own statements, without a scope

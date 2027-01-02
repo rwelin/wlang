@@ -1243,6 +1243,7 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
     if types.get(&c.tt, bt).flags & types.F_BAD != 0 { return false }
     seen: vec.Vec(u64)
     defer vec.free(&seen, c.a)
+    pcase := false      // a case value is pending (definition checks)
     has_else := false
     all_term := true
     bad := false
@@ -1277,7 +1278,7 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
             } else if k == .any {
                 ok_ = any_case(c, cn, &seen, nd.a)
             } else {
-                ok_ = value_case(c, cn, t, &seen)
+                ok_ = value_case(c, cn, t, &seen, &pcase)
             }
             if !ok_ { bad = true }
             if !bad && o.val == V_DEFER && dc_active(c) && pend_mask(c, nd.a) != 0 { dc_const_case(c, cn) }
@@ -1321,8 +1322,9 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
     }
     if bad { return false }
     c.fc.sdead = static && matched && sdead
-    exhaustive := has_else
-    if !has_else {
+    // a pending case value may be any member (generic.def.pending)
+    exhaustive := has_else || pcase && dc_active(c)
+    if !exhaustive {
         switch k {
         case .enum_t: exhaustive = seen.n == types.count(&c.tt, bt)
         case .union_t: exhaustive = seen.n == types.count(&c.tt, bt)
@@ -1430,13 +1432,16 @@ seen_add :: fn(c: *Checker, seen: *vec.Vec(u64), x: u64) -> bool {
     return true
 }
 
-value_case :: fn(c: *Checker, cn: ast.Node, t: u32, seen: *vec.Vec(u64)) -> bool {
+value_case :: fn(c: *Checker, cn: ast.Node, t: u32, seen: *vec.Vec(u64), pcase: *bool) -> bool {
     for v in ast.list_items(c.t, cn.a) {
         o := expr_to(c, v, t)
         if o.mode == .err { return false }
         val, ok_ := ct_value(c, o, v, "a case value must be known at compile time")
         if !ok_ { return false }
-        if !known(val) { continue }
+        if !known(val) {
+            if val == V_DEFER { pcase.* = true }
+            continue
+        }
         if !seen_add(c, seen, c.vals.items[val].bits) {
             err_at(c, 515, v, "duplicate case value")
             return false

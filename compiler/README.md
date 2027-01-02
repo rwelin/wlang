@@ -345,10 +345,12 @@ Each local of the check has a pending set over the names (`dc_set`,
 `pend_mask`); a pending evaluation is not run (V_DEFER), and a pending
 value with run-time dependence where a comptime-known one is required is
 E0486 (`dc_rtdep`). Under a pending selection, termination assumes the
-most favourable branch (`dc_pend_sel`). The check's code (`F_DEFCODE`)
-is never lowered or run: it records no purity edges, compile-time-only
-uses or constant calls, and its local types and pending case tags are
-pending. What it reaches with known arguments is the program's: the
+most favourable branch (`dc_pend_sel`), and traps and violated clauses
+are silent as in dead code. The check's code (`F_DEFCODE`), its function
+literals included, is checked but never lowered or run: a value that
+holds one of its functions is pending (`dc_code_val`); it records no
+purity edges, compile-time-only uses or constant calls, and its local
+types and pending case tags are pending. What it reaches with known arguments is the program's: the
 instantiations it makes, its registry keys and its types' ids
 (`Inst.prog`). Its errors have no instantiation chain.
 

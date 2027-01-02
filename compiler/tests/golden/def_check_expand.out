@@ -1,0 +1,5 @@
+$ w1 expand def_check_expand.w
+@m at def_check_expand.w:5:35:
+  2
+@m at def_check_expand.w:5:43:
+  8

@@ -795,7 +795,8 @@ pub lower :: fn(l: *Lowerer, f: u32) -> bool {
     if fu.flags & (ir.IRF_FOREIGN | ir.IRF_BUSY) != 0 || f == 0 { return false }
     if fu.cfn >= 0 {
         cf := l.c.fns.items[fu.cfn]
-        if cf.flags & (check.F_DONE | check.F_ERRUSE) != check.F_DONE || l.c.units.items[cf.unit].err { return false }
+        // (nor the code of a definition check, which is never run: defchk.w)
+        if cf.flags & (check.F_DONE | check.F_ERRUSE | check.F_DEFCODE) != check.F_DONE || l.c.units.items[cf.unit].err { return false }
     }
     l.m.funcs.items[cast(int, f)].flags |= ir.IRF_BUSY
     ii: u32 = 0

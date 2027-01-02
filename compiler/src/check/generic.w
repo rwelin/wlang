@@ -206,7 +206,7 @@ gen_index :: fn(g: *GenCtx, name: u32) -> int {
 
 gen_bind :: fn(c: *Checker, g: *GenCtx, i: int, v: u32) {
     // a function of a definition check is pending: never executed (generic.def.pending)
-    if dc_here(c) && dc_local_fn(c, v) {
+    if dc_here(c) && dc_code_val(c, v) {
         gen_bind(c, g, i, V_DEFER)
         return
     }

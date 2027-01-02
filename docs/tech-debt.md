@@ -465,9 +465,12 @@ progress when AU6 ran.
   - a local function of the check is pending on every name, also when it
     uses none (`four :: fn() -> int { return 4 }`, then `[four() - 5]u8`
     misses E0408);
-  - the check's function literals are not checked, and the purity,
-    compile-time-only and constant-call checks, which read the edges,
-    uses and calls the check does not record, are not run on its code;
+  - the purity, compile-time-only and constant-call checks, which read
+    the edges, uses and calls the check does not record, are not run on
+    its code;
+  - under a pending selection, traps and violated clauses are not
+    reported even where every binding that selects the branch has them
+    (`if K { return size_at(1) }` with `size_at` requiring `N > 1`);
   - `std/lint`'s views give no types for generic bodies (moved to M3,
     plan §5.4 As built).
   M2a's other miss, a constant that depends on a run-time parameter

@@ -1437,17 +1437,18 @@ first :: fn(xs: []$T) -> T {
 ```
 
 - [generic.def.check] The signature and body of every generic function and type function are checked once, independently of their instantiations. This is the **definition check**. It runs before the first instantiation body of its generic is checked, and an instantiation proceeds if the check is in progress. Its errors have no instantiation chain. A generic with an error in its definition check is **erroneous**: the bodies of its instantiations are not checked, and its later calls make no instantiation and report nothing further.
-- [generic.def.pending] In the definition check, an expression is **pending on** the compile-time parameters it depends on (`ct.dep.param`, with every compile-time parameter and inferred name unknown). A pending expression is never evaluated. A type expression pending on a non-empty set is an **unknown type**:
+- [generic.def.pending] In the definition check, an expression is **pending on** the compile-time parameters it depends on (`ct.dep.param`, with every compile-time parameter and inferred name unknown). A pending expression is never evaluated, and neither is the code of the definition check itself: a value that holds one of its functions (a local function or function literal, also inside a struct, optional or union) is pending. A type expression pending on a non-empty set is an **unknown type**:
   - it has no structure, and no type is created for it;
   - it matches every pattern, and binds the pattern's names to unknown types;
   - no rule reports an error about it or about its values;
   - an operation whose comptime-knownness depends on an unknown type (`len`, selection, indexing of a value of it) is pending.
 
-  The binding of an `if v := e` or of a `switch` clause whose operand is pending is a pending constant (`stmt.if.static`, `stmt.switch.static`).
-- [generic.def.rtdep] An expression has **run-time dependence** if it is not comptime-known (`ct.known.def`) for any binding of the compile-time parameters and pending local constants. In the definition check, an expression with run-time dependence where a comptime-known value or a type is required is E0486.
+  The binding of an `if v := e` or of a `switch` clause whose operand is pending is a pending constant (`stmt.if.static`, `stmt.switch.static`). A `switch` with a pending case value is exhaustive (`stmt.switch.exhaustive`). An invocation or `#insert` that is pending is not expanded; the locals its operands name are read (`stmt.error.unread_var`).
+- [generic.def.rtdep] An expression has **run-time dependence** if it is not comptime-known (`ct.known.def`) for any binding of the compile-time parameters and pending local constants. A subexpression that is comptime-known, or known from a type for every binding (`type_of`, `len` of an array), is not such a dependence. In the definition check, an expression with run-time dependence where a comptime-known value or a type is required is E0486.
 - [generic.def.select] In the definition check, an `if` condition or a `switch` operand that is pending and has no run-time dependence is a **pending selection**: some binding may select each of its branches. The checks that depend on the branch taken assume the most favourable one:
   - termination (`stmt.term.def`): the `if` or `switch` terminates if one of its branches, or clauses, does, and a block whose statement terminates in that sense terminates; so `stmt.term.missing` (E0513) and `stmt.else.leaves` (E0527) are not reported for an end that is reachable only through a pending selection;
-  - a `break` under a pending selection inside its loop does not make the loop one that can complete (`stmt.term.def`).
+  - a `break` under a pending selection inside its loop does not make the loop one that can complete (`stmt.term.def`);
+  - a trapping fold or evaluation, or a violated clause, under a pending selection is not reported, as in statically unreachable code (`stmt.reach.static`).
 
   Instantiations are unaffected: they check the selected branch only.
 

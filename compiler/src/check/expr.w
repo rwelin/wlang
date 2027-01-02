@@ -714,8 +714,9 @@ rvalue :: fn(c: *Checker, o: Opnd, n: u32) -> Opnd {
 // after an error (E0486, E09xx).
 ct_value :: fn(c: *Checker, o: Opnd, n: u32, what: string) -> (u32, bool) {
     if o.mode == .err { return 0, false }
-    if dc_active(c) && (o.val == V_DEFER || o.ty == T_UNKNOWN || o.val == 0 && pend_mask(c, n) != 0) {
-        // in a definition check: pending (generic.def.pending)
+    if dc_active(c) && (o.val == V_DEFER || o.ty == T_UNKNOWN || pend_mask(c, n) != 0 || dc_code_val(c, o.val)) {
+        // in a definition check: pending (generic.def.pending), also when
+        // folded (it may hold a function of the check, which never runs)
         if dc_rtdep(c, n, what) { return 0, false }
         return V_DEFER, true
     }
