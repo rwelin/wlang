@@ -1122,6 +1122,10 @@ option_value :: fn(c: *Checker, name: []u8) -> string {
         if c.opt.instrument == "" { return "off" }
         return c.opt.instrument
     }
+    if bytes_is(name, "error_trace") {
+        if c.opt.trace_off { return "off" }
+        return "on"
+    }
     if bytes_is(name, "audit") {
         if c.opt.audits { return "on" }
         return "off"

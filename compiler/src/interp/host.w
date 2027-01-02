@@ -173,6 +173,7 @@ host_call :: unsafe fn(it: *Interp, k: u32, x: XIns, fp: rawptr) -> bool {
     ds := host_slot(it, x, fp)
     if !host_call0(it, k, x, fp) { return false }
     if ds >= 0 { put_detail(it, k, x, fp, ds) }
+    host_trace(it, k, x, fp)
     return true
 }
 

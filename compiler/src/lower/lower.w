@@ -134,6 +134,8 @@ pub Lowerer :: struct {
     rt_site: u32                    // TRM_RUNTIME: the site of the member it implements (0: none)
     hstack: vec.Vec(u32)            // the open handlers that hold (their nodes)
     tr:     Tracer
+    cond:   bool                    // lowering a contract condition, or a trace-free variant: calls go to trace-free variants
+    fn_nt:  vec.Vec(u32)            // checker function -> its trace-free variant (0: not yet; err.trace.cond)
 }
 
 TRM_OFF     : u8 : 0    // no trace operations
@@ -142,7 +144,7 @@ TRM_RUNTIME : u8 : 2    // a function of the runtime's modules (err.trace.runtim
 
 pub init :: fn(c: *check.Checker, m: *ir.Module, audits: bool, instrument: bool, a: *Allocator) -> Lowerer {
     l := Lowerer.{ m = m, c = c, a = a, tt = &c.tt, audits = audits, instrument = instrument,
-        t = &c.prog.files.items[0].parsed.tree, lx = &c.prog.files.items[0].lexed, trace = true }
+        t = &c.prog.files.items[0].parsed.tree, lx = &c.prog.files.items[0].lexed, trace = !c.opt.trace_off }
     m.audits = audits
     m.instrument = instrument
     for i in 0..c.fns.n { vec.push(&l.fn_ir, a, 0) }
@@ -200,6 +202,7 @@ pub release :: fn(l: *Lowerer) {
     vec.free(&l.res, a)
     vec.free(&l.scratch, a)
     vec.free(&l.hstack, a)
+    vec.free(&l.fn_nt, a)
     tracer_release(&l.tr, a)
 }
 
@@ -468,6 +471,21 @@ pub func_of :: fn(l: *Lowerer, fi: int) -> u32 {
         file = cf.file, nparams = np, nres = nr })
     l.fn_ir.items[fi] = f
     return f
+}
+
+// The IR function that a call of checker function fi reaches: within a
+// contract condition, its trace-free variant (err.trace.cond: the same
+// code without trace operations, whose calls are of trace-free variants).
+callee_of :: fn(l: *Lowerer, fi: int) -> u32 {
+    f := func_of(l, fi)
+    if !l.cond || !l.ct && !l.trace || l.m.funcs.items[cast(int, f)].flags & ir.IRF_FOREIGN != 0 { return f }
+    while l.fn_nt.n < l.c.fns.n { vec.push(&l.fn_nt, l.a, 0) }
+    if l.fn_nt.items[fi] != 0 { return l.fn_nt.items[fi] }
+    fu := l.m.funcs.items[cast(int, f)]
+    g := ir.new_func(l.m, ir.Func.{ cfn = fi, tst = -1, ty = fu.ty, flags = fu.flags & ir.IRF_STD | ir.IRF_NOTRACE,
+        name = clone_str(l, fu.name), file = fu.file, nparams = fu.nparams, nres = fu.nres })
+    l.fn_nt.items[fi] = g
+    return g
 }
 
 // The IR function of test i (in c.tests order).
@@ -901,6 +919,7 @@ reset :: fn(l: *Lowerer) {
     l.trm = TRM_OFF
     l.rt_site = 0
     l.hstack.n = 0
+    l.cond = false
     while l.symreg.n < l.c.syms.n {
         vec.push(&l.symreg, l.a, 0)
         vec.push(&l.symbox, l.a, 0)
@@ -921,6 +940,7 @@ lower_func :: fn(l: *Lowerer, f: u32) {
     l.ftype = fu.ty
     l.nres = fu.nres
     l.err_last = false
+    l.cond = fu.flags & ir.IRF_NOTRACE != 0
     if fu.cfn >= 0 {
         cf := l.c.fns.items[fu.cfn]
         fe := node(l, cf.node)
@@ -965,14 +985,17 @@ lower_func :: fn(l: *Lowerer, f: u32) {
         if kn.flags & ast.AUDIT != 0 && !l.audits { continue }
         l.stmt_tok = first_tok(l, kn.a)
         if trapped(l, kn.a) { continue }
-        cv := expr_to(l, kn.a, T_BOOL)
+        cv := cond_expr(l, kn.a)
         emit(l, Ins.{ op = .chk, ty = T_BOOL, a = cv, site = cond_site(l, .requires_, first_tok(l, kn.a), kn.a) })
     }
     for k in list_items(l, contracts) {
         kn := node(l, k)
         if kn.flags & ast.ENSURES == 0 { continue }
         if kn.flags & ast.AUDIT != 0 && !l.audits { continue }
+        sc := l.cond
+        l.cond = true
         collect_olds(l, kn.a)
+        l.cond = sc
     }
     if fu.cfn >= 0 && l.c.fns.items[fu.cfn].code != .none_ {
         code_body(l, fu, l.c.fns.items[fu.cfn].code)
@@ -1015,7 +1038,7 @@ epilogue :: fn(l: *Lowerer, contracts: u32) {
             if kn.flags & ast.ENSURES == 0 || kn.flags & ast.AUDIT != 0 && !l.audits { continue }
             l.stmt_tok = first_tok(l, kn.a)
             if trapped(l, kn.a) { continue }
-            cv := expr_to(l, kn.a, T_BOOL)
+            cv := cond_expr(l, kn.a)
             emit(l, Ins.{ op = .chk, ty = T_BOOL, a = cv, site = cond_site(l, .ensures_, first_tok(l, kn.a), kn.a) })
         }
         jmp(l, done)

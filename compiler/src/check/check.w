@@ -70,6 +70,7 @@ pub Options :: struct {
     pub ct:      ?CtHooks   // compile-time execution (none: every evaluation fails)
     pub ct_steps: i64       // limit.ct.steps (0: the default 10^9)
     pub instrument: string  // build_option("instrument"): "off" (also ""), "zones" or "functions"
+    pub trace_off: bool     // build_option("error_trace") is "off": no error trace at run time (err.trace.off)
     pub target:  string     // build_option("target"): "c", "linux-aarch64" or "" (interpreted: "interp")
     pub lint:    LintMode   // --lint (lint.when, lint.severity)
     pub explain: bool       // --explain-expansion: the notes of a diagnostic show the expansion's code
@@ -603,9 +604,89 @@ run :: fn(c: *Checker) {
     doomed(c)
     check_main(c)
     ct_only_fixpoint(c)
+    rt_tags(c)
     clear_generic_ranges(c)
     run_lints(c)
     c.times = Times.{ decls = t1 - t0, bodies = t2 - t1, rest = now(c) - t2 }
+}
+
+// err.trace.runtime: a function of the runtime's modules (std/rt,
+// std/rt/report) with an Error result that is pub or whose value is taken
+// names the capability member it implements with `#tag
+// rt.implements("Type.member")`, a member of std/core of its type (E0427).
+rt_tags :: fn(c: *Checker) {
+    p := c.prog
+    rtm := -1
+    for m in 0..p.modules.n {
+        if p.modules.items[m].path == "std/rt/report" { rtm = m }
+    }
+    it := module_type(c, rtm, "Implements")
+    if it == 0 { return }
+    taken := vec.make(bool, c.a, c.fns.n)
+    defer vec.free_slice(c.a, taken)
+    for fi in 0..p.files.n {
+        if !runtime_module(c, p.files.items[fi].module) || fi >= c.ann.n { continue }
+        nodes := p.files.items[fi].parsed.tree.nodes.items
+        an := c.ann.items[fi]
+        callee := vec.make(bool, c.a, len(nodes))
+        defer vec.free_slice(c.a, callee)
+        for n in 0..len(nodes) {
+            if nodes[n].kind == .call { callee[cast(int, nodes[n].a)] = true }
+        }
+        for n in 0..len(nodes) {
+            k := nodes[n].kind
+            if k != .ident && k != .select || callee[n] || n >= len(an.val) { continue }
+            v := an.val[n]
+            if !known(v) && n < len(an.sym) && an.sym[n] != 0 { v = c.syms.items[an.sym[n]].val }
+            if known(v) && c.vals.items[v].kind == .fn_ { taken[cast(int, c.vals.items[v].bits)] = true }
+        }
+    }
+    for fi in 0..c.fns.n {
+        f := c.fns.items[fi]
+        if f.sym == 0 || f.outer >= 0 || f.flags & F_GENERIC != 0 || !runtime_module(c, f.module) { continue }
+        if f.ty == 0 || types.is_absorbing(&c.tt, f.ty) || types.kind(&c.tt, f.ty) != .func { continue }
+        nr := types.nresults(&c.tt, f.ty)
+        if nr == 0 || types.result(&c.tt, f.ty, nr - 1) != types.T_ERROR { continue }
+        sy := c.syms.items[f.sym]
+        if sy.flags & S_PUB == 0 && !taken[fi] { continue }
+        sv := save(c)
+        set_file(c, sy.file)
+        v := tag_find(c, f.sym, 0, 0, it)
+        if v == 0 {
+            err(c, 427, sy.tok, "a function of the runtime that returns an Error and is pub or used as a value needs #tag implements(\"Type.member\"), the capability member it implements")
+        } else if !member_of(c, v, f.ty) {
+            err(c, 427, sy.tok, "the member that #tag implements names must be a field of a capability type of std/core with this function's type")
+        }
+        restore(c, sv)
+    }
+}
+
+runtime_module :: fn(c: *Checker, m: int) -> bool {
+    if m < 0 { return false }
+    pt := c.prog.modules.items[m].path
+    return pt == "std/rt" || pt == "std/rt/report"
+}
+
+// Does the Implements value v name a field of a std/core struct whose
+// type is (the base of) t?
+member_of :: fn(c: *Checker, v: u32, t: u32) -> bool {
+    x := c.vals.items[v]
+    if x.kind != .agg || x.b < 1 { return false }
+    name := ""
+    unsafe { name, _ = str.view_bytes(val_str(c, c.velems.items[cast(int, x.a)])) }
+    dot := -1
+    for i in 0..len(name) {
+        if name[i] == '.' { dot = i }
+    }
+    if dot < 0 { return false }
+    ct := module_type(c, c.prog.core, name[..dot])
+    if ct == 0 || types.kind(&c.tt, types.base(&c.tt, ct)) != .struct_t { return false }
+    bt := types.base(&c.tt, ct)
+    i := types.find_field(&c.tt, bt, intern.intern_string(c.names, name[dot + 1..]))
+    if i < 0 { return false }
+    ft := types.field(&c.tt, bt, i).ty
+    if types.kind(&c.tt, types.base(&c.tt, ft)) == .opt { ft = types.get(&c.tt, types.base(&c.tt, ft)).elem }
+    return types.base(&c.tt, ft) == types.base(&c.tt, t)
 }
 
 // Checks the queued bodies from job k on; returns the new end.

@@ -42,7 +42,7 @@ is_number :: fn(s: string) -> bool {
 // `--name value`.
 takes_value :: fn(name: string) -> bool {
     return name == "--diag-format" || name == "--audit" || name == "--ct-steps" ||
-        name == "--target" || name == "-o" || name == "--instrument" || name == "--trace-out" ||
+        name == "--target" || name == "-o" || name == "--instrument" || name == "--trace-out" || name == "--error-trace" ||
         name == "--profile-summary" || name == "--profile" || name == "--profile-compiler" || name == "--std" ||
         name == "--cc" || name == "--lint" || name == "--at" || name == "--depth" || name == "--lint-trace" ||
         name == "--lint-add"
@@ -150,6 +150,7 @@ main :: fn(sys: *System) -> int {
                   name == "--ct-steps" && !is_number(value) || name == "--depth" && !is_number(value) ||
                   name == "--target" && value != "c" && value != "linux-aarch64" && value != "linux-x86_64" ||
                   name == "--instrument" && value != "off" && value != "zones" && value != "functions" ||
+                  name == "--error-trace" && value != "on" && value != "off" ||
                   name == "--lint" && value != "on" && value != "off" && value != "deny" ||
                   name == "--lint-add" && value == "" {
             _ = fmt.print(sys.stderr, "w1: invalid value '%' for %\n", value, name)
@@ -163,6 +164,8 @@ main :: fn(sys: *System) -> int {
             later = a
         } else if name == "--instrument" {
             o.instrument = value
+        } else if name == "--error-trace" {
+            o.trace_off = value == "off"
         } else if name == "--lint" {
             o.lint = .on
             if value == "off" { o.lint = .off }

@@ -88,11 +88,13 @@ buf_writer :: fn(b: *Buf) -> core.Writer {
     return core.Writer.{ data = to_any(b), write = buf_write, write_str = buf_write_str }
 }
 
+#tag implements("Writer.write")
 buf_write :: fn(data: any, b: []u8) -> Error {
     buf_bytes(from_any(Buf, data), b)
     return ok
 }
 
+#tag implements("Writer.write_str")
 buf_write_str :: fn(data: any, s: string) -> Error {
     buf_str(from_any(Buf, data), s)
     return ok

@@ -157,6 +157,7 @@ cpath :: fn(st: *State, b: *Buf, s: string) -> uint {
 
 // ---- Reader, Writer -----------------------------------------------------------------------
 
+#tag implements("Reader.read")
 rt_read :: fn(data: any, buf: []u8) -> (n: int, err: Error) {
     if len(buf) == 0 { return 0, ok }
     _ = buf[0]
@@ -190,11 +191,13 @@ out :: fn(data: any, p: uint, n: int) -> Error {
     return ok
 }
 
+#tag implements("Writer.write")
 rt_write :: fn(data: any, b: []u8) -> Error {
     if len(b) > 0 { _ = b[0] }
     return out(data, slice_addr(b), len(b))
 }
 
+#tag implements("Writer.write_str")
 rt_write_str :: fn(data: any, s: string) -> Error { return out(data, str_addr(s), len(s)) }
 
 // ---- Fs -----------------------------------------------------------------------------------
@@ -210,6 +213,7 @@ file_fd :: fn(st: *State, f: core.File) -> int {
     return bitcast(i64, buf_u64_at(&st.files, cast(int, h - 1)))
 }
 
+#tag implements("Fs.open")
 rt_open :: fn(data: any, path: string, mode: core.OpenMode) -> (core.File, Error(core.FsDetail)) {
     st := state()
     tmp: Buf
@@ -231,6 +235,7 @@ file_add :: fn(st: *State, fd: int) -> core.File {
     return core.File.{ handle = cast(u64, i + 1) }
 }
 
+#tag implements("Fs.close")
 rt_close :: fn(data: any, f: core.File) -> Error(core.FsDetail) {
     st := state()
     fd := file_fd(st, f)
@@ -241,6 +246,7 @@ rt_close :: fn(data: any, f: core.File) -> Error(core.FsDetail) {
     return ok
 }
 
+#tag implements("Fs.read")
 rt_fread :: fn(data: any, f: core.File, buf: []u8) -> (n: int, err: Error(core.FsDetail)) {
     st := state()
     fd := file_fd(st, f)
@@ -252,6 +258,7 @@ rt_fread :: fn(data: any, f: core.File, buf: []u8) -> (n: int, err: Error(core.F
     return got, ok
 }
 
+#tag implements("Fs.write")
 rt_fwrite :: fn(data: any, f: core.File, b: []u8) -> Error(core.FsDetail) {
     st := state()
     fd := file_fd(st, f)
@@ -262,6 +269,7 @@ rt_fwrite :: fn(data: any, f: core.File, b: []u8) -> Error(core.FsDetail) {
     return ok
 }
 
+#tag implements("Fs.size")
 rt_fsize :: fn(data: any, f: core.File) -> (n: int, err: Error(core.FsDetail)) {
     st := state()
     fd := file_fd(st, f)
@@ -271,6 +279,7 @@ rt_fsize :: fn(data: any, f: core.File) -> (n: int, err: Error(core.FsDetail)) {
     return r, ok
 }
 
+#tag implements("Fs.remove")
 rt_remove :: fn(data: any, path: string) -> Error(core.FsDetail) {
     st := state()
     tmp: Buf
@@ -282,6 +291,7 @@ rt_remove :: fn(data: any, path: string) -> Error(core.FsDetail) {
     return ok
 }
 
+#tag implements("Fs.list_dir")
 rt_list :: fn(data: any, a: *Allocator, path: string) -> ([]string, Error(core.FsDetail)) {
     st := state()
     tmp: Buf
@@ -329,6 +339,7 @@ rt_list :: fn(data: any, a: *Allocator, path: string) -> ([]string, Error(core.F
     return arr, ok
 }
 
+#tag implements("Fs.stat")
 rt_stat :: fn(data: any, path: string) -> (core.FileInfo, Error(core.FsDetail)) {
     st := state()
     tmp: Buf
@@ -346,6 +357,7 @@ rt_stat :: fn(data: any, path: string) -> (core.FileInfo, Error(core.FsDetail)) 
     return core.FileInfo.{ kind = kind, size = size, mtime_ns = bitcast(i64, ld64(sb + 16)) }, ok
 }
 
+#tag implements("Fs.mkdir")
 rt_mkdir :: fn(data: any, path: string) -> Error(core.FsDetail) {
     st := state()
     tmp: Buf
@@ -357,6 +369,7 @@ rt_mkdir :: fn(data: any, path: string) -> Error(core.FsDetail) {
     return ok
 }
 
+#tag implements("Fs.rename")
 rt_rename :: fn(data: any, from: string, to: string) -> Error(core.FsDetail) {
     st := state()
     t1: Buf
@@ -398,6 +411,7 @@ rt_sleep :: fn(data: any, ns: i64) {
 
 // ---- Random -------------------------------------------------------------------------------
 
+#tag implements("Random.fill")
 rt_random :: fn(data: any, buf: []u8) -> Error {
     if len(buf) == 0 { return ok }
     st := state()
@@ -440,6 +454,7 @@ psd :: fn(op: core.ProcOp, path: string, os: int) -> core.ProcDetail {
 
 // spec core.proc.spawn: the program is cmd.path, or the first of PATH's
 // directories that holds it; its argv is cmd.path and cmd.args.
+#tag implements("Process.spawn")
 rt_spawn :: fn(data: any, cmd: core.Command) -> (core.Child, Error(core.ProcDetail)) {
     st := state()
     bad := len(cmd.path) == 0 || !no_nul(cmd.path) || !no_nul(cmd.dir)
@@ -568,6 +583,7 @@ str_has :: fn(s: string, c: u8) -> bool {
     return false
 }
 
+#tag implements("Process.wait")
 rt_wait :: fn(data: any, c: core.Child) -> (core.ExitStatus, Error(core.ProcDetail)) {
     st := state()
     if c.pid <= 0 { return _, core.InvalidArgument, psd(.wait, "", 0) }

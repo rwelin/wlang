@@ -50,6 +50,7 @@ pub run :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Options)
     it := interp.init(a, &m, prog, c.names, sys, to_any(&lw), lower.lower_cb)
     defer interp.release(&it)
     it.instrument = instrumented(o)
+    it.tracing = !o.trace_off
     if instrumented(o) { interp.rec_start(&it) }
     t0 := time.monotonic_ns(sys.clock)
     status, ok := interp.run_main(&it, mf, o.args, lw.main_site)
@@ -114,6 +115,7 @@ pub run_tests :: fn(sys: *System, prog: *load.Program, c: *check.Checker, o: *Op
     it := interp.init(a, &m, prog, c.names, sys, to_any(&lw), lower.lower_cb)
     defer interp.release(&it)
     it.instrument = instrumented(o)
+    it.tracing = !o.trace_off
     if instrumented(o) { interp.rec_start(&it) }
     passed := 0
     failed := 0

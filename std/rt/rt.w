@@ -50,6 +50,12 @@ ctx_restore :: fn(buf: uint, v: int) { }
 #tag raw.supplied
 info :: fn() -> uint { return 0 }
 
+// ---- the error trace ------------------------------------------------------------------------
+
+// The tag of a function of the runtime that returns an Error and is pub
+// or used as a value (report.Implements, spec err.trace.runtime).
+implements :: report.implements
+
 // ---- memory access ------------------------------------------------------------------------
 
 ld8 :: fn(p: uint) -> u8 { unsafe { return raw.load(u8, cast(rawptr, p)) } }

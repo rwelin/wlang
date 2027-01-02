@@ -18,6 +18,14 @@ flt  :: import "std/rt/flt"
 
 Writer :: core.Writer
 
+// The tag of a function of the runtime (std/rt, std/rt/report) that
+// returns an Error and is pub or used as a value: the capability member
+// of std/core it implements, "Type.member" (spec err.trace.runtime). Its
+// failing returns push one record, at the member's declaration; the
+// runtime's other returns push nothing.
+pub Implements :: struct { pub member: string }
+pub implements :: fn(member: string) -> Implements { return Implements.{ member = member } }
+
 DIGITS :: "0123456789abcdef"
 
 pub put :: fn(w: *Writer, s: string) { _ = w.write_str(w.data, s) }
@@ -94,6 +102,7 @@ Fixed :: struct {
     n: int
 }
 
+#tag implements("Writer.write")
 fixed_write :: fn(data: any, b: []u8) -> Error {
     f := from_any(Fixed, data)
     for c in b {
@@ -103,6 +112,7 @@ fixed_write :: fn(data: any, b: []u8) -> Error {
     return ok
 }
 
+#tag implements("Writer.write_str")
 fixed_write_str :: fn(data: any, s: string) -> Error {
     f := from_any(Fixed, data)
     for i in 0..len(s) {

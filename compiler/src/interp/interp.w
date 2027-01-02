@@ -35,6 +35,7 @@ ir     :: import "ir"
 load   :: import "load"
 source :: import "source"
 intern :: import "intern"
+ast    :: import "ast"
 report :: import "std/rt/report"
 value  :: import "std/rt/value"
 syn    :: import "syn"
@@ -177,6 +178,7 @@ pub Interp :: struct {
     tpool:  vec.Vec(u64)
     tdepth: int
     pub tracing: bool           // host capabilities push records (err.trace.off)
+    hsites: vec.Vec(u32)        // per host function: the site of its member (0: not yet)
     // host
     host:   HostState
     // instrumentation
@@ -247,6 +249,7 @@ pub release :: fn(it: *Interp) {
     vec.free(&it.report, a)
     vec.free(&it.rp.cond, a)
     vec.free(&it.tpool, a)
+    vec.free(&it.hsites, a)
     host_release(it)
     rec_release(it)
 }

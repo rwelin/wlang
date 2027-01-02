@@ -46,6 +46,7 @@ pub Options :: struct {
     pub std:     string     // --std DIR
     pub all:     bool       // --all (dump-ir, build --test)
     pub instrument: string  // --instrument (build_option("instrument"); "" is "off")
+    pub trace_off: bool     // --error-trace=off (err.trace.off)
     pub trace_out:   string
     pub summary_out: string
     pub ct_steps: i64       // --ct-steps (0: the default)
@@ -147,7 +148,7 @@ front :: fn(sys: *System, o: *Options, do_check: bool) -> int {
         if o.trace_ct { cte.events = trace_events(&tr) }
         c := check.check(&prog, &names, &ds, check.Options.{ lib = o.lib, all_tests = o.all,
             audits = audits(o), clock = sys.clock,
-            ct = ct.hooks(&cte), ct_steps = o.ct_steps, instrument = instrument_option(o), lint = o.lint,
+            ct = ct.hooks(&cte), ct_steps = o.ct_steps, instrument = instrument_option(o), lint = o.lint, trace_off = o.trace_off,
             target = build_target(o), explain = o.explain, lint_trace = o.lint_trace, lint_out = sys.stderr }, a, &ma)
         n_evals := cte.evals
         ct.release(&cte)

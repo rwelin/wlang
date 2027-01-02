@@ -177,6 +177,7 @@ Host :: struct {
 
 host_arg :: fn(d: any) -> u32 { return from_any(Host, d).arg }
 
+#tag implements("Allocator.alloc")
 rt_alloc :: unsafe fn(data: any, size: int, align: int) -> (raw.Block, Error) {
     if align <= 0 || align > 4096 || align & (align - 1) != 0 || size < 0 { return raw.Block.{}, core.InvalidArgument }
     if size > 0xFFFF_FFFF { return raw.Block.{}, core.OutOfMemory }

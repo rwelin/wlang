@@ -980,12 +980,14 @@ assert_stmt :: fn(l: *Lowerer, nd: ast.Node) {
     kind := ir.SiteKind.assert_
     if is_audit { kind = .audit_ }
     if nd.b == 0 {
-        cv := expr_to(l, nd.a, T_BOOL)
+        cv := cond_expr(l, nd.a)
         emit(l, Ins.{ op = .chk, ty = T_BOOL, a = cv, site = cond_site(l, kind, nd.tok, nd.a) })
         return
     }
     okb := new_block(l)
     fail := new_block(l)
+    sc := l.cond
+    l.cond = true       // err.trace.cond: the condition and the message arguments
     cond(l, nd.a, okb, fail)
     set_block(l, fail)
     regs: vec.Vec(u32)
@@ -1003,6 +1005,7 @@ assert_stmt :: fn(l: *Lowerer, nd: ast.Node) {
         }
     }
     for x in list_items(l, nd.c) { vec.push(&regs, l.a, expr(l, x)) }
+    l.cond = sc
     s := cond_site(l, kind, nd.tok, nd.a)
     set_fmt(l, s, lex.string_value(l.lx, nd.b))
     emit(l, Ins.{ op = .trap, a = ir.list(l.m, vec.view(&regs)), site = s })

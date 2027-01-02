@@ -1061,7 +1061,7 @@ call_m :: fn(l: *Lowerer, n: u32, mode: int) -> u32 {
     rl := ir.list(l.m, l.scratch.items[start..l.scratch.n])
     s := site(l, .call, tok, 0)
     if direct >= 0 {
-        emit(l, Ins.{ op = .call, flags = fl, ty = ct, dst = rl, a = func_of(l, direct), b = args, site = s })
+        emit(l, Ins.{ op = .call, flags = fl, ty = ct, dst = rl, a = callee_of(l, direct), b = args, site = s })
     } else {
         emit(l, Ins.{ op = .calli, flags = fl, ty = ct, dst = rl, a = fnreg, b = args, site = s })
     }
@@ -1413,6 +1413,15 @@ set_fmt :: fn(l: *Lowerer, s: u32, msg: string) {
     st.fmt = ir.data_string(l.m, msg)
     st.fmt_len = cast(u32, len(msg))
     st.has_fmt = true
+}
+
+// A contract condition (err.trace.cond): its calls reach trace-free variants.
+cond_expr :: fn(l: *Lowerer, n: u32) -> u32 {
+    sc := l.cond
+    l.cond = true
+    v := expr_to(l, n, T_BOOL)
+    l.cond = sc
+    return v
 }
 
 // The old(e) values of an ensures clause, computed at entry.

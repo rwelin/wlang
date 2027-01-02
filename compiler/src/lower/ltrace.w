@@ -1073,7 +1073,7 @@ module_at :: fn(l: *Lowerer, p: string) -> int {
 // (`#tag rt.implements("Fs.open")`, err.trace.runtime; 0: untagged).
 member_site :: fn(l: *Lowerer, s: u32) -> u32 {
     if s == 0 { return 0 }
-    it := check.module_type(l.c, module_at(l, "std/rt"), "Implements")
+    it := check.module_type(l.c, module_at(l, "std/rt/report"), "Implements")
     if it == 0 { return 0 }
     v := check.tag_find(l.c, s, 0, 0, it)
     if v == 0 { return 0 }
@@ -1095,6 +1095,11 @@ member_site :: fn(l: *Lowerer, s: u32) -> u32 {
     tok := types.field(l.tt, types.base(l.tt, ct), fi).tok
     off := cast(int, l.c.prog.files.items[file].lexed.toks.items[tok].pos)
     st := ir.add_site(l.m, ir.Site.{ kind = .trace_, file = file, off = off, func = l.f })
-    set_fmt(l, st, name)
+    b := str.builder(l.a)
+    _ = str.append(&b, "std/core.")
+    _ = str.append(&b, name)
+    dn := str.finish(&b)
+    set_fmt(l, st, dn)
+    str.free(l.a, dn)
     return st
 }

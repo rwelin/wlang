@@ -135,7 +135,7 @@ trace_op :: unsafe fn(it: *Interp, x: XIns, fp: rawptr) {
 // A record pushed by a host capability (err.trace.runtime): an origin or
 // during record at the member's site, the return's hold ending at once.
 pub host_push :: fn(it: *Interp, site: u32, code: u32) {
-    if it.tblk == 0 || site == 0 || code == 0 { return }
+    if it.tblk == 0 || !it.tracing || site == 0 || code == 0 { return }
     t_ret(TB.{ it = it, b = it.tblk }, ir.tr_pack(0, ir.TR_NEW, 0, false), site, code)
 }
 
@@ -178,4 +178,73 @@ trace_site_text :: fn(it: *Interp, k: u32, which: u64) -> string {
         }
     }
     return str.finish(&b)
+}
+
+// ---- the host capabilities (err.trace.runtime) ----------------------------------------------
+
+// The capability member of host function k ("" for none or no Error).
+HOST_MEMBERS :: [23]string.{
+    "", "Allocator.alloc", "", "Reader.read", "Writer.write", "Writer.write_str", "Fs.open", "Fs.close",
+    "Fs.read", "Fs.write", "Fs.size", "Fs.remove", "Fs.list_dir", "", "", "", "Fs.stat", "Fs.mkdir",
+    "Fs.rename", "", "Process.spawn", "Process.wait", "Random.fill",
+}
+
+// After host function k returned the results of call x: a failing
+// capability call pushes one record, at its member's declaration.
+host_trace :: unsafe fn(it: *Interp, k: u32, x: XIns, fp: rawptr) {
+    if it.tblk == 0 || !it.tracing || cast(int, k) >= len(HOST_MEMBERS) || HOST_MEMBERS[cast(int, k)] == "" { return }
+    nd := cast(int, it.xl.items[cast(int, x.c)])
+    if nd == 0 { return }
+    code := truncate(u32, r64(fp, dst(it, x, nd - 1)))
+    if code == 0 { return }
+    host_push(it, member_site(it, k), code)
+}
+
+// The IR site of the member of host function k (made on first use).
+member_site :: fn(it: *Interp, k: u32) -> u32 {
+    while it.hsites.n <= cast(int, k) { vec.push(&it.hsites, it.a, 0) }
+    if it.hsites.items[cast(int, k)] != 0 { return it.hsites.items[cast(int, k)] }
+    name := HOST_MEMBERS[cast(int, k)]
+    dot := 0
+    for i in 0..len(name) {
+        if name[i] == '.' { dot = i }
+    }
+    st := ir.Site.{ kind = .trace_, file = -1 }
+    for fi in 0..it.prog.files.n {
+        fl := &it.prog.files.items[fi]
+        if fl.module != it.prog.core { continue }
+        off := field_pos(it, fl, name[..dot], name[dot + 1..])
+        if off >= 0 {
+            st.file = fi
+            st.off = off
+        }
+    }
+    b := str.builder(it.a)
+    _ = str.append(&b, "std/core.")
+    _ = str.append(&b, name)
+    dn := str.finish(&b)
+    st.fmt = ir.data_string(it.m, dn)
+    st.fmt_len = cast(u32, len(dn))
+    st.has_fmt = true
+    str.free(it.a, dn)
+    s := ir.add_site(it.m, st)
+    it.hsites.items[cast(int, k)] = s
+    return s
+}
+
+// The offset of field fname of the struct declared as tname in file fl (-1: none).
+field_pos :: fn(it: *Interp, fl: *load.File, tname: string, fname: string) -> int {
+    t := &fl.parsed.tree
+    toks := fl.lexed.toks.items
+    for n in 0..t.nodes.n {
+        nd := t.nodes.items[n]
+        if nd.kind != .const_decl || intern.name(it.names, toks[nd.tok].aux) != tname { continue }
+        v := t.nodes.items[nd.b]
+        if v.kind != .struct_type { continue }
+        for fd in ast.list_items(t, v.a) {
+            fn_ := t.nodes.items[fd]
+            if intern.name(it.names, toks[fn_.tok].aux) == fname { return cast(int, toks[fn_.tok].pos) }
+        }
+    }
+    return -1
 }
