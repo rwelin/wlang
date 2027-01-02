@@ -1,0 +1,11 @@
+$ w1 run switch_else.w
+0 false
+$ w1 run --lint-add=lint.switch_else switch_else.w
+switch_else.w:9:5: warning[std/lint.SwitchElse]: the else of this switch on main.Shape covers .circle, .triangle (list them, or tag the else: #tag lint.intended_else)
+        else: return 0
+        ^
+0 false
+$ w1 check --lint-add='lint.switch_else_of(Shape)' switch_else.w
+switch_else.w:9:5: warning[std/lint.SwitchElse]: the else of this switch on main.Shape covers .circle, .triangle (list them, or tag the else: #tag lint.intended_else)
+        else: return 0
+        ^

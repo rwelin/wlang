@@ -27,3 +27,23 @@ denied :: fn() -> bool { return !short_names.deny && lint.deny(short_names).deny
 test "example: lint.deny" {
     assert(#run denied())
 }
+
+// An else that is meant to take every member a switch does not list,
+// including those added later, carries the tag lint.intended_else:
+// lint.switch_else (here enabled for this module; usually for a whole
+// program with `w check --lint-add=lint.switch_else`) does not report it.
+#lint lint.switch_else
+
+Level :: enum { debug; info; warn; fail }
+
+loud :: fn(l: Level) -> bool {
+    switch l {
+    case .warn, .fail: return true
+    #tag lint.intended_else
+    else: return false
+    }
+}
+
+test "example: lint.intended_else" {
+    assert(loud(.fail) && !loud(.info))
+}

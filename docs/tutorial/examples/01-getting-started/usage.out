@@ -7,6 +7,13 @@ commands:
   test    run the tests
   build   build an executable (--target=c: a C file)
 
+lints (check, run, test, build):
+  --lint=on|off|deny  run the lints the sources enable (#lint), run none,
+                      or make their reports errors
+  --lint-add=EXPR     also run the lint EXPR on every module of the project,
+                      e.g. lint.switch_else: every else of a switch on an
+                      enum or union, with the members it covers
+
 debugging: expand, lex, parse, dump-ast, dump-ir
 $ w1 2> /dev/null
 [exit status 2]

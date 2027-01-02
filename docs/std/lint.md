@@ -18,12 +18,14 @@ std.src.supplied and the internal hooks below (their bodies here are
 placeholders); the internal part of the module is the compiler's (spec
 std.src.internal).
 
-Standard lints: `discarded_errors` and `documented`.
+Standard lints: `discarded_errors`, `documented`, `switch_else` and
+`switch_else_of(T)`; `intended_else` is the tag that exempts an `else`
+from the last two.
 
-Errors: `DiscardedError` and `Undocumented`, reported by the standard
-lints.
+Errors: `DiscardedError`, `Undocumented` and `SwitchElse`, reported by
+the standard lints.
 
-Declarations: [`Lint`](#lint) · [`deny`](#deny) · [`View`](#view) · [`module`](#module) · [`decls`](#decls) · [`expansion`](#expansion) · [`expr_type`](#expr_type) · [`denoted`](#denoted) · [`Target`](#target) · [`target`](#target-1) · [`callee`](#callee) · [`is_builtin_call`](#is_builtin_call) · [`module_of`](#module_of) · [`tag`](#tag) · [`has_tag`](#has_tag) · [`is_pure`](#is_pure) · [`loc`](#loc) · [`DiscardedError`](#discardederror) · [`discarded_errors`](#discarded_errors) · [`Undocumented`](#undocumented) · [`documented`](#documented)
+Declarations: [`Lint`](#lint) · [`deny`](#deny) · [`View`](#view) · [`module`](#module) · [`decls`](#decls) · [`expansion`](#expansion) · [`expr_type`](#expr_type) · [`value`](#value) · [`denoted`](#denoted) · [`Target`](#target) · [`target`](#target-1) · [`callee`](#callee) · [`is_builtin_call`](#is_builtin_call) · [`module_of`](#module_of) · [`tag`](#tag) · [`has_tag`](#has_tag) · [`is_pure`](#is_pure) · [`loc`](#loc) · [`DiscardedError`](#discardederror) · [`discarded_errors`](#discarded_errors) · [`Undocumented`](#undocumented) · [`documented`](#documented) · [`SwitchElse`](#switchelse) · [`IntendedElse`](#intendedelse) · [`intended_else`](#intended_else) · [`switch_else`](#switch_else) · [`switch_else_of`](#switch_else_of)
 
 ## `Lint`
 
@@ -128,6 +130,19 @@ statement, a node of a generic body, synthetic code).
 
 Pure.
 
+## `value`
+
+```w
+pub value :: fn(v: *View, e: code) -> code
+```
+
+Returns the compile-time value that the checker gave expression e (a
+constant, a case value, an enum member), as a `value` node of its type
+and canonical text (`ast.Value`, spec type.name.ct_value); absent if e
+has none or its value cannot be materialised.
+
+Pure.
+
 ## `denoted`
 
 ```w
@@ -201,8 +216,8 @@ Pure.
 pub tag :: fn(v: *View, d: code, $T: type) -> ?T
 ```
 
-Returns the value of the first tag of declaration d whose value has
-type T (spec decl.tag.inert), or none.
+Returns the value of the first tag of declaration or case clause d
+whose value has type T (spec decl.tag.inert), or none.
 
 Pure.
 
@@ -212,7 +227,7 @@ Pure.
 pub has_tag :: fn(v: *View, d: code, $T: type) -> bool
 ```
 
-Reports whether declaration d has a tag of type T.
+Reports whether declaration or case clause d has a tag of type T.
 
 Pure.
 
@@ -274,4 +289,73 @@ A lint that reports every `pub` constant declaration of the module that
 has no doc comment (spec lex.comment.doc), as std/STYLE.md requires.
 Declarations spliced by invocations are not reported (their doc is the
 macro's).
+
+## `SwitchElse`
+
+```w
+pub SwitchElse :: error "a switch on an enum or union has an else clause"
+```
+
+The report of `switch_else` and `switch_else_of`.
+
+## `IntendedElse`
+
+```w
+pub IntendedElse :: struct {}
+```
+
+The type of `intended_else`.
+
+## `intended_else`
+
+```w
+pub intended_else :: IntendedElse.{}
+```
+
+The tag of an `else` that is meant to take the members a switch does
+not list, including those added later: `#tag lint.intended_else` on the
+line before `else:` exempts it from `switch_else` and `switch_else_of`.
+
+Example:
+
+```w
+Level :: enum { debug; info; warn; fail }
+
+loud :: fn(l: Level) -> bool {
+    switch l {
+    case .warn, .fail: return true
+    #tag lint.intended_else
+    else: return false
+    }
+}
+
+assert(loud(.fail) && !loud(.info))
+```
+
+## `switch_else`
+
+```w
+pub switch_else :: Lint.{ run = run_switch_else }
+```
+
+A lint that reports the `else` of every switch on an enum or union (or a
+pointer to a union) in the module, naming the members or variants it
+covers. Such an `else` turns off the exhaustiveness check: a member
+added later goes to it silently. Enable it for a whole program for one
+run with `w check --lint-add=lint.switch_else`; tag an intended `else`
+with `intended_else`. Switches in the bodies of generic functions, whose
+operand types are not known, are not reported.
+
+## `switch_else_of`
+
+```w
+pub switch_else_of :: fn($T: type) -> Lint
+    requires is_switch_type(T)
+```
+
+Returns a lint that reports what `switch_else` does, for the switches on
+T (or on a pointer to T, a union) only: after adding a member to T, the
+`else`s that now take it.
+
+Pure.
 

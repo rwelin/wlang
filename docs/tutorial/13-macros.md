@@ -271,6 +271,69 @@ compiler: "no allocation in this module", "every handler is tagged
 with a route", "this function stays pure". They are W code, so they are
 tested and reviewed like the rest of the program.
 
+A lint can also run for a single command, on every module of your
+project, without a `#lint` line: `--lint-add=EXPR` (on `check`, `run`,
+`test` and `build`) takes a W expression, evaluated at compile time as
+if it were written in your root module. A std module can be named there
+without an import, so `lint.switch_else` works in any program. That lint
+looks for a risk that the compiler cannot see: an `else` in a switch on
+an enum or union takes every member the cases don't list, including the
+ones you add later, so the exhaustiveness check (chapter 4) no longer
+tells you about them:
+
+<!-- example: 13-macros/switch_else.w -->
+```w
+fmt  :: import "std/fmt"
+lint :: import "std/lint"
+
+Shape :: union { circle: f64; square: f64; triangle: f64 }
+
+corners :: fn(s: Shape) -> int {
+    switch s {
+    case .square: return 4
+    else: return 0
+    }
+}
+
+round :: fn(s: Shape) -> bool {
+    switch s {
+    case .circle: return true
+    #tag lint.intended_else
+    else: return false
+    }
+}
+
+main :: fn(sys: *System) -> int {
+    t := Shape.triangle(2.0)
+    _ = fmt.print(sys.stdout, "% %\n", corners(t), round(t))
+    return 0
+}
+```
+
+<!-- output: 13-macros/switch_else.out -->
+```console
+$ w1 run switch_else.w
+0 false
+$ w1 run --lint-add=lint.switch_else switch_else.w
+switch_else.w:9:5: warning[std/lint.SwitchElse]: the else of this switch on main.Shape covers .circle, .triangle (list them, or tag the else: #tag lint.intended_else)
+        else: return 0
+        ^
+0 false
+$ w1 check --lint-add='lint.switch_else_of(Shape)' switch_else.w
+switch_else.w:9:5: warning[std/lint.SwitchElse]: the else of this switch on main.Shape covers .circle, .triangle (list them, or tag the else: #tag lint.intended_else)
+        else: return 0
+        ^
+```
+
+- Each report names the members the `else` covers. Here `corners`
+  returns 0 for a triangle, which is probably a bug the `else` hid.
+- `#tag lint.intended_else` on the line before `else:` says that the
+  `else` is meant to take everything else: neither lint reports it.
+- `lint.switch_else_of(Shape)` reports only the switches on `Shape`:
+  run it after adding a variant to see every `else` that now takes it.
+  `--lint-add='lint.deny(lint.switch_else)'` makes the reports errors.
+- std's own modules are not linted: only your project's.
+
 ## When a macro goes wrong
 
 An error in code that a macro wrote is reported at the invocation,
@@ -385,6 +448,8 @@ More tools for macros and lints:
 - A spliced argument runs as often as it is spliced: store values once.
 - Module-scope macros declare code from types; lints check the program
   with the checker's results.
+- `--lint-add=EXPR` runs a lint on the whole project for one command;
+  `lint.switch_else` finds the `else`s that would hide a new member.
 
 ## Exercises
 

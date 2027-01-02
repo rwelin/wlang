@@ -85,21 +85,6 @@ Planning documents and what retires them:
 13. **CL16: std written as if it could not import** (`docs/tech-debt.md`):
     TD-S1 (`std/diag`'s `Collector`), TD-S4 (one detail shape and its
     `show`), TD-S5 (`std/fs`), TD-S6 (directory listings sorted once).
-14. **LX: a lint for `else` in enum and union switches** (user request
-    2027-01-01). An `else` turns off `stmt.switch.exhaustive`: a member
-    added later silently goes to it. Two uses, both from the command line
-    without editing sources:
-    - a survey, `lint.switch_else`: every switch on an enum or union with an
-      `else`, in the program's own modules (not std), each report naming the
-      members the `else` covers;
-    - one type, `lint.switch_else_of(T)`: the same for switches on `T`,
-      after changing `T`.
-
-    A new flag `--lint-add=EXPR` (`check`, `build`, `run`, `test`) enables a
-    lint for every module of the program for one run; `EXPR` is a W
-    expression evaluated at compile time in the root module (the machinery
-    DX also needs). `#lint` and `lint.deny` work as today; a tag on an
-    intended `else` exempts it from both lints.
 15. **CL17: spec simplifications** (`docs/tech-debt.md`; user decisions
     2027-01-01): TD-L7 (remove `#insert`; `ast.VERSION` 5 → 6), TD-L8 (`assert`/`audit` as builtins), TD-L9 (drop
     `static_count`/`static_at`), TD-L10 (`#run e` as an unnamed constant),
@@ -122,6 +107,9 @@ Planning documents and what retires them:
     decision 2026-12-31): checked in an isolated checker context, evaluated
     by the IR interpreter over a MemView (for `wdb`, the debugged process's
     memory; calls to program functions are interpreted from their IR).
+    Start from `--lint-add`'s machinery (design.md decision 92): an
+    expression parsed alone into a file of a chosen module and checked in
+    that module's scope, with `std/N` for names it does not declare.
 19. **CL19: enums for the compiler's numbered constants**
     (`docs/tech-debt.md` TD-C11, its first part): `RT_*` and `INFO_*`
     become enums (CL10 did `OP_*` and `L_*`); the name arrays wait for

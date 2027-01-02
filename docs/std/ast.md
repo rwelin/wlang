@@ -27,7 +27,7 @@ Declarations: [`VERSION`](#version) · [`UnOp`](#unop) · [`BinOp`](#binop) · [
 ## `VERSION`
 
 ```w
-pub VERSION :: 4
+pub VERSION :: 5
 ```
 
 The version of the node set (spec code.ast.normative).
@@ -296,10 +296,10 @@ The parts of a `switch`.
 ## `Case`
 
 ```w
-pub Case      :: struct { pub is_else: bool; pub values: code; pub body: code }
+pub Case      :: struct { pub is_else: bool; pub values: code; pub body: code; pub tags: code }
 ```
 
-A case clause; its body is a list of statements.
+A case clause; its body is a list of statements, tags its `#tag`s.
 
 ## `Labeled`
 
