@@ -32,8 +32,9 @@ pub Input :: struct {
 
 // Returns an Input that reads src through buf.
 //
-// buf belongs to the Input while it is used. A line is at most len(buf)
-// bytes long (`read_until`).
+// buf belongs to the Input while it is used. A line is at most
+// len(buf) - 1 bytes long, without its delimiter, whether it has one or
+// is the last (`read_until`).
 pub input :: fn(src: *Reader, buf: []u8) -> Input
     requires len(buf) >= 16
 {
@@ -124,8 +125,9 @@ pub peek :: fn(b: *Input, n: int) -> ([]u8, Error)
 // and the delim. The last piece of the input need not end with delim.
 //
 // The view is valid until the next call on b. Errors: `End` when no byte
-// is left; `LimitExceeded` if the buffer fills up without a delim (the
-// bytes stay unconsumed, for `read`); the source's.
+// is left; `LimitExceeded` if the buffer fills up without a delim, so
+// for a piece of len(b.buf) bytes or more (they stay unconsumed, for
+// `read`); the source's.
 pub read_until :: fn(b: *Input, delim: u8) -> ([]u8, Error) {
     scanned := 0        // the bytes after b.lo that hold no delim
     while true {

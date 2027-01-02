@@ -45,6 +45,38 @@ test "lines in reads of every size" {
     }
 }
 
+test "the longest line is len(buf) - 1 bytes" {
+    storage: [64]u8
+    for i in 0..64 { storage[i] = 'x' }
+    storage[15] = '\n'                      // a 15-byte line, then a 16-byte one
+    storage[32] = '\n'
+    for last in 46..48 {                    // a last line of 14 or 15 bytes
+        f := testing.Faulty.{ b = storage[..last + 1], chunk = 64 }
+        r := testing.reader(&f)
+        buf: [16]u8
+        inp := input(&r, buf[..])
+        l, err := read_until(&inp, '\n')
+        assert(err == ok && len(l) == 15)
+        l, err = read_until(&inp, '\n')
+        assert(err == LimitExceeded)
+        n, e2 := read(&inp, buf[..1])
+        assert(e2 == ok && n == 1)
+        l, err = read_until(&inp, '\n')
+        assert(err == ok && len(l) == 15)
+        l, err = read_until(&inp, '\n')
+        assert(err == ok && len(l) == last - 32)
+        l, err = read_until(&inp, '\n')
+        assert(err == End)
+    }
+    // a last line of 16 bytes without its delimiter does not fit either
+    f := testing.Faulty.{ b = storage[16..32], chunk = 64 }
+    r := testing.reader(&f)
+    buf: [16]u8
+    inp := input(&r, buf[..])
+    _, err := read_until(&inp, '\n')
+    assert(err == LimitExceeded)
+}
+
 test "read_byte, peek and read" {
     storage: [64]u8
     data := text(&storage)
