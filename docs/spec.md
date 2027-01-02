@@ -1570,7 +1570,7 @@ pub Writer :: struct {
   | `"instrument"` | `"off"`, `"zones"`, `"functions"` | `--instrument` (§23.4); `"off"` for `w check` |
   | `"audit"` | `"on"`, `"off"` | the build mode and `--audit` (§20.1) |
   | `"error_trace"` | `"on"`, `"off"` | `--error-trace` (`err.trace.off`) |
-| `"target"` | `"c"`, `"linux-aarch64"`, `"interp"` | `--target` for `w build` (§20.2); `"interp"` when the program is not built for a target (`w run`, `w test` and `w check` of an implementation that interprets) |
+  | `"target"` | `"c"`, `"linux-aarch64"`, `"interp"` | `--target` for `w build` (§20.2); `"interp"` when the program is not built for a target (`w run`, `w test` and `w check` of an implementation that interprets) |
 
 - [ct.build.target] A program may select code per target with `build_option("target")` and a comptime-known `if` (`stmt.if.static`), e.g. a capability implemented with `raw.syscall` on native Linux, with `#foreign` POSIX calls on the `c` target and portably elsewhere. Each version must have the same observable behaviour (`build.mode.same_behaviour`); only how it is achieved may differ. An implementation that runs `w run` by building and executing the program for a target (rather than interpreting) reports that target.
 

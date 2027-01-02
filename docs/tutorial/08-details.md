@@ -609,6 +609,10 @@ load_or_default failed:
 - `errors.trace(buf)` gives the same entries as values, for structured
   logs; `log.trace(&lg, .debug)` writes them to a log after
   `log.failed`.
+- A trap while an error is handled ends its report with that error's
+  trace. A handler whose block calls nothing, not even `panic`, holds
+  no record: an `assert`, an index or an `unwrap` that fails in
+  `if err != ok { assert(…) }` shows no trace.
 - Only the 32 newest entries are kept; `write_trace` then ends with
   `… earlier entries lost`. The trace costs nothing while no error
   occurs, and `--error-trace=off` turns it off.
