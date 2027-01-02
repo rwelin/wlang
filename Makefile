@@ -41,7 +41,9 @@
 #
 # The compilers: build/bin/w1 is built from bootstrap/w1.c; it builds
 # compiler/build/w1 from compiler/src, the w1 every check uses (README.md
-# "The compiler" draws the chain). To use a new language feature in
+# "The compiler" draws the chain). Test by hand with compiler/build/w1:
+# build/bin/w1 is only as new as bootstrap/w1.c, and after a change to std
+# it can report false errors. To use a new language feature in
 # compiler/src, first implement it in w1, run bootstrap-update and commit
 # bootstrap/w1.c; then use it.
 #

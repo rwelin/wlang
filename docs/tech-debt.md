@@ -58,30 +58,29 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 | 4 | TD-L9 | drop `static_count`/`static_at` | S | none | CL17 |
 | 5 | TD-C12 | 17 system headers → 228-name `HEADER_FUNCS` | S–M | low–med | CL18 |
 | 6 | TD-S4 | six `Detail {offset}` types, five copies of `show` | S | low | CL16 |
-| 7 | TD-B3 | a stale `build/bin/w1` gives false errors | S | none | CL18 |
-| 8 | TD-C11, C31, C32 | enum/name tables; `ok`'s four special cases; two back-end setups and info tables | M | low | CL19 (constants, C31, C32), M6 (names) |
-| 9 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 (overlaps the compile-time functions redesign) |
-| 10 | TD-L11 | one materialisability rule; the E05xx heading | S | low | CL17 (codes stay) |
-| 11 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 |
-| 12 | TD-S5, S6 | std written as if it could not import | S | low | CL16 |
-| 13 | TD-L8, L12, L13 | decisions and naming (decided 2027-01-01) | — | — | CL17 |
-| 14 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
-| 15 | TD-B8 | test-script plumbing | S | low | CL18 |
-| 16 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
-| 17 | TD-C33 | the compiler re-implements std helpers (FNV-1a four times, …) | S | low | CL24 |
-| 18 | TD-S24, S25 | `testing.mem_files` paths; pub functions without users | S | low | CL24 |
-| 19 | TD-L20, L21 | stale std-plan rows; the closed `compiler/SPEC-GAPS.md` | S | none | CL12 |
-| 20 | TD-L6 | the same thing described in several places | M | none | CL12 |
-| 21 | TD-L4 | §18 restates std | M | low | CL13 |
-| 22 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
-| 23 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
-| 24 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
-| 25 | TD-S26 | the macro modules' error declarations | S | low | CL24 (approved) |
-| 26 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
-| 27 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
-| 28 | TD-C37 | a compile-time evaluation in a generic's signature is stale in later instantiations (bug) | S–M | medium | with the compile-time functions milestone |
-| 29 | TD-S27 | C target: a failed flush of an unclosed `Fs` file at exit is lost | S | low | unscheduled |
-| 30 | TD-C38 | 215 `else`s in switches on enums and unions in compiler/src (a survey to triage) | M | low | unscheduled |
+| 7 | TD-C11, C31, C32 | enum/name tables; `ok`'s four special cases; two back-end setups and info tables | M | low | CL19 (constants, C31, C32), M6 (names) |
+| 8 | TD-L10 | `#run e` as an unnamed constant | S | none | CL17 (overlaps the compile-time functions redesign) |
+| 9 | TD-L11 | one materialisability rule; the E05xx heading | S | low | CL17 (codes stay) |
+| 10 | TD-C13 | `syn.decode`/`make`: hand mapping between two tree shapes | M | medium | CL20 |
+| 11 | TD-S5, S6 | std written as if it could not import | S | low | CL16 |
+| 12 | TD-L8, L12, L13 | decisions and naming (decided 2027-01-01) | — | — | CL17 |
+| 13 | TD-C23 | the command line: flag facts in three lists; two small bugs | S | low | CL20 |
+| 14 | TD-B8 | test-script plumbing | S | low | CL18 |
+| 15 | TD-C21 | the generated C without GNU C is not warning-clean | S | none | CL18 |
+| 16 | TD-C33 | the compiler re-implements std helpers (FNV-1a four times, …) | S | low | CL24 |
+| 17 | TD-S24, S25 | `testing.mem_files` paths; pub functions without users | S | low | CL24 |
+| 18 | TD-L20, L21 | stale std-plan rows; the closed `compiler/SPEC-GAPS.md` | S | none | CL12 |
+| 19 | TD-L6 | the same thing described in several places | M | none | CL12 |
+| 20 | TD-L4 | §18 restates std | M | low | CL13 |
+| 21 | TD-C17 | the interpreter is a separate runtime (spike) | L | medium | CL14 |
+| 22 | TD-C18, S16, B5 | small leftovers | S | low | CL21 |
+| 23 | TD-C15, C16 | opportunistic | S–M | low | C16 in CL20; C15 unscheduled |
+| 24 | TD-S26 | the macro modules' error declarations | S | low | CL24 (approved) |
+| 25 | TD-L14, L16, L17 | optional language changes | S–M | medium | L14 CL17; L16, L17 need decision |
+| 26 | TD-C36 | a tag query in run-time code crashes the lowerer (bug) | S | low | with the compile-time functions milestone |
+| 27 | TD-C37 | a compile-time evaluation in a generic's signature is stale in later instantiations (bug) | S–M | medium | with the compile-time functions milestone |
+| 28 | TD-S27 | C target: a failed flush of an unclosed `Fs` file at exit is lost | S | low | unscheduled |
+| 29 | TD-C38 | 215 `else`s in switches on enums and unions in compiler/src (a survey to triage) | M | low | unscheduled |
 
 ## C: compiler
 
@@ -499,18 +498,6 @@ redesign (spec §13.9, `check/generic.w`; variant AS) was in design.
 - **Size:** S. **Risk:** low. **Status:** unscheduled. **Source:** CL23.
 
 ## B: build and tests
-
-### TD-B3. A stale `build/bin/w1` gives false errors
-
-- **Where:** `build/bin/w1` is remade only from `bootstrap/w1.c`.
-- **Problem.** After a std change that needs a newer compiler, it fails
-  until `bootstrap-update` (seen: a false E0803 at `std/mem/mem.w:38` for
-  programs importing `std/mem` or `std/ast`). Expected (`bootstrap-fresh`
-  guards it), but a foot-gun: agents test with the wrong binary.
-- **Fix.** A note in compiler/README, or a `w1 --version` stamp check in
-  the tools that pick a w1.
-- **Size:** S. **Risk:** none. **Status:** scheduled, CL18. **Source:**
-  audit 3 B3.
 
 ### TD-B5. w1 has no IR-dump tests
 

@@ -7,7 +7,8 @@
 #                                        blocks in the Markdown from the
 #                                        examples
 #
-# w1 is $W1, else compiler/build/w1, else build/bin/w1; std is the
+# w1 is $W1, else compiler/build/w1 (not build/bin/w1, which is only as
+# new as bootstrap/w1.c: compiler/README.md "Building"); std is the
 # repository's (W_STD=std).
 #
 # Transcripts. Each examples/NN-name/X.out is a transcript, run by
@@ -30,14 +31,9 @@ EX="$HERE/examples"
 UPDATE=0
 if [ "${1:-}" = "--update" ]; then UPDATE=1; fi
 
-W1=${W1:-}
-if [ -z "$W1" ]; then
-    if [ -x "$ROOT/compiler/build/w1" ]; then W1="$ROOT/compiler/build/w1"
-    else W1="$ROOT/build/bin/w1"; fi
-fi
-case "$W1" in /*) ;; *) W1="$(pwd)/$W1" ;; esac
+W1=${W1:-$ROOT/compiler/build/w1}
 if [ ! -x "$W1" ]; then
-    echo "tutorial-check: no w1 at $W1 (run 'make bootstrap' or set W1)" >&2
+    echo "tutorial-check: no w1 at $W1 (run 'make -C compiler' or set W1)" >&2
     exit 2
 fi
 

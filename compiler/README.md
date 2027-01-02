@@ -31,6 +31,12 @@ compiles it with `-std=c89 -O2`. The chain is:
 - the native code generator agrees: `make self-native` (w1 built natively
   writes the same C as `build/w1`; part of `check-all`).
 
+Test with `compiler/build/w1`, never with `build/bin/w1`: the latter is
+remade only from `bootstrap/w1.c`, so after a change to `src/` or `std/`
+it is the compiler of the last regeneration, and it can report false
+errors for a std that needs a newer compiler (e.g. a false E0803 in
+`std/mem`). Every check uses `compiler/build/w1`.
+
 After changing `src/` or `std/`, run `make bootstrap-update` at the top
 level and commit `bootstrap/w1.c`. To use a new language feature in `src/`,
 first implement it, regenerate `bootstrap/w1.c`, then use it.
