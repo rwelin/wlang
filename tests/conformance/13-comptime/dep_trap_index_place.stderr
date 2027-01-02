@@ -1,0 +1,3 @@
+trap: requires: precondition failed
+  at dep_trap_index_place.w:10:13 in main.f(main.P)
+  condition: 0 <= i && i < N

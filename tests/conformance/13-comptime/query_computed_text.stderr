@@ -1,0 +1,5 @@
+trap: requires: precondition failed
+  at query_computed_text.w:8:47 in main.nth
+  condition: 0 <= i && i < N
+  called from query_computed_text.w:11:14
+  called from query_computed_text.w:11:9
