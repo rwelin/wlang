@@ -49,6 +49,13 @@ pub show :: fn(w: *Writer, err: Error, d: Detail) -> Error {
 // The offset of the first sequence of b that is not valid UTF-8 (overlong
 // forms, surrogates, values > U+10FFFF, truncated), or -1.
 utf8_error :: fn(b: []u8) -> int {
+    bad, _ := utf8_scan(b)
+    return bad
+}
+
+// utf8_error's offset, and whether the sequence there is valid as far as
+// it goes and only cut short by the end of b.
+utf8_scan :: fn(b: []u8) -> (int, bool) {
     i := 0
     n := len(b)
     while i < n {
@@ -71,20 +78,20 @@ utf8_error :: fn(b: []u8) -> int {
             if c == 0xF0 { lo = 0x90 }
             if c == 0xF4 { hi = 0x8F }
         } else {
-            return i
+            return i, false
         }
-        if i + need >= n { return i }
         for k in 1..need + 1 {
+            if i + k >= n { return i, true }
             d := b[i + k]
             if k == 1 {
-                if d < lo || d > hi { return i }
+                if d < lo || d > hi { return i, false }
             } else if d < 0x80 || d > 0xBF {
-                return i
+                return i, false
             }
         }
         i += need + 1
     }
-    return -1
+    return -1, false
 }
 
 // A new allocation holding a copy of the n bytes at src.
@@ -239,6 +246,7 @@ pub Builder :: struct {
     alloc: *Allocator
     buf:   []u8         // the whole allocation (capacity = len(buf))
     n:     int          // bytes used
+    pend:  int          // the last pend bytes: a sequence `write` left incomplete
 }
 
 // Returns an empty Builder that allocates from a; it allocates nothing yet.
@@ -258,6 +266,11 @@ reserve :: fn(b: *Builder, k: int) -> Error {
 }
 
 append_raw :: fn(b: *Builder, src: rawptr, k: int) -> Error {
+    settle(b)
+    return append_bytes(b, src, k)
+}
+
+append_bytes :: fn(b: *Builder, src: rawptr, k: int) -> Error {
     reserve(b, k) else return
     unsafe { raw.copy(raw.offset(raw.slice_block(b.buf).addr, b.n), src, k) }
     b.n += k
@@ -351,6 +364,7 @@ format_int :: fn(out: *[20]u8, x: i64) -> int {
 // afterwards does nothing, so `defer str.builder_release(&b)` right after
 // `builder` frees b on every early return and is harmless after `finish`.
 pub finish :: fn(b: *Builder) -> string {
+    settle(b)
     if b.n == 0 {
         builder_release(b)
         return ""
@@ -362,9 +376,15 @@ pub finish :: fn(b: *Builder) -> string {
     return s
 }
 
-// Returns a Writer that appends to b: `write` fails with `InvalidUtf8` if
-// its bytes are not UTF-8 (and appends none of them), and both members
-// fail with `OutOfMemory` as `append` does.
+// Returns a Writer that appends to b, and both members fail with
+// `OutOfMemory` as `append` does (b is unchanged).
+//
+// `write` takes bytes, which may split a UTF-8 sequence: it fails with
+// `InvalidUtf8` (and appends none of them) unless the bytes written so far
+// are UTF-8 or end in a sequence that is valid as far as it goes. The next
+// `write` may complete that sequence; anything else (another append,
+// `write_str`, `finish`) ends it, and then it is U+FFFD. `builder_len`
+// counts its bytes.
 //
 // b must outlive the Writer.
 pub builder_writer :: fn(b: *Builder) -> Writer {
@@ -372,11 +392,41 @@ pub builder_writer :: fn(b: *Builder) -> Writer {
 }
 
 builder_write :: fn(data: any, b: []u8) -> Error {
-    if !valid_utf8(b) { return InvalidUtf8 }
+    bd := from_any(Builder, data)
     if len(b) == 0 { return ok }
+    n0 := bd.n
     src := raw.Block.{}
     unsafe { src = raw.slice_block(b) }
-    return append_raw(from_any(Builder, data), src.addr, len(b))
+    append_bytes(bd, src.addr, len(b)) else return
+    start := n0 - bd.pend
+    bad, cut := utf8_scan(bd.buf[start..bd.n])
+    pend := 0
+    if bad >= 0 {
+        if !cut {
+            bd.n = n0
+            return InvalidUtf8
+        }
+        pend = bd.n - start - bad
+        e := reserve(bd, 3 - pend)          // room for the U+FFFD of settle
+        if e != ok {
+            bd.n = n0
+            return e
+        }
+    }
+    bd.pend = pend
+    return ok
+}
+
+// Ends the sequence a `write` left incomplete: it becomes U+FFFD, in the
+// room that write reserved.
+settle :: fn(b: *Builder) {
+    if b.pend == 0 { return }
+    b.n -= b.pend
+    b.pend = 0
+    b.buf[b.n] = 0xEF
+    b.buf[b.n + 1] = 0xBF
+    b.buf[b.n + 2] = 0xBD
+    b.n += 3
 }
 
 builder_write_str :: fn(data: any, s: string) -> Error {
@@ -389,7 +439,10 @@ builder_write_str :: fn(data: any, s: string) -> Error {
 pub builder_len :: fn(b: *Builder) -> int { return b.n }
 
 // Empties b and keeps its memory for reuse.
-pub builder_reset :: fn(b: *Builder) { b.n = 0 }
+pub builder_reset :: fn(b: *Builder) {
+    b.n = 0
+    b.pend = 0
+}
 
 // Frees b's memory and leaves b empty; b may be used again.
 pub builder_release :: fn(b: *Builder) {
@@ -398,4 +451,5 @@ pub builder_release :: fn(b: *Builder) {
     }
     b.buf = b.buf[..0]
     b.n = 0
+    b.pend = 0
 }

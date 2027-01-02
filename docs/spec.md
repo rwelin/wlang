@@ -2254,7 +2254,7 @@ pub builder      :: fn(a: *Allocator) -> Builder
 pub append       :: fn(b: *Builder, s: string) -> Error
 pub append_rune  :: fn(b: *Builder, r: rune) -> Error
 pub append_int   :: fn(b: *Builder, x: i64) -> Error
-pub builder_writer :: fn(b: *Builder) -> Writer         // appends; write fails with InvalidUtf8 unless its bytes are UTF-8
+pub builder_writer :: fn(b: *Builder) -> Writer         // appends; write fails with InvalidUtf8 unless its bytes continue UTF-8 (a sequence may span writes; one left cut short becomes U+FFFD)
 pub builder_len  :: fn(b: *Builder) -> int              // bytes appended so far
 pub builder_reset :: fn(b: *Builder)                    // empties b, keeps its buffer
 pub finish       :: fn(b: *Builder) -> string        // transfers the buffer; b becomes empty (a later builder_release does nothing); free with str.free

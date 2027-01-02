@@ -205,6 +205,38 @@ test "builder_len and builder_reset" (sys: *System) {
     free(sys.alloc, s)
 }
 
+test "builder_writer takes UTF-8 split across writes" (sys: *System) {
+    b := builder(sys.alloc)
+    w := builder_writer(&b)
+    e: [3]u8 = .{ 0xE2, 0x82, 0xAC }       // U+20AC
+    bad: [1]u8 = .{ 0x41 }                  // not a continuation byte
+    f: [2]u8 = .{ 0xC3, 0xA9 }             // U+00E9
+    r1 := io.write(&w, e[..1])
+    r2 := io.write(&w, e[1..2])
+    r3 := io.write(&w, bad[..])
+    r4 := io.write(&w, e[2..])
+    assert(r1 == ok && r2 == ok && r3 == InvalidUtf8 && r4 == ok && builder_len(&b) == 3)
+    r1 = io.write(&w, f[..1])
+    r2 = io.write_str(&w, "!")              // ends the cut sequence
+    r3 = io.write(&w, f[1..])
+    r4 = io.write(&w, f[..1])
+    assert(r1 == ok && r2 == ok && r3 == InvalidUtf8 && r4 == ok)
+    s := finish(&b)
+    assert(s == "\u{20AC}\u{FFFD}!\u{FFFD}")
+    free(sys.alloc, s)
+    // io.copy with a 2-byte buffer
+    text := [10]u8.{ 'h', 0xC3, 0xA9, 'l', 'l', 'o', ' ', 0xE2, 0x82, 0xAC }
+    src := io.BytesReader.{ b = text[..] }
+    r := io.bytes_reader(&src)
+    b2 := builder(sys.alloc)
+    w2 := builder_writer(&b2)
+    buf: [2]u8
+    n, err := io.copy(&w2, &r, buf[..])
+    t := finish(&b2)
+    assert(err == ok && n == 10 && t == "h\u{E9}llo \u{20AC}")
+    free(sys.alloc, t)
+}
+
 // The pieces of an iterator, each in brackets (for the asserts above).
 Pieces :: struct { b: [64]u8; n: int }
 add_piece :: fn(p: *Pieces, s: string) {

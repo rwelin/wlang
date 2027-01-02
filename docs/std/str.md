@@ -280,9 +280,15 @@ afterwards does nothing, so `defer str.builder_release(&b)` right after
 pub builder_writer :: fn(b: *Builder) -> Writer
 ```
 
-Returns a Writer that appends to b: `write` fails with `InvalidUtf8` if
-its bytes are not UTF-8 (and appends none of them), and both members
-fail with `OutOfMemory` as `append` does.
+Returns a Writer that appends to b, and both members fail with
+`OutOfMemory` as `append` does (b is unchanged).
+
+`write` takes bytes, which may split a UTF-8 sequence: it fails with
+`InvalidUtf8` (and appends none of them) unless the bytes written so far
+are UTF-8 or end in a sequence that is valid as far as it goes. The next
+`write` may complete that sequence; anything else (another append,
+`write_str`, `finish`) ends it, and then it is U+FFFD. `builder_len`
+counts its bytes.
 
 b must outlive the Writer.
 
