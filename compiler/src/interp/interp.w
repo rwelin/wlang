@@ -173,13 +173,12 @@ pub Interp :: struct {
     vals_n: int
     vwords: ir.Span
     vnames: ir.Span
-    // the error trace (trace.w): the current thread's block (0: none),
-    // one block per nesting of threads of execution
+    // the error trace (trace.w): the current thread's block (0: none), and
+    // the one block, made on first use (threads of execution never nest)
     tblk:   u64
-    tpool:  vec.Vec(u64)
-    tdepth: int
+    tb:     u64
     pub tracing: bool           // host capabilities push records (err.trace.off)
-    hsites: vec.Vec(u32)        // per host function: the site of its member (0: not yet)
+    hsites: [23]u32             // per host function: the site of its member (0: not yet)
     // host
     host:   HostState
     // instrumentation
@@ -249,8 +248,6 @@ pub release :: fn(it: *Interp) {
     vec.free(&it.res, a)
     vec.free(&it.report, a)
     vec.free(&it.rp.cond, a)
-    vec.free(&it.tpool, a)
-    vec.free(&it.hsites, a)
     host_release(it)
     rec_release(it)
 }
@@ -524,13 +521,13 @@ pub call_func :: fn(it: *Interp, f: u32, args: []u8) -> Status {
     for i in 0..len(args) { it.vstack[fp + i] = args[i] }
     vec.push(&it.frames, it.a, Frame.{ f = f, call_pc = -1, fp = fp, size = p.size, bsp = it.bsp, ds = -1 })
     // a new thread of execution (err.trace.stack): main, a test, each
-    // compile-time evaluation
-    fresh := it.ct || it.frames.n == 1
-    old: u64 = 0
-    if fresh { old = trace_begin(it) }
+    // compile-time evaluation (all start with no frame; the others are
+    // host callbacks in the same thread)
+    fresh := it.frames.n == 1
+    if fresh { trace_start(it) }
     ok := false
     unsafe { ok = exec(it, p.entry) }
-    if fresh { trace_end(it, old) }
+    if fresh { it.tblk = 0 }
     if !ok {
         if it.steps == 0 { return .step_limit }
         return .trap
@@ -544,7 +541,6 @@ pub result :: fn(it: *Interp) -> []u8 { return vec.view(&it.res) }
 // Resets the call stack and frame region after a trap (w test runs on).
 pub reset :: fn(it: *Interp) {
     it.frames.n = 0
-    it.tdepth = 0
     it.tblk = 0
     it.bsp = FRAME_BOX0
     rec_close_all(it, false)

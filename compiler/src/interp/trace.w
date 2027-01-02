@@ -43,26 +43,14 @@ pub host_push :: fn(it: *Interp, site: u32, code: u32) {
     report.trace_ret(trace_of(it), ir.tr_pack(0, ir.TR_NEW, 0, false), site, code)
 }
 
-// Starts a thread of execution on a fresh, empty block (main, a test, a
-// compile-time evaluation); returns the block it replaces.
-pub trace_begin :: fn(it: *Interp) -> u64 {
-    old := it.tblk
-    if !it.tracing {
-        it.tblk = 0
-        return old
-    }
-    d := it.tdepth
-    while it.tpool.n <= d { vec.push(&it.tpool, it.a, host_alloc(it, TB_SIZE)) }
-    it.tblk = it.tpool.items[d]
-    it.tdepth += 1
+// Starts a thread of execution on an empty block.
+trace_start :: fn(it: *Interp) {
+    it.tblk = 0
+    if !it.tracing { return }
+    if it.tb == 0 { it.tb = host_alloc(it, TB_SIZE) }
+    it.tblk = it.tb
     b, _ := view(it, it.tblk, TB_SIZE)
     for i in 0..len(b) { b[i] = 0 }
-    return old
-}
-
-pub trace_end :: fn(it: *Interp, old: u64) {
-    if it.tblk != 0 && it.tdepth > 0 { it.tdepth -= 1 }
-    it.tblk = old
 }
 
 // The text of record site k (an IR site): which 0 its location
@@ -97,9 +85,9 @@ HOST_MEMBERS :: [23]string.{
 // capability call pushes one record, at its member's declaration.
 host_trace :: fn(it: *Interp, k: u32, code: u32) {
     if it.tblk == 0 || !it.tracing || cast(int, k) >= len(HOST_MEMBERS) || HOST_MEMBERS[cast(int, k)] == "" { return }
-    while it.hsites.n <= cast(int, k) { vec.push(&it.hsites, it.a, 0) }
-    if it.hsites.items[cast(int, k)] == 0 { it.hsites.items[cast(int, k)] = it.member_fn(it.lower_ctx, HOST_MEMBERS[cast(int, k)]) }
-    host_push(it, it.hsites.items[cast(int, k)], code)
+    i := cast(int, k)
+    if it.hsites[i] == 0 { it.hsites[i] = it.member_fn(it.lower_ctx, HOST_MEMBERS[i]) }
+    host_push(it, it.hsites[i], code)
 }
 
 // ---- the trap report (trap.report.backtrace) ---------------------------------------------------

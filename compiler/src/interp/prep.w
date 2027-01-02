@@ -18,7 +18,9 @@ pub XOp :: enum u16 {
     chkbounds; chkslice; chkstrb; chk; chktid; trap
     call; calli; callf; intrin; dstore
     frame_enter; frame_exit; jmp; br; switch_; ret; unreachable
-    trace_ret; trace_exit; trace_enter; trace_release; trace_release_ok
+    // the IR's trace ops all become trace_ret (a sub-op in v); trace_tested
+    // marks a tested one until prepare makes it a br
+    trace_ret; trace_tested
     // specialised
     mov8; add64; sub64; addw64; subw64; lt64; le64; gt64; ge64; eq64; ne64; ltu64; brlt64
     load8; store8; copyblob; zero_n
@@ -166,7 +168,7 @@ pub prepare :: fn(it: *Interp, f: u32) -> bool {
             if x.op == .nop { continue }
             o := prep_ins(it, f, x, starts)
             if x.op == .trace_release_ok || ir.is_trace(x.op) && x.flags & ir.IRI_TESTED != 0 {
-                o.op = .trace_release_ok        // marks a tested op until it becomes a br below
+                o.op = .trace_tested
                 nt += 1
             }
             vec.push(&it.code, it.a, o)
@@ -178,7 +180,7 @@ pub prepare :: fn(it: *Interp, f: u32) -> bool {
         end := it.code.n
         for q in tests..end {
             o := it.code.items[q]
-            if o.op != .trace_release_ok { continue }
+            if o.op != .trace_tested { continue }
             t := o
             t.op = .trace_ret
             at := cast(u32, it.code.n)
