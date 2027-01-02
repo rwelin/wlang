@@ -413,18 +413,21 @@ else_return :: fn(l: *Lowerer, on: ast.Node, e: u32, res: u32, nl: int) {
     }
     for i in 0..l.nres - 1 { assign_reg(l, l.res.items[i], poison_reg(l, types.result(l.tt, l.ftype, i))) }
     assign_reg(l, l.res.items[l.nres - 1], e)
-    // err.trace.push: the handled error, still on top (stmt.else.return)
+    // err.trace.push: the handled error, still on top (stmt.else.return);
+    // the ops read the result register, as a return's do, so that e's
+    // interval ends at the assignment
+    r := l.res.items[l.nres - 1]
     rel: u32 = 0
     hold := l.defers.n > 0
     if l.trm == TRM_ON {
-        emit(l, Ins.{ op = .trace_ret, a = e, b = ir.tr_pack(l.hstack.n, ir.TR_TOP, 0, hold), site = site(l, .trace_, on.tok, 0) })
+        emit(l, Ins.{ op = .trace_ret, a = r, b = ir.tr_pack(l.hstack.n, ir.TR_TOP, 0, hold), site = site(l, .trace_, on.tok, 0) })
         rel = REL_NONE
     } else if l.trm == TRM_RUNTIME && l.rt_site != 0 {
-        emit(l, Ins.{ op = .trace_ret, a = e, b = ir.tr_pack(0, ir.TR_NEW, 0, hold), site = l.rt_site })
+        emit(l, Ins.{ op = .trace_ret, a = r, b = ir.tr_pack(0, ir.TR_NEW, 0, hold), site = l.rt_site })
     }
     pushed := l.trm == TRM_ON || l.trm == TRM_RUNTIME && l.rt_site != 0
     defers_to(l, 0, rel)
-    if hold && pushed { emit(l, Ins.{ op = .trace_exit, a = e }) }
+    if hold && pushed { emit(l, Ins.{ op = .trace_exit, a = r }) }
     to_epilogue(l)
 }
 

@@ -72,8 +72,27 @@ symbols :: fn(g: *Gen, b: *Buf, base: int, code_addr: u64) -> int {
     add_sym(g, &sym, &strtab, "w_memmove", code_addr + cast(u64, g.w_memmove) * 4, cast(u64, g.w_memset - g.w_memmove) * 4)
     first := cast(i64, g.code.n)
     if g.p.funcs.n > 0 { first = g.fentry.items[cast(int, g.p.funcs.items[0])] }
-    add_sym(g, &sym, &strtab, "w_memset", code_addr + cast(u64, g.w_memset) * 4, cast(u64, first - g.w_memset) * 4)
+    // the trace wrappers that were emitted, in order, after memset
+    ends: [5]i64
+    names := [4]string.{ "w_tr_ret", "w_tr_exit", "w_tr_enter", "w_tr_release" }
+    nw := 0
+    for w in 0..4 {
+        if g.w_tr[w] > 0 {
+            ends[nw] = g.w_tr[w]
+            nw += 1
+        }
+    }
+    ends[nw] = first
+    add_sym(g, &sym, &strtab, "w_memset", code_addr + cast(u64, g.w_memset) * 4, cast(u64, ends[0] - g.w_memset) * 4)
     nsym += 3
+    k := 0
+    for w in 0..4 {
+        if g.w_tr[w] > 0 {
+            add_sym(g, &sym, &strtab, names[w], code_addr + cast(u64, g.w_tr[w]) * 4, cast(u64, ends[k + 1] - g.w_tr[w]) * 4)
+            nsym += 1
+            k += 1
+        }
+    }
     for i in 0..g.p.funcs.n {
         f := g.p.funcs.items[i]
         e := g.fentry.items[cast(int, f)]
