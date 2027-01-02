@@ -1,0 +1,10 @@
+$ w1 check --def-check=report def_check.w
+def_check.w:7:14: E0450: main.latent: pending={}: expected-pending={}: a value of type string is not assignable to i64
+def_check.w:14:12: E0445: main.pending: pending={T}: expected-pending={}: the operands have different types i64 and string
+$ w1 check def_check.w
+$ w1 check --def-check=nope def_check.w
+w1: invalid value 'nope' for --def-check
+[exit status 2]
+$ w1 run --def-check=report def_check.w
+w1: flag --def-check does not apply to w1 run
+[exit status 2]

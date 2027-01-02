@@ -1,0 +1,82 @@
+#!/bin/sh
+# The corpus run of the definition check, report-only (docs/plans/
+# ct-functions.md §5.3 M2a and item I16): `w1 check --lib --stats
+# --def-check=report` over every std module, w1's sources and every
+# conformance program, then the reports deduplicated, with the automatic
+# steps of the classification (§6), and the timing.
+#
+#   tools/defcheck_corpus.sh W1 OUT
+#
+# A heavy run: take the shared lock around it. Writes
+#   OUT/std/M        the program that imports std module M
+#   OUT/raw/NAME     each program's output
+#   OUT/reports      the distinct reports, sorted: CLASS COUNT REPORT, where
+#                    COUNT is the number of programs that print it and CLASS
+#                    is "unknown" (step 1: it names an unknown type, or its
+#                    expected type is pending: a w1 bug), "latent" (step 2:
+#                    both pending sets are empty) or "open" (steps 3 and 4:
+#                    a witness is looked for by hand)
+#   OUT/timing       NAME CHECK_MS DEFCHECK_US per program
+# and prints the tally.
+set -u
+if [ $# -ne 2 ]; then
+    echo "usage: $0 W1 OUT" >&2
+    exit 2
+fi
+W=$1
+OUT=$2
+case $W in /*) ;; *) W=$(pwd)/$W ;; esac
+case $OUT in /*) ;; *) OUT=$(pwd)/$OUT ;; esac
+cd "$(dirname "$0")/.." || exit 2
+rm -rf "$OUT"
+mkdir -p "$OUT/raw"
+
+# the programs: NAME PATH
+{
+    # each std module through a program that imports it (its display
+    # paths and names are then those of std)
+    find std -type d | LC_ALL=C sort | while read -r d; do
+        ls "$d"/*.w > /dev/null 2>&1 || continue
+        p="$OUT/std/$(echo "$d" | tr '/' '_')"
+        mkdir -p "$p"
+        echo "m :: import \"$d\"" > "$p/main.w"
+        echo "$d $p"
+    done
+    echo "w1 compiler/src"
+    for f in tests/conformance/*/*.w; do echo "conf:$f $f"; done
+    for m in tests/conformance/*/*.meta; do
+        d=${m%.meta}
+        [ -d "$d" ] && echo "conf:$d $d"
+    done
+} > "$OUT/programs"
+
+while read -r name path; do
+    raw="$OUT/raw/$(echo "$name" | tr '/:' '__')"
+    "$W" check --lib --stats --def-check=report "$path" > "$raw" 2> /dev/null
+    echo "$name $raw"
+done < "$OUT/programs" > "$OUT/rawlist"
+
+# the reports, with the programs that print them
+while read -r name raw; do
+    grep -E '^[^ ]+:[0-9]+:[0-9]+: E[0-9]{4}: .*: pending=' "$raw" | LC_ALL=C sort -u
+done < "$OUT/rawlist" | LC_ALL=C sort | uniq -c | awk '
+    {
+        n = $1
+        sub(/^ *[0-9]+ /, "")
+        if ($0 ~ /<unknown>/ || $0 !~ /: expected-pending=\{\}: /) c = "unknown"
+        else if ($0 ~ /: pending=\{\}: /) c = "latent"
+        else c = "open"
+        print c, n, $0
+    }' | LC_ALL=C sort > "$OUT/reports"
+
+while read -r name raw; do
+    ck=$(sed -n 's/^check   \([0-9]*\) ms.*/\1/p' "$raw")
+    dc=$(sed -n 's/^check: definition checks \([0-9]*\) us.*/\1/p' "$raw")
+    echo "$name ${ck:--} ${dc:--}"
+done < "$OUT/rawlist" > "$OUT/timing"
+
+echo "programs: $(wc -l < "$OUT/programs")"
+echo "distinct reports: $(wc -l < "$OUT/reports")"
+for c in unknown latent open; do
+    echo "  $c: $(grep -c "^$c " "$OUT/reports")"
+done
