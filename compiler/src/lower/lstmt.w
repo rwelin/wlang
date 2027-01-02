@@ -6,7 +6,7 @@ lower_block :: fn(l: *Lowerer, b: u32) {
     if b == 0 { return }
     push_scope(l)
     stmts(l, node(l, b).a)
-    pop_scope(l)
+    pop_scope(l, node(l, b).tok)
 }
 
 // The block b of a handler (node key) that holds when hold
@@ -14,7 +14,7 @@ lower_block :: fn(l: *Lowerer, b: u32) {
 lower_hblock :: fn(l: *Lowerer, b: u32, key: u32, hold: bool) {
     push_hscope(l, key, hold)
     stmts(l, node(l, b).a)
-    pop_scope(l)
+    pop_scope(l, node(l, b).tok)
 }
 
 push_scope :: fn(l: *Lowerer) { vec.push(&l.scopes, l.a, Scope.{ first = l.defers.n }) }
@@ -30,15 +30,18 @@ push_hscope :: fn(l: *Lowerer, key: u32, hold: bool) {
     emit(l, Ins.{ op = .trace_enter })
 }
 
-// Closes the innermost scope; falling off its end runs its defers.
-pop_scope :: fn(l: *Lowerer) {
+// Closes the innermost scope; falling off its end (the token `exit`
+// of the block or clause) runs its defers.
+pop_scope :: fn(l: *Lowerer, exit: u32) {
     sc := l.scopes.items[l.scopes.n - 1]
     if l.reach {
+        saved := trace_copy(l, exit)
         i := l.defers.n - 1
         while i >= sc.first {
             run_deferred(l, l.defers.items[i])
             i -= 1
         }
+        l.tr.ctx = saved
     }
     if sc.hold {
         if l.reach { emit(l, Ins.{ op = .trace_release }) }
@@ -54,8 +57,11 @@ REL_NONE : u32 : 0xFFFF_FFFF
 // (for break, continue and return), and after those of a handler's
 // block the end of its hold: unconditional for rel = 0, none for
 // REL_NONE (a return's push ended them), else if register rel is ok (a
-// return's push did not happen).
-defers_to :: fn(l: *Lowerer, depth: int, rel: u32) {
+// return's push did not happen). exit is the token of the statement
+// that leaves.
+defers_to :: fn(l: *Lowerer, depth: int, rel: u32, exit: u32) {
+    saved := trace_copy(l, exit)
+    defer l.tr.ctx = saved
     si := l.scopes.n - 1
     while si >= depth {
         first := l.scopes.items[si].first
@@ -426,7 +432,7 @@ else_return :: fn(l: *Lowerer, on: ast.Node, e: u32, res: u32, nl: int) {
         emit(l, Ins.{ op = .trace_ret, a = r, b = ir.tr_pack(0, ir.TR_NEW, 0, hold), site = l.rt_site })
     }
     pushed := l.trm == TRM_ON || l.trm == TRM_RUNTIME && l.rt_site != 0
-    defers_to(l, 0, rel)
+    defers_to(l, 0, rel, on.tok)
     if hold && pushed { emit(l, Ins.{ op = .trace_exit, a = r }) }
     to_epilogue(l)
 }
@@ -714,7 +720,7 @@ jump :: fn(l: *Lowerer, nd: ast.Node) {
     }
     if li < 0 { panic("lower: internal error (jump)") }
     lp := l.loops.items[li]
-    defers_to(l, lp.scopes, 0)
+    defers_to(l, lp.scopes, 0, nd.tok)
     if nd.kind == .break_stmt { jmp(l, lp.brk) } else { jmp(l, lp.cont) }
 }
 
@@ -785,7 +791,7 @@ return_stmt :: fn(l: *Lowerer, s: u32, nd: ast.Node) {
         }
         // with a detail, the push happened in its branch: the holds end there if the error is not ok
     }
-    defers_to(l, 0, rel)
+    defers_to(l, 0, rel, nd.tok)
     if tr.push && l.defers.n > 0 {
         r := l.res.items[l.nres - 1]
         if tr.tested { emit(l, Ins.{ op = .trace_exit_if, a = r }) } else { emit(l, Ins.{ op = .trace_exit, a = r }) }
@@ -972,7 +978,7 @@ lower_clause :: fn(l: *Lowerer, nd: ast.Node, cl: u32, x: u32, k: types.Kind, ub
         }
     }
     stmts(l, cn.b)
-    pop_scope(l)
+    pop_scope(l, cn.tok)
 }
 
 // ---- assert ----------------------------------------------------------------------------

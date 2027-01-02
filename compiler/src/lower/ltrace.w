@@ -37,6 +37,7 @@ BOT_TS :: TS.{ bot = true }
 // A decision, in the order lowering asks for it.
 TDec :: struct {
     node: u32           // the return, or the guarded block or clause
+    ctx:  u64           // which copy of the defer bodies it is in (trace_copy; 0: none)
     v:    u32           // a return: ir.TR_* or TR_NONE; a guarded block: 1 if it holds
     h:    u32           // a return of the handled case: the handler's node
 }
@@ -80,6 +81,7 @@ pub Tracer :: struct {
     decs:   vec.Vec(TDec)
     next:   int                 // the next decision lowering takes
     rec:    bool                // recording (off while a loop iterates)
+    ctx:    u64                 // the defer copy being walked or lowered (trace_copy)
     reach:  bool                // as Lowerer.reach
     scopes: vec.Vec(TScope)
     defers: vec.Vec(u32)
@@ -111,14 +113,28 @@ trace_plan :: fn(l: *Lowerer, body: u32) {
     t.next = 0
     t.rec = true
     t.reach = true
+    t.ctx = 0
     _ = tr_block(l, body, TS.{}, 0)
+    t.ctx = 0
 }
 
-// The decision for node n, which lowering asks for now (lowering skips
-// the decisions of code it finds unreachable that the plan walked).
+// Enters the copy of the defer bodies that the exit at token exit runs
+// (the block's or clause's end, or the statement that leaves); the
+// previous copy, to restore. Plan and lowering both key each decision by
+// its node and copy, so a copy that lowering finds unreachable cannot
+// lend its decisions to the next copy of the same bodies.
+trace_copy :: fn(l: *Lowerer, exit: u32) -> u64 {
+    saved := l.tr.ctx
+    l.tr.ctx = saved * 0x100_0000_01B3 ^ (cast(u64, exit) + 1)
+    return saved
+}
+
+// The decision for node n in the current defer copy, which lowering asks
+// for now (lowering skips the decisions of code it finds unreachable
+// that the plan walked).
 trace_take :: fn(l: *Lowerer, n: u32) -> TDec {
     t := &l.tr
-    while t.next < t.decs.n && t.decs.items[t.next].node != n { t.next += 1 }
+    while t.next < t.decs.n && (t.decs.items[t.next].node != n || t.decs.items[t.next].ctx != t.ctx) { t.next += 1 }
     if t.next >= t.decs.n { panic("lower: internal error (trace plan)") }
     d := t.decs.items[t.next]
     t.next += 1
@@ -126,7 +142,10 @@ trace_take :: fn(l: *Lowerer, n: u32) -> TDec {
 }
 
 record :: fn(l: *Lowerer, d: TDec) {
-    if l.tr.rec { vec.push(&l.tr.decs, l.a, d) }
+    if !l.tr.rec { return }
+    x := d
+    x.ctx = l.tr.ctx
+    vec.push(&l.tr.decs, l.a, x)
 }
 
 // ---- the state -----------------------------------------------------------------------------------
@@ -599,24 +618,29 @@ enter_guarded :: fn(l: *Lowerer, st: TS, b: u32, key: u32, ss: Subjs, src: int) 
 
 tr_push :: fn(l: *Lowerer, hkey: u32) { vec.push(&l.tr.scopes, l.a, TScope.{ first = l.tr.defers.n, hkey = hkey }) }
 
-tr_pop :: fn(l: *Lowerer, st: TS) -> TS {
+// Closes the innermost scope at its end (token exit), as pop_scope.
+tr_pop :: fn(l: *Lowerer, st: TS, exit: u32) -> TS {
     t := &l.tr
     sc := t.scopes.items[t.scopes.n - 1]
     s := st
     if t.reach {
+        saved := trace_copy(l, exit)
         i := t.defers.n - 1
         while i >= sc.first {
             s = tr_stmt(l, t.defers.items[i], s)
             i -= 1
         }
+        t.ctx = saved
     }
     t.defers.n = sc.first
     t.scopes.n -= 1
     return drop_h(s, sc.hkey)
 }
 
-tr_defers_to :: fn(l: *Lowerer, depth: int, st: TS) -> TS {
+tr_defers_to :: fn(l: *Lowerer, depth: int, st: TS, exit: u32) -> TS {
     t := &l.tr
+    saved := trace_copy(l, exit)
+    defer t.ctx = saved
     s := st
     si := t.scopes.n - 1
     while si >= depth {
@@ -638,7 +662,7 @@ tr_block :: fn(l: *Lowerer, b: u32, st: TS, hkey: u32) -> TS {
     if b == 0 { return st }
     tr_push(l, hkey)
     s := tr_stmts(l, node(l, b).a, st)
-    return tr_pop(l, s)
+    return tr_pop(l, s, node(l, b).tok)
 }
 
 tr_stmts :: fn(l: *Lowerer, li: u32, st: TS) -> TS {
@@ -653,15 +677,17 @@ tr_stmts :: fn(l: *Lowerer, li: u32, st: TS) -> TS {
 // The state after evaluating expression n (a panic ends the path).
 tr_expr :: fn(l: *Lowerer, n: u32, st: TS) -> TS {
     if n == 0 || st.bot { return st }
-    if !has_event(l, n) { return st }
     if ends(l, n) {
         l.tr.reach = false
         return BOT_TS
     }
+    if !has_event(l, n) { return st }
     return kill(st)
 }
 
-// Does evaluating n execute a panic?
+// Does evaluating n end the path, as lowering finds: a panic, or at
+// compile time a builtin that lowers to a trap there (type_id,
+// static_count, static_at: ct.type_id, ct.registry.ct)?
 ends :: fn(l: *Lowerer, n: u32) -> bool {
     if n == 0 || known(l.a_val[n]) { return false }
     nd := node(l, n)
@@ -676,7 +702,7 @@ ends :: fn(l: *Lowerer, n: u32) -> bool {
     case .index:
         return ends(l, nd.a) || ends(l, nd.b)
     case .call:
-        if is_panic(l, n) { return true }
+        if is_panic(l, n) || l.ct && ct_trap(l, n) { return true }
         if ends(l, nd.a) { return true }
         for e in list_items(l, nd.b) {
             if ends(l, e) { return true }
@@ -685,6 +711,13 @@ ends :: fn(l: *Lowerer, n: u32) -> bool {
     else:
         return false
     }
+}
+
+ct_trap :: fn(l: *Lowerer, n: u32) -> bool {
+    cs := l.a_sym[node(l, n).a]
+    if cs == 0 || l.c.syms.items[cs].kind != .builtin { return false }
+    b := cast(check.B, l.c.syms.items[cs].aux)
+    return b == .type_id || b == .static_count || b == .static_at
 }
 
 tr_stmt :: fn(l: *Lowerer, s: u32, st: TS) -> TS {
@@ -807,7 +840,7 @@ tr_else :: fn(l: *Lowerer, s: u32, on: ast.Node, st: TS) -> TS {
     if l.a_ty[s] == T_ERROR {
         if on.flags & ast.RETURN != 0 {
             // the implied return: pushes, then the defers run
-            fail = tr_defers_to(l, 0, drop_all_h(kill(fail)))
+            fail = tr_defers_to(l, 0, drop_all_h(kill(fail)), on.tok)
             l.tr.reach = true
             fail = BOT_TS
         } else {
@@ -927,7 +960,7 @@ tr_switch :: fn(l: *Lowerer, nd: ast.Node, st: TS) -> TS {
         }
         tr_push(l, key)
         o := tr_stmts(l, cn.b, bst)
-        o = tr_pop(l, o)
+        o = tr_pop(l, o, cn.tok)
         out = join(out, o)
     }
     l.tr.reach = true
@@ -1049,7 +1082,7 @@ tr_jump :: fn(l: *Lowerer, nd: ast.Node, st: TS) -> TS {
         while li >= 0 && t.loops.items[li].label != name { li -= 1 }
     }
     if li < 0 { panic("lower: internal error (trace jump)") }
-    s := tr_defers_to(l, t.loops.items[li].scopes, st)
+    s := tr_defers_to(l, t.loops.items[li].scopes, st, nd.tok)
     if nd.kind == .break_stmt {
         t.loops.items[li].brk = join(t.loops.items[li].brk, s)
     } else {
@@ -1099,7 +1132,7 @@ tr_return :: fn(l: *Lowerer, s: u32, nd: ast.Node, st: TS) -> TS {
     if l.err_last { record(l, TDec.{ node = s, v = cs, h = h }) }
     if cs != TR_NONE { x = drop_all_h(kill(x)) }
     if nv == l.nres + 1 && l.err_last { x = tr_expr(l, list_at(l, nd.a, l.nres), x) }
-    _ = tr_defers_to(l, 0, x)
+    _ = tr_defers_to(l, 0, x, nd.tok)
     l.tr.reach = false
     return BOT_TS
 }
