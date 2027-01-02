@@ -1,0 +1,4 @@
+0 main.A main.A ok ok 0
+1 main.A main.A main.B ok 0
+2 main.B main.B main.B ok 0
+3 ok ok ok main.B 0
