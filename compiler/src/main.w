@@ -39,6 +39,17 @@ is_number :: fn(s: string) -> bool {
     return true
 }
 
+// The value of the digits s (is_number), saturated at the largest int.
+count :: fn(s: string) -> int {
+    n := 0
+    for ch in s {
+        d := cast(int, ch) - 48
+        if n > (0x7FFF_FFFF_FFFF_FFFF - d) / 10 { return 0x7FFF_FFFF_FFFF_FFFF }
+        n = n * 10 + d
+    }
+    return n
+}
+
 // Flags with a value (build.driver.flags), which may also be written
 // `--name value`.
 takes_value :: fn(name: string) -> bool {
@@ -187,16 +198,7 @@ main :: fn(sys: *System) -> int {
         } else if name == "--all" {
             o.all = true
         } else if name == "--ct-steps" {
-            o.ct_steps = 0
-            for ch in value {
-                d := cast(i64, ch) - 48
-                if o.ct_steps > (0x7FFF_FFFF_FFFF_FFFF - d) / 10 {
-                    o.ct_steps = 0x7FFF_FFFF_FFFF_FFFF
-                    break
-                }
-                o.ct_steps = o.ct_steps * 10 + d
-            }
-            if o.ct_steps == 0 { o.ct_steps = 1 }
+            o.ct_steps = cast(i64, max(count(value), 1))
         } else if name == "--target" {
             o.target = value
         } else if name == "-o" {
@@ -212,7 +214,7 @@ main :: fn(sys: *System) -> int {
         } else if name == "--at" {
             o.at = value
         } else if name == "--depth" {
-            for ch in value { o.depth = o.depth * 10 + cast(int, ch) - 48 }
+            o.depth = count(value)
         } else if name == "--lint-add" {
             o.lint_add = value
         } else if name == "--lint-trace" {
