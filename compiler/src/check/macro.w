@@ -416,9 +416,9 @@ evaluate :: fn(c: *Checker, n: u32, nd: ast.Node, stmt_pos: bool) -> (u32, bool)
 // macro.insert.operand
 insert_operand :: fn(c: *Checker, n: u32, nd: ast.Node) -> (u32, bool) {
     e := nd.a
-    c.ct_ctx += 1
+    c.md.ct_ctx += 1
     o := expr(c, e, types.T_CODE)
-    c.ct_ctx -= 1
+    c.md.ct_ctx -= 1
     if o.mode == .err { return 0, false }
     if o.mode == .multi || o.mode == .value && o.flags & O_CALL != 0 && fn_detail(c, o.x) != 0 {
         // a call of a function with results (code, Error(D))
@@ -488,9 +488,9 @@ failed :: fn(c: *Checker, v: u32, n: u32) -> (u32, bool) {
 
 // macro.call.*: the code of invocation n.
 invoke :: fn(c: *Checker, n: u32, nd: ast.Node, stmt_pos: bool) -> (u32, bool) {
-    c.ct_ctx += 1
+    c.md.ct_ctx += 1
     o := expr1(c, nd.a, 0)
-    c.ct_ctx -= 1
+    c.md.ct_ctx -= 1
     if o.mode == .err { return 0, false }
     last := callee_tok(c, nd.a)
     ft := o.ty
@@ -585,9 +585,9 @@ generic_macro :: fn(c: *Checker, n: u32, nd: ast.Node, gi: int, dollar: *vec.Vec
         d := pn.flags & ast.DOLLAR != 0
         vec.push(dollar, c.a, d)
         if !d || i >= na { continue }
-        c.ct_ctx += 1
+        c.md.ct_ctx += 1
         okd := dollar_arg(c, &g, pn, ast.list_at(c.t, nd.b, i))
-        c.ct_ctx -= 1
+        c.md.ct_ctx -= 1
         if !okd { return -1, false }
     }
     for i in 0..g.names.n {
@@ -1120,9 +1120,9 @@ expand_cycle :: fn(c: *Checker, start: int) -> bool {
 eval_tags :: fn(c: *Checker, l: u32, key: u32, which: u8, idx: int) {
     for i in 0..ast.list_len(c.t, l) {
         e := ast.list_at(c.t, l, i)
-        c.ct_ctx += 1
+        c.md.ct_ctx += 1
         o := expr(c, e, 0)
-        c.ct_ctx -= 1
+        c.md.ct_ctx -= 1
         if o.mode == .err { continue }
         if o.mode == .type_ {
             err_at(c, 912, e, "a tag's value cannot be a type (it is compile-time-only)")

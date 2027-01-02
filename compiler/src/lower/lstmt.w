@@ -85,6 +85,8 @@ trapped :: fn(l: *Lowerer, x: u32) -> bool {
 // ---- statements ------------------------------------------------------------------------------------
 
 stmt :: fn(l: *Lowerer, s: u32) {
+    nd := node(l, s)
+    if nd.kind == .assert_stmt && nd.flags & ast.AUDIT != 0 && !l.audits { return }    // a disabled audit (even a trap statement)
     if trapped(l, s) { return }
     sv := l.cnode
     l.cnode = s

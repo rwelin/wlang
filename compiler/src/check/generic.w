@@ -263,7 +263,7 @@ gen_enter :: fn(c: *Checker, g: *GenCtx) -> Saved {
         sc := scratch_of(c, g.fi)
         if inst_enter(c, sc) { g.swapped = sc }
     }
-    c.gen_sig = 1
+    c.md.gen_sig = 1
     return sv
 }
 
@@ -528,9 +528,9 @@ infer :: fn(c: *Checker, n: u32, nd: ast.Node, g: *GenCtx) -> bool {
             continue
         }
         if i < fixed && pn.flags & ast.DOLLAR != 0 {
-            c.ct_ctx += 1           // a compile-time position (ct.where.positions)
+            c.md.ct_ctx += 1           // a compile-time position (ct.where.positions)
             okd := dollar_arg(c, g, pn, arg)
-            c.ct_ctx -= 1
+            c.md.ct_ctx -= 1
             if !okd { return false }
             continue
         }
@@ -612,7 +612,7 @@ dollar_arg :: fn(c: *Checker, g: *GenCtx, pn: ast.Node, arg: u32) -> bool {
                     gen_bind(c, g, i, o.val)
                     return true
                 }
-                if c.ibody && fold_needed(c, arg) { return false }
+                if c.md.ibody && fold_needed(c, arg) { return false }
                 if needs_ct(c, arg) {
                     // it refers to no run-time local: evaluated at compile
                     // time (generic.arg.eval)
@@ -660,7 +660,7 @@ dollar_arg :: fn(c: *Checker, g: *GenCtx, pn: ast.Node, arg: u32) -> bool {
 // (the type value, true), or false after an error. A trap is E0486 at the
 // argument, unless it is a dependent trap of an instantiation (ct.trap.dep).
 type_arg_eval :: fn(c: *Checker, arg: u32) -> (u32, bool) {
-    if c.ibody && c.cur_inst > 0 && c.dead == 0 && dep(c, arg) {
+    if c.md.ibody && c.cur_inst > 0 && c.md.dead == 0 && dep(c, arg) {
         v, okv := ct_eval_expr(c, arg, T_TYPE, first_tok(c, arg))
         if okv { c.a_val[arg] = v }
         return v, okv
@@ -752,9 +752,9 @@ instantiate :: fn(c: *Checker, fi: int, g: *GenCtx, n: u32) -> u32 {
     // (generic.inst.order: the clauses before the result types)
     // (in the instantiation's own annotation set: another instantiation's
     // annotations of the clauses and signature are not its own)
-    sd := c.sig_dep
-    c.sig_dep = c.ibody && c.cur_inst > 0 && c.dead == 0 && call_dep(c, fi, n)
+    sdep := c.md.ibody && c.cur_inst > 0 && c.md.dead == 0 && call_dep(c, fi, n)
     sv := gen_enter(c, g)
+    c.md.sig_dep = sdep
     did := inst_enter(c, ii)
     c.cur_inst = cast(int, ii)
     ib := cap_begin(c, true)
@@ -765,7 +765,6 @@ instantiate :: fn(c: *Checker, fi: int, g: *GenCtx, n: u32) -> u32 {
     cp := cap_end(c, ib)
     if did { inst_leave(c, ii) }
     gen_leave(c, g, sv)
-    c.sig_dep = sd
     if cp.set {
         c.insts.items[ii].sigtrap = cp
         c.insts.items[ii].state = IS_BAD
@@ -816,11 +815,11 @@ instantiate :: fn(c: *Checker, fi: int, g: *GenCtx, n: u32) -> u32 {
 // E0607 for a violated clause, E0901 for a trapping evaluation.
 invalid_call :: fn(c: *Checker, ii: u32, n: u32) {
     inn := c.insts.items[ii]
-    dep_ := c.ibody && c.cur_inst > 0 && c.dead == 0 && call_dep(c, inn.gen, n)
+    dep_ := c.md.ibody && c.cur_inst > 0 && c.md.dead == 0 && call_dep(c, inn.gen, n)
     // in the signature or compile-time clause of an instantiation that a
     // dependent call creates, the failure makes it invalid in turn
     // (ct.trap.fail)
-    sig := !dep_ && c.capture > 0 && c.gen_sig > 0 && c.sig_dep
+    sig := !dep_ && c.md.capture > 0 && c.md.gen_sig > 0 && c.md.sig_dep
     cp := inn.sigtrap
     if !cp.set {
         cp = Captured.{ set = true, code = 607, text = "the compile-time arguments violate a requires clause of the generic" }
@@ -844,14 +843,14 @@ invalid_call :: fn(c: *Checker, ii: u32, n: u32) {
 // A call n (current file) of valid instantiation ii: a boundary call, or a
 // dependent call that may turn out doomed (ct.trap.fail).
 inst_call :: fn(c: *Checker, ii: u32, n: u32) {
-    if c.dead > 0 || c.insts.items[ii].fn_ < 0 || c.cur_inst > 0 && !c.ibody { return }
-    if c.ibody && c.cur_inst > 0 && call_dep(c, c.insts.items[ii].gen, n) {
+    if c.md.dead > 0 || c.insts.items[ii].fn_ < 0 || c.cur_inst > 0 && !c.md.ibody { return }
+    if c.md.ibody && c.cur_inst > 0 && call_dep(c, c.insts.items[ii].gen, n) {
         i := new_trap(c, .call, n, 0, "")
         c.traps.items[cast(int, i)].callee = ii
         return
     }
-    if c.gen_sig > 0 { return }
-    vec.push(&c.bcalls, c.a, BCall.{ inst = ii, unit = c.unit, file = c.file, tok = first_tok(c, n), evald = c.ct_ctx > 0 })
+    if c.md.gen_sig > 0 { return }
+    vec.push(&c.bcalls, c.a, BCall.{ inst = ii, unit = c.unit, file = c.file, tok = first_tok(c, n), evald = c.md.ct_ctx > 0 })
 }
 
 // trap.report.clause for the call n of instantiation ii, whose clause
@@ -941,10 +940,11 @@ ct_requires :: fn(c: *Checker, fi: int) -> bool {
     for k in ast.list_items(c.t, c.t.extra.items[fe.c]) {
         kn := node(c, k)
         if !ct_clause(c, fe, kn) { continue }
+        if c.cap.set { return true }    // an earlier clause trapped (the caller reports it)
         c.fc.pure_mode += 1
-        c.ct_ctx += 1               // a compile-time position (ct.where.positions)
+        c.md.ct_ctx += 1               // a compile-time position (ct.where.positions)
         o := rvalue(c, expr(c, kn.a, T_BOOL), kn.a)
-        c.ct_ctx -= 1
+        c.md.ct_ctx -= 1
         c.fc.pure_mode -= 1
         if o.mode == .err || absorbing(c, o.ty) || o.ty != T_BOOL { continue }
         v, okv := ct_value(c, o, kn.a, "a compile-time requires clause must be known at compile time")
@@ -1039,7 +1039,7 @@ check_inst_body :: fn(c: *Checker, fi: int) {
             flags = S_LOCAL | S_DEPK | S_DEP })
         vec.push(&c.locals, c.a, Local.{ name = nm, sym = s })
     }
-    c.ibody = true
+    c.md.ibody = true
     fn_body(c, fi)
     if did { inst_leave(c, ii) }
     c.fns.items[fi].flags &= ~F_BUSY
@@ -1231,7 +1231,7 @@ pub ct_only :: fn(c: *Checker, fi: int) -> bool { return c.fns.items[fi].flags &
 // compile-time parameter or inferred name, or a local whose declaration
 // depends on them (S_DEP, set by set_dep when it is declared).
 dep :: fn(c: *Checker, n: u32) -> bool {
-    if !c.ibody || c.cur_inst <= 0 { return false }
+    if !c.md.ibody || c.cur_inst <= 0 { return false }
     return dep_node(c, n)
 }
 
@@ -1267,7 +1267,7 @@ dep_sym :: fn(c: *Checker, s: u32, tok: u32) -> bool {
 // Records whether local s depends on the compile-time parameters, from the
 // nodes its declaration takes its type and value from (0: none).
 set_dep :: fn(c: *Checker, s: u32, a: u32, b: u32) {
-    if !c.ibody || c.cur_inst <= 0 || s == 0 { return }
+    if !c.md.ibody || c.cur_inst <= 0 || s == 0 { return }
     f := S_DEPK
     if dep_node(c, a) || dep_node(c, b) { f |= S_DEP }
     c.syms.items[s].flags |= f
@@ -1278,7 +1278,7 @@ set_dep :: fn(c: *Checker, s: u32, a: u32, b: u32) {
 // a parameter whose type is a pattern (ct.dep.param)? A macro invocation
 // depends through any argument.
 call_dep :: fn(c: *Checker, fi: int, n: u32) -> bool {
-    if !c.ibody || c.cur_inst <= 0 { return false }
+    if !c.md.ibody || c.cur_inst <= 0 { return false }
     nd := node(c, n)
     if nd.kind != .call { return dep_node(c, n) }
     gf := c.fns.items[fi]

@@ -46,9 +46,9 @@ check_lint :: fn(c: *Checker, s: u32) {
     sy := c.syms.items[s]
     e := node(c, sy.node).a
     lt := lint_type(c)
-    c.ct_ctx += 1
+    c.md.ct_ctx += 1
     o := expr(c, e, lt)
-    c.ct_ctx -= 1
+    c.md.ct_ctx -= 1
     if o.mode == .err { return }
     o = rvalue(c, o, e)
     if o.mode == .err || absorbing(c, o.ty) { return }

@@ -72,7 +72,7 @@ call :: fn(c: *Checker, n: u32, nd: ast.Node, expected: u32) -> Opnd {
         return err_opnd()
     }
     ft := f.ty
-    if c.ct_ctx > 0 && f.flags & O_DIRECT != 0 && c.fns.items[f.y].flags & F_FOREIGN != 0 {
+    if c.md.ct_ctx > 0 && f.flags & O_DIRECT != 0 && c.fns.items[f.y].flags & F_FOREIGN != 0 {
         err(c, 904, first_tok(c, n), "a #foreign function cannot be called at compile time")
         return err_opnd()
     }
@@ -105,7 +105,7 @@ unsafe_ok :: fn(c: *Checker, n: u32, ft: u32) -> bool {
 finish_call :: fn(c: *Checker, n: u32, nd: ast.Node, callee: int, ft: u32) -> Opnd {
     // a call in a compile-time evaluation is not a call of the function
     // (fn.pure.transitive)
-    rt := c.ct_ctx == 0
+    rt := c.md.ct_ctx == 0
     if callee >= 0 {
         if c.fc.fn_ >= 0 && rt { vec.push(&c.edges, c.a, Edge.{ from = c.fc.fn_, to = callee }) }
         if c.fc.pure_mode > 0 {
@@ -627,9 +627,9 @@ nargs :: fn(c: *Checker, nd: ast.Node, k: int) -> bool {
 
 // A type argument (E0467 if it is not a type).
 type_arg :: fn(c: *Checker, n: u32) -> u32 {
-    c.tpos += 1                 // a type position (ct.trap.stmt)
+    c.md.tpos += 1                 // a type position (ct.trap.stmt)
     o := expr(c, n, 0)
-    c.tpos -= 1
+    c.md.tpos -= 1
     if o.mode == .err { return T_ERR }
     if o.mode != .type_ {
         if absorbing(c, o.ty) { return T_UNKNOWN }
@@ -959,7 +959,7 @@ static_call :: fn(c: *Checker, n: u32, nd: ast.Node, b: B) -> Opnd {
     k := 1
     if b != .static_count { k = 2 }
     if !nargs(c, nd, k) { return err_opnd() }
-    if b != .static_id && c.ct_ctx > 0 {
+    if b != .static_id && c.md.ct_ctx > 0 {
         err(c, 905, first_tok(c, n), "static registries are complete only after checking: this cannot be evaluated at compile time")
         return err_opnd()
     }
@@ -1109,7 +1109,7 @@ info_ready :: fn(c: *Checker, n: u32, b: B, t: u32, i: i64) -> bool {
 // trap of an instantiation (true), which makes its statement a trap
 // statement with the report of trap.report.query.
 query_trap :: fn(c: *Checker, n: u32, req: string) -> bool {
-    if !c.ibody || c.cur_inst <= 0 || c.dead > 0 || !dep(c, n) { return false }
+    if !c.md.ibody || c.cur_inst <= 0 || c.md.dead > 0 || !dep(c, n) { return false }
     i := new_trap(c, .query, n, 444, "the comptime-known expression traps")
     c.traps.items[cast(int, i)].rep = TrapReport.{ kind = .requires_, msg = "precondition failed", file = c.file,
         off = tok_pos(c, first_tok(c, n)), cond = req }
@@ -1183,7 +1183,7 @@ type_query :: fn(c: *Checker, n: u32, b: B, t: u32) -> Opnd {
     case .type_name:
         return value_opnd(T_STRING, str_val(c, types.name(&c.tt, t, c.ma)))
     case .type_id:
-        if c.ct_ctx > 0 {
+        if c.md.ct_ctx > 0 {
             err(c, 905, first_tok(c, n), "type ids are assigned after checking: type_id cannot be evaluated at compile time")
             return err_opnd()
         }
@@ -1387,7 +1387,7 @@ format_args :: fn(c: *Checker, msg: u32, args: u32, from: int) -> bool {
 // values of its arguments, for evaluation after all bodies are checked
 // (const_calls).
 const_call_record :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int) {
-    if c.dead > 0 { return }        // fn.requires.const_args: statically reachable calls only
+    if c.md.dead > 0 { return }        // fn.requires.const_args: statically reachable calls only
     f := c.fns.items[fi]
     if f.flags & F_FOREIGN != 0 || f.node == 0 { return }
     fl := &c.prog.files.items[f.file]
@@ -1422,7 +1422,7 @@ const_call_record :: fn(c: *Checker, n: u32, nd: ast.Node, fi: int) {
     // a dependent call: a constant argument depends on the compile-time
     // parameters (ct.dep.param)
     tr: u32 = 0
-    if c.ibody && c.cur_inst > 0 {
+    if c.md.ibody && c.cur_inst > 0 {
         cd := false
         for i in 0..na {
             if i < np && c.cargs.items[start + i] != 0 && dep(c, ast.list_at(c.t, nd.b, i)) { cd = true }

@@ -385,6 +385,8 @@ FnCtx :: struct {
     tstmt:      u32     // the statement, or excluded operand, whose own evaluation is checked
     tpend:      u32     //   the trap that makes it a trap statement (ct.trap.stmt; 0: none)
     unf:        u32     //   its last unfolded fold (0: none)
+    unf_rt:     u32     //   a fold in an expression that reads a run-time local (fold_needed)
+    unf_call:   u32     //   a fold in an expression with a call, and no run-time local
 }
 
 pub Checker :: struct {
@@ -454,24 +456,18 @@ pub Checker :: struct {
     exp_file: int               //   (node, file) whose positions expect exp_res
     exp_res: []u32              //   (per result; 0: none)
     fit_override: u32           // enum member values: report E0416 at this token instead of E0440
-    ct_ctx: int                 // > 0 while checking an expression evaluated at compile time
-    dead: int                   // > 0 in statically unreachable code of a non-generic body (stmt.reach.static)
-    ibody: bool                 // checking the body of an instantiation (generic.body.reach)
+    md:     CkMode              // the checking mode (trap.w: saved by save, reset by enter)
     // the marks of statements for lowering, by (file, node, instantiation):
     // 1 + the trap (add_mark)
     marks:  syn.Map
     traps: vec.Vec(TrapRec)     // the dependent traps of instantiations (trap.w); 0 unused
     bcalls: vec.Vec(BCall)      // the boundary calls of instantiations
-    capture: int                // > 0: a trapping evaluation is captured into cap, not reported
-    tpos:   int                 // > 0: in a type position (its traps are compile-time operands)
-    cap: Captured
+    cap: Captured               // the capture's trap (cap_begin, cap_end)
     // nested contexts (see enter)
     loc_floor: int
     blk_floor: int
     loop_floor: int
     encl:   int                 // the local generic being checked (generic.local.scope), -1
-    gen_sig: int                // > 0 in a generic context: `$T` in parameter types names the binding
-    sig_dep: bool               // the signature being evaluated is of an instantiation a dependent call creates (ct.trap.fail)
     pub encl_names: vec.Vec(u32)
     // generics
     pub insts: vec.Vec(Inst)
@@ -721,7 +717,7 @@ name_str :: fn(c: *Checker, id: u32) -> string { return intern.name(c.names, id)
 // Records error `code` at token t of the current file, unless the current
 // unit already has one (diag.report.per_unit).
 err :: fn(c: *Checker, code: int, t: u32, msg: string) {
-    if c.dead > 0 && dead_silent(code) { return }
+    if c.md.dead > 0 && dead_silent(code) { return }
     u := &c.units.items[c.unit]
     // after errors that cannot cascade (soft_code), the unit's later errors
     // are reported too, up to MAX_UNIT_ERRORS (diag.report.soft)
@@ -1217,16 +1213,13 @@ Saved :: struct {
     loop_floor: int
     encl:   int
     inst:   int
-    gsig:   int
-    dead:   int
-    ibody:  bool
-    capture: int
+    md:     CkMode
 }
 
 save :: fn(c: *Checker) -> Saved {
     return Saved.{ file = c.file, unit = c.unit, fc = c.fc, nlocals = c.locals.n, nblocks = c.blocks.n, nloops = c.loops.n,
         loc_floor = c.loc_floor, blk_floor = c.blk_floor, loop_floor = c.loop_floor, encl = c.encl, inst = c.cur_inst,
-        gsig = c.gen_sig, dead = c.dead, ibody = c.ibody, capture = c.capture }
+        md = c.md }
 }
 
 restore :: fn(c: *Checker, s: Saved) {
@@ -1241,10 +1234,7 @@ restore :: fn(c: *Checker, s: Saved) {
     c.loop_floor = s.loop_floor
     c.encl = s.encl
     c.cur_inst = s.inst
-    c.gen_sig = s.gsig
-    c.dead = s.dead
-    c.ibody = s.ibody
-    c.capture = s.capture
+    c.md = s.md
 }
 
 // Saves the context and starts a fresh one in file f, unit u, module m (no
@@ -1259,10 +1249,7 @@ enter :: fn(c: *Checker, f: int, u: int, m: int) -> Saved {
     c.fc = FnCtx.{ fn_ = -1, module = m, locals = c.locals.n, loops = c.loops.n }
     c.encl = -1
     c.cur_inst = -1
-    c.gen_sig = 0
-    c.dead = 0
-    c.ibody = false
-    c.capture = 0
+    c.md = CkMode.{}
     return sv
 }
 
@@ -1490,9 +1477,9 @@ const_decl :: fn(c: *Checker, s: u32, local: bool) {
         p.val = type_val(c, t)
         return
     }
-    c.ct_ctx += 1
+    c.md.ct_ctx += 1
     o := expr(c, v, declared)
-    c.ct_ctx -= 1
+    c.md.ct_ctx -= 1
     if o.mode == .err {
         set_err(c, s)
         return
@@ -1887,7 +1874,7 @@ check_body :: fn(c: *Checker, fi: int) {
         // a function nested in an instantiation: in its annotation set
         did = inst_enter(c, f.ictx)
         c.cur_inst = cast(int, f.ictx)
-        c.ibody = true              // the instantiation's code (ct.dep.param)
+        c.md.ibody = true              // the instantiation's code (ct.dep.param)
         g := c.insts.items[f.ictx].gen
         if c.fns.items[g].flags & F_LOCALGEN != 0 { c.encl = g }
     }
@@ -2036,7 +2023,7 @@ ct_only_rec :: fn(c: *Checker, t: u32, d: u32) -> (bool, u32) {
 // Are compile-time-only values permitted here (ct.only.body): in a
 // compile-time position, or in a type function or a function with a
 // compile-time-only signature?
-ct_ok :: fn(c: *Checker) -> bool { return c.ct_ctx > 0 || c.fc.ct }
+ct_ok :: fn(c: *Checker) -> bool { return c.md.ct_ctx > 0 || c.fc.ct }
 
 // Does function type ft have a parameter or result of a compile-time-only
 // type?
@@ -2055,7 +2042,7 @@ pub sig_ct_only :: fn(c: *Checker, ft: u32) -> bool {
 // with a compile-time-only signature) at token tok, unless in a
 // compile-time position.
 ct_use :: fn(c: *Checker, to: int, tok: u32) {
-    if c.ct_ctx > 0 || c.dead > 0 { return }       // (statically unreachable code does not count)
+    if c.md.ct_ctx > 0 || c.md.dead > 0 { return }       // (statically unreachable code does not count)
     from := c.fc.fn_
     if c.fc.in_test { from = FROM_TEST }
     if from < 0 && from != FROM_TEST { return }
@@ -2065,7 +2052,7 @@ ct_use :: fn(c: *Checker, to: int, tok: u32) {
 // Records that value v, computed at compile time, is used at run time at
 // token tok (E0906 if it contains a compile-time-only function value).
 mat_use :: fn(c: *Checker, v: u32, tok: u32) {
-    if c.ct_ctx > 0 || !val_has_fn(c, v) { return }
+    if c.md.ct_ctx > 0 || !val_has_fn(c, v) { return }
     from := c.fc.fn_
     if c.fc.in_test { from = FROM_TEST }
     if from < 0 && from != FROM_TEST { return }

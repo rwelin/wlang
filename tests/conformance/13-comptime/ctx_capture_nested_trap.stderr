@@ -1,0 +1,4 @@
+trap: division: division by zero
+  at ctx_capture_nested_trap.w:7:12 in main.a(i64)
+  called from ctx_capture_nested_trap.w:11:14
+  called from ctx_capture_nested_trap.w:17:12

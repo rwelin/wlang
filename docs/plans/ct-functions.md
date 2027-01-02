@@ -854,6 +854,17 @@ results. Copy them into `tests/conformance` with a rules header, and use
     - `clause_guard_inferred` is the guard test's "inferred clause" case.
   - **E0607** keeps today's text, with no note naming the clause; the
     chain lines of a witness report read `in X, called at P`.
+  - **Checking state** that M1 adds lives in one struct (`CkMode`, with
+    the statement state in `FnCtx`), saved and reset together at every
+    nesting boundary; `check/trap.w` has the table.
+  - **std/errors and std/log** emit fewer typedefs and call sites in C:
+    `if s := S` in `errors.show_one` is now a static selection. Their
+    outputs are identical.
+  - **D8:** only an `if` binding (and a switch) of a comptime-known
+    optional is a constant; a `while` binding stays a variable.
+  - **Termination** (`stmt.term.def`) is unchanged outside instantiations:
+    a static `if` terminates only if both branches do. An instantiation
+    does not check the excluded branch, so there the selected one decides.
 
 ### 5.3 M2a: the definition check, report-only (≈ +370)
 

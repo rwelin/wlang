@@ -6,7 +6,7 @@
 // function f with declared type ty: in an instantiation, it depends if its
 // type mentions a generic name.
 param_dep :: fn(c: *Checker, f: Func, ty: u32) -> u16 {
-    if f.flags & F_INST == 0 || !c.ibody { return 0 }
+    if f.flags & F_INST == 0 || !c.md.ibody { return 0 }
     if mentions_inst_names(c, ty) { return S_DEPK | S_DEP }
     return S_DEPK
 }
@@ -16,12 +16,12 @@ fn_body :: fn(c: *Checker, fi: int) {
     fe := node(c, f.node)
     if f.ty == T_ERR || f.ty == 0 { return }
     outer := c.fc
-    outer_ct := c.ct_ctx
-    c.ct_ctx = 0                // a body is run-time code (or compile-time-only code, c.fc.ct)
+    outer_ct := c.md.ct_ctx
+    c.md.ct_ctx = 0                // a body is run-time code (or compile-time-only code, c.fc.ct)
     c.fc = FnCtx.{ fn_ = fi, ty = f.ty, locals = c.locals.n, loops = c.loops.n, module = c.module }
     // a function literal in an instantiation's code is not executed by it
     // (ct.must.exec)
-    if c.ibody && f.flags & F_INST == 0 { c.fc.cond = 1 }
+    if c.md.ibody && f.flags & F_INST == 0 { c.fc.cond = 1 }
     c.n_bodies += 1
     rty := f.ty
     if f.flags & F_INST != 0 { rty = f.rty }
@@ -89,7 +89,7 @@ fn_body :: fn(c: *Checker, fi: int) {
         // the compile-time clauses of an instantiation held when it was
         // made (fn.requires.ct_params): compile-time positions, true
         ctc := f.flags & F_INST != 0 && ct_clause(c, fe, kn)
-        if ctc { c.ct_ctx += 1 }
+        if ctc { c.md.ct_ctx += 1 }
         c.fc.pure_mode += 1
         c.fc.in_ensures = ens
         au := kn.flags & ast.AUDIT != 0
@@ -101,7 +101,7 @@ fn_body :: fn(c: *Checker, fi: int) {
         c.fc.in_ensures = false
         c.fc.pure_mode -= 1
         if ctc {
-            c.ct_ctx -= 1
+            c.md.ct_ctx -= 1
             if o.mode != .err && o.val == 0 { c.a_val[kn.a] = c.v_true }
         }
         c.locals.n = mark
@@ -118,7 +118,7 @@ fn_body :: fn(c: *Checker, fi: int) {
     pop_block(c)
     c.fns.items[fi].flags |= F_DONE
     c.fc = outer
-    c.ct_ctx = outer_ct
+    c.md.ct_ctx = outer_ct
 }
 
 // A block statement; returns whether it terminates (stmt.term.def).
@@ -142,41 +142,43 @@ stmts :: fn(c: *Checker, l: u32) -> bool {
             // the rest of the block is statically unreachable (stmt.reach.static)
             dead = true
             add_mark(c, s, 0)
-            if c.ibody {
+            if c.md.ibody {
                 if prev == 0 { prev = first_node(c, s) - 1 }
                 skip_reads(c, prev, ast.list_at(c.t, l, ast.list_len(c.t, l) - 1))
                 break
             }
-            c.dead += 1
+            c.md.dead += 1
             c.fc.sdead = false
         }
         term = stmt(c, s)
         prev = s
     }
     if dead {
-        if !c.ibody { c.dead -= 1 }
+        if !c.md.ibody { c.md.dead -= 1 }
         c.fc.sdead = true
     }
     // in an instantiation, a block whose end is statically unreachable
     // cannot complete normally (no E0513 whatever follows)
-    if c.ibody { return term || c.fc.sdead }
+    if c.md.ibody { return term || c.fc.sdead }
     return term
 }
 
 stmt :: fn(c: *Checker, s: u32) -> bool {
     sv := own_begin(c, s, .stmt)
     j := c.fc.jumped
+    ex := c.fc.exited
     c.fc.jumped = false
     term := stmt_(c, s)
     term = stmt_end(c, s, sv, term)
     // ct.must.exec: after a statement that terminates, or contains return,
-    // break, continue or else return, no site must execute
+    // break, continue or else return, no site must execute; what nested
+    // statements (else if, defer, a labelled loop) set does not count
     nd := node(c, s)
     if nd.kind == .return_stmt || nd.kind == .break_stmt || nd.kind == .continue_stmt ||
         nd.kind == .or_else && nd.flags & ast.RETURN != 0 {
         c.fc.jumped = true
     }
-    if term || c.fc.jumped { c.fc.exited = true }
+    c.fc.exited = ex || term || c.fc.jumped
     c.fc.jumped = j || c.fc.jumped
     return term
 }
@@ -739,8 +741,9 @@ expr_stmt :: fn(c: *Checker, nd: ast.Node) -> bool {
 // ---- control flow ------------------------------------------------------------------------
 
 // The condition of if/while: a bool, or `v := e` with e optional.  Pushes
-// a block holding the binding (the caller pops it).
-condition :: fn(c: *Checker, n: u32) {
+// a block holding the binding (the caller pops it); static_: the binding of
+// a comptime-known e is a constant (an if's, not a while's: D8).
+condition :: fn(c: *Checker, n: u32, static_: bool) {
     push_block(c)
     nd := node(c, n)
     if nd.kind == .cond_bind {
@@ -759,8 +762,8 @@ condition :: fn(c: *Checker, n: u32) {
             tok = nd.tok, ty = t, module = c.module, flags = S_LOCAL })
         if t == T_ERR { c.syms.items[s].flags |= S_ERR }
         set_dep(c, s, nd.a, 0)
-        if known(o.val) && c.vals.items[o.val].kind == .opt_some && dep(c, nd.a) {
-            // a constant binding (stmt.if.static)
+        if static_ && known(o.val) && c.vals.items[o.val].kind == .opt_some && dep(c, nd.a) {
+            // a constant binding (stmt.if.static; a while's binding is a variable)
             c.syms.items[s].kind = .const_
             c.syms.items[s].val = c.vals.items[o.val].a
         }
@@ -775,7 +778,7 @@ condition :: fn(c: *Checker, n: u32) {
 }
 
 if_stmt :: fn(c: *Checker, nd: ast.Node) -> bool {
-    condition(c, nd.a)
+    condition(c, nd.a, true)
     // stmt.if.static: with a comptime-known condition the other branch is
     // statically unreachable, and so is what follows if the selected branch
     // cannot complete normally
@@ -789,8 +792,10 @@ if_stmt :: fn(c: *Checker, nd: ast.Node) -> bool {
     pop_block(c)
     if nd.c == 0 { return false }
     t2 := if_branch(c, nd.c, sel, 2, nd.b)
-    if sel == 1 { return t1 }
-    if sel == 2 { return t2 }
+    // stmt.term.def: both branches; an instance does not check the one
+    // its condition excludes, so the selected one decides
+    if c.md.ibody && sel == 1 { return t1 }
+    if c.md.ibody && sel == 2 { return t2 }
     return t1 && t2
 }
 
@@ -800,9 +805,9 @@ if_stmt :: fn(c: *Checker, nd: ast.Node) -> bool {
 if_branch :: fn(c: *Checker, b: u32, sel: int, k: int, lo: u32) -> bool {
     if sel != 0 && sel != k {
         sd := c.fc.sdead
-        dead_block(c, lo, b)
+        t := dead_block(c, lo, b)
         c.fc.sdead = sd
-        return false
+        return t
     }
     elif := node(c, b).kind == .if_stmt
     if sel == 0 { c.fc.cond += 1 }
@@ -845,7 +850,7 @@ loop_stmt :: fn(c: *Checker, s: u32, nd: ast.Node, label: u32, label_tok: u32) -
     vec.push(&c.loops, c.a, Loop.{ label = label, label_tok = label_tok, node = s, infinite = infinite, defer_lvl = c.fc.defers })
     // every loop body counts as conditional (ct.must.exec)
     if nd.kind == .while_stmt {
-        condition(c, nd.a)
+        condition(c, nd.a, false)
     } else {
         push_block(c)
         for_head(c, nd.a)
@@ -1214,12 +1219,12 @@ switch_stmt :: fn(c: *Checker, s: u32, nd: ast.Node) -> bool {
                 ts := stmts(c, cn.b)
                 if !ts { all_term = false }
                 sdead = c.fc.sdead || ts || clause_jumps(c, cn.b)
-            } else if c.ibody {
+            } else if c.md.ibody {
                 skip_reads(c, prev, cl)
             } else {
-                c.dead += 1
+                c.md.dead += 1
                 if !stmts(c, cn.b) { all_term = false }
-                c.dead -= 1
+                c.md.dead -= 1
             }
             c.fc.sdead = false
             pop_block(c)
@@ -1532,16 +1537,19 @@ if_last :: fn(nd: ast.Node) -> u32 {
 
 // Block b (a node after node lo) is statically unreachable: in an
 // instantiation it is not checked; elsewhere it is checked without
-// reporting traps (c.dead).
-dead_block :: fn(c: *Checker, lo: u32, b: u32) {
-    if c.ibody {
+// reporting traps (c.md.dead). Returns whether it terminates (false when
+// not checked).
+dead_block :: fn(c: *Checker, lo: u32, b: u32) -> bool {
+    if c.md.ibody {
         skip_reads(c, lo, b)
-        return
+        return false
     }
-    c.dead += 1
-    if node(c, b).kind == .if_stmt { _ = if_stmt(c, node(c, b)) } else { _ = check_block(c, b) }
-    c.dead -= 1
+    c.md.dead += 1
+    t := false
+    if node(c, b).kind == .if_stmt { t = if_stmt(c, node(c, b)) } else { t = check_block(c, b) }
+    c.md.dead -= 1
     c.fc.sdead = false
+    return t
 }
 
 // The branch a comptime-known condition n of an if selects (stmt.if.static,

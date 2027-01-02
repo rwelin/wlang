@@ -69,7 +69,7 @@ pub BCall :: struct {
     evald: bool             // in an evaluated position
 }
 
-// A trap captured by an evaluation of the current context (c.capture > 0).
+// A trap captured by an evaluation of the current context (c.md.capture > 0).
 pub Captured :: struct {
     set:   bool
     code:  int              // 901 (a trapping evaluation) or 607 (a violated clause)
@@ -77,29 +77,77 @@ pub Captured :: struct {
     text:  string           // the message of the error
 }
 
-// Captures trapping evaluations into c.cap until cap_end (with c.ibody
-// false if noib); returns the state to restore.
-cap_begin :: fn(c: *Checker, noib: bool) -> bool {
-    ib := c.ibody
-    if noib { c.ibody = false }
-    c.capture += 1
+// Captures trapping evaluations into c.cap until cap_end (with c.md.ibody
+// false if noib); returns the state to restore, the enclosing capture's
+// trap included.
+cap_begin :: fn(c: *Checker, noib: bool) -> CapSave {
+    sv := CapSave.{ md = c.md, cap = c.cap }
+    if noib { c.md.ibody = false }
+    c.md.capture += 1
     c.cap.set = false
-    return ib
+    return sv
+}
+
+CapSave :: struct {
+    md:  CkMode
+    cap: Captured
 }
 
 // Ends the capture: what it captured (set: whether anything).
-cap_end :: fn(c: *Checker, ib: bool) -> Captured {
-    c.capture -= 1
-    c.ibody = ib
+cap_end :: fn(c: *Checker, sv: CapSave) -> Captured {
     r := c.cap
-    c.cap.set = false
+    c.md = sv.md
+    c.cap = sv.cap
     return r
 }
 
 // ---- the context of a site ---------------------------------------------------------------------
+//
+// The state a site's treatment depends on, and what each nesting boundary
+// does with it (s: saved and restored, r: reset, +: incremented for the
+// nested part, p: propagated outwards, -: untouched):
+//
+//   state            enter/  instan- fn_body nested   block  clause  excl.   capture
+//                    restore tiate           stmt     stmts          operand
+//   CkMode c.md:
+//     ibody          s r     s r     -       -        -      -       -       s (r)
+//     ct_ctx         s r     s r     s r     -        -      + ct    -       s
+//     capture        s r     s r     -       -        -      -       -       s +
+//     gen_sig        s r     s =1    -       -        -      -       -       s
+//     sig_dep        s r     s set   -       -        -      -       -       s
+//     tpos           s r     s r     -       -        -      -       -       s
+//     dead           s r     s r     -       -        -      -       -       s
+//   c.cap            -       -       -       -        -      -       -       s r
+//   FnCtx c.fc:      s r     s r     s r
+//     cond                                   -        -      + aud.  +
+//     exited                                 s, set   s      -       -
+//     jumped                                 s r p    -      -       -
+//     tstmt tpend                            s r      -      s r     s r
+//     unf                                    s r      -      s r     s r p
+//     sdead                                  set      used   -       -
+//     ord                                    +1       -      -       -
+//
+// `enter` starts a fresh CkMode and FnCtx, and `restore` puts back both, so
+// any field added to either is handled at every boundary that enters a new
+// context: instantiate (gen_enter), the checking of a body or declaration,
+// and compile-time evaluations (which check what they need through it). A
+// nested statement sets exited only by its own outcome (it terminates, or
+// jumped); a block restores exited, so what leaves inside it does not count
+// after it.
+
+// The checking mode (saved by save, reset by enter).
+pub CkMode :: struct {
+    pub ibody:   bool       // checking the body of an instantiation (generic.body.reach)
+    pub ct_ctx:  int        // > 0 while checking an expression evaluated at compile time
+    pub capture: int        // > 0: a trapping evaluation is captured into c.cap, not reported
+    pub gen_sig: int        // > 0 in a generic context: `$T` in parameter types names the binding
+    pub sig_dep: bool       // the signature being evaluated is of an instantiation a dependent call creates
+    pub tpos:    int        // > 0: in a type position (its traps are compile-time operands)
+    pub dead:    int        // > 0 in statically unreachable code of a non-generic body (stmt.reach.static)
+}
 
 // Is the site being checked one that must execute (ct.must.exec)?
-must_exec :: fn(c: *Checker) -> bool { return c.ibody && c.fc.cond == 0 && !c.fc.exited }
+must_exec :: fn(c: *Checker) -> bool { return c.md.ibody && c.fc.cond == 0 && !c.fc.exited }
 
 
 // A statement begins: its own evaluation (stmt.eval.own) is collected.
@@ -150,6 +198,9 @@ own_end :: fn(c: *Checker, x: u32, sv: StmtCtx, k: Own) -> bool {
 // reachable code (stmt.reach.static).
 stmt_end :: fn(c: *Checker, s: u32, sv: StmtCtx, term: bool) -> bool {
     if !own_end(c, s, sv, .stmt) { return term }
+    // an audit may be disabled (assert.audit): its trap does not end the block
+    nd := node(c, s)
+    if nd.kind == .assert_stmt && nd.flags & ast.AUDIT != 0 { return term }
     c.fc.sdead = true
     return true
 }
@@ -161,7 +212,7 @@ stmt_end :: fn(c: *Checker, s: u32, sv: StmtCtx, term: bool) -> bool {
 // instantiation being checked and depends on its compile-time parameters;
 // false otherwise (the caller reports the error as usual).
 dep_trap :: fn(c: *Checker, k: TK, n: u32, code: int, msg: string) -> bool {
-    if !c.ibody || c.cur_inst <= 0 || c.dead > 0 || !dep(c, n) { return false }
+    if !c.md.ibody || c.cur_inst <= 0 || c.md.dead > 0 || !dep(c, n) { return false }
     _ = new_trap(c, k, n, code, msg)
     return true
 }
@@ -169,7 +220,7 @@ dep_trap :: fn(c: *Checker, k: TK, n: u32, code: int, msg: string) -> bool {
 new_trap :: fn(c: *Checker, k: TK, n: u32, code: int, msg: string) -> u32 {
     t := first_tok(c, n)
     vec.push(&c.traps, c.a, TrapRec.{ kind = k, inst = cast(u32, c.cur_inst), unit = c.unit, file = c.file, node = n,
-        tok = t, must = must_exec(c), sno = c.fc.ord, ctop = c.ct_ctx > 0 || c.tpos > 0 || k == .eval, off = tok_pos(c, t),
+        tok = t, must = must_exec(c), sno = c.fc.ord, ctop = c.md.ct_ctx > 0 || c.md.tpos > 0 || k == .eval, off = tok_pos(c, t),
         code = code, msg = msg, active = k != .constarg })
     i := cast(u32, c.traps.n - 1)
     if k == .fold {
@@ -224,9 +275,22 @@ pub contains_in :: fn(c: *Checker, t: *ast.Ast, f: int, ii: int, n: u32, x: u32)
 // E0486 at n would be reported because an unfolded dependent fold in it has
 // no value, and n refers to no run-time local: the statement is a trap
 // statement instead (ct.trap.dep, I10).
-fold_needed :: fn(c: *Checker, n: u32) -> bool {
+fold_needed :: fn(c: *Checker, n: u32) -> bool { return fold_needed_(c, n, false) }
+
+// The same for static selection (sel): only an expression with nothing to
+// execute at run time would be comptime-known (a call is run-time there).
+fold_needed_ :: fn(c: *Checker, n: u32, sel: bool) -> bool {
+    // an expression around the fold already executes at run time: so does
+    // any expression around that one (checked later), so the walks are not
+    // repeated (a long && chain)
+    u0 := c.fc.unf
+    if u0 != 0 && (u0 == c.fc.unf_rt || sel && u0 == c.fc.unf_call) { return false }
     u := unfolded_in(c, n)
-    if u == 0 || ct_scan(c, n) == 2 { return false }
+    if u == 0 { return false }
+    k := ct_scan(c, n)
+    if k == 2 { c.fc.unf_rt = u }
+    if k == 1 { c.fc.unf_call = u }
+    if k == 2 || sel && k != 0 { return false }
     stmt_trap(c, u)
     return true
 }
@@ -237,8 +301,8 @@ fold_needed :: fn(c: *Checker, n: u32) -> bool {
 // body, clauses or right operand are statically unreachable
 // (stmt.reach.static). The caller skips them.
 header_trap :: fn(c: *Checker, n: u32) -> bool {
-    if !c.ibody { return false }
-    return c.fc.tpend != 0 || fold_needed(c, n)
+    if !c.md.ibody { return false }
+    return c.fc.tpend != 0 || fold_needed_(c, n, true)
 }
 
 // ---- captured evaluation traps (trap.report.eval) ------------------------------------------------

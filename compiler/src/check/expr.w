@@ -144,7 +144,7 @@ expr2 :: fn(c: *Checker, n: u32, expected: u32) -> Opnd {
     case .composite:
         return composite(c, n, nd, expected)
     case .dollar:
-        if c.gen_sig > 0 {
+        if c.md.gen_sig > 0 {
             // a generic's parameter type in its generic context: the binding
             s := lookup(c, nd.a)
             if s == 0 { return err_opnd() }
@@ -164,9 +164,9 @@ expr2 :: fn(c: *Checker, n: u32, expected: u32) -> Opnd {
         err(c, 325, nd.tok, "an error declaration must be the whole value of an untyped module-scope constant")
         return err_opnd()
     case .run:
-        c.ct_ctx += 1
+        c.md.ct_ctx += 1
         o := expr(c, nd.a, expected)
-        c.ct_ctx -= 1
+        c.md.ct_ctx -= 1
         if o.mode == .err { return o }
         if o.mode == .type_ { return o }
         o = rvalue(c, o, nd.a)
@@ -255,7 +255,7 @@ sym_opnd :: fn(c: *Checker, s: u32, t: u32, read: bool) -> Opnd {
         // the use is silent, so the enclosing body is erroneous without an
         // error in its own unit: keep compile-time execution from lowering it
         // (in statically unreachable code, which is not lowered, it is not)
-        if c.fc.fn_ >= 0 && c.dead == 0 { c.fns.items[c.fc.fn_].flags |= F_ERRUSE }
+        if c.fc.fn_ >= 0 && c.md.dead == 0 { c.fns.items[c.fc.fn_].flags |= F_ERRUSE }
         return err_opnd()
     }
     switch sy.kind {
@@ -615,9 +615,9 @@ fold_binary :: fn(c: *Checker, n: u32, op: Tok, t: u32, tb: u32, a: u32, b: u32)
     if op == .shl || op == .shr || op == .shl_assign || op == .shr_assign {
         r, tr := int_shift(ik, op == .shl || op == .shl_assign, x.bits, int_kind(c, tb), y.bits)
         if tr != .none_ {
-        _ = trap_at(c, n, tr)
-        return 0
-    }
+            _ = trap_at(c, n, tr)
+            return 0
+        }
         return int_val(c, t, r)
     }
     r, tr := int_binop(ik, op, x.bits, y.bits)
@@ -728,7 +728,7 @@ ct_value :: fn(c: *Checker, o: Opnd, n: u32, what: string) -> (u32, bool) {
         c.a_val[n] = v
         return v, true
     }
-    if c.ibody && fold_needed(c, n) { return 0, false }   // a trap statement (ct.trap.dep)
+    if c.md.ibody && fold_needed(c, n) { return 0, false }   // a trap statement (ct.trap.dep)
     err_at(c, 486, n, what)
     return 0, false
 }
@@ -946,7 +946,7 @@ binary :: fn(c: *Checker, n: u32, nd: ast.Node, expected: u32) -> Opnd {
     if op == .andand || op == .oror {
         x := rvalue(c, expr(c, nd.a, T_BOOL), nd.a)
         if x.mode == .err { return x }
-        if c.ibody {
+        if c.md.ibody {
             // stmt.reach.static: a comptime-known left operand that decides
             // makes the right one statically unreachable; so does one without
             // a value only because of an unfolded dependent fold (ct.trap.dep)
@@ -961,15 +961,21 @@ binary :: fn(c: *Checker, n: u32, nd: ast.Node, expected: u32) -> Opnd {
         } else if known(x.val) && (c.vals.items[x.val].bits != 0) == (op == .oror) {
             // in a non-generic body the unreachable right operand is checked
             // without reporting its traps (stmt.reach.static)
-            c.dead += 1
+            c.md.dead += 1
             _ = rvalue(c, expr(c, nd.b, T_BOOL), nd.b)
-            c.dead -= 1
+            c.md.dead -= 1
             return value_opnd(x.ty, x.val)
         }
         // the right operand is an excluded operand (stmt.eval.own)
+        u0 := c.fc.unf
         sv := own_begin(c, nd.b, .excl)
         y := rvalue(c, expr(c, nd.b, T_BOOL), nd.b)
-        if own_end(c, nd.b, sv, .excl) { return value_opnd(T_BOOL, 0) }   // it traps (ct.trap.stmt)
+        tr := own_end(c, nd.b, sv, .excl)
+        // its trap or unfolded fold leaves the value unknown only if the
+        // left operand is known (ct.trap.dep); a run-time left operand
+        // leaves it unknown anyway
+        if !known(x.val) { c.fc.unf = u0 }
+        if tr { return value_opnd(T_BOOL, 0) }     // it traps (ct.trap.stmt)
         if y.mode == .err { return y }
         if absorbing(c, x.ty) || absorbing(c, y.ty) { return value_opnd(T_BOOL, 0) }
         if bkind(c, x.ty) != .boolean || bkind(c, y.ty) != .boolean {
