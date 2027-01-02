@@ -131,7 +131,10 @@ fn_body :: fn(c: *Checker, fi: int) {
     if !c.fc.ret_must {
         i := 0
         while i < ens_traps.n {
-            for t in ens_traps.items[i]..ens_traps.items[i + 1] { c.traps.items[t].must = false }
+            for t in ens_traps.items[i]..ens_traps.items[i + 1] {
+                // (not the traps of instantiations checked during the clause)
+                if c.traps.items[t].inst == cast(u32, c.cur_inst) { c.traps.items[t].must = false }
+            }
             i += 2
         }
     }

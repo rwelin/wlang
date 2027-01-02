@@ -718,12 +718,15 @@ name_str :: fn(c: *Checker, id: u32) -> string { return intern.name(c.names, id)
 
 // Records error `code` at token t of the current file, unless the current
 // unit already has one (diag.report.per_unit).
-err :: fn(c: *Checker, code: int, t: u32, msg: string) {
-    if c.md.dead > 0 && dead_silent(code) { return }
+err :: fn(c: *Checker, code: int, t: u32, msg: string) { _ = err_added(c, code, t, msg) }
+
+// The same; returns whether the error was recorded.
+err_added :: fn(c: *Checker, code: int, t: u32, msg: string) -> bool {
+    if c.md.dead > 0 && dead_silent(code) { return false }
     u := &c.units.items[c.unit]
     // after errors that cannot cascade (soft_code), the unit's later errors
     // are reported too, up to MAX_UNIT_ERRORS (diag.report.soft)
-    if u.err && (!u.soft || u.nerr >= MAX_UNIT_ERRORS) { return }
+    if u.err && (!u.soft || u.nerr >= MAX_UNIT_ERRORS) { return false }
     u.soft = (!u.err || u.soft) && soft_code(code)
     u.err = true
     u.nerr += 1
@@ -731,6 +734,7 @@ err :: fn(c: *Checker, code: int, t: u32, msg: string) {
     if c.cur_inst > 0 { m = inst_chain(c, msg) }
     diag.add(c.ds, c.a, c.file, tok_pos(c, t), code, m)
     if c.exps.n > 0 || code == 907 && c.waits.n > 0 { diag.set_notes(c.ds, exp_notes(c, c.file, t)) }
+    return true
 }
 
 MAX_UNIT_ERRORS :: 10

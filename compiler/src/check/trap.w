@@ -104,18 +104,18 @@ cap_end :: fn(c: *Checker, sv: CapSave) -> Captured {
 // ---- the context of a site ---------------------------------------------------------------------
 //
 // The state a site's treatment depends on, and what each nesting boundary
-// does with it (s: saved and restored, r: reset, +: incremented for the
-// nested part, p: propagated outwards, -: untouched):
+// does with it (s: saved and restored, r: reset, =: carried in unchanged,
+// +: incremented for the nested part, p: propagated outwards, -: untouched):
 //
 //   state            enter/  instan- fn_body nested   block  clause  excl.   capture
 //                    restore tiate           stmt     stmts          operand
 //   CkMode c.md:
-//     ibody          s r     s r     s       -        -      -       -       s (r)
+//     ibody          s r     s r     s =     -        -      -       -       s (r)
 //     ct_ctx         s r     s r     s r     -        -      + ct    -       s
 //     capture        s r     s r     s r     -        -      -       -       s +
 //     gen_sig        s r     s =1    s r     -        -      -       -       s
 //     tpos           s r     s r     s r     -        -      -       -       s
-//     dead           s r     s r     s       -        -      -       -       s
+//     dead           s r     s r     s =     -        -      -       -       s
 //   c.cap            -       -       -       -        -      -       -       s r
 //   c.cur_inst       s r     s set   -       -        -      -       -       -
 //   c.unit           s set   s set   -       -        -      -       -       -
@@ -141,7 +141,8 @@ cap_end :: fn(c: *Checker, sv: CapSave) -> Captured {
 //   failures make it invalid, and are not traps of the caller's body.
 //   check_body sets cur_inst (and ibody) for an instantiation's body and
 //   the functions nested in it; report_witness sets it to -1.
-// - fn_body keeps only ibody and dead: a body is run-time code, in no type
+// - fn_body saves and restores the whole CkMode, and carries only ibody and
+//   dead into the body (= above): a body is run-time code, in no type
 //   position or capture. It sets cond = 1 for a function literal or local
 //   function in an instantiation's code, which the instantiation does not
 //   execute.
@@ -504,7 +505,7 @@ report_witness :: fn(c: *Checker, bc: BCall, w: u32, chain: []u32) {
         } else {
             write_pos(c, bc.file, bc.tok, &b)
         }
-        if j == len(chain) - 1 && len(chain) > CHAIN_LINES {
+        if j == len(chain) - 1 && len(chain) > CHAIN_LINES + 1 {     // (the marker saves lines)
             _ = str.append(&b, "\n  ... ")
             _ = str.append_int(&b, cast(i64, len(chain) - CHAIN_LINES))
             _ = str.append(&b, " more")

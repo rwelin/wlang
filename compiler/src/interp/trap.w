@@ -122,8 +122,9 @@ pub raise :: fn(it: *Interp, k: u32) -> bool {
         // the caller of a failed precondition; a trap statement's report
         // has its own (has_fmt) and may show another function's name
         caller := ""
-        if s.kind == .requires_ && !s.has_fmt && it.frames.n > 0 {
-            caller = site_text(it, call_site(it, it.frames.n - 1))
+        n := it.frames.n
+        if s.kind == .requires_ && !s.has_fmt && n > 0 && (n < 2 || it.m.funcs.items[cast(int, it.frames.items[n - 2].f)].flags & ir.IRF_CALL == 0) {
+            caller = site_text(it, call_site(it, n - 1))     // (a call thunk's call has no source)
         } else if !it.ct && it.m.funcs.items[cast(int, s.func)].flags & ir.IRF_STD != 0 {
             caller = site_text(it, user_call(it))
         }
